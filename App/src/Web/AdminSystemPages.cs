@@ -44,9 +44,9 @@ internal sealed class AdminSystemPages(
             ? Html.Of($"""<p class="muted">On at {config.LocalUrl}, no sign-in.</p>{Page.Button(context, "/admin/system/local/off", "Turn off")}""")
             : Html.Of($"""<p class="muted">Off.</p>{Page.Button(context, "/admin/system/local/on", "Turn on")}""");
         await Page.Write(context, "System", Html.Of($"""
-            <div class="card"><h2>Portal</h2><p>Version {updater.Version}</p>{failure}{update}{Page.Button(context, "/admin/system/check", "Check for updates")}</div>
+            <div class="columns"><div class="card"><h2>Portal</h2><p>Version {updater.Version}</p>{failure}{update}{Page.Button(context, "/admin/system/check", "Check for updates")}</div>
             <div class="card"><h2>Local admin</h2>{local}</div>
-            <div class="card"><h2>GitHub</h2>{token}</div>
+            <div class="card"><h2>GitHub</h2>{token}</div></div>
             """));
     }
 

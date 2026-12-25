@@ -36,14 +36,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             Html error = app.Error is null ? Html.Empty : Html.Of($"""<div class="bad">{app.Error}</div>""");
             rows.Add(Html.Of($"""
                 <tr><td><a href="/admin/apps/{app.Id}">{app.Manifest.Name}</a>{error}</td>
-                <td><a href="{config.Url(app.Subdomain)}/">{config.Host(app.Subdomain)}</a></td>
-                <td>{State(app, state)}</td><td>{app.Version}</td><td>{update}</td></tr>
+                <td data-label="Address"><a href="{config.Url(app.Subdomain)}/">{config.Host(app.Subdomain)}</a></td>
+                <td data-label="State">{State(app, state)}</td><td data-label="Version">{app.Version}</td><td data-label="Update">{update}</td></tr>
                 """));
         }
 
         Html table = rows.Count == 0
             ? Html.Of($"""<div class="card"><p>No apps.</p></div>""")
-            : Html.Of($"""<div class="card"><table><tr><th>App</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr>{rows}</table>{Page.Button(context, "/admin/apps/check", "Check for updates")}</div>""");
+            : Html.Of($"""<div class="card"><table class="stack"><tr><th>App</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr>{rows}</table>{Page.Button(context, "/admin/apps/check", "Check for updates")}</div>""");
         Html add = Page.Form(context, "/admin/apps", Html.Of($"""
             {Page.Field("GitHub URL", "repository", placeholder: "https://github.com/owner/name")}
             {Page.Field("Subdomain", "subdomain")}
@@ -100,14 +100,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             <p>{State(app, state)} · version {app.Version} · SDK {app.SdkVersion ?? "unknown"}<br>
             <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br><a href="https://github.com/{app.Repository}">github.com/{app.Repository}</a></p>
             {error}{run}{update}</div>
-            {settings}
+            <div class="columns">{settings}
             <div class="card">{Page.Form(context, $"{route}/subdomain", Html.Of($"""{Page.Field("Subdomain", "subdomain", value: app.Subdomain)}<button>Save</button>"""))}</div>
             <div class="card"><h2>Mail sender</h2>{Page.Form(context, $"{route}/sender", Html.Of($"""
                 {Page.Field("Name", "name", value: app.SenderName ?? string.Empty, required: false, placeholder: app.Manifest.Name)}
                 {Page.Field("Address", "address", "email", app.SenderAddress ?? string.Empty, required: false, placeholder: "Default")}
                 <button>Save</button>
                 """))}</div>
-            <div class="card"><h2>Permissions</h2>{permissions}<p><a href="/admin/roles">Edit roles</a></p></div>
+            <div class="card"><h2>Permissions</h2>{permissions}<p><a href="/admin/roles">Edit roles</a></p></div></div>
             <div class="card"><h2>Log</h2><pre>{await manager.Log(app.Id, cancellation)}</pre></div>
             <div class="card">{Page.Form(context, $"{route}/delete", Html.Of($"""
                 {Page.Check("Delete data too", "purge")}

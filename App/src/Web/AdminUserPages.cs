@@ -27,7 +27,7 @@ internal sealed class AdminUserPages(IAccountService accounts, IUserStore users,
         {
             string held = string.Join(", ", (await users.Roles(user.Id, cancellation)).Select(role => role.Name));
             string state = user.IsDisabled ? "Disabled" : user.PasswordHash is null ? "Invited" : "Active";
-            rows.Add(Html.Of($"""<tr><td><a href="/admin/users/{user.Id}">{user.Email}</a></td><td>{held}</td><td>{state}</td></tr>"""));
+            rows.Add(Html.Of($"""<tr><td><a href="/admin/users/{user.Id}">{user.Email}</a></td><td data-label="Roles">{held}</td><td data-label="State">{state}</td></tr>"""));
         }
 
         Html invite = Page.Form(context, "/admin/users", Html.Of($"""
@@ -36,7 +36,7 @@ internal sealed class AdminUserPages(IAccountService accounts, IUserStore users,
             <button>Invite</button>
             """));
         await Page.Write(context, "Users", Html.Of($"""
-            <div class="card"><table><tr><th>Email</th><th>Roles</th><th>State</th></tr>{rows}</table></div>
+            <div class="card"><table class="stack"><tr><th>Email</th><th>Roles</th><th>State</th></tr>{rows}</table></div>
             <div class="card"><h2>Invite user</h2>{invite}</div>
             """));
     }
@@ -63,10 +63,10 @@ internal sealed class AdminUserPages(IAccountService accounts, IUserStore users,
             ? Page.Button(context, $"{route}/enable", "Enable")
             : Html.Of($"""{Page.Button(context, $"{route}/link", user.PasswordHash is null ? "Resend invite" : "Send password link")}{Page.Button(context, $"{route}/disable", "Disable")}""");
         await Page.Write(context, user.Email, Html.Of($"""
-            <div class="card">{state}</div>
+            <div class="columns"><div class="card">{state}</div>
             <div class="card">{Page.Form(context, $"{route}/email", Html.Of($"""{Page.Field("Email", "email", "email", user.Email)}<button>Save</button>"""))}</div>
             <div class="card"><h2>Roles</h2>{Page.Form(context, $"{route}/roles", Html.Of($"""{await Boxes(held, cancellation)}<button>Save</button>"""))}</div>
-            <div class="card">{Page.Form(context, $"{route}/delete", Html.Of($"""<button class="danger">Delete</button>"""))}</div>
+            <div class="card">{Page.Form(context, $"{route}/delete", Html.Of($"""<button class="danger">Delete</button>"""))}</div></div>
             """));
     }
 

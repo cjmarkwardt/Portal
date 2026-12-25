@@ -38,9 +38,9 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
             <button>Change password</button>
             """));
         return Page.Write(context, "Account", Html.Of($"""
-            <div class="card"><p>{viewer.User.Email}<br><span class="muted">Roles: {roles}</span></p></div>
+            <div class="columns"><div class="card"><p>{viewer.User.Email}<br><span class="muted">Roles: {roles}</span></p></div>
             <div class="card">{password}</div>
-            <div class="card">{Page.Form(context, "/account/signout", Html.Of($"""<button class="danger">Sign out everywhere</button>"""))}</div>
+            <div class="card">{Page.Form(context, "/account/signout", Html.Of($"""<button class="danger">Sign out everywhere</button>"""))}</div></div>
             """));
     }
 

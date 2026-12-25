@@ -37,16 +37,16 @@ internal sealed class AdminMailPages(IMailService mail, IAppStore apps, IFlash f
 
         Dictionary<string, string> names = (await apps.List(cancellation)).ToDictionary(app => app.Id, app => app.Manifest.Name);
         List<Html> rows = [.. (await mail.Recent(cancellation)).Select(entry => Html.Of($"""
-            <tr><td>{entry.Created.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC</td>
-            <td>{(entry.Mail.AppId is null ? "Portal" : names.GetValueOrDefault(entry.Mail.AppId, entry.Mail.AppId))}</td>
-            <td>{entry.Mail.To}<div class="muted">{entry.Mail.Subject}</div></td>
-            <td><span class="{(entry.Status == "sent" ? "good" : entry.Status == "failed" ? "bad" : "warn")}">{entry.Status}</span><div class="muted">{entry.Error}</div>
+            <tr><td data-label="Queued">{entry.Created.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC</td>
+            <td data-label="From">{(entry.Mail.AppId is null ? "Portal" : names.GetValueOrDefault(entry.Mail.AppId, entry.Mail.AppId))}</td>
+            <td data-label="To">{entry.Mail.To}<div class="muted">{entry.Mail.Subject}</div></td>
+            <td data-label="State"><span class="{(entry.Status == "sent" ? "good" : entry.Status == "failed" ? "bad" : "warn")}">{entry.Status}</span><div class="muted">{entry.Error}</div>
             {(entry.Status == "failed" ? Page.Button(context, $"/admin/mail/{entry.Id}/retry", "Retry") : Html.Empty)}</td></tr>
             """))];
         Html recent = rows.Count == 0
             ? Html.Of($"""<p class="muted">None.</p>""")
-            : Html.Of($"""<table><tr><th>Queued</th><th>From</th><th>To</th><th>State</th></tr>{rows}</table>""");
-        await Page.Write(context, "Mail", Html.Of($"""<div class="card"><h2>Server</h2>{form}</div>{test}<div class="card"><h2>Recent</h2>{recent}</div>"""));
+            : Html.Of($"""<table class="stack"><tr><th>Queued</th><th>From</th><th>To</th><th>State</th></tr>{rows}</table>""");
+        await Page.Write(context, "Mail", Html.Of($"""<div class="columns"><div class="card"><h2>Server</h2>{form}</div>{test}</div><div class="card"><h2>Recent</h2>{recent}</div>"""));
     }
 
     private async Task Save(HttpContext context)

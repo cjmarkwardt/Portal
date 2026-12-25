@@ -10,7 +10,7 @@ internal static class SamplePage
         => Results.Content(
             $"""
             <!doctype html>
-            <html lang="en"><head><meta charset="utf-8"><title>{HtmlEncoder.Default.Encode(title)}</title></head>
+            <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{HtmlEncoder.Default.Encode(title)}</title></head>
             <body style="margin:0;font:15px/1.5 system-ui,sans-serif">
             {PortalHeader.Render(context)}
             <main style="padding:1rem"><h1>{HtmlEncoder.Default.Encode(title)}</h1>

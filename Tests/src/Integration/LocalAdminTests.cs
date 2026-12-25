@@ -18,6 +18,11 @@ public sealed class LocalAdminTests
             Assert.Equal(HttpStatusCode.OK, (await local.Get($"{here}{page}")).Status);
         }
 
+        // The menu marks where one is, and a phone's table rows say what each value is.
+        (_, string current, _) = await local.Get($"{here}/admin/users");
+        Assert.Contains("href=\"/admin/users\" aria-current=\"page\"", current);
+        Assert.DoesNotContain("href=\"/admin/apps\" aria-current", current);
+
         // Pages of an account are not here.
         foreach (string page in (string[])["/login", "/account", "/authorize", "/password"])
         {

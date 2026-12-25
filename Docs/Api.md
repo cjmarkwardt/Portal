@@ -62,6 +62,12 @@ this app. Store the `Id`, since the email address can change. `IPortal.Mail` que
 address; the portal delivers it, retrying when the mail server is unreachable. The sender is set by the
 portal (the app's name unless an administrator chose otherwise), and a reply-to is optional.
 
+## Header
+
+`PortalHeader`, a Blazor component or `PortalHeader.Render(context)` for plain HTML, adds the app switcher,
+the account and signing out. On a phone it takes two rows, which needs the page to declare
+`<meta name="viewport" content="width=device-width,initial-scale=1">`.
+
 ## Data
 
 `IPortal.DataFolder` is the app's own folder. Updates never touch it, and deleting the app keeps it unless

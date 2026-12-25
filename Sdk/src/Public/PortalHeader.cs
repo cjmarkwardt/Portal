@@ -31,6 +31,8 @@ public sealed class PortalHeader : ComponentBase
             .Append(".portal-header{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;padding:.5rem 1rem;background:#1f2937;color:#f9fafb;font:14px/1.4 system-ui,sans-serif}")
             .Append(".portal-header a{color:#f9fafb;text-decoration:none}.portal-header a:hover{text-decoration:underline}")
             .Append(".portal-header nav{display:flex;gap:1rem;flex:1;flex-wrap:wrap}.portal-header a[aria-current]{font-weight:700;border-bottom:2px solid currentColor}")
+            .Append(".portal-header .portal-account{display:flex;gap:1rem;margin-left:auto;min-width:0;white-space:nowrap}.portal-header .portal-user{overflow:hidden;text-overflow:ellipsis}")
+            .Append("@media (max-width:47.99rem){.portal-header{row-gap:0;padding:0 .75rem}.portal-header a{line-height:2.75rem;white-space:nowrap}.portal-header nav{order:1;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;border-top:1px solid #374151}}")
             .Append("</style>");
         html.Append("<a href=\"").Append(encoder.Encode(identity.PortalUrl)).Append("\"><strong>Portal</strong></a><nav>");
         foreach (PortalAppLink app in identity.Apps)
@@ -39,10 +41,10 @@ public sealed class PortalHeader : ComponentBase
             html.Append("<a href=\"").Append(encoder.Encode(app.Url)).Append('"').Append(current).Append('>').Append(encoder.Encode(app.Name)).Append("</a>");
         }
 
-        html.Append("</nav>");
+        html.Append("</nav><span class=\"portal-account\">");
         if (identity.User is { } user)
         {
-            html.Append("<a href=\"").Append(encoder.Encode($"{identity.PortalUrl}/account")).Append("\">").Append(encoder.Encode(user.Email)).Append("</a>");
+            html.Append("<a class=\"portal-user\" href=\"").Append(encoder.Encode($"{identity.PortalUrl}/account")).Append("\">").Append(encoder.Encode(user.Email)).Append("</a>");
             html.Append("<a href=\"").Append(encoder.Encode($"{identity.PortalUrl}/logout")).Append("\">Sign out</a>");
         }
         else
@@ -50,7 +52,7 @@ public sealed class PortalHeader : ComponentBase
             html.Append("<a href=\"").Append(encoder.Encode($"{identity.PortalUrl}/login")).Append("\">Sign in</a>");
         }
 
-        return html.Append("</header>").ToString();
+        return html.Append("</span></header>").ToString();
     }
 
     /// <inheritdoc />

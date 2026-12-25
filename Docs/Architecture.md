@@ -39,6 +39,10 @@ cannot, and can be turned off.
 The portal's pages are plain HTML forms, built by an interpolated-string handler that encodes every value.
 There is no front-end build and the content security policy can forbid script.
 
+Desktop and phone get the same markup, laid out by style alone. From 48rem wide the menu is a sidebar and
+cards sit in two columns where there is room; below that the menu is a tab bar at the bottom, and tables
+marked `stack` become labelled rows, so each of their cells carries a `data-label`.
+
 ## Updates by replacing one file
 
 The portal is a single framework-dependent executable. An update is downloaded next to it, swapped in after

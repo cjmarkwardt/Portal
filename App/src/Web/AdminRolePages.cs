@@ -52,9 +52,9 @@ internal sealed class AdminRolePages(IAccountService accounts, IRoleStore roles,
             ? Html.Of($"""<p class="muted">No apps.</p>""")
             : Page.Form(context, $"/admin/roles/{id}/grants", Html.Of($"""{blocks}<button>Save</button>"""));
         await Page.Write(context, role.Name, Html.Of($"""
-            <div class="card"><h2>Permissions</h2>{grants}</div>
+            <div class="columns"><div class="card"><h2>Permissions</h2>{grants}</div>
             <div class="card">{Page.Form(context, $"/admin/roles/{id}/name", Html.Of($"""{Page.Field("Name", "name", value: role.Name)}<button>Rename</button>"""))}</div>
-            <div class="card">{Page.Form(context, $"/admin/roles/{id}/delete", Html.Of($"""<button class="danger">Delete</button>"""))}</div>
+            <div class="card">{Page.Form(context, $"/admin/roles/{id}/delete", Html.Of($"""<button class="danger">Delete</button>"""))}</div></div>
             """));
     }
 
