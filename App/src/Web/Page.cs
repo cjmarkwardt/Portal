@@ -39,7 +39,7 @@ internal static class Page
             : Html.Empty;
         Html header = viewer is null
             ? Html.Empty
-            : Html.Of($"""<header><a href="/"><strong>Portal</strong></a><nav>{admin}</nav><a class="account" href="/account">{viewer.User.Email}</a><a href="/logout">Sign out</a></header>""");
+            : Html.Of($"""<header><a href="/"><strong>Portal</strong></a><nav>{admin}</nav>{Account(viewer)}</header>""");
         (string Text, bool IsError)? message = viewer is null ? null : context.RequestServices.GetRequiredService<IFlash>().Take(context);
         Html flash = message is { } shown ? Html.Of($"""<div class="card flash {(shown.IsError ? "bad" : string.Empty)}" role="status">{shown.Text}</div>""") : Html.Empty;
         Html page = Html.Of($"""
@@ -51,6 +51,12 @@ internal static class Page
         return context.Response.WriteAsync(page.Value);
     }
 
+    /// <summary>Makes what the header says about who is using the portal.</summary>
+    public static Html Account(Viewer viewer)
+        => viewer.User is { } user
+            ? Html.Of($"""<a class="account" href="/account">{user.Email}</a><a href="/logout">Sign out</a>""")
+            : Html.Of($"""<span class="account muted">Local admin</span>""");
+
     /// <summary>Writes a page that only says something.</summary>
     public static Task Message(HttpContext context, int status, string title, string text, (string Url, string Text)? link = null, int? refresh = null)
     {
@@ -58,11 +64,17 @@ internal static class Page
         return Write(context, title, Html.Of($"""<div class="card"><p>{text}</p>{anchor}</div>"""), status, narrow: true, refresh);
     }
 
-    /// <summary>Makes a form that posts to the portal with its forgery token.</summary>
+    /// <summary>Makes a form that posts to the portal, with a forgery token unless it is local administration.</summary>
     public static Html Form(HttpContext context, string action, Html content, bool inline = false)
     {
-        AntiforgeryTokenSet tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
-        return Html.Of($"""<form method="post" action="{action}" class="{(inline ? "inline" : string.Empty)}"><input type="hidden" name="{tokens.FormFieldName}" value="{tokens.RequestToken}">{content}</form>""");
+        Html token = Html.Empty;
+        if (Viewer.Of(context) is not { User: null })
+        {
+            AntiforgeryTokenSet tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
+            token = Html.Of($"""<input type="hidden" name="{tokens.FormFieldName}" value="{tokens.RequestToken}">""");
+        }
+
+        return Html.Of($"""<form method="post" action="{action}" class="{(inline ? "inline" : string.Empty)}">{token}{content}</form>""");
     }
 
     /// <summary>Makes a form that is just one button.</summary>

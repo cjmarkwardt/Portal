@@ -72,6 +72,7 @@ public sealed class AccountTests
         (_, string deleted, _) = await admin.Submit(page, $"/admin/users/{sam}/delete");
         Assert.DoesNotContain("samuel@", deleted);
 
+        await admin.Submit($"{portal.Url}/admin/system", "/admin/system/local/off");
         string own = Regex.Match(deleted, "/admin/users/([0-9a-f]+)\">admin@").Groups[1].Value;
         (_, string last, _) = await admin.Submit($"{portal.Url}/admin/users/{own}", $"/admin/users/{own}/delete");
         Assert.Contains("last administrator", last);

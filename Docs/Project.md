@@ -15,8 +15,9 @@ Documentation for this repository's own tooling and workflow.
 `Scripts/` holds file-based C# apps (`dotnet run Scripts/<Name>.cs`, from the root).
 
 - `Scripts/Publish.cs` - cuts a release (see Publishing below). A manual, human-only action.
-- `Scripts/Run.cs` - runs a development portal at `http://portal.localhost:5080` with its data in
-  `Scripts/Support/Data/`; apps run as child processes and are at `http://<subdomain>.localhost:5080`.
+- `Scripts/Run.cs` - runs a development portal at `http://portal.localhost:5080`, managed at
+  `http://localhost:5081`, with its data in `Scripts/Support/Data/`; apps run as child processes and are at
+  `http://<subdomain>.localhost:5080`.
 
 ## Publishing
 

@@ -1,8 +1,8 @@
 #:package Markwardt.ScriptUtilities@0.2.0
 #:property TreatWarningsAsErrors=true
 
-// Runs a portal for development at http://portal.localhost:5080, with apps as child processes and its data in
-// Scripts/Support/Data. On the first run it asks for the administrator's email and password.
+// Runs a portal for development at http://portal.localhost:5080, managed without signing in at http://localhost:5081,
+// with apps as child processes and its data in Scripts/Support/Data.
 // Run from the repo root: `dotnet run Scripts/Run.cs`.
 
 using Markwardt.ScriptUtilities;
@@ -17,6 +17,7 @@ if (!File.Exists(config))
           "domain": "localhost",
           "scheme": "http",
           "port": 5080,
+          "localPort": 5081,
           "publicPort": 5080,
           "clientIpHeader": null,
           "runner": "process",
@@ -24,9 +25,6 @@ if (!File.Exists(config))
           "runtimeFolder": "{{data}}/run"
         }
         """);
-
-    string email = await Script.Query("Email of the administrator");
-    (await Script.Run("dotnet", "run", "--project", "App/App.csproj", "--", "admin", email, "--config", config)).Verify();
 }
 
 (await Script.Run("dotnet", "run", "--project", "App/App.csproj", "--", "serve", "--config", config)).Verify();

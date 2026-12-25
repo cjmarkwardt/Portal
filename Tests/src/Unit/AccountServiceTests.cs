@@ -10,6 +10,7 @@ public sealed class AccountServiceTests
     private readonly Mock<ILoginThrottle> throttle = new();
     private readonly Mock<IMailService> mail = new();
     private readonly Mock<IConnectionRegistry> connections = new();
+    private readonly Mock<ISettingsStore> settings = new();
     private readonly AccountService accounts;
 
     public AccountServiceTests()
@@ -18,7 +19,7 @@ public sealed class AccountServiceTests
         users.Setup(u => u.Roles(It.IsAny<string>(), default)).ReturnsAsync([]);
         roles.Setup(r => r.List(default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }, new Role { Id = 2, Name = "Editors" }]);
         roles.Setup(r => r.Members(2, default)).ReturnsAsync(["u1"]);
-        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, Make.Config());
+        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, settings.Object, Make.Config());
     }
 
     [Fact]
@@ -76,8 +77,9 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task TheLastAdministratorStays()
+    public async Task TheLastAdministratorStaysWhileLocalAdminIsOff()
     {
+        settings.Setup(s => s.Get("local_admin", default)).ReturnsAsync("off");
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
         users.Setup(u => u.Roles("u1", default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }]);
         users.Setup(u => u.CountOtherAdmins("u1", default)).ReturnsAsync(0);
@@ -90,6 +92,31 @@ public sealed class AccountServiceTests
         await accounts.Delete("u1");
         users.Verify(u => u.Delete("u1", default), Times.Once);
         connections.Verify(c => c.RevokeUser("u1", null));
+    }
+
+    [Fact]
+    public async Task WithLocalAdminOnNoAccountHasToBeAnAdministrator()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+        users.Setup(u => u.Roles("u1", default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }]);
+
+        await accounts.Delete("u1");
+
+        Assert.True(await accounts.IsLocalAdminEnabled());
+        users.Verify(u => u.Delete("u1", default), Times.Once);
+    }
+
+    [Fact]
+    public async Task LocalAdminTurnsOffOnlyWhenAnAdministratorCanSignIn()
+    {
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SetLocalAdmin(false));
+        settings.Verify(s => s.Set(It.IsAny<string>(), It.IsAny<string?>(), default), Times.Never);
+
+        users.Setup(u => u.CountOtherAdmins(string.Empty, default)).ReturnsAsync(1);
+        await accounts.SetLocalAdmin(false);
+        settings.Verify(s => s.Set("local_admin", "off", default));
+        await accounts.SetLocalAdmin(true);
+        settings.Verify(s => s.Set("local_admin", null, default));
     }
 
     [Fact]

@@ -25,8 +25,9 @@ and, as the account that is to run the portal and its apps:
 ```sh
 chmod +x Markwardt.Portal
 ./Markwardt.Portal install --domain example.com
-~/.local/opt/portal/Markwardt.Portal admin you@example.com
 ```
+
+Then manage it at `http://localhost:5081` in a browser on that computer.
 
 ## Writing an app
 

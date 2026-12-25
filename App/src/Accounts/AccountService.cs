@@ -58,6 +58,12 @@ internal interface IAccountService
 
     /// <summary>Creates an administrator, or gives an existing account the role and a new password.</summary>
     Task MakeAdmin(string email, string password, CancellationToken cancellation = default);
+
+    /// <summary>Tells whether this computer may administer the portal without signing in.</summary>
+    Task<bool> IsLocalAdminEnabled(CancellationToken cancellation = default);
+
+    /// <summary>Turns local administration on or off; off needs an administrator who can sign in.</summary>
+    Task SetLocalAdmin(bool enabled, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -70,9 +76,12 @@ internal sealed class AccountService(
     ILoginThrottle throttle,
     IMailService mail,
     IConnectionRegistry connections,
+    ISettingsStore settings,
     PortalConfig config) : IAccountService
 {
     private readonly SemaphoreSlim changing = new(1, 1);
+
+    private readonly string localSetting = "local_admin";
 
     /// <inheritdoc />
     public async Task<string> SignIn(string email, string password, string address, CancellationToken cancellation = default)
@@ -342,6 +351,30 @@ internal sealed class AccountService(
         await SignOutEverywhere(user.Id, cancellation);
     }
 
+    /// <inheritdoc />
+    public async Task<bool> IsLocalAdminEnabled(CancellationToken cancellation = default)
+        => await settings.Get(localSetting, cancellation) != "off";
+
+    /// <inheritdoc />
+    public async Task SetLocalAdmin(bool enabled, CancellationToken cancellation = default)
+    {
+        // Under the same lock as the changes that remove administrators, so that the last way in cannot go from both sides at once.
+        await changing.WaitAsync(cancellation);
+        try
+        {
+            if (!enabled && await users.CountOtherAdmins(string.Empty, cancellation) == 0)
+            {
+                throw new PortalException("First create an administrator account and choose its password.");
+            }
+
+            await settings.Set(localSetting, enabled ? null : "off", cancellation);
+        }
+        finally
+        {
+            changing.Release();
+        }
+    }
+
     private async Task<string> Link(User user, CancellationToken cancellation)
     {
         bool invite = user.PasswordHash is null;
@@ -402,7 +435,8 @@ internal sealed class AccountService(
 
     private async Task KeepAnAdmin(string userId, CancellationToken cancellation)
     {
-        if (await IsAdmin(userId, cancellation) && await users.CountOtherAdmins(userId, cancellation) == 0)
+        // While local administration is on, there is always a way in.
+        if (!await IsLocalAdminEnabled(cancellation) && await IsAdmin(userId, cancellation) && await users.CountOtherAdmins(userId, cancellation) == 0)
         {
             throw new PortalException("This is the last administrator who can sign in.");
         }

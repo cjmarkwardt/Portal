@@ -14,6 +14,9 @@ internal sealed partial record PortalConfig
     /// <summary>Gets the loopback port the portal listens on.</summary>
     public int Port { get; init; } = 5080;
 
+    /// <summary>Gets the loopback port of local administration, which needs no sign-in, so nothing is ever forwarded to it.</summary>
+    public int LocalPort { get; init; } = 5081;
+
     /// <summary>Gets the scheme visitors use, which whatever is in front of the portal provides.</summary>
     public string Scheme { get; init; } = "https";
 
@@ -56,6 +59,9 @@ internal sealed partial record PortalConfig
     /// <summary>Gets the address of the portal.</summary>
     public string PortalUrl => Url(PortalSubdomain);
 
+    /// <summary>Gets the address of local administration on this computer.</summary>
+    public string LocalUrl => $"http://localhost:{LocalPort}";
+
     /// <summary>Gets a value indicating whether visitors use HTTPS.</summary>
     public bool IsSecure => Scheme == "https";
 
@@ -84,6 +90,11 @@ internal sealed partial record PortalConfig
         if (Scheme is not ("http" or "https") || Runner is not ("systemd" or "process") || Port is < 1 or > 65535)
         {
             throw new FormatException("The scheme is http or https, the runner is systemd or process, and the port is 1 to 65535.");
+        }
+
+        if (LocalPort is < 1 or > 65535 || LocalPort == Port)
+        {
+            throw new FormatException("The local port is 1 to 65535 and differs from the port.");
         }
 
         string runtime = RuntimeFolder ?? Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? Path.Combine(Path.GetTempPath(), $"portal-{Environment.UserName}"), "portal");

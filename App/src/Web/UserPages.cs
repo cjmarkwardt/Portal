@@ -31,7 +31,7 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
         Viewer viewer = Viewer.Of(context)!;
         string roles = viewer.Access.Roles.Count == 0 ? "none" : string.Join(", ", viewer.Access.Roles);
         Html password = Page.Form(context, "/account/password", Html.Of($"""
-            <input type="hidden" name="username" autocomplete="username" value="{viewer.User.Email}">
+            <input type="hidden" name="username" autocomplete="username" value="{viewer.User!.Email}">
             {Page.Field("Current password", "current", "password", autocomplete: "current-password")}
             {Page.Field($"New password (at least {passwords.MinimumLength} characters)", "password", "password", autocomplete: "new-password")}
             {Page.Field("The same again", "again", "password", autocomplete: "new-password")}
@@ -53,14 +53,14 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
             throw new PortalException("The two passwords differ.");
         }
 
-        await accounts.ChangePassword(viewer.User.Id, form["current"].ToString(), form["password"].ToString(), viewer.Session.Id, context.RequestAborted);
+        await accounts.ChangePassword(viewer.User!.Id, form["current"].ToString(), form["password"].ToString(), viewer.Session!.Id, context.RequestAborted);
         flash.Set(context, "Your password was changed, and other sessions were signed out.");
         context.Response.Redirect("/account");
     }
 
     private async Task SignOutEverywhere(HttpContext context)
     {
-        await accounts.SignOutEverywhere(Viewer.Of(context)!.User.Id, context.RequestAborted);
+        await accounts.SignOutEverywhere(Viewer.Of(context)!.User!.Id, context.RequestAborted);
         context.Response.Cookies.Delete(cookies.Session, cookies.Options());
         context.Response.Redirect("/login");
     }

@@ -9,8 +9,9 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
         Usage:
           Markwardt.Portal [serve] [--config <file>]           Run the portal.
           Markwardt.Portal admin <email> [--config <file>]     Create an administrator, or reset one's password.
-          Markwardt.Portal install --domain <domain> [--port <n>] [--subdomain <name>] [--config <file>]
-                                   [--install-folder <folder>] [--unit-folder <folder>] [--unit-name <name>]
+          Markwardt.Portal install --domain <domain> [--port <n>] [--local-port <n>] [--subdomain <name>]
+                                   [--config <file>] [--install-folder <folder>] [--unit-folder <folder>]
+                                   [--unit-name <name>]
           Markwardt.Portal version
         """;
 
@@ -91,6 +92,7 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
             new LoginThrottle(TimeProvider.System),
             new MailService(new MailStore(database, TimeProvider.System), settings, new MailTransport(), Microsoft.Extensions.Logging.Abstractions.NullLogger<MailService>.Instance),
             new ConnectionRegistry(),
+            settings,
             config);
         await accounts.MakeAdmin(email, password, cancellation);
         await output.WriteLineAsync($"{email} is an administrator. Sign in at {config.PortalUrl}.");
@@ -112,6 +114,7 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
                 ["domain"] = domain,
                 ["portalSubdomain"] = options.GetValueOrDefault("subdomain", "portal"),
                 ["port"] = int.Parse(options.GetValueOrDefault("port", "5080"), CultureInfo.InvariantCulture),
+                ["localPort"] = int.Parse(options.GetValueOrDefault("local-port", "5081"), CultureInfo.InvariantCulture),
                 ["scheme"] = "https",
                 ["clientIpHeader"] = "CF-Connecting-IP",
             };

@@ -22,6 +22,7 @@ internal static class PortalServer
 
             // Loopback only: the outside world arrives through whatever is in front, such as a tunnel.
             options.ListenLocalhost(config.Port);
+            options.ListenLocalhost(config.LocalPort);
             options.ListenUnixSocket(folders.ApiSocket, listen => listen.Use(next => connection =>
             {
                 connection.Features.Set(new ApiConnection());
@@ -124,8 +125,15 @@ internal static class PortalServer
             }
 
             // What is in front speaks to the portal in plain HTTP; visitors see the configured scheme and arrive from the named address.
-            context.Request.Scheme = config.Scheme;
-            if (config.ClientIpHeader is { Length: > 0 } header
+            // The local port has nothing in front of it.
+            bool local = context.Connection.LocalPort == config.LocalPort;
+            if (!local)
+            {
+                context.Request.Scheme = config.Scheme;
+            }
+
+            if (!local
+                && config.ClientIpHeader is { Length: > 0 } header
                 && context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote)
                 && IPAddress.TryParse(context.Request.Headers[header].ToString(), out IPAddress? client))
             {
@@ -135,6 +143,13 @@ internal static class PortalServer
             if (context.Request.Path == Reachability.PingPath)
             {
                 await context.Response.WriteAsJsonAsync(new { instance = instance.Id });
+                return;
+            }
+
+            // Only the portal is on the local port, never an app.
+            if (local)
+            {
+                await site.Invoke(context, next);
                 return;
             }
 

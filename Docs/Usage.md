@@ -17,13 +17,27 @@ installer needs. In that shell, with the .NET 10 ASP.NET Core runtime installed 
 curl -LO https://github.com/cjmarkwardt/Portal/releases/latest/download/Markwardt.Portal
 chmod +x Markwardt.Portal
 ./Markwardt.Portal install --domain example.com
-~/.local/opt/portal/Markwardt.Portal admin you@example.com
 ```
 
 `install` copies the executable to `~/.local/opt/portal`, writes `~/.config/portal/config.json` and starts
-`portal.service`. It takes `--port` (5080), `--subdomain` (`portal`), `--config`, `--install-folder`,
-`--unit-folder` and `--unit-name`. `admin` creates an administrator, or resets the password of an existing
-account and makes it one; it is the only way to recover an administrator's password.
+`portal.service`. It takes `--port` (5080), `--local-port` (5081), `--subdomain` (`portal`), `--config`,
+`--install-folder`, `--unit-folder` and `--unit-name`.
+
+## Local admin
+
+Open `http://localhost:5081` in a browser on the computer to manage the portal without signing in. On a
+computer without a desktop, forward the port first: `ssh -L 5081:localhost:5081 you@computer`.
+
+To manage the portal from outside too, invite a user with the Admin role under **Users**. The link to choose
+a password is at the portal's public address, so set up what is in front of the portal first. Administrators
+can make other administrators.
+
+While local admin is on, everything running on the computer that can reach the port is an administrator. Never
+point a tunnel or proxy at it. Once an administrator account exists, **System** can turn it off.
+
+A forgotten password is replaced by **Send a password link** on the user's page. With local admin off and
+nobody able to sign in, `~/.local/opt/portal/Markwardt.Portal admin you@example.com` creates an
+administrator, or gives an existing account the role and a new password.
 
 ## Reaching it through a Cloudflare Tunnel
 
@@ -53,6 +67,7 @@ The portal speaks plain HTTP on loopback and can sit behind any reverse proxy th
   "domain": "example.com",
   "portalSubdomain": "portal",
   "port": 5080,
+  "localPort": 5081,
   "scheme": "https",
   "publicPort": null,
   "clientIpHeader": "X-Real-IP"
@@ -76,7 +91,7 @@ domain with the provider (it gives the DNS records to add).
 
 Under **Users**, invite an email address. The user gets a link to choose a password, which the page also
 shows for passing on by hand. Under **Roles**, tick what each role may do in each app. The Admin role can do
-everything, and the last administrator cannot be removed.
+everything. While local admin is off, the last administrator cannot be removed.
 
 Users can ask for a reset link from the sign-in page; administrators cannot.
 

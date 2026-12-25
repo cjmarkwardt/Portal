@@ -27,6 +27,13 @@ domain. Instead the portal session stays on the portal's host and each app host 
 by a short redirect through the portal. App sessions hang under the portal session, so signing out ends all
 of them.
 
+## Local admin has its own port
+
+Whoever is at the computer administers without signing in, which sets the portal up and recovers it. What is
+in front of the portal also connects from the computer and controls the `Host` header, so neither tells local
+from public. A second port that nothing is forwarded to does. It can do nothing an administrator account
+cannot, and can be turned off.
+
 ## Server-rendered pages without script
 
 The portal's pages are plain HTML forms, built by an interpolated-string handler that encodes every value.

@@ -22,11 +22,15 @@ internal sealed class Flash : IFlash
     {
         if (Viewer.Of(context) is { } viewer)
         {
-            messages[viewer.Session.Id] = (text, error);
+            messages[Key(viewer)] = (text, error);
         }
     }
 
     /// <inheritdoc />
     public (string Text, bool IsError)? Take(HttpContext context)
-        => Viewer.Of(context) is { } viewer && messages.TryRemove(viewer.Session.Id, out (string Text, bool IsError) message) ? message : null;
+        => Viewer.Of(context) is { } viewer && messages.TryRemove(Key(viewer), out (string Text, bool IsError) message) ? message : null;
+
+    // Local administration has no session; session ids are hashes, so none is ever this.
+    private string Key(Viewer viewer)
+        => viewer.Session?.Id ?? "local";
 }

@@ -32,7 +32,7 @@ internal sealed class AdminMailPages(IMailService mail, IAppStore apps, IFlash f
             <button>Save</button>
             """));
         Html test = saved is null ? Html.Empty : Html.Of($"""
-            <div class="card"><h2>Test</h2>{Page.Form(context, "/admin/mail/test", Html.Of($"""{Page.Field("Send a test message to", "to", "email", Viewer.Of(context)!.User.Email)}<button>Send test email</button>"""))}</div>
+            <div class="card"><h2>Test</h2>{Page.Form(context, "/admin/mail/test", Html.Of($"""{Page.Field("Send a test message to", "to", "email", Viewer.Of(context)!.User?.Email ?? string.Empty)}<button>Send test email</button>"""))}</div>
             """);
 
         Dictionary<string, string> names = (await apps.List(cancellation)).ToDictionary(app => app.Id, app => app.Manifest.Name);

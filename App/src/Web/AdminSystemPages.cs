@@ -1,10 +1,11 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// The administrator's page about the portal itself: its version and updates, and the GitHub token.
+/// The administrator's page about the portal itself: its version and updates, local administration and the GitHub token.
 /// </summary>
 internal sealed class AdminSystemPages(
     IPortalUpdater updater,
+    IAccountService accounts,
     ISettingsStore settings,
     IFlash flash,
     PortalInstance instance,
@@ -18,6 +19,8 @@ internal sealed class AdminSystemPages(
         endpoints.MapPost("/admin/system/check", Check);
         endpoints.MapPost("/admin/system/update", Update);
         endpoints.MapPost("/admin/system/token", SetToken);
+        endpoints.MapPost("/admin/system/local/on", (HttpContext context) => SetLocalAdmin(context, true));
+        endpoints.MapPost("/admin/system/local/off", (HttpContext context) => SetLocalAdmin(context, false));
     }
 
     private async Task Show(HttpContext context)
@@ -37,8 +40,12 @@ internal sealed class AdminSystemPages(
             {(saved ? Page.Check("Remove the saved token", "remove") : Html.Empty)}
             <button>Save</button>
             """));
+        Html local = await accounts.IsLocalAdminEnabled(cancellation)
+            ? Html.Of($"""<p class="muted">On: anyone using this computer can administer the portal at {config.LocalUrl} without signing in.</p>{Page.Button(context, "/admin/system/local/off", "Turn off local admin")}""")
+            : Html.Of($"""<p class="muted">Off: only administrator accounts can administer the portal.</p>{Page.Button(context, "/admin/system/local/on", "Turn on local admin")}""");
         await Page.Write(context, "System", Html.Of($"""
             <div class="card"><h2>Portal</h2><p>Version {updater.Version} · updates from {config.UpdateRepository}</p>{failure}{update}{Page.Button(context, "/admin/system/check", "Check for updates")}</div>
+            <div class="card"><h2>Local admin</h2>{local}</div>
             <div class="card"><h2>GitHub</h2><p class="muted">Needed for private repositories, and it raises the rate limit for public ones. A read-only token for the repositories in use is enough.</p>{token}</div>
             """));
     }
@@ -72,6 +79,13 @@ internal sealed class AdminSystemPages(
             return Task.CompletedTask;
         });
         await Page.Write(context, "Updating", Html.Of($"""<div class="card"><p>The new version is downloaded. The portal is restarting; this page follows it. Apps keep running.</p><p><a href="/admin/system">Look now</a></p></div>{script}"""));
+    }
+
+    private async Task SetLocalAdmin(HttpContext context, bool enabled)
+    {
+        await accounts.SetLocalAdmin(enabled, context.RequestAborted);
+        flash.Set(context, enabled ? "Local admin is on." : "Local admin is off.");
+        context.Response.Redirect("/admin/system");
     }
 
     private async Task SetToken(HttpContext context)

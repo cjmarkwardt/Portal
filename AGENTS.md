@@ -50,6 +50,7 @@
 - Release asset names are contracts: `Markwardt.Portal` for the portal and `app.zip` for apps. Installed portals look for exactly these.
 - `Markwardt.Portal.Sdk` is public API that installed apps were built against. A change an older SDK cannot cope with raises `PortalProtocol.Version`, which the portal checks when it starts an app.
 - Portal pages are built with `Html.Of($"...")`, which encodes every value; `Html.Trusted` is only for fixed markup. Pages allow no script (CSP), except the one that follows a portal update.
+- Local admin (`localPort`) needs no sign-in: it may do nothing an admin account cannot, and is told apart by its port, never by client address or `Host`, which whatever is in front controls.
 - Apps are trusted code installed by an administrator; visitors and signed-in users without a permission are not. Anything from a request is checked in the portal, not left to the app.
 - Keep `Sample/` using every SDK feature and `Template/` building; the integration tests publish the sample and run it in a real portal.
 

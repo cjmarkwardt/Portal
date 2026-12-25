@@ -85,7 +85,7 @@ internal sealed class AuthPages(
     {
         if (Viewer.Of(context) is { } viewer)
         {
-            await accounts.SignOut(viewer.Session, context.RequestAborted);
+            await accounts.SignOut(viewer.Session!, context.RequestAborted);
         }
 
         context.Response.Cookies.Delete(cookies.Session, cookies.Options());
@@ -155,7 +155,7 @@ internal sealed class AuthPages(
         }
 
         // Someone else's link, such as an invitation an administrator tries, leaves this browser signed in.
-        if (Viewer.Of(context)?.User.Id == owner?.Id)
+        if (Viewer.Of(context)?.User?.Id == owner?.Id)
         {
             context.Response.Cookies.Delete(cookies.Session, cookies.Options());
         }
@@ -180,7 +180,7 @@ internal sealed class AuthPages(
             return;
         }
 
-        string code = codes.Issue(new AuthorizationCode(viewer.User.Id, viewer.Session.Id, app.Id, state));
+        string code = codes.Issue(new AuthorizationCode(viewer.User!.Id, viewer.Session!.Id, app.Id, state));
         context.Response.Redirect($"{config.Url(app.Subdomain)}{PortalProtocol.ReservedPath}/callback?code={code}&return={Uri.EscapeDataString(LocalPath.Of(query["return"].ToString()))}");
     }
 }

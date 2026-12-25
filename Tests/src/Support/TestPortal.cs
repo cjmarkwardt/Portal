@@ -26,10 +26,14 @@ internal sealed class TestPortal : IAsyncDisposable
         TestPortal portal = new();
         await portal.GitHub.Start();
         int port;
+        int localPort;
         using (TcpListener probe = new(IPAddress.Loopback, 0))
+        using (TcpListener localProbe = new(IPAddress.Loopback, 0))
         {
             probe.Start();
+            localProbe.Start();
             port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            localPort = ((IPEndPoint)localProbe.LocalEndpoint).Port;
         }
 
         portal.Config = new PortalConfig
@@ -38,6 +42,7 @@ internal sealed class TestPortal : IAsyncDisposable
             Scheme = "http",
             Port = port,
             PublicPort = port,
+            LocalPort = localPort,
             DataFolder = portal.folder.File("data"),
             RuntimeFolder = portal.folder.File("run"),
             Runner = "process",
@@ -60,6 +65,10 @@ internal sealed class TestPortal : IAsyncDisposable
 
     public Browser Browser()
         => new(Config.Port);
+
+    /// <summary>A browser on this computer, at local administration.</summary>
+    public Browser Local()
+        => new(Config.LocalPort);
 
     public string AppUrl(string subdomain)
         => Config.Url(subdomain);

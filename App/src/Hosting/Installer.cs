@@ -55,7 +55,8 @@ internal sealed class Installer(ICommandRunner commands, TextWriter output)
 
             Next:
               1. Keep the account's services running without a login:  sudo loginctl enable-linger {System.Environment.UserName}
-              2. Create the first administrator:  {target} admin you@example.com --config {configPath}
+              2. Manage the portal in a browser on this computer:  {config.LocalUrl}
+                 To manage it from outside too, invite a user there with the Admin role.
               3. Send *.{config.Domain} to http://localhost:{config.Port} (see the usage documentation for the tunnel).
             """);
     }

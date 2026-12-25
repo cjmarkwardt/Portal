@@ -14,6 +14,13 @@ is visited. A page opened on an app whose session is 30 days old goes by way of 
 App sessions hang under a portal session and go with it. Only hashes of cookie values and link tokens are
 stored.
 
+## Local admin
+
+`PortalSite` treats a request on the local port as an administrator with no user and no session, serving only
+the home and admin pages. It refuses a `Host` other than a loopback name, which stops a website whose name
+points at this computer, and any proxy header, which shows that something is forwarding to the port. Forms
+carry no forgery token there; instead the browser's `Origin` must be the page's own.
+
 ## Limiting guesses
 
 Failures count per account and address (5 in 15 minutes), per address (30) and per account (50). An address
@@ -27,5 +34,5 @@ An invitation works for 7 days and a reset link for one hour. A new link replace
 
 ## The last administrator
 
-Nothing that would leave no administrator able to sign in is carried out: disabling, deleting or removing
-the role. The command on the machine can always restore one.
+While local admin is off, nothing that would leave no administrator able to sign in is carried out:
+disabling, deleting or removing the role. It can only be turned off when such an account exists.

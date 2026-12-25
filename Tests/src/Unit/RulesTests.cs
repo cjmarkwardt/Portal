@@ -268,6 +268,7 @@ public sealed class RulesTests
         Assert.DoesNotContain("~", config.DataFolder);
         Assert.Equal("https://portal.example.test:8443", config.PortalUrl);
         Assert.Throws<FormatException>(() => new PortalConfig { Scheme = "ftp" }.Resolve());
+        Assert.Throws<FormatException>(() => new PortalConfig { Port = 6000, LocalPort = 6000 }.Resolve());
         Assert.Throws<FormatException>(() => new PortalConfig { PortalSubdomain = "a.b" }.Resolve());
     }
 }
