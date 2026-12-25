@@ -35,7 +35,7 @@ internal static class Page
         Viewer? viewer = Viewer.Of(context);
         Html reload = refresh is { } seconds ? Html.Of($"""<meta http-equiv="refresh" content="{seconds}">""") : Html.Empty;
         Html admin = viewer?.Access.IsAdmin == true
-            ? Html.Of($"""<a href="/admin/apps">Manage apps</a><a href="/admin/users">Users</a><a href="/admin/roles">Roles</a><a href="/admin/mail">Mail</a><a href="/admin/system">System</a>""")
+            ? Html.Of($"""<a href="/admin/apps">Apps</a><a href="/admin/users">Users</a><a href="/admin/roles">Roles</a><a href="/admin/mail">Mail</a><a href="/admin/system">System</a>""")
             : Html.Empty;
         Html header = viewer is null
             ? Html.Empty

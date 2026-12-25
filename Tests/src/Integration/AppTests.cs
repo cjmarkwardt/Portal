@@ -12,8 +12,9 @@ public sealed class AppTests
         string app = portal.AppUrl("sample");
         await admin.Submit($"{portal.Url}/admin/mail", "/admin/mail", ("host", "127.0.0.1"), ("port", $"{portal.Smtp.Port}"), ("security", "none"), ("user", ""), ("password", ""), ("from", "portal@example.test"), ("fromName", "Portal"));
 
-        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
-        Assert.True(installed.Contains("1.0.0 is installed and running"), installed);
+        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "https://github.com/owner/sample"), ("subdomain", "sample"));
+        Assert.True(installed.Contains("1.0.0 installed."), installed);
+        Assert.DoesNotContain("XML encryptor", await Log(portal));
 
         // The sign-in of the portal carries over to the app by itself.
         (HttpStatusCode home, string body, Uri address) = await admin.Get($"{app}/");
@@ -148,5 +149,21 @@ public sealed class AppTests
         Assert.Equal("2", await File.ReadAllTextAsync(data));
         await admin.Submit(page, "/admin/apps/sample/delete", ("purge", "on"));
         Assert.False(File.Exists(data));
+    }
+
+    // The log is written behind the app's back, so wait until it has got as far as the start.
+    private async Task<string> Log(TestPortal portal)
+    {
+        IAppManager manager = portal.Services.GetRequiredService<IAppManager>();
+        Stopwatch waited = Stopwatch.StartNew();
+        string log = await manager.Log("sample");
+        while (!log.Contains("Application started") && waited.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            await Task.Delay(100);
+            log = await manager.Log("sample");
+        }
+
+        Assert.Contains("Application started", log);
+        return log;
     }
 }

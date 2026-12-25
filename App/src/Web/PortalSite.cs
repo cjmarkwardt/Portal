@@ -73,7 +73,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         if (!localNames.Contains(request.Host.Host, StringComparer.OrdinalIgnoreCase)
             || forwarding.Append(config.ClientIpHeader).Any(header => header is { Length: > 0 } && request.Headers.ContainsKey(header)))
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "Refused", $"Local administration is only for a browser on this computer, at {config.LocalUrl}.");
+            await Page.Message(context, StatusCodes.Status403Forbidden, "Refused", $"Only a browser on this computer, at {config.LocalUrl}.");
             return false;
         }
 
@@ -147,7 +147,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
     }
 
     private Task Refuse(HttpContext context)
-        => Page.Message(context, StatusCodes.Status400BadRequest, "Refused", "The form was not accepted. Open the page again and retry.", ("/", "Back to the portal"));
+        => Page.Message(context, StatusCodes.Status400BadRequest, "Refused", "Reload the page and try again.", ("/", "Back to the portal"));
 
     // There is no session to tie a token to here, and a browser names the page every form is sent from.
     private async Task<bool> IsLocalForm(HttpContext context)

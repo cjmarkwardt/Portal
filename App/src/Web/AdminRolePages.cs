@@ -19,9 +19,9 @@ internal sealed class AdminRolePages(IAccountService accounts, IRoleStore roles,
     private async Task List(HttpContext context)
     {
         List<Html> rows = [.. (await roles.List(context.RequestAborted)).Select(role => role.IsAdmin
-            ? Html.Of($"""<tr><td>{role.Name} <span class="muted">can do everything</span></td></tr>""")
+            ? Html.Of($"""<tr><td>{role.Name} <span class="muted">all permissions</span></td></tr>""")
             : Html.Of($"""<tr><td><a href="/admin/roles/{role.Id}">{role.Name}</a></td></tr>"""))];
-        Html add = Page.Form(context, "/admin/roles", Html.Of($"""{Page.Field("Name", "name")}<button>Add role</button>"""));
+        Html add = Page.Form(context, "/admin/roles", Html.Of($"""{Page.Field("Name", "name")}<button>Add</button>"""));
         await Page.Write(context, "Roles", Html.Of($"""<div class="card"><table>{rows}</table></div><div class="card"><h2>New role</h2>{add}</div>"""));
     }
 
@@ -44,17 +44,17 @@ internal sealed class AdminRolePages(IAccountService accounts, IRoleStore roles,
         HashSet<Grant> granted = [.. await roles.Grants(id, cancellation)];
         List<Html> blocks = [.. (await apps.List(cancellation)).Select(app => Html.Of($"""
             <fieldset><legend>{app.Manifest.Name}</legend>
-            {Page.Check("Access (without it the app is hidden and closed)", "grant", $"{app.Id}:{Grant.Access}", granted.Contains(new Grant(app.Id, Grant.Access)))}
+            {Page.Check("Access", "grant", $"{app.Id}:{Grant.Access}", granted.Contains(new Grant(app.Id, Grant.Access)))}
             {app.Manifest.Permissions.Select(permission => Page.Check(permission.Name, "grant", $"{app.Id}:{permission.Id}", granted.Contains(new Grant(app.Id, permission.Id))))}
             </fieldset>
             """))];
         Html grants = blocks.Count == 0
-            ? Html.Of($"""<p class="muted">No apps are installed.</p>""")
-            : Page.Form(context, $"/admin/roles/{id}/grants", Html.Of($"""{blocks}<button>Save permissions</button>"""));
+            ? Html.Of($"""<p class="muted">No apps.</p>""")
+            : Page.Form(context, $"/admin/roles/{id}/grants", Html.Of($"""{blocks}<button>Save</button>"""));
         await Page.Write(context, role.Name, Html.Of($"""
             <div class="card"><h2>Permissions</h2>{grants}</div>
-            <div class="card"><h2>Name</h2>{Page.Form(context, $"/admin/roles/{id}/name", Html.Of($"""{Page.Field("Name", "name", value: role.Name)}<button>Rename</button>"""))}</div>
-            <div class="card"><h2>Delete</h2>{Page.Form(context, $"/admin/roles/{id}/delete", Html.Of($"""<button class="danger">Delete this role</button>"""))}</div>
+            <div class="card">{Page.Form(context, $"/admin/roles/{id}/name", Html.Of($"""{Page.Field("Name", "name", value: role.Name)}<button>Rename</button>"""))}</div>
+            <div class="card">{Page.Form(context, $"/admin/roles/{id}/delete", Html.Of($"""<button class="danger">Delete</button>"""))}</div>
             """));
     }
 

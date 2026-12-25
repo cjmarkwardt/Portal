@@ -47,7 +47,7 @@ internal sealed class AuthPages(
             {Page.Field("Password", "password", "password", autocomplete: "current-password")}
             <button>Sign in</button>
             """));
-        return Page.Write(context, "Sign in", Html.Of($"""<div class="card">{problem}{form}<p><a href="/forgot">Forgot your password?</a></p></div>"""), error is null ? 200 : 401, narrow: true);
+        return Page.Write(context, "Sign in", Html.Of($"""<div class="card">{problem}{form}<p><a href="/forgot">Forgot password?</a></p></div>"""), error is null ? 200 : 401, narrow: true);
     }
 
     private async Task SignIn(HttpContext context)
@@ -78,7 +78,7 @@ internal sealed class AuthPages(
             return Task.CompletedTask;
         }
 
-        return Page.Write(context, "Sign out", Html.Of($"""<div class="card"><p>This signs you out of the portal and its apps in this browser.</p>{Page.Form(context, "/logout", Html.Of($"<button>Sign out</button>"))}</div>"""), narrow: true);
+        return Page.Write(context, "Sign out", Html.Of($"""<div class="card">{Page.Form(context, "/logout", Html.Of($"<button>Sign out</button>"))}</div>"""), narrow: true);
     }
 
     private async Task SignOut(HttpContext context)
@@ -95,8 +95,8 @@ internal sealed class AuthPages(
     private Task ShowForgot(HttpContext context, bool sent = false)
     {
         Html body = sent
-            ? Html.Of($"""<div class="card"><p>If that address has an account that can be reset by email, a link is on its way. Administrators reset their password on the portal's machine.</p><p><a href="/login">Sign in</a></p></div>""")
-            : Html.Of($"""<div class="card">{Page.Form(context, "/forgot", Html.Of($"""{Page.Field("Email", "email", "email", autocomplete: "username")}<button>Send a reset link</button>"""))}</div>""");
+            ? Html.Of($"""<div class="card"><p>If the account allows it, a reset link is on its way. Administrators cannot reset by email.</p><p><a href="/login">Sign in</a></p></div>""")
+            : Html.Of($"""<div class="card">{Page.Form(context, "/forgot", Html.Of($"""{Page.Field("Email", "email", "email", autocomplete: "username")}<button>Send reset link</button>"""))}</div>""");
         return Page.Write(context, "Reset password", body, narrow: true);
     }
 
@@ -127,9 +127,9 @@ internal sealed class AuthPages(
         Html form = Page.Form(context, "/password", Html.Of($"""
             <input type="hidden" name="token" value="{token}">
             <input type="hidden" name="username" autocomplete="username" value="{user.Email}">
-            {Page.Field($"New password (at least {passwords.MinimumLength} characters)", "password", "password", autocomplete: "new-password")}
-            {Page.Field("The same again", "again", "password", autocomplete: "new-password")}
-            <button>Save password</button>
+            {Page.Field($"New password ({passwords.MinimumLength}+ characters)", "password", "password", autocomplete: "new-password")}
+            {Page.Field("Repeat password", "again", "password", autocomplete: "new-password")}
+            <button>Save</button>
             """));
         await Page.Write(context, "Choose a password", Html.Of($"""<div class="card"><p class="muted">{user.Email}</p>{problem}{form}</div>"""), narrow: true);
     }

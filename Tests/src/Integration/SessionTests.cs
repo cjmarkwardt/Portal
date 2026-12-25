@@ -48,7 +48,7 @@ public sealed class SessionTests
 
         // Code can be put on the machine without the password being asked again.
         (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
-        Assert.True(installed.Contains("1.0.0 is installed and running"), installed);
+        Assert.True(installed.Contains("1.0.0 installed."), installed);
         Assert.DoesNotContain("type=\"password\" id=\"confirm", installed);
         await admin.Get($"{app}/");
         string before = admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value;

@@ -35,7 +35,7 @@ can make other administrators.
 While local admin is on, everything running on the computer that can reach the port is an administrator. Never
 point a tunnel or proxy at it. Once an administrator account exists, **System** can turn it off.
 
-A forgotten password is replaced by **Send a password link** on the user's page. With local admin off and
+A forgotten password is replaced by **Send password link** on the user's page. With local admin off and
 nobody able to sign in, `~/.local/opt/portal/Markwardt.Portal admin you@example.com` creates an
 administrator, or gives an existing account the role and a new password.
 
@@ -107,8 +107,8 @@ The name becomes the app's permanent id in lowercase, so use letters, digits and
 a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.zip`. The
 `Markwardt.Portal.Sdk` package has to be published before an app can build.
 
-In the portal, under **Manage apps**, enter `owner/name` and a subdomain. For a private repository, first
-save a read-only GitHub token under **System**.
+In the portal, under **Apps**, enter the repository's GitHub URL and a subdomain. For a private repository,
+first save a read-only GitHub token under **System**.
 
 ## Updating
 

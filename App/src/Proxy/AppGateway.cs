@@ -107,7 +107,7 @@ internal sealed class AppGateway(
         if (error != ForwarderError.None && !context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
             context.Response.Headers.RetryAfter = "3";
-            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One moment", $"{app.Manifest.Name} is not answering. It may be updating or restarting; this page tries again by itself.", refresh: 3);
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One moment", $"{app.Manifest.Name} is not answering. Retrying...", refresh: 3);
         }
     }
 

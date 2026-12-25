@@ -32,7 +32,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             AppState state = await manager.State(app.Id, cancellation);
             Html update = app.HasUpdate
                 ? Page.Form(context, $"/admin/apps/{app.Id}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""), inline: true)
-                : Html.Of($"""<span class="muted">up to date</span>""");
+                : Html.Of($"""<span class="muted">Up to date</span>""");
             Html error = app.Error is null ? Html.Empty : Html.Of($"""<div class="bad">{app.Error}</div>""");
             rows.Add(Html.Of($"""
                 <tr><td><a href="/admin/apps/{app.Id}">{app.Manifest.Name}</a>{error}</td>
@@ -42,14 +42,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         }
 
         Html table = rows.Count == 0
-            ? Html.Of($"""<div class="card"><p>No apps are installed.</p></div>""")
+            ? Html.Of($"""<div class="card"><p>No apps.</p></div>""")
             : Html.Of($"""<div class="card"><table><tr><th>App</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr>{rows}</table>{Page.Button(context, "/admin/apps/check", "Check for updates")}</div>""");
         Html add = Page.Form(context, "/admin/apps", Html.Of($"""
-            {Page.Field("GitHub repository", "repository", placeholder: "owner/name")}
-            {Page.Field($"Subdomain of {config.Domain}", "subdomain")}
-            <button>Install the newest release</button>
+            {Page.Field("GitHub URL", "repository", placeholder: "https://github.com/owner/name")}
+            {Page.Field("Subdomain", "subdomain")}
+            <button>Add</button>
             """));
-        await Page.Write(context, "Apps", Html.Of($"""{table}<div class="card"><h2>Add an app</h2><p class="muted">Its code runs on this machine, so add only repositories you trust.</p>{add}</div>"""));
+        await Page.Write(context, "Apps", Html.Of($"""{table}<div class="card"><h2>Add app</h2>{add}</div>"""));
     }
 
     private async Task Add(HttpContext context)
@@ -57,14 +57,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
         string id = await manager.Add(form["repository"].ToString(), form["subdomain"].ToString(), context.RequestAborted);
         AppRecord app = (await apps.Find(id, context.RequestAborted))!;
-        await Report(context, app, app.Error is null ? $"{app.Manifest.Name} {app.Version} is installed and running." : $"{app.Manifest.Name} is installed but did not start. {app.Error}", app.Error is not null);
+        await Report(context, app, app.Error is null ? $"{app.Manifest.Name} {app.Version} installed." : $"{app.Manifest.Name} installed but did not start. {app.Error}", app.Error is not null);
         context.Response.Redirect($"/admin/apps/{id}");
     }
 
     private async Task CheckAll(HttpContext context)
     {
         await manager.CheckForUpdates(context.RequestAborted);
-        flash.Set(context, "Looked for new releases.");
+        flash.Set(context, "Checked for updates.");
         context.Response.Redirect("/admin/apps");
     }
 
@@ -92,26 +92,26 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             <div class="card"><h2>Settings</h2>{Page.Form(context, $"{route}/settings", Html.Of($"""{app.Manifest.Settings.Select(setting => Setting(setting, saved))}<button>Save and restart</button>"""))}</div>
             """);
         Html permissions = app.Manifest.Permissions.Count == 0
-            ? Html.Of($"""<p class="muted">It offers only the access permission.</p>""")
+            ? Html.Of($"""<p class="muted">Access only.</p>""")
             : Html.Of($"""<ul>{app.Manifest.Permissions.Select(permission => Html.Of($"""<li>{permission.Name} <span class="muted">{permission.Description}</span></li>"""))}</ul>""");
 
         Html body = Html.Of($"""
             <div class="card"><p>{app.Manifest.Description}</p>
-            <p>{State(app, state)} · version {app.Version} · Portal.Sdk {app.SdkVersion ?? "unknown"}<br>
-            <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br><span class="muted">From {app.Repository}</span></p>
+            <p>{State(app, state)} · version {app.Version} · SDK {app.SdkVersion ?? "unknown"}<br>
+            <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br><a href="https://github.com/{app.Repository}">github.com/{app.Repository}</a></p>
             {error}{run}{update}</div>
             {settings}
-            <div class="card"><h2>Address</h2>{Page.Form(context, $"{route}/subdomain", Html.Of($"""{Page.Field($"Subdomain of {config.Domain}", "subdomain", value: app.Subdomain)}<button>Move</button>"""))}</div>
-            <div class="card"><h2>Mail sender</h2><p class="muted">Empty uses the app's name and the address of the mail settings.</p>{Page.Form(context, $"{route}/sender", Html.Of($"""
+            <div class="card">{Page.Form(context, $"{route}/subdomain", Html.Of($"""{Page.Field("Subdomain", "subdomain", value: app.Subdomain)}<button>Save</button>"""))}</div>
+            <div class="card"><h2>Mail sender</h2>{Page.Form(context, $"{route}/sender", Html.Of($"""
                 {Page.Field("Name", "name", value: app.SenderName ?? string.Empty, required: false, placeholder: app.Manifest.Name)}
-                {Page.Field("Address", "address", "email", app.SenderAddress ?? string.Empty, required: false)}
+                {Page.Field("Address", "address", "email", app.SenderAddress ?? string.Empty, required: false, placeholder: "Default")}
                 <button>Save</button>
                 """))}</div>
-            <div class="card"><h2>Permissions</h2>{permissions}<p><a href="/admin/roles">Grant them to roles</a></p></div>
+            <div class="card"><h2>Permissions</h2>{permissions}<p><a href="/admin/roles">Edit roles</a></p></div>
             <div class="card"><h2>Log</h2><pre>{await manager.Log(app.Id, cancellation)}</pre></div>
-            <div class="card"><h2>Delete</h2>{Page.Form(context, $"{route}/delete", Html.Of($"""
-                {Page.Check("Also delete the app's data", "purge")}
-                <button class="danger">Delete {app.Manifest.Name}</button>
+            <div class="card">{Page.Form(context, $"{route}/delete", Html.Of($"""
+                {Page.Check("Delete data too", "purge")}
+                <button class="danger">Delete</button>
                 """))}</div>
             """);
         await Page.Write(context, app.Manifest.Name, body);
@@ -120,9 +120,9 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     private Html Setting(ManifestSetting setting, IReadOnlyDictionary<string, string> saved)
     {
         bool set = saved.TryGetValue(setting.Id, out string? value);
-        string placeholder = setting.Secret ? (set ? "saved; leave empty to keep" : "not set") : string.Empty;
+        string placeholder = setting.Secret ? (set ? "Unchanged" : "Not set") : string.Empty;
         string shown = setting.Secret ? string.Empty : value ?? setting.Default;
-        Html reset = set ? Page.Check("Return to the default", "reset", setting.Id) : Html.Empty;
+        Html reset = set ? Page.Check("Reset to default", "reset", setting.Id) : Html.Empty;
         return Html.Of($"""{Page.Field(setting.Name, $"setting.{setting.Id}", setting.Secret ? "password" : "text", shown, required: false, autocomplete: "new-password", placeholder: placeholder)}<div class="muted">{setting.Description}</div>{reset}""");
     }
 
@@ -143,7 +143,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     }
 
     private Task Check(HttpContext context, string id)
-        => Act(context, id, () => manager.CheckForUpdate(id, context.RequestAborted), "Looked for a new release.");
+        => Act(context, id, () => manager.CheckForUpdate(id, context.RequestAborted), "Checked for updates.");
 
     private async Task Update(HttpContext context, string id)
     {
@@ -186,7 +186,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             }
         }
 
-        await Act(context, id, () => manager.SaveSettings(id, values, context.RequestAborted), "Settings saved.");
+        await Act(context, id, () => manager.SaveSettings(id, values, context.RequestAborted), "Saved.");
     }
 
     private async Task Delete(HttpContext context, string id)
@@ -201,6 +201,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     private async Task Report(HttpContext context, AppRecord app, string message, bool error)
     {
         bool reachable = await reachability.Reaches(config.Url(app.Subdomain), context.RequestAborted);
-        flash.Set(context, reachable ? message : $"{message} Note: {config.Url(app.Subdomain)} did not reach this portal from here; check the tunnel and DNS.", error || !reachable);
+        flash.Set(context, reachable ? message : $"{message} {config.Url(app.Subdomain)} does not reach this portal; check the tunnel and DNS.", error || !reachable);
     }
 }

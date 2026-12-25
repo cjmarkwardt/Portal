@@ -33,6 +33,8 @@ internal static class PortalServer
         IServiceCollection services = builder.Services;
         services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(config.DataFolder, "keys"))).SetApplicationName("portal");
+        // Linux has nothing to lock the keys to the account with. Saying they are stored plain on purpose stops the warning about it.
+        services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new NullXmlEncryptor());
         services.AddAntiforgery(options =>
         {
             options.Cookie.Name = config.IsSecure ? "__Host-portal_csrf" : "portal_csrf";

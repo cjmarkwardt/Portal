@@ -24,6 +24,11 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
     public static bool IsRepository(string repository)
         => Repository().IsMatch(repository) && !repository.Split('/')[1].All(character => character == '.');
 
+    /// <summary>Reads the <c>owner/name</c> out of what was entered for a repository: its GitHub address, or just those two.</summary>
+    /// <returns>The repository, or <see langword="null" /> when the text names none.</returns>
+    public static string? RepositoryOf(string address)
+        => Address().Match(address.Trim()) is { Success: true } match && IsRepository(match.Groups["name"].Value) ? match.Groups["name"].Value : null;
+
     /// <inheritdoc />
     public async Task<ReleaseInfo?> Latest(string repository, CancellationToken cancellation = default)
     {
@@ -123,6 +128,10 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
 
     [GeneratedRegex(@"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}\z")]
     private static partial Regex Repository();
+
+    // A page under the repository, such as its releases, names it too.
+    [GeneratedRegex(@"^(?:(?:https?://)?(?:www\.)?github\.com/(?<name>[^/?#]+/[^/?#]+?)(?:\.git)?(?:[/?#].*)?|(?<name>[^:]*))\z", RegexOptions.IgnoreCase)]
+    private static partial Regex Address();
 
     private async Task<HttpRequestMessage> Request(string url, string accept, CancellationToken cancellation)
     {

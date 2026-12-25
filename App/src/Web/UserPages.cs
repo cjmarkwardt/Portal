@@ -21,8 +21,8 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
             .Where(app => viewer.Access.CanOpen(app.Id))
             .Select(app => Html.Of($"""<a class="card" href="{config.Url(app.Subdomain)}/"><h2>{app.Manifest.Name}</h2><span class="muted">{app.Manifest.Description}</span></a>"""))];
         Html empty = viewer.Access.IsAdmin
-            ? Html.Of($"""<div class="card"><p>No apps yet. <a href="/admin/apps">Add one</a>.</p></div>""")
-            : Html.Of($"""<div class="card"><p>You have no apps yet. An administrator can give you access.</p></div>""");
+            ? Html.Of($"""<div class="card"><p>No apps. <a href="/admin/apps">Add one</a>.</p></div>""")
+            : Html.Of($"""<div class="card"><p>No apps. Ask an administrator for access.</p></div>""");
         await Page.Write(context, "Your apps", tiles.Count == 0 ? empty : Html.Of($"""<div class="tiles">{tiles}</div>"""));
     }
 
@@ -33,14 +33,14 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
         Html password = Page.Form(context, "/account/password", Html.Of($"""
             <input type="hidden" name="username" autocomplete="username" value="{viewer.User!.Email}">
             {Page.Field("Current password", "current", "password", autocomplete: "current-password")}
-            {Page.Field($"New password (at least {passwords.MinimumLength} characters)", "password", "password", autocomplete: "new-password")}
-            {Page.Field("The same again", "again", "password", autocomplete: "new-password")}
+            {Page.Field($"New password ({passwords.MinimumLength}+ characters)", "password", "password", autocomplete: "new-password")}
+            {Page.Field("Repeat password", "again", "password", autocomplete: "new-password")}
             <button>Change password</button>
             """));
-        return Page.Write(context, "Your account", Html.Of($"""
+        return Page.Write(context, "Account", Html.Of($"""
             <div class="card"><p>{viewer.User.Email}<br><span class="muted">Roles: {roles}</span></p></div>
-            <div class="card"><h2>Password</h2><p class="muted">Changing it signs you out everywhere else.</p>{password}</div>
-            <div class="card"><h2>Sessions</h2><p class="muted">Ends every sign-in of your account, this one included.</p>{Page.Form(context, "/account/signout", Html.Of($"""<button class="danger">Sign out everywhere</button>"""))}</div>
+            <div class="card">{password}</div>
+            <div class="card">{Page.Form(context, "/account/signout", Html.Of($"""<button class="danger">Sign out everywhere</button>"""))}</div>
             """));
     }
 
@@ -54,7 +54,7 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
         }
 
         await accounts.ChangePassword(viewer.User!.Id, form["current"].ToString(), form["password"].ToString(), viewer.Session!.Id, context.RequestAborted);
-        flash.Set(context, "Your password was changed, and other sessions were signed out.");
+        flash.Set(context, "Password changed. Other sessions signed out.");
         context.Response.Redirect("/account");
     }
 

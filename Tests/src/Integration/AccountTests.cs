@@ -28,7 +28,7 @@ public sealed class AccountTests
         using Browser again = await portal.SignedIn("sam@example.test");
 
         (_, string changed, _) = await signedIn.Submit($"{portal.Url}/account", "/account/password", ("current", portal.Password), ("password", "a brand new password"), ("again", "a brand new password"));
-        Assert.Contains("password was changed", changed);
+        Assert.Contains("Password changed", changed);
         (_, string still, _) = await signedIn.Get($"{portal.Url}/account");
         Assert.Contains("sam@example.test", still);
         (_, _, Uri ended) = await again.Get($"{portal.Url}/account");
@@ -136,11 +136,11 @@ public sealed class AccountTests
         (_, string history, _) = await admin.Get($"{portal.Url}/admin/mail");
         Assert.Contains("sam@example.test", history);
         (_, string system, _) = await admin.Get($"{portal.Url}/admin/system");
-        Assert.Contains("cannot update itself", system);
+        Assert.Contains("Updates need an installed release", system);
         (_, string token, _) = await admin.Submit($"{portal.Url}/admin/system", "/admin/system/token", ("token", "abc_123"));
-        Assert.Contains("saved; leave empty", token);
+        Assert.Contains("Remove token", token);
         portal.GitHub.Publish("cjmarkwardt/Portal", "v9.0.0", [1], "Markwardt.Portal");
         (_, string checkedPage, _) = await admin.Submit($"{portal.Url}/admin/system", "/admin/system/check");
-        Assert.Contains("Looked for", checkedPage);
+        Assert.Contains("Checked for updates", checkedPage);
     }
 }

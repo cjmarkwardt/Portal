@@ -73,6 +73,22 @@ public sealed class RulesTests
     public void RepositoriesAreOwnerAndName(string repository, bool expected)
         => Assert.Equal(expected, ReleaseSource.IsRepository(repository));
 
+    [Theory]
+    [InlineData("https://github.com/owner/name", "owner/name")]
+    [InlineData(" https://www.GitHub.com/Owner/my.app.git ", "Owner/my.app")]
+    [InlineData("github.com/owner/name/", "owner/name")]
+    [InlineData("http://github.com/owner/name/releases/tag/v1.0.0", "owner/name")]
+    [InlineData("https://github.com/owner/name?tab=readme#top", "owner/name")]
+    [InlineData("owner/name", "owner/name")]
+    [InlineData("https://gitlab.com/owner/name", null)]
+    [InlineData("https://github.com.evil.test/owner/name", null)]
+    [InlineData("https://github.com/owner", null)]
+    [InlineData("github.com/owner", null)]
+    [InlineData("https://github.com/owner/..", null)]
+    [InlineData("", null)]
+    public void ARepositoryIsNamedByItsAddress(string entered, string? expected)
+        => Assert.Equal(expected, ReleaseSource.RepositoryOf(entered));
+
     [Fact]
     public void HtmlEncodesEverythingThatIsNotHtml()
     {

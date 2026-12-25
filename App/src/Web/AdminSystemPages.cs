@@ -29,31 +29,31 @@ internal sealed class AdminSystemPages(
         string? latest = await updater.Latest(cancellation);
         bool newer = ReleaseVersion.IsNewer(latest, updater.Version);
         Html update = !updater.CanUpdate
-            ? Html.Of($"""<p class="muted">This portal does not run from an installed release, so it cannot update itself.</p>""")
+            ? Html.Of($"""<p class="muted">Updates need an installed release.</p>""")
             : newer
                 ? Page.Form(context, "/admin/system/update", Html.Of($"""<button>Update to {latest}</button>"""))
-                : Html.Of($"""<p class="muted">{(latest is null ? "No release has been seen yet." : "This is the newest release.")}</p>""");
+                : Html.Of($"""<p class="muted">{(latest is null ? "No release found." : "Up to date.")}</p>""");
         Html failure = await updater.Failure(cancellation) is { } problem ? Html.Of($"""<p class="bad">{problem}</p>""") : Html.Empty;
         bool saved = await settings.Get(ReleaseSource.TokenSetting, cancellation) is not null;
         Html token = Page.Form(context, "/admin/system/token", Html.Of($"""
-            {Page.Field("GitHub access token", "token", "password", required: false, autocomplete: "new-password", placeholder: saved ? "saved; leave empty to keep" : "not set")}
-            {(saved ? Page.Check("Remove the saved token", "remove") : Html.Empty)}
+            {Page.Field("Access token", "token", "password", required: false, autocomplete: "new-password", placeholder: saved ? "Unchanged" : "Not set")}
+            {(saved ? Page.Check("Remove token", "remove") : Html.Empty)}
             <button>Save</button>
             """));
         Html local = await accounts.IsLocalAdminEnabled(cancellation)
-            ? Html.Of($"""<p class="muted">On: anyone using this computer can administer the portal at {config.LocalUrl} without signing in.</p>{Page.Button(context, "/admin/system/local/off", "Turn off local admin")}""")
-            : Html.Of($"""<p class="muted">Off: only administrator accounts can administer the portal.</p>{Page.Button(context, "/admin/system/local/on", "Turn on local admin")}""");
+            ? Html.Of($"""<p class="muted">On at {config.LocalUrl}, no sign-in.</p>{Page.Button(context, "/admin/system/local/off", "Turn off")}""")
+            : Html.Of($"""<p class="muted">Off.</p>{Page.Button(context, "/admin/system/local/on", "Turn on")}""");
         await Page.Write(context, "System", Html.Of($"""
-            <div class="card"><h2>Portal</h2><p>Version {updater.Version} · updates from {config.UpdateRepository}</p>{failure}{update}{Page.Button(context, "/admin/system/check", "Check for updates")}</div>
+            <div class="card"><h2>Portal</h2><p>Version {updater.Version}</p>{failure}{update}{Page.Button(context, "/admin/system/check", "Check for updates")}</div>
             <div class="card"><h2>Local admin</h2>{local}</div>
-            <div class="card"><h2>GitHub</h2><p class="muted">Needed for private repositories, and it raises the rate limit for public ones. A read-only token for the repositories in use is enough.</p>{token}</div>
+            <div class="card"><h2>GitHub</h2>{token}</div>
             """));
     }
 
     private async Task Check(HttpContext context)
     {
         await updater.Check(context.RequestAborted);
-        flash.Set(context, "Looked for a new release of the portal.");
+        flash.Set(context, "Checked for updates.");
         context.Response.Redirect("/admin/system");
     }
 
@@ -78,7 +78,7 @@ internal sealed class AdminSystemPages(
             lifetime.StopApplication();
             return Task.CompletedTask;
         });
-        await Page.Write(context, "Updating", Html.Of($"""<div class="card"><p>The new version is downloaded. The portal is restarting; this page follows it. Apps keep running.</p><p><a href="/admin/system">Look now</a></p></div>{script}"""));
+        await Page.Write(context, "Updating", Html.Of($"""<div class="card"><p>Restarting...</p><p><a href="/admin/system">Reload</a></p></div>{script}"""));
     }
 
     private async Task SetLocalAdmin(HttpContext context, bool enabled)

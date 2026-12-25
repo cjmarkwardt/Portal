@@ -5,7 +5,7 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IAppManager
 {
-    /// <summary>Installs the newest release of a repository and returns the app's identifier.</summary>
+    /// <summary>Installs the newest release of a repository, named by its GitHub address, and returns the app's identifier.</summary>
     Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default);
 
     /// <summary>Installs the newest release, going back to the installed one when the new one does not start.</summary>
@@ -69,7 +69,7 @@ internal sealed class AppManager(
     /// <inheritdoc />
     public async Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default)
     {
-        repository = repository.Trim();
+        repository = ReleaseSource.RepositoryOf(repository) ?? throw new PortalException("Enter a GitHub repository URL.");
         await naming.WaitAsync(cancellation);
         try
         {

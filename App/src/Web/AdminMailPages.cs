@@ -26,13 +26,13 @@ internal sealed class AdminMailPages(IMailService mail, IAppStore apps, IFlash f
             {Page.Field("Port", "port", "number", settings.Port.ToString(CultureInfo.InvariantCulture))}
             <label for="security">Encryption</label><select id="security" name="security">{security}</select>
             {Page.Field("User", "user", value: settings.User, required: false)}
-            {Page.Field("Password or API key", "password", "password", required: false, autocomplete: "new-password", placeholder: settings.Password.Length > 0 ? "saved; leave empty to keep" : "")}
+            {Page.Field("Password or API key", "password", "password", required: false, autocomplete: "new-password", placeholder: settings.Password.Length > 0 ? "Unchanged" : "")}
             {Page.Field("Sender address", "from", "email", settings.FromAddress)}
-            {Page.Field("Sender name of the portal's own mail", "fromName", value: settings.FromName)}
+            {Page.Field("Sender name", "fromName", value: settings.FromName)}
             <button>Save</button>
             """));
         Html test = saved is null ? Html.Empty : Html.Of($"""
-            <div class="card"><h2>Test</h2>{Page.Form(context, "/admin/mail/test", Html.Of($"""{Page.Field("Send a test message to", "to", "email", Viewer.Of(context)!.User?.Email ?? string.Empty)}<button>Send test email</button>"""))}</div>
+            <div class="card"><h2>Test</h2>{Page.Form(context, "/admin/mail/test", Html.Of($"""{Page.Field("To", "to", "email", Viewer.Of(context)!.User?.Email ?? string.Empty)}<button>Send</button>"""))}</div>
             """);
 
         Dictionary<string, string> names = (await apps.List(cancellation)).ToDictionary(app => app.Id, app => app.Manifest.Name);
@@ -44,9 +44,9 @@ internal sealed class AdminMailPages(IMailService mail, IAppStore apps, IFlash f
             {(entry.Status == "failed" ? Page.Button(context, $"/admin/mail/{entry.Id}/retry", "Retry") : Html.Empty)}</td></tr>
             """))];
         Html recent = rows.Count == 0
-            ? Html.Of($"""<p class="muted">Nothing has been sent.</p>""")
+            ? Html.Of($"""<p class="muted">None.</p>""")
             : Html.Of($"""<table><tr><th>Queued</th><th>From</th><th>To</th><th>State</th></tr>{rows}</table>""");
-        await Page.Write(context, "Mail", Html.Of($"""<div class="card"><h2>Server</h2>{form}</div>{test}<div class="card"><h2>Recent messages</h2>{recent}</div>"""));
+        await Page.Write(context, "Mail", Html.Of($"""<div class="card"><h2>Server</h2>{form}</div>{test}<div class="card"><h2>Recent</h2>{recent}</div>"""));
     }
 
     private async Task Save(HttpContext context)
@@ -67,14 +67,14 @@ internal sealed class AdminMailPages(IMailService mail, IAppStore apps, IFlash f
                 FromName = form["fromName"].ToString().Trim(),
             },
             context.RequestAborted);
-        flash.Set(context, "Mail settings saved.");
+        flash.Set(context, "Saved.");
         context.Response.Redirect("/admin/mail");
     }
 
     private async Task Test(HttpContext context)
     {
         await mail.Test((await context.Request.ReadFormAsync(context.RequestAborted))["to"].ToString(), context.RequestAborted);
-        flash.Set(context, "The test message was handed to the server.");
+        flash.Set(context, "Test sent.");
         context.Response.Redirect("/admin/mail");
     }
 

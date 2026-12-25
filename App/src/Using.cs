@@ -24,6 +24,8 @@ global using Microsoft.AspNetCore.Antiforgery;
 global using Microsoft.AspNetCore.Builder;
 global using Microsoft.AspNetCore.Connections;
 global using Microsoft.AspNetCore.DataProtection;
+global using Microsoft.AspNetCore.DataProtection.KeyManagement;
+global using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 global using Microsoft.AspNetCore.Hosting;
 global using Microsoft.AspNetCore.Http;
 global using Microsoft.AspNetCore.Http.Features;

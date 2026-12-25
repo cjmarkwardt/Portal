@@ -35,6 +35,8 @@ public static class PortalExtensions
             builder.Services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(environment.DataFolder, ".keys")))
                 .SetApplicationName(environment.AppId);
+            // Linux has nothing to lock the keys to the account with. Saying they are stored plain on purpose stops the warning about it.
+            builder.Services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new NullXmlEncryptor());
 
             if (environment.IsHosted)
             {
