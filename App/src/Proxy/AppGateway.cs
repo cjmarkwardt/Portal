@@ -75,6 +75,13 @@ internal sealed class AppGateway(
             }
         }
 
+        // Now and then a visit goes by way of the portal, so that using only apps keeps its cookie from running out.
+        if (allowed && sessions.IsAging(session!) && IsNavigation(context.Request))
+        {
+            Challenge(context, app);
+            return;
+        }
+
         if (!app.IsEnabled)
         {
             await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Stopped", $"{app.Manifest.Name} is stopped.", ($"{config.PortalUrl}/", "Your apps"));
@@ -122,6 +129,10 @@ internal sealed class AppGateway(
         return request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site";
     }
 
+    // Only a whole page being opened can be sent elsewhere and back without the app noticing.
+    private bool IsNavigation(HttpRequest request)
+        => HttpMethods.IsGet(request.Method) && request.Headers["Sec-Fetch-Dest"] == "document";
+
     // Sends a browser to the portal to be recognized; anything else is told it is not signed in.
     private void Challenge(HttpContext context, AppRecord app)
     {
@@ -155,7 +166,7 @@ internal sealed class AppGateway(
 
         string secret = await sessions.CreateForApp(code.UserId, code.SessionId, app.Id, context.RequestAborted);
         context.Response.Cookies.Delete(cookies.State(code.State), cookies.Options());
-        context.Response.Cookies.Append(cookies.App, secret, cookies.Options(cookies.Persistence));
+        context.Response.Cookies.Append(cookies.App, secret, cookies.Options(sessions.CookieLifetime));
         context.Response.Redirect(back);
     }
 }

@@ -40,6 +40,11 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
             && await sessions.Find(secret, context.RequestAborted) is { Parent: null, AppId: null } session
             && await users.Find(session.UserId, context.RequestAborted) is { } user)
         {
+            if (await sessions.Renew(session, context.RequestAborted))
+            {
+                context.Response.Cookies.Append(cookies.Session, secret, cookies.Options(sessions.CookieLifetime));
+            }
+
             context.Items[typeof(Viewer)] = new Viewer(user, session, await access.For(user.Id, context.RequestAborted));
             context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user.Id)], "portal"));
         }

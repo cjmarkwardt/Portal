@@ -17,8 +17,8 @@ internal sealed record Session
     /// <summary>Gets the app an app session is for.</summary>
     public string? AppId { get; init; }
 
-    /// <summary>Gets when the password was last entered.</summary>
-    public DateTimeOffset Confirmed { get; init; }
+    /// <summary>Gets when the browser was last given the cookie.</summary>
+    public DateTimeOffset Renewed { get; init; }
 
     /// <summary>Gets the portal session this belongs to.</summary>
     public string RootId => Parent ?? Id;

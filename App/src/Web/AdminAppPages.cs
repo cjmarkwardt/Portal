@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// The administrator's pages about apps.
 /// </summary>
-internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReachability reachability, ISudo sudo, IFlash flash, PortalConfig config) : IPages
+internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReachability reachability, IFlash flash, PortalConfig config) : IPages
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
@@ -31,7 +31,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         {
             AppState state = await manager.State(app.Id, cancellation);
             Html update = app.HasUpdate
-                ? Page.Form(context, $"/admin/apps/{app.Id}/update", Html.Of($"""{sudo.Field(context)}<button>Update to {app.LatestVersion}</button>"""), inline: true)
+                ? Page.Form(context, $"/admin/apps/{app.Id}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""), inline: true)
                 : Html.Of($"""<span class="muted">up to date</span>""");
             Html error = app.Error is null ? Html.Empty : Html.Of($"""<div class="bad">{app.Error}</div>""");
             rows.Add(Html.Of($"""
@@ -47,7 +47,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         Html add = Page.Form(context, "/admin/apps", Html.Of($"""
             {Page.Field("GitHub repository", "repository", placeholder: "owner/name")}
             {Page.Field($"Subdomain of {config.Domain}", "subdomain")}
-            {sudo.Field(context)}
             <button>Install the newest release</button>
             """));
         await Page.Write(context, "Apps", Html.Of($"""{table}<div class="card"><h2>Add an app</h2><p class="muted">Its code runs on this machine, so add only repositories you trust.</p>{add}</div>"""));
@@ -56,7 +55,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     private async Task Add(HttpContext context)
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
-        await sudo.Require(context);
         string id = await manager.Add(form["repository"].ToString(), form["subdomain"].ToString(), context.RequestAborted);
         AppRecord app = (await apps.Find(id, context.RequestAborted))!;
         await Report(context, app, app.Error is null ? $"{app.Manifest.Name} {app.Version} is installed and running." : $"{app.Manifest.Name} is installed but did not start. {app.Error}", app.Error is not null);
@@ -84,7 +82,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
         Html error = app.Error is null ? Html.Empty : Html.Of($"""<p class="bad">{app.Error}</p>""");
         Html update = app.HasUpdate
-            ? Page.Form(context, $"{route}/update", Html.Of($"""{sudo.Field(context)}<button>Update to {app.LatestVersion}</button>"""))
+            ? Page.Form(context, $"{route}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""))
             : Page.Button(context, $"{route}/check", "Check for updates");
         Html run = app.IsEnabled
             ? Html.Of($"""{Page.Button(context, $"{route}/restart", "Restart")}{Page.Button(context, $"{route}/stop", "Stop")}""")
@@ -113,7 +111,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             <div class="card"><h2>Log</h2><pre>{await manager.Log(app.Id, cancellation)}</pre></div>
             <div class="card"><h2>Delete</h2>{Page.Form(context, $"{route}/delete", Html.Of($"""
                 {Page.Check("Also delete the app's data", "purge")}
-                {sudo.Field(context)}
                 <button class="danger">Delete {app.Manifest.Name}</button>
                 """))}</div>
             """);
@@ -150,7 +147,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
 
     private async Task Update(HttpContext context, string id)
     {
-        await sudo.Require(context);
         await manager.Update(id, context.RequestAborted);
         await Act(context, id, () => Task.CompletedTask, "Updated.");
     }
@@ -196,7 +192,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     private async Task Delete(HttpContext context, string id)
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
-        await sudo.Require(context);
         await manager.Delete(id, form.ContainsKey("purge"), context.RequestAborted);
         flash.Set(context, "Deleted.");
         context.Response.Redirect("/admin/apps");

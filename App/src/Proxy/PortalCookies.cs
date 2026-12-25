@@ -5,9 +5,6 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IPortalCookies
 {
-    /// <summary>Gets how long browsers keep a session cookie. The session itself ends on the server, after a time unused.</summary>
-    TimeSpan Persistence { get; }
-
     /// <summary>Gets the cookie of a portal session.</summary>
     string Session { get; }
 
@@ -36,9 +33,6 @@ internal interface IPortalCookies
 /// <inheritdoc />
 internal sealed class PortalCookies(PortalConfig config) : IPortalCookies
 {
-    /// <inheritdoc />
-    public TimeSpan Persistence { get; } = TimeSpan.FromDays(400);
-
     /// <inheritdoc />
     public string Session => Name("portal_session");
 

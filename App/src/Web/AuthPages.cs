@@ -5,6 +5,7 @@ namespace Markwardt.Portal;
 /// </summary>
 internal sealed class AuthPages(
     IAccountService accounts,
+    ISessionStore sessions,
     IAppStore apps,
     IAuthorizationCodes codes,
     IPasswords passwords,
@@ -65,7 +66,7 @@ internal sealed class AuthPages(
             return;
         }
 
-        context.Response.Cookies.Append(cookies.Session, secret, cookies.Options(cookies.Persistence));
+        context.Response.Cookies.Append(cookies.Session, secret, cookies.Options(sessions.CookieLifetime));
         context.Response.Redirect(back);
     }
 
@@ -137,6 +138,7 @@ internal sealed class AuthPages(
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
         string token = form["token"].ToString();
+        User? owner = await accounts.FindByLink(token, context.RequestAborted);
         try
         {
             if (form["password"].ToString() != form["again"].ToString())
@@ -152,7 +154,12 @@ internal sealed class AuthPages(
             return;
         }
 
-        context.Response.Cookies.Delete(cookies.Session, cookies.Options());
+        // Someone else's link, such as an invitation an administrator tries, leaves this browser signed in.
+        if (Viewer.Of(context)?.User.Id == owner?.Id)
+        {
+            context.Response.Cookies.Delete(cookies.Session, cookies.Options());
+        }
+
         await Page.Message(context, StatusCodes.Status200OK, "Password saved", "You can sign in now.", ("/login", "Sign in"));
     }
 

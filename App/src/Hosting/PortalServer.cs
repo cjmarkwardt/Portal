@@ -83,7 +83,6 @@ internal static class PortalServer
         services.AddSingleton<IPortalCookies, PortalCookies>();
         services.AddSingleton<IAppGateway, AppGateway>();
         services.AddSingleton<IFlash, Flash>();
-        services.AddSingleton<ISudo, Sudo>();
         services.AddSingleton<IPortalSite, PortalSite>();
         services.AddSingleton<IAppApi, AppApi>();
         services.AddSingleton<IPages, AuthPages>();

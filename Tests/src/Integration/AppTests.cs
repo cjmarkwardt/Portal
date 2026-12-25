@@ -12,7 +12,7 @@ public sealed class AppTests
         string app = portal.AppUrl("sample");
         await admin.Submit($"{portal.Url}/admin/mail", "/admin/mail", ("host", "127.0.0.1"), ("port", $"{portal.Smtp.Port}"), ("security", "none"), ("user", ""), ("password", ""), ("from", "portal@example.test"), ("fromName", "Portal"));
 
-        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"), ("confirm_password", portal.Password));
+        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
         Assert.True(installed.Contains("1.0.0 is installed and running"), installed);
 
         // The sign-in of the portal carries over to the app by itself.

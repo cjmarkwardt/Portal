@@ -6,7 +6,6 @@ namespace Markwardt.Portal;
 internal sealed class AdminSystemPages(
     IPortalUpdater updater,
     ISettingsStore settings,
-    ISudo sudo,
     IFlash flash,
     PortalInstance instance,
     IHostApplicationLifetime lifetime,
@@ -29,7 +28,7 @@ internal sealed class AdminSystemPages(
         Html update = !updater.CanUpdate
             ? Html.Of($"""<p class="muted">This portal does not run from an installed release, so it cannot update itself.</p>""")
             : newer
-                ? Page.Form(context, "/admin/system/update", Html.Of($"""{sudo.Field(context)}<button>Update to {latest}</button>"""))
+                ? Page.Form(context, "/admin/system/update", Html.Of($"""<button>Update to {latest}</button>"""))
                 : Html.Of($"""<p class="muted">{(latest is null ? "No release has been seen yet." : "This is the newest release.")}</p>""");
         Html failure = await updater.Failure(cancellation) is { } problem ? Html.Of($"""<p class="bad">{problem}</p>""") : Html.Empty;
         bool saved = await settings.Get(ReleaseSource.TokenSetting, cancellation) is not null;
@@ -53,7 +52,6 @@ internal sealed class AdminSystemPages(
 
     private async Task Update(HttpContext context)
     {
-        await sudo.Require(context);
         await updater.Stage(context.RequestAborted);
 
         string nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));

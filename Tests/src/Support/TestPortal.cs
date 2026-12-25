@@ -21,7 +21,7 @@ internal sealed class TestPortal : IAsyncDisposable
 
     public string Password { get; } = "correct horse battery";
 
-    public static async Task<TestPortal> Start()
+    public static async Task<TestPortal> Start(TimeProvider? time = null)
     {
         TestPortal portal = new();
         await portal.GitHub.Start();
@@ -51,6 +51,7 @@ internal sealed class TestPortal : IAsyncDisposable
         portal.app = await PortalServer.Build(portal.Config, services =>
         {
             services.AddSingleton(reachability.Object);
+            services.AddSingleton(time ?? TimeProvider.System);
             services.AddLogging(logging => logging.ClearProviders());
         });
         await portal.app.StartAsync();
