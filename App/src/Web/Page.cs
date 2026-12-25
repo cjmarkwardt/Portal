@@ -1,0 +1,82 @@
+namespace Markwardt.Portal;
+
+/// <summary>
+/// The layout and the building blocks of the portal's pages.
+/// </summary>
+internal static class Page
+{
+    private static readonly string style = """
+        :root{color-scheme:light dark;--bg:#f6f7f9;--card:#fff;--text:#1a1d21;--muted:#666d76;--line:#d9dde3;--accent:#2563eb;--bad:#b91c1c;--good:#15803d;--warn:#a16207}
+        @media (prefers-color-scheme:dark){:root{--bg:#111316;--card:#1a1d22;--text:#e8eaed;--muted:#9aa1ab;--line:#31363e;--accent:#60a5fa;--bad:#f87171;--good:#4ade80;--warn:#facc15}}
+        *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+        a{color:var(--accent)}header{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;padding:.75rem 1rem;background:var(--card);border-bottom:1px solid var(--line)}
+        header nav{display:flex;gap:1rem;flex-wrap:wrap;flex:1}header a{text-decoration:none}
+        main{max-width:60rem;margin:0 auto;padding:1rem}main.narrow{max-width:26rem;margin-top:8vh}
+        h1{font-size:1.5rem;margin:.5rem 0 1rem}h2{font-size:1.1rem;margin:0 0 .75rem}
+        .card{background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin-bottom:1rem;overflow-x:auto}
+        label{display:block;margin:.5rem 0 .2rem;font-weight:600}label.check{display:flex;gap:.5rem;align-items:center;font-weight:400;margin:.25rem 0}
+        input[type=text],input[type=email],input[type=password],input[type=number],select{width:100%;max-width:28rem;padding:.5rem;border:1px solid var(--line);border-radius:.4rem;background:var(--bg);color:var(--text);font:inherit}
+        button{margin-top:.75rem;padding:.45rem .9rem;border:0;border-radius:.4rem;background:var(--accent);color:#fff;font:inherit;cursor:pointer}
+        @media (prefers-color-scheme:dark){button{color:#0b0d10}}
+        button.quiet{background:transparent;color:var(--accent);border:1px solid var(--line)}button.danger{background:var(--bad)}
+        form:not(.inline) button{display:block}form.inline{display:inline-block;margin:.25rem .5rem .25rem 0}form.inline button{margin-top:0}
+        table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.45rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+        .muted{color:var(--muted)}.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}
+        .flash{border-left:4px solid var(--good)}.flash.bad{border-left-color:var(--bad);color:var(--text)}
+        .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:1rem}.tiles a{display:block;text-decoration:none;color:inherit;margin:0}
+        .tiles a:hover{border-color:var(--accent)}pre{overflow:auto;max-height:28rem;background:var(--bg);padding:.75rem;border-radius:.4rem;font-size:12px}
+        code.link{display:block;overflow-wrap:anywhere;background:var(--bg);padding:.6rem;border-radius:.4rem;user-select:all}
+        header .account{margin-left:auto}@media (max-width:40rem){header nav{order:1;flex-basis:100%}}
+        """;
+
+    /// <summary>Writes a whole page.</summary>
+    public static Task Write(HttpContext context, string title, Html body, int status = StatusCodes.Status200OK, bool narrow = false, int? refresh = null)
+    {
+        Viewer? viewer = Viewer.Of(context);
+        Html reload = refresh is { } seconds ? Html.Of($"""<meta http-equiv="refresh" content="{seconds}">""") : Html.Empty;
+        Html admin = viewer?.Access.IsAdmin == true
+            ? Html.Of($"""<a href="/admin/apps">Manage apps</a><a href="/admin/users">Users</a><a href="/admin/roles">Roles</a><a href="/admin/mail">Mail</a><a href="/admin/system">System</a>""")
+            : Html.Empty;
+        Html header = viewer is null
+            ? Html.Empty
+            : Html.Of($"""<header><a href="/"><strong>Portal</strong></a><nav>{admin}</nav><a class="account" href="/account">{viewer.User.Email}</a><a href="/logout">Sign out</a></header>""");
+        (string Text, bool IsError)? message = viewer is null ? null : context.RequestServices.GetRequiredService<IFlash>().Take(context);
+        Html flash = message is { } shown ? Html.Of($"""<div class="card flash {(shown.IsError ? "bad" : string.Empty)}" role="status">{shown.Text}</div>""") : Html.Empty;
+        Html page = Html.Of($"""
+            <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{reload}<title>{title} - Portal</title><style>{Html.Trusted(style)}</style></head>
+            <body>{header}<main class="{(narrow ? "narrow" : string.Empty)}">{flash}<h1>{title}</h1>{body}</main></body></html>
+            """);
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "text/html; charset=utf-8";
+        return context.Response.WriteAsync(page.Value);
+    }
+
+    /// <summary>Writes a page that only says something.</summary>
+    public static Task Message(HttpContext context, int status, string title, string text, (string Url, string Text)? link = null, int? refresh = null)
+    {
+        Html anchor = link is { } target ? Html.Of($"""<p><a href="{target.Url}">{target.Text}</a></p>""") : Html.Empty;
+        return Write(context, title, Html.Of($"""<div class="card"><p>{text}</p>{anchor}</div>"""), status, narrow: true, refresh);
+    }
+
+    /// <summary>Makes a form that posts to the portal with its forgery token.</summary>
+    public static Html Form(HttpContext context, string action, Html content, bool inline = false)
+    {
+        AntiforgeryTokenSet tokens = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
+        return Html.Of($"""<form method="post" action="{action}" class="{(inline ? "inline" : string.Empty)}"><input type="hidden" name="{tokens.FormFieldName}" value="{tokens.RequestToken}">{content}</form>""");
+    }
+
+    /// <summary>Makes a form that is just one button.</summary>
+    public static Html Button(HttpContext context, string action, string text, string style = "quiet")
+        => Form(context, action, Html.Of($"""<button class="{style}">{text}</button>"""), inline: true);
+
+    /// <summary>Makes a labelled field.</summary>
+    public static Html Field(string label, string name, string type = "text", string value = "", bool required = true, string autocomplete = "off", string placeholder = "")
+    {
+        Html needed = required ? Html.Of($"required") : Html.Empty;
+        return Html.Of($"""<label for="{name}">{label}</label><input type="{type}" id="{name}" name="{name}" value="{value}" autocomplete="{autocomplete}" placeholder="{placeholder}" {needed}>""");
+    }
+
+    /// <summary>Makes a checkbox with its label.</summary>
+    public static Html Check(string label, string name, string value = "on", bool ticked = false)
+        => Html.Of($"""<label class="check"><input type="checkbox" name="{name}" value="{value}" {(ticked ? Html.Of($"checked") : Html.Empty)}> {label}</label>""");
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Christopher Markwardt",
+  "classifications": ["Web", "Portal"],
+  "identity": "Markwardt.Portal.AppTemplate",
+  "name": "Portal app",
+  "shortName": "portal-app",
+  "tags": { "language": "C#", "type": "project" },
+  "sourceName": "PortalApp",
+  "preferNameDirectory": true,
+  "symbols": {
+    "appId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": { "source": "name", "toLower": true },
+      "replaces": "portal-app-id"
+    }
+  }
+}

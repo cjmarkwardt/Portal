@@ -1,0 +1,5 @@
+bin/
+obj/
+.portal-data/
+publish/
+app.zip

@@ -1,0 +1,167 @@
+namespace Markwardt.Portal;
+
+/// <summary>
+/// The releases of GitHub repositories.
+/// </summary>
+internal interface IReleaseSource
+{
+    /// <summary>Finds the newest release, leaving out drafts and pre-releases, or <see langword="null" /> when there is none.</summary>
+    Task<ReleaseInfo?> Latest(string repository, CancellationToken cancellation = default);
+
+    /// <summary>Downloads a file and checks its size and checksum.</summary>
+    Task Download(ReleaseAsset asset, string path, CancellationToken cancellation = default);
+}
+
+/// <inheritdoc />
+internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore settings, PortalConfig config) : IReleaseSource
+{
+    private readonly long largest = 512L * 1024 * 1024;
+
+    /// <summary>Gets the name the access token is saved under.</summary>
+    public static string TokenSetting { get; } = "github.token";
+
+    /// <summary>Tells whether a text names a repository as <c>owner/name</c>.</summary>
+    public static bool IsRepository(string repository)
+        => Repository().IsMatch(repository) && !repository.Split('/')[1].All(character => character == '.');
+
+    /// <inheritdoc />
+    public async Task<ReleaseInfo?> Latest(string repository, CancellationToken cancellation = default)
+    {
+        if (!IsRepository(repository))
+        {
+            throw new PortalException("A repository is written as owner/name.");
+        }
+
+        try
+        {
+            using HttpRequestMessage request = await Request($"{config.GitHubApi.TrimEnd('/')}/repos/{repository}/releases/latest", "application/vnd.github+json", cancellation);
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            using HttpResponseMessage response = await http.SendAsync(request, limit.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            {
+                throw new PortalException("GitHub refused the request, probably because of its rate limit. Add an access token in System, or try later.");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new PortalException($"GitHub answered {(int)response.StatusCode} for {repository}.");
+            }
+
+            using JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(limit.Token), cancellationToken: limit.Token);
+            return Read(document.RootElement);
+        }
+        catch (OperationCanceledException exception) when (!cancellation.IsCancellationRequested)
+        {
+            throw new PortalException("GitHub did not answer in time.", exception);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new PortalException($"The newest release of {repository} could not be read: {exception.Message}", exception);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task Download(ReleaseAsset asset, string path, CancellationToken cancellation = default)
+    {
+        try
+        {
+            bool authorized = await settings.Get(TokenSetting, cancellation) is not null;
+            using HttpRequestMessage request = await Request(authorized ? asset.ApiUrl : asset.Url, "application/octet-stream", cancellation);
+            using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new PortalException($"Downloading {asset.Name} was answered with {(int)response.StatusCode}.");
+            }
+
+            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long total = 0;
+            byte[] buffer = new byte[81920];
+            await using (Stream source = await response.Content.ReadAsStreamAsync(cancellation))
+            await using (FileStream target = new(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                int count;
+                while ((count = await source.ReadAsync(buffer, cancellation)) > 0)
+                {
+                    total += count;
+                    if (total > largest || total > asset.Size)
+                    {
+                        break;
+                    }
+
+                    await target.WriteAsync(buffer.AsMemory(0, count), cancellation);
+                    hash.AppendData(buffer, 0, count);
+                }
+            }
+
+            if (total != asset.Size)
+            {
+                throw new PortalException($"{asset.Name} did not download completely.");
+            }
+
+            if (asset.Sha256 is { } expected && !Convert.ToHexString(hash.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PortalException($"{asset.Name} does not match the checksum of the release.");
+            }
+        }
+        catch (Exception exception)
+        {
+            File.Delete(path);
+            if (exception is HttpRequestException or IOException)
+            {
+                throw new PortalException($"{asset.Name} could not be downloaded: {exception.Message}", exception);
+            }
+
+            throw;
+        }
+    }
+
+    [GeneratedRegex(@"^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}\z")]
+    private static partial Regex Repository();
+
+    private async Task<HttpRequestMessage> Request(string url, string accept, CancellationToken cancellation)
+    {
+        HttpRequestMessage request = new(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd("Portal-Updater");
+        request.Headers.Accept.ParseAdd(accept);
+
+        // The token goes to the API only; .NET also drops it when a download is redirected elsewhere.
+        if (url.StartsWith(config.GitHubApi.TrimEnd('/') + "/", StringComparison.OrdinalIgnoreCase) && await settings.Get(TokenSetting, cancellation) is { } token)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+
+        return request;
+    }
+
+    private ReleaseInfo? Read(JsonElement release)
+    {
+        string tag = release.GetProperty("tag_name").GetString() ?? string.Empty;
+        string version = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
+        if (!ReleaseVersion.IsSafe(version))
+        {
+            throw new PortalException($"The tag '{tag}' of the newest release is not a version.");
+        }
+
+        List<ReleaseAsset> assets = [];
+        foreach (JsonElement item in release.GetProperty("assets").EnumerateArray())
+        {
+            string? digest = item.TryGetProperty("digest", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            assets.Add(new ReleaseAsset
+            {
+                Name = item.GetProperty("name").GetString()!,
+                Url = item.GetProperty("browser_download_url").GetString()!,
+                ApiUrl = item.GetProperty("url").GetString()!,
+                Size = item.GetProperty("size").GetInt64(),
+                Sha256 = digest is not null && digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest["sha256:".Length..] : null,
+            });
+        }
+
+        return new ReleaseInfo { Version = version, Assets = assets };
+    }
+}

@@ -1,0 +1,108 @@
+# Usage
+
+## Installing the portal
+
+Run the portal under an account of its own, which the apps run under too.
+
+```sh
+sudo useradd --create-home --shell /bin/bash portal
+sudo loginctl enable-linger portal
+sudo machinectl shell portal@
+```
+
+`machinectl shell` (package `systemd-container`) gives a login with a working user systemd, which the
+installer needs. In that shell, with the .NET 10 ASP.NET Core runtime installed on the machine:
+
+```sh
+curl -LO https://github.com/cjmarkwardt/Portal/releases/latest/download/Markwardt.Portal
+chmod +x Markwardt.Portal
+./Markwardt.Portal install --domain example.com
+~/.local/opt/portal/Markwardt.Portal admin you@example.com
+```
+
+`install` copies the executable to `~/.local/opt/portal`, writes `~/.config/portal/config.json` and starts
+`portal.service`. It takes `--port` (5080), `--subdomain` (`portal`), `--config`, `--install-folder`,
+`--unit-folder` and `--unit-name`. `admin` creates an administrator, or resets the password of an existing
+account and makes it one; it is the only way to recover an administrator's password.
+
+## Reaching it through a Cloudflare Tunnel
+
+Add a wildcard rule to the tunnel's config, after any rules for names that go elsewhere and before the
+catch-all, and restart `cloudflared`.
+
+```yaml
+ingress:
+  - hostname: other.example.com
+    service: https://localhost:8443
+  - hostname: "*.example.com"
+    service: http://localhost:5080
+  - service: http_status:404
+```
+
+Then, in the domain's DNS settings in the Cloudflare dashboard, add a proxied `CNAME` record with the name
+`*` and the target `<tunnel id>.cfargotunnel.com`. A specific DNS record wins over the wildcard. When an
+app's subdomain does not arrive at the portal, the admin pages say so.
+
+## Using something else in front
+
+The portal speaks plain HTTP on loopback and can sit behind any reverse proxy that provides HTTPS, keeps the
+`Host` header and passes WebSockets. The config says how visitors reach it:
+
+```json
+{
+  "domain": "example.com",
+  "portalSubdomain": "portal",
+  "port": 5080,
+  "scheme": "https",
+  "publicPort": null,
+  "clientIpHeader": "X-Real-IP"
+}
+```
+
+`clientIpHeader` names the header carrying the visitor's address (`CF-Connecting-IP` by default), which
+sign-in limits depend on. The proxy must overwrite it, not pass on what the visitor sent. Restart the portal
+after editing the config.
+
+Other keys: `dataFolder`, `runtimeFolder`, `runner` (`systemd` or `process`), `unitFolder`, `unitPrefix`,
+`updateRepository`, `gitHubApi`, `dotnetPath` and `startTimeoutSeconds`.
+
+## Sending mail
+
+Under **Mail**, enter any SMTP server and send a test message. The defaults are for Resend: server
+`smtp.resend.com`, port `587`, `starttls`, user `resend`, and an API key as the password. Verify the sender's
+domain with the provider (it gives the DNS records to add).
+
+## Adding users and roles
+
+Under **Users**, invite an email address. The user gets a link to choose a password, which the page also
+shows for passing on by hand. Under **Roles**, tick what each role may do in each app. The Admin role can do
+everything, and the last administrator cannot be removed.
+
+Users can ask for a reset link from the sign-in page; administrators cannot.
+
+## Writing and adding an app
+
+```sh
+dotnet new install ./Template
+dotnet new portal-app -n Notes
+cd Notes && dotnet run
+```
+
+The name becomes the app's permanent id in lowercase, so use letters, digits and hyphens. Put the project in
+a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.zip`. The
+`Markwardt.Portal.Sdk` package has to be published before an app can build.
+
+In the portal, under **Manage apps**, enter `owner/name` and a subdomain. For a private repository, first
+save a read-only GitHub token under **System**.
+
+## Updating
+
+The portal looks for releases every hour. An app with a newer one gets an **Update** button; a release that
+does not start is replaced by the one before. The portal updates itself the same way under **System**, while
+apps keep running.
+
+## When something is wrong
+
+- An app's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
+- The portal's log: `journalctl --user -u portal`.
+- Everything the portal keeps is in `~/.local/share/portal`: the database, keys and apps. Back up that folder.

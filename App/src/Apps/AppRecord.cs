@@ -1,0 +1,46 @@
+namespace Markwardt.Portal;
+
+/// <summary>
+/// An installed app.
+/// </summary>
+internal sealed record AppRecord
+{
+    /// <summary>Gets what the installed release says about itself.</summary>
+    public required PortalManifest Manifest { get; init; }
+
+    /// <summary>Gets the identifier.</summary>
+    public string Id => Manifest.Id;
+
+    /// <summary>Gets the GitHub repository releases come from.</summary>
+    public required string Repository { get; init; }
+
+    /// <summary>Gets the subdomain the app is served on.</summary>
+    public required string Subdomain { get; init; }
+
+    /// <summary>Gets the installed version.</summary>
+    public required string Version { get; init; }
+
+    /// <summary>Gets the version installed before, which is kept.</summary>
+    public string? PreviousVersion { get; init; }
+
+    /// <summary>Gets the newest version seen in the repository.</summary>
+    public string? LatestVersion { get; init; }
+
+    /// <summary>Gets a value indicating whether the app is meant to run.</summary>
+    public bool IsEnabled { get; init; } = true;
+
+    /// <summary>Gets the sender name of the app's mail.</summary>
+    public string? SenderName { get; init; }
+
+    /// <summary>Gets the sender address of the app's mail.</summary>
+    public string? SenderAddress { get; init; }
+
+    /// <summary>Gets the version of the SDK the running app reported.</summary>
+    public string? SdkVersion { get; init; }
+
+    /// <summary>Gets what last went wrong.</summary>
+    public string? Error { get; init; }
+
+    /// <summary>Gets a value indicating whether a newer release is known.</summary>
+    public bool HasUpdate => ReleaseVersion.IsNewer(LatestVersion, Version);
+}
