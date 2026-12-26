@@ -21,9 +21,9 @@ internal sealed class UserPages(IAccountService accounts, IAppStore apps, IPassw
             .Where(app => viewer.Access.CanOpen(app.Id))
             .Select(app => Html.Of($"""<a class="card" href="{config.Url(app.Subdomain)}/"><h2>{app.Manifest.Name}</h2><span class="muted">{app.Manifest.Description}</span></a>"""))];
         Html empty = viewer.Access.IsAdmin
-            ? Html.Of($"""<div class="card"><p>No apps. <a href="/admin/apps">Add one</a>.</p></div>""")
-            : Html.Of($"""<div class="card"><p>No apps. Ask an administrator for access.</p></div>""");
-        await Page.Write(context, "Your apps", tiles.Count == 0 ? empty : Html.Of($"""<div class="tiles">{tiles}</div>"""));
+            ? Html.Of($"""<div class="card"><p>No modules. <a href="/admin/modules">Add one</a>.</p></div>""")
+            : Html.Of($"""<div class="card"><p>No modules. Ask an administrator for access.</p></div>""");
+        await Page.Write(context, "Your modules", tiles.Count == 0 ? empty : Html.Of($"""<div class="tiles">{tiles}</div>"""));
     }
 
     private Task Account(HttpContext context)

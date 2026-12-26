@@ -8,11 +8,11 @@ public sealed class AppTests
         await using TestPortal portal = await TestPortal.Start();
         await portal.Release("v1.0.0");
         using Browser admin = await portal.Admin();
-        string page = $"{portal.Url}/admin/apps/sample";
+        string page = $"{portal.Url}/admin/modules/sample";
         string app = portal.AppUrl("sample");
         await admin.Submit($"{portal.Url}/admin/mail", "/admin/mail", ("host", "127.0.0.1"), ("port", $"{portal.Smtp.Port}"), ("security", "none"), ("user", ""), ("password", ""), ("from", "portal@example.test"), ("fromName", "Portal"));
 
-        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "https://github.com/owner/sample"), ("subdomain", "sample"));
+        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/modules", "/admin/modules", ("repository", "https://github.com/owner/sample"), ("subdomain", "sample"));
         Assert.True(installed.Contains("1.0.0 installed."), installed);
         string log = await portal.Services.GetRequiredService<IAppManager>().Log("sample");
         Assert.Contains("Started version 1.0.0.", log);
@@ -64,7 +64,7 @@ public sealed class AppTests
         Assert.Equal("1", await Visit(admin, app));
 
         // Settings, the user list and mail.
-        await admin.Submit(page, "/admin/apps/sample/settings", ("setting.greeting", "Howdy"), ("setting.api-key", "secret value"));
+        await admin.Submit(page, "/admin/modules/sample/settings", ("setting.greeting", "Howdy"), ("setting.api-key", "secret value"));
         (_, string greeted, _) = await admin.Get($"{app}/");
         Assert.Contains("Howdy, admin@example.test", greeted);
         Assert.Contains("API key: set", greeted);
@@ -73,7 +73,7 @@ public sealed class AppTests
         Assert.DoesNotContain("password", directory, StringComparison.OrdinalIgnoreCase);
         (_, string about, _) = await admin.Get($"{app}/about");
         Assert.Contains("\"name\":\"Sample\"", about);
-        await admin.Submit(page, "/admin/apps/sample/sender", ("name", "Sample app"), ("address", "sample@example.test"));
+        await admin.Submit(page, "/admin/modules/sample/sender", ("name", "Sample app"), ("address", "sample@example.test"));
         using HttpRequestMessage mail = new(HttpMethod.Post, $"{app}/mail");
         mail.Headers.Add("Origin", app);
         (_, string queued, _) = await admin.Send(mail);
@@ -121,15 +121,15 @@ public sealed class AppTests
 
         // A new release waits for a restart, while the installed one goes on; data and settings stay.
         await portal.Release("v1.1.0");
-        (_, string offered, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps/check");
+        (_, string offered, _) = await admin.Submit($"{portal.Url}/admin/modules", "/admin/modules/check");
         Assert.Contains("Update to 1.1.0", offered);
-        (_, string waiting, _) = await admin.Submit(page, "/admin/apps/sample/update");
+        (_, string waiting, _) = await admin.Submit(page, "/admin/modules/sample/update");
         Assert.Contains("1 update waiting", waiting);
         Assert.Contains("version 1.0.0", waiting);
-        (_, string dropped, _) = await admin.Submit(page, "/admin/apps/sample/cancel");
+        (_, string dropped, _) = await admin.Submit(page, "/admin/modules/sample/cancel");
         Assert.DoesNotContain("waiting</h2>", dropped);
         Assert.Contains("Update to 1.1.0", dropped);
-        await admin.Submit(page, "/admin/apps/sample/update");
+        await admin.Submit(page, "/admin/modules/sample/update");
         await portal.Restart(admin);
         (_, string updated, _) = await admin.Get(page);
         Assert.Contains("version 1.1.0", updated);
@@ -139,14 +139,14 @@ public sealed class AppTests
         Assert.Contains("Howdy, admin@example.test", kept);
 
         // Stopping, starting and moving.
-        (_, string stopped, _) = await admin.Submit(page, "/admin/apps/sample/stop");
+        (_, string stopped, _) = await admin.Submit(page, "/admin/modules/sample/stop");
         Assert.Contains("Stopped", stopped);
         (HttpStatusCode unavailable, _, _) = await admin.Get($"{app}/");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable);
-        await admin.Submit(page, "/admin/apps/sample/start");
-        (_, string taken, _) = await admin.Submit(page, "/admin/apps/sample/subdomain", ("subdomain", "portal"));
+        await admin.Submit(page, "/admin/modules/sample/start");
+        (_, string taken, _) = await admin.Submit(page, "/admin/modules/sample/subdomain", ("subdomain", "portal"));
         Assert.Contains("already in use", taken);
-        await admin.Submit(page, "/admin/apps/sample/subdomain", ("subdomain", "demo"));
+        await admin.Submit(page, "/admin/modules/sample/subdomain", ("subdomain", "demo"));
         (HttpStatusCode moved, _, _) = await admin.Get($"{portal.AppUrl("demo")}/");
         Assert.Equal(HttpStatusCode.OK, moved);
         (HttpStatusCode old, _, _) = await admin.Get($"{app}/");
@@ -154,13 +154,13 @@ public sealed class AppTests
 
         // Deleting keeps the data unless it is to go.
         string data = Path.Combine(portal.Config.DataFolder, "apps", "sample", "data", "sample.db");
-        await admin.Submit(page, "/admin/apps/sample/delete");
+        await admin.Submit(page, "/admin/modules/sample/delete");
         Assert.True(File.Exists(data));
         await portal.Release("v1.3.0");
-        await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
+        await admin.Submit($"{portal.Url}/admin/modules", "/admin/modules", ("repository", "owner/sample"), ("subdomain", "sample"));
         await admin.Get($"{app}/");
         Assert.Equal("3", await Visit(admin, app));
-        await admin.Submit(page, "/admin/apps/sample/delete", ("purge", "on"));
+        await admin.Submit(page, "/admin/modules/sample/delete", ("purge", "on"));
         Assert.False(File.Exists(data));
     }
 

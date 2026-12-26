@@ -170,13 +170,13 @@ internal sealed class AuthPages(
         string state = query["state"].ToString();
         if (await apps.Find(query["app"].ToString(), context.RequestAborted) is not { } app || state.Length is 0 or > 100 || !state.All(char.IsAsciiHexDigitLower))
         {
-            await Page.Message(context, StatusCodes.Status400BadRequest, "Unknown app", "There is no such app.", ("/", "Your apps"));
+            await Page.Message(context, StatusCodes.Status400BadRequest, "Unknown module", "There is no such module.", ("/", "Your modules"));
             return;
         }
 
         if (!viewer.Access.CanOpen(app.Id))
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", $"Your account has no access to {app.Manifest.Name}.", ("/", "Your apps"));
+            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", $"Your account has no access to {app.Manifest.Name}.", ("/", "Your modules"));
             return;
         }
 

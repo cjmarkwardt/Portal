@@ -49,7 +49,7 @@ internal sealed class AdminRolePages(IAccountService accounts, IRoleStore roles,
             </fieldset>
             """))];
         Html grants = blocks.Count == 0
-            ? Html.Of($"""<p class="muted">No apps.</p>""")
+            ? Html.Of($"""<p class="muted">No modules.</p>""")
             : Page.Form(context, $"/admin/roles/{id}/grants", Html.Of($"""{blocks}<button>Save</button>"""));
         await Page.Write(context, role.Name, Html.Of($"""
             <div class="columns"><div class="card"><h2>Permissions</h2>{grants}</div>

@@ -83,7 +83,7 @@ internal sealed class ModuleHost : IModuleHost
         {
             failed[app.Id] = true;
             log.Write("error", "Portal", $"Version {app.Version} did not start.\n{exception}");
-            logger.LogWarning(exception, "App {Id} did not start.", app.Id);
+            logger.LogWarning(exception, "Module {Id} did not start.", app.Id);
             throw new PortalException(exception is TimeoutException ? $"It did not start within {config.StartTimeoutSeconds} seconds." : Describe(exception), exception);
         }
         finally
@@ -132,7 +132,7 @@ internal sealed class ModuleHost : IModuleHost
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             instance.Log.Write("error", "Portal", $"{context.Request.Method} {context.Request.Path} failed.\n{exception}");
-            logger.LogWarning("App {Id} failed to answer {Path}: {Reason}", id, context.Request.Path.Value, exception.Message);
+            logger.LogWarning("Module {Id} failed to answer {Path}: {Reason}", id, context.Request.Path.Value, exception.Message);
             if (context.Response.HasStarted)
             {
                 context.Abort();
@@ -173,7 +173,7 @@ internal sealed class ModuleHost : IModuleHost
         string file = folders.Module(app.Id, app.Version);
         if (!File.Exists(file))
         {
-            throw new PortalException("Its module file is missing: delete the app and add it again.");
+            throw new PortalException("Its module file is missing: delete the module and add it again.");
         }
 
         if (!loaded.TryGetValue((app.Id, app.Version), out LoadedModule? module))

@@ -21,12 +21,12 @@ internal sealed class PeriodicTasks(IAppManager apps, IModuleHost modules, IPort
         await started.Task.WaitAsync(stoppingToken);
 
         await Try("record the start", () => updater.Started(stoppingToken));
-        await Try("start the apps", () => apps.StartAll(stoppingToken));
+        await Try("start the modules", () => apps.StartAll(stoppingToken));
         using PeriodicTimer timer = new(TimeSpan.FromHours(1));
         do
         {
             await Try("look for a portal release", () => updater.Check(stoppingToken));
-            await Try("look for app releases", () => apps.CheckForUpdates(stoppingToken));
+            await Try("look for module releases", () => apps.CheckForUpdates(stoppingToken));
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }

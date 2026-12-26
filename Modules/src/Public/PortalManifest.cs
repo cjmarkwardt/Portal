@@ -75,7 +75,7 @@ public sealed partial record PortalManifest
         CheckIds("setting", Settings.Select(setting => setting?.Id));
         if (Permissions.Any(permission => permission.Id == "access"))
         {
-            throw new FormatException("The permission id 'access' is reserved: every app has it.");
+            throw new FormatException("The permission id 'access' is reserved: every module has it.");
         }
 
         if (Permissions.Any(permission => string.IsNullOrWhiteSpace(permission.Name)) || Settings.Any(setting => string.IsNullOrWhiteSpace(setting.Name)))

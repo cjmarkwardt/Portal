@@ -160,7 +160,7 @@ internal static class PortalServer
                 }
             }
 
-            await Page.Message(context, StatusCodes.Status404NotFound, "Nothing here", "There is no app at this address.", ($"{config.PortalUrl}/", "Go to the portal"));
+            await Page.Message(context, StatusCodes.Status404NotFound, "Nothing here", "There is no module at this address.", ($"{config.PortalUrl}/", "Go to the portal"));
         });
 
         foreach (IPages pages in app.Services.GetServices<IPages>())

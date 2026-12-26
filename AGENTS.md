@@ -45,7 +45,7 @@
 
 ## Portal
 
-- Linux only. The portal is published as a framework-dependent single file, and apps are modules it loads into its own process, so both run on the installed .NET runtime.
+- Linux only. The portal is a framework-dependent single file and loads apps into its own process as modules, so both run on the installed .NET runtime. What users see (portal pages, messages, the usage guide) calls them modules, never apps; code, `portal-app.json` and the database keep `app`.
 - Module code is never unloaded: a new version of an app or of the portal is only loaded by a new process. No collectible load contexts, cache clearing or unload tests.
 - The database schema only grows (new tables, or columns with defaults), never renames or drops: after a failed update the previous version of the portal runs on the same database.
 - Release asset names are contracts: `Markwardt.Portal` for the portal and `app.dll` for apps. Installed portals look for exactly these.

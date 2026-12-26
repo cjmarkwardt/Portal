@@ -3,7 +3,7 @@
   "author": "Christopher Markwardt",
   "classifications": ["Web", "Portal"],
   "identity": "Markwardt.Portal.AppTemplate",
-  "name": "Portal app",
+  "name": "Portal module",
   "shortName": "portal-app",
   "tags": { "language": "C#", "type": "project" },
   "sourceName": "PortalApp",

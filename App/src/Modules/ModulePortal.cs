@@ -86,7 +86,7 @@ internal sealed class ModulePortal(string id, string dataFolder, IAppStore apps,
     }
 
     private async Task<AppRecord> Record(CancellationToken cancellation)
-        => await apps.Find(id, cancellation) ?? throw new InvalidOperationException($"The app '{id}' is not installed.");
+        => await apps.Find(id, cancellation) ?? throw new InvalidOperationException($"The module '{id}' is not installed.");
 
     private bool IsActive(User user)
         => !user.IsDisabled && user.PasswordHash is not null;

@@ -95,7 +95,7 @@ internal sealed class AppManager(
                 string id = module.Manifest.Id;
                 if (await apps.Find(id, cancellation) is not null)
                 {
-                    throw new PortalException($"The app '{id}' is already installed.");
+                    throw new PortalException($"The module '{id}' is already installed.");
                 }
 
                 Require(module, updater.Version);
@@ -248,7 +248,7 @@ internal sealed class AppManager(
                 await apps.Save(started, cancellation);
                 if (started.Error is not null)
                 {
-                    throw new PortalException($"The settings were saved, but the app did not start. {started.Error}");
+                    throw new PortalException($"The settings were saved, but the module did not start. {started.Error}");
                 }
             }
         }, cancellation);
@@ -318,7 +318,7 @@ internal sealed class AppManager(
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    logger.LogError(exception, "App {Id} could not be started.", app.Id);
+                    logger.LogError(exception, "Module {Id} could not be started.", app.Id);
                 }
             }
         }
@@ -476,7 +476,7 @@ internal sealed class AppManager(
 
     private async Task TurnOff(AppRecord app, string reason, CancellationToken cancellation)
     {
-        logger.LogWarning("App {Id}: {Reason}", app.Id, reason);
+        logger.LogWarning("Module {Id}: {Reason}", app.Id, reason);
         await apps.Save(app with { IsEnabled = false, Error = reason }, cancellation);
     }
 
@@ -529,7 +529,7 @@ internal sealed class AppManager(
         await gate.WaitAsync(cancellation);
         try
         {
-            await action(await apps.Find(id, cancellation) ?? throw new PortalException("That app is not installed."));
+            await action(await apps.Find(id, cancellation) ?? throw new PortalException("That module is not installed."));
         }
         finally
         {

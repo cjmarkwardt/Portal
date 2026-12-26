@@ -17,7 +17,7 @@ internal sealed class WaitingUpdates(IAppStore apps, IPortalUpdater updater) : I
     {
         List<Html> rows = [.. (await apps.List(context.RequestAborted))
             .Where(app => app.PendingVersion is not null)
-            .Select(app => Row(context, $"{app.Manifest.Name} {app.PendingVersion}", $"/admin/apps/{app.Id}/cancel"))];
+            .Select(app => Row(context, $"{app.Manifest.Name} {app.PendingVersion}", $"/admin/modules/{app.Id}/cancel"))];
         if (updater.Queued is { } version)
         {
             rows.Add(Row(context, $"Portal {version}", "/admin/system/cancel"));

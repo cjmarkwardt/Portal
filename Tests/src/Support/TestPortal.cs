@@ -103,7 +103,7 @@ internal sealed class TestPortal : IAsyncDisposable
     {
         Browser browser = Browser();
         (HttpStatusCode status, string body, _) = await browser.Submit($"{Url}/login", "/login", ("email", email), ("password", password ?? Password));
-        Assert.True(status == HttpStatusCode.OK && body.Contains("Your apps"), $"Signing in failed ({status}):\n{body}");
+        Assert.True(status == HttpStatusCode.OK && body.Contains("Your modules"), $"Signing in failed ({status}):\n{body}");
         return browser;
     }
 

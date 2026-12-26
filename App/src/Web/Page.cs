@@ -32,7 +32,7 @@ internal static class Page
         @media (max-width:47.99rem){
         header a,header .account>*{line-height:3rem}
         nav{position:fixed;left:0;right:0;bottom:0;z-index:1;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-        nav a{flex:1;text-align:center;color:var(--muted);border-top:2px solid transparent}nav a[aria-current]{color:var(--accent);border-top-color:var(--accent);font-weight:600}
+        nav a{flex:auto;text-align:center;color:var(--muted);border-top:2px solid transparent}nav a[aria-current]{color:var(--accent);border-top-color:var(--accent);font-weight:600}
         body.tabs{padding-bottom:calc(3.5rem + env(safe-area-inset-bottom))}
         main{padding:.75rem}main.narrow{margin-top:1rem}.card{padding:.875rem}
         input[type=text],input[type=email],input[type=password],input[type=number],select{max-width:none;min-height:2.75rem;font-size:16px}
@@ -110,7 +110,7 @@ internal static class Page
 
     private static Html Header(HttpContext context, Viewer viewer)
     {
-        (string Path, string Text)[] sections = [("/admin/apps", "Apps"), ("/admin/users", "Users"), ("/admin/roles", "Roles"), ("/admin/mail", "Mail"), ("/admin/system", "System")];
+        (string Path, string Text)[] sections = [("/admin/modules", "Modules"), ("/admin/users", "Users"), ("/admin/roles", "Roles"), ("/admin/mail", "Mail"), ("/admin/system", "System")];
         Html menu = viewer.Access.IsAdmin
             ? Html.Of($"""<nav>{sections.Select(section => Html.Of($"""<a href="{section.Path}" {(context.Request.Path.StartsWithSegments(section.Path) ? Html.Of($"""aria-current="page" """) : Html.Empty)}>{section.Text}</a>"""))}</nav>""")
             : Html.Empty;

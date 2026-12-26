@@ -47,7 +47,7 @@ public sealed class SessionTests
         Assert.Contains(home.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("portal_session=", StringComparison.Ordinal) && cookie.Contains("max-age=34560000", StringComparison.Ordinal));
 
         // Code can be put on the machine without the password being asked again.
-        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
+        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/modules", "/admin/modules", ("repository", "owner/sample"), ("subdomain", "sample"));
         Assert.True(installed.Contains("1.0.0 installed."), installed);
         Assert.DoesNotContain("type=\"password\" id=\"confirm", installed);
         await admin.Get($"{app}/");

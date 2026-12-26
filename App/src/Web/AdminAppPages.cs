@@ -8,20 +8,20 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/admin/apps", List);
-        endpoints.MapPost("/admin/apps", Add);
-        endpoints.MapPost("/admin/apps/check", CheckAll);
-        endpoints.MapGet("/admin/apps/{id}", (HttpContext context, string id) => Show(context, id));
-        endpoints.MapPost("/admin/apps/{id}/start", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Started."));
-        endpoints.MapPost("/admin/apps/{id}/stop", (HttpContext context, string id) => Act(context, id, () => manager.Stop(id), "Stopped."));
-        endpoints.MapPost("/admin/apps/{id}/restart", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Restarted."));
-        endpoints.MapPost("/admin/apps/{id}/check", Check);
-        endpoints.MapPost("/admin/apps/{id}/update", Update);
-        endpoints.MapPost("/admin/apps/{id}/cancel", Cancel);
-        endpoints.MapPost("/admin/apps/{id}/subdomain", SetSubdomain);
-        endpoints.MapPost("/admin/apps/{id}/sender", SetSender);
-        endpoints.MapPost("/admin/apps/{id}/settings", SaveSettings);
-        endpoints.MapPost("/admin/apps/{id}/delete", Delete);
+        endpoints.MapGet("/admin/modules", List);
+        endpoints.MapPost("/admin/modules", Add);
+        endpoints.MapPost("/admin/modules/check", CheckAll);
+        endpoints.MapGet("/admin/modules/{id}", (HttpContext context, string id) => Show(context, id));
+        endpoints.MapPost("/admin/modules/{id}/start", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Started."));
+        endpoints.MapPost("/admin/modules/{id}/stop", (HttpContext context, string id) => Act(context, id, () => manager.Stop(id), "Stopped."));
+        endpoints.MapPost("/admin/modules/{id}/restart", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Restarted."));
+        endpoints.MapPost("/admin/modules/{id}/check", Check);
+        endpoints.MapPost("/admin/modules/{id}/update", Update);
+        endpoints.MapPost("/admin/modules/{id}/cancel", Cancel);
+        endpoints.MapPost("/admin/modules/{id}/subdomain", SetSubdomain);
+        endpoints.MapPost("/admin/modules/{id}/sender", SetSender);
+        endpoints.MapPost("/admin/modules/{id}/settings", SaveSettings);
+        endpoints.MapPost("/admin/modules/{id}/delete", Delete);
     }
 
     private async Task List(HttpContext context)
@@ -32,27 +32,27 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         {
             AppState state = manager.State(app.Id);
             Html update = app.HasUpdate
-                ? Page.Form(context, $"/admin/apps/{app.Id}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""), inline: true)
+                ? Page.Form(context, $"/admin/modules/{app.Id}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""), inline: true)
                 : app.PendingVersion is null
                     ? Html.Of($"""<span class="muted">Up to date</span>""")
                     : Html.Of($"""<span class="warn">{app.PendingVersion} waiting</span>""");
             Html error = app.Error is null ? Html.Empty : Html.Of($"""<div class="bad">{app.Error}</div>""");
             rows.Add(Html.Of($"""
-                <tr><td><a href="/admin/apps/{app.Id}">{app.Manifest.Name}</a>{error}</td>
+                <tr><td><a href="/admin/modules/{app.Id}">{app.Manifest.Name}</a>{error}</td>
                 <td data-label="Address"><a href="{config.Url(app.Subdomain)}/">{config.Host(app.Subdomain)}</a></td>
                 <td data-label="State">{State(app, state)}</td><td data-label="Version">{app.Version}</td><td data-label="Update">{update}</td></tr>
                 """));
         }
 
         Html table = rows.Count == 0
-            ? Html.Of($"""<div class="card"><p>No apps.</p></div>""")
-            : Html.Of($"""<div class="card"><table class="stack"><tr><th>App</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr>{rows}</table>{Page.Button(context, "/admin/apps/check", "Check for updates")}</div>""");
-        Html add = Page.Form(context, "/admin/apps", Html.Of($"""
+            ? Html.Of($"""<div class="card"><p>No modules.</p></div>""")
+            : Html.Of($"""<div class="card"><table class="stack"><tr><th>Module</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr>{rows}</table>{Page.Button(context, "/admin/modules/check", "Check for updates")}</div>""");
+        Html add = Page.Form(context, "/admin/modules", Html.Of($"""
             {Page.Field("GitHub URL", "repository", placeholder: "https://github.com/owner/name")}
             {Page.Field("Subdomain", "subdomain")}
             <button>Add</button>
             """));
-        await Page.Write(context, "Apps", Html.Of($"""{await waiting.Card(context)}{table}<div class="card"><h2>Add app</h2>{add}</div>"""));
+        await Page.Write(context, "Modules", Html.Of($"""{await waiting.Card(context)}{table}<div class="card"><h2>Add module</h2>{add}</div>"""));
     }
 
     private async Task Add(HttpContext context)
@@ -61,14 +61,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         string id = await manager.Add(form["repository"].ToString(), form["subdomain"].ToString(), context.RequestAborted);
         AppRecord app = (await apps.Find(id, context.RequestAborted))!;
         await Report(context, app, app.Error is null ? $"{app.Manifest.Name} {app.Version} installed." : $"{app.Manifest.Name} installed but did not start. {app.Error}", app.Error is not null);
-        context.Response.Redirect($"/admin/apps/{id}");
+        context.Response.Redirect($"/admin/modules/{id}");
     }
 
     private async Task CheckAll(HttpContext context)
     {
         await manager.CheckForUpdates(context.RequestAborted);
         flash.Set(context, "Checked for updates.");
-        context.Response.Redirect("/admin/apps");
+        context.Response.Redirect("/admin/modules");
     }
 
     private async Task Show(HttpContext context, string id)
@@ -76,11 +76,11 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         CancellationToken cancellation = context.RequestAborted;
         if (await apps.Find(id, cancellation) is not { } app)
         {
-            await Page.Message(context, StatusCodes.Status404NotFound, "No such app", "It is not installed.", ("/admin/apps", "All apps"));
+            await Page.Message(context, StatusCodes.Status404NotFound, "No such module", "It is not installed.", ("/admin/modules", "All modules"));
             return;
         }
 
-        string route = $"/admin/apps/{app.Id}";
+        string route = $"/admin/modules/{app.Id}";
         AppState state = manager.State(app.Id);
         IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
         Html error = app.Error is null ? Html.Empty : Html.Of($"""<p class="bad">{app.Error}</p>""");
@@ -141,7 +141,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     {
         await action();
         flash.Set(context, done);
-        context.Response.Redirect($"/admin/apps/{id}");
+        context.Response.Redirect($"/admin/modules/{id}");
     }
 
     private Task Check(HttpContext context, string id)
@@ -151,14 +151,14 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     {
         await manager.Queue(id, context.RequestAborted);
         flash.Set(context, "Queued. Restart to apply.");
-        Back(context, $"/admin/apps/{id}");
+        Back(context, $"/admin/modules/{id}");
     }
 
     private async Task Cancel(HttpContext context, string id)
     {
         await manager.Cancel(id, context.RequestAborted);
         flash.Set(context, "Cancelled.");
-        Back(context, $"/admin/apps/{id}");
+        Back(context, $"/admin/modules/{id}");
     }
 
     // To the page the button was on, which may be the list, an app or the system page.
@@ -171,7 +171,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         await manager.SetSubdomain(id, form["subdomain"].ToString(), context.RequestAborted);
         AppRecord app = (await apps.Find(id, context.RequestAborted))!;
         await Report(context, app, $"Moved to {config.Host(app.Subdomain)}.", false);
-        context.Response.Redirect($"/admin/apps/{id}");
+        context.Response.Redirect($"/admin/modules/{id}");
     }
 
     private async Task SetSender(HttpContext context, string id)
@@ -183,7 +183,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     private async Task SaveSettings(HttpContext context, string id)
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
-        AppRecord app = await apps.Find(id, context.RequestAborted) ?? throw new PortalException("That app is not installed.");
+        AppRecord app = await apps.Find(id, context.RequestAborted) ?? throw new PortalException("That module is not installed.");
         HashSet<string> reset = [.. form["reset"].ToArray().OfType<string>()];
         Dictionary<string, string?> values = [];
         foreach (ManifestSetting setting in app.Manifest.Settings)
@@ -208,7 +208,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
         await manager.Delete(id, form.ContainsKey("purge"), context.RequestAborted);
         flash.Set(context, "Deleted.");
-        context.Response.Redirect("/admin/apps");
+        context.Response.Redirect("/admin/modules");
     }
 
     // A subdomain the tunnel or DNS sends elsewhere is allowed, but worth saying.

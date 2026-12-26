@@ -133,7 +133,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
 
         if (request.Path.StartsWithSegments("/admin") && viewer?.Access.IsAdmin != true)
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", "Only administrators can open this.", ("/", "Your apps"));
+            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", "Only administrators can open this.", ("/", "Your modules"));
             return false;
         }
 

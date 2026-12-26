@@ -13,11 +13,11 @@ public sealed class ModuleTests
         await apps.Add("owner/fixture", "fixture");
         await apps.Add("owner/sample", "sample");
         string app = portal.AppUrl("fixture");
-        string page = $"{portal.Url}/admin/apps/fixture";
+        string page = $"{portal.Url}/admin/modules/fixture";
 
         // The code stays loaded when the app is restarted: only its web app is made anew.
         Assert.Equal("first 1", (await admin.Get($"{app}/")).Body);
-        await admin.Submit(page, "/admin/apps/fixture/settings", ("setting.word", "second"));
+        await admin.Submit(page, "/admin/modules/fixture/settings", ("setting.word", "second"));
         Assert.Equal("second 2", (await admin.Get($"{app}/")).Body);
 
         // An exception of a request ends that request only.
@@ -47,7 +47,7 @@ public sealed class ModuleTests
         Assert.True(failed.Contains("did not start, so 1.0.0 was restored"), failed);
         Assert.Contains("version 1.0.0", failed);
         Assert.Equal("second 1", (await admin.Get($"{app}/")).Body);
-        Assert.Contains("version 1.3.0", (await admin.Get($"{portal.Url}/admin/apps/sample")).Body);
+        Assert.Contains("version 1.3.0", (await admin.Get($"{portal.Url}/admin/modules/sample")).Body);
     }
 
     [Fact]

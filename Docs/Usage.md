@@ -2,7 +2,7 @@
 
 ## Installing the portal
 
-Run the portal under an account of its own. Apps run inside it, so they have what that account has.
+Run the portal under an account of its own. Modules run inside it, so they have what that account has.
 
 ```sh
 sudo useradd --create-home --shell /bin/bash portal
@@ -55,7 +55,7 @@ ingress:
 
 Then, in the domain's DNS settings in the Cloudflare dashboard, add a proxied `CNAME` record with the name
 `*` and the target `<tunnel id>.cfargotunnel.com`. A specific DNS record wins over the wildcard. When an
-app's subdomain does not arrive at the portal, the admin pages say so.
+module's subdomain does not arrive at the portal, the admin pages say so.
 
 ## Using something else in front
 
@@ -91,12 +91,12 @@ domain with the provider (it gives the DNS records to add).
 ## Adding users and roles
 
 Under **Users**, invite an email address. The user gets a link to choose a password, which the page also
-shows for passing on by hand. Under **Roles**, tick what each role may do in each app. The Admin role can do
+shows for passing on by hand. Under **Roles**, tick what each role may do in each module. The Admin role can do
 everything. While local admin is off, the last administrator cannot be removed.
 
 Users can ask for a reset link from the sign-in page; administrators cannot.
 
-## Writing and adding an app
+## Writing and adding a module
 
 ```sh
 dotnet new install ./Template
@@ -104,31 +104,31 @@ dotnet new portal-app -n Notes
 cd Notes && dotnet run
 ```
 
-The name becomes the app's permanent id in lowercase, so use letters, digits and hyphens. Put the project in
+The name becomes the module's permanent id in lowercase, so use letters, digits and hyphens. Put the project in
 a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.dll`. The
-`Markwardt.Portal.Modules` package has to be published before an app can build.
+`Markwardt.Portal.Modules` package has to be published before a module can build.
 
-In the portal, under **Apps**, enter the repository's GitHub URL and a subdomain. For a private repository,
+In the portal, under **Modules**, enter the repository's GitHub URL and a subdomain. For a private repository,
 first save a read-only GitHub token under **System**.
 
 ## Updating
 
-The portal looks for releases every hour. An app with a newer one gets an **Update** button, and so does the
+The portal looks for releases every hour. A module with a newer one gets an **Update** button, and so does the
 portal under **System**. Updating only queues: queue as many as you like, then press **Restart** on the card
 that lists them, where each can also be cancelled. The portal is away for a few seconds; requests wait and
-WebSockets reconnect if the app does that itself. Queued updates also apply on any other restart, such as a
+WebSockets reconnect if the module does that itself. Queued updates also apply on any other restart, such as a
 reboot.
 
-Apps are test-loaded as they are queued, and again with a new portal before restarting, where you can restart
-anyway. An app that does not start goes back to its previous version while the other updates stay. A portal
-that does not start goes back too, and app updates that need it are dropped.
+Modules are test-loaded as they are queued, and again with a new portal before restarting, where you can restart
+anyway. A module that does not start goes back to its previous version while the other updates stay. A portal
+that does not start goes back too, and module updates that need it are dropped.
 
 ## When something is wrong
 
-- An app's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
-- An app that takes the portal down while starting, or three times within an hour, is turned off and says so.
+- A module's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
+- A module that takes the portal down while starting, or three times within an hour, is turned off and says so.
   **Start** tries it again.
 - The portal's log: `journalctl --user -u portal`.
 - Stopping the portal takes both units, or the next request starts it again:
   `systemctl --user stop portal.socket portal.service`.
-- Everything the portal keeps is in `~/.local/share/portal`: the database, keys and apps. Back up that folder.
+- Everything the portal keeps is in `~/.local/share/portal`: the database, keys and modules. Back up that folder.
