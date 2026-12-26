@@ -41,10 +41,13 @@ open. What concerns the portal as a whole is asked of `IPortal`.
 
 ## Packaging
 
-`dotnet publish` makes `app.dll`, the one file a release has: the app's assembly with its packages, their
+`dotnet publish` makes `app.dll`, the one file of a module: the app's assembly with its packages, their
 native libraries for 64-bit Linux, its static web files, `portal-app.json` and `appsettings.json` packed into
 it. `-p:PortalBundle=true` packs on a plain build too. .NET and ASP.NET Core are the portal's and are not
 packed.
+
+A module in the portal's repository, under `Apps/`, is released with the portal as `<id>.dll` and has its
+version. One in a repository of its own has releases of its own with `app.dll`.
 
 ## Inside the portal
 

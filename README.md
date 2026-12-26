@@ -7,8 +7,9 @@
 
 A self-hosted front door for your own web apps. It signs users in once, gives each app its own
 subdomain, controls who may do what with roles, installs and updates apps from their GitHub releases,
-and sends mail for them. Apps are ASP.NET Core apps built with the `Markwardt.Portal.Modules` package,
-each released as one file that the portal loads and runs inside itself.
+and sends mail for them. Apps are ASP.NET Core apps built with the `Markwardt.Portal.Modules` library,
+each packed into one file that the portal loads and runs inside itself. Those in this repository are released
+with the portal and installed from it.
 Built on ASP.NET Core, SQLite and MailKit (see [third-party notices](THIRD-PARTY-NOTICES.txt)).
 
 ## Requirements
@@ -34,7 +35,8 @@ Then manage it at `http://localhost:5081` in a browser on that computer.
 
 ```sh
 dotnet new install ./Template
-dotnet new portal-app -n Notes
+dotnet new portal-app -n Notes -o Apps/Notes --inRepo
+dotnet sln Portal.slnx add Apps/Notes/Notes.csproj
 ```
 
 ```csharp

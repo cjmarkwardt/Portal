@@ -7,6 +7,7 @@ Documentation for this repository's own tooling and workflow.
 - `App/` - the portal.
 - `Modules/` - `Markwardt.Portal.Modules`, the library apps are built with, including the build targets that
   pack an app into one file.
+- `Apps/` - the modules released with the portal, one project each in `Apps/<Name>/`.
 - `Sample/` - an app using every library feature, also run by the integration tests.
 - `Template/` - the `dotnet new portal-app` template.
 - `Tests/` - unit and integration tests. `Tests/Fixture/` is a module that fails on demand.
@@ -27,16 +28,19 @@ Run `Scripts/Publish.cs` locally to cut a release:
 1. It prompts for the version to publish (e.g. `1.2.3`). The projects carry no `<Version>` of their own.
 2. It creates the GitHub Release (and its underlying tag) for that version locally via `gh release create`.
 3. It dispatches `build.yml` with the version. The workflow verifies the dispatcher has Admin permission,
-   refuses to run from anything but `main`, publishes the portal as `Markwardt.Portal`, packs the module library, pushes
-   the package to GitHub Packages and nuget.org, and uploads the executable, the notices and the packages as
-   release assets.
+   refuses to run from anything but `main`, publishes the portal as `Markwardt.Portal` and each module under
+   `Apps/` as `<id>.dll`, labelled with its name, and uploads them with the notices as release assets.
 4. It waits for that run, rolling the release and tag back if it fails.
 
-Installed portals offer the release once it is the latest one of the repository. The nuget.org push needs a
-Trusted Publishing policy for this repository and `build.yml`, and a `NUGET_USER` secret.
+Installed portals offer the release once it is the latest one of the repository. `Sample/` is not released.
 
-The template refers to a version of the module library (`Template/PortalApp.csproj`); raise it when new apps
-should start from a newer one. An app built with it needs a portal of at least that version.
+The module library is published only while the repository variable `PUBLISH_LIBRARY` is `true`: the workflow
+then packs it, pushes the package to GitHub Packages and nuget.org, and adds it to the release. The nuget.org
+push needs a Trusted Publishing policy for this repository and `build.yml`, and a `NUGET_USER` secret.
+
+The template makes a module for `Apps/` with `--inRepo`. Without it, the module refers to a published version
+of the library (`Template/PortalApp.csproj`); raise it when new modules should start from a newer one. A module
+built with it needs a portal of at least that version.
 
 ## Workflows
 

@@ -8,6 +8,9 @@ internal interface IReleaseSource
     /// <summary>Finds the newest release, leaving out drafts and pre-releases, or <see langword="null" /> when there is none.</summary>
     Task<ReleaseInfo?> Latest(string repository, CancellationToken cancellation = default);
 
+    /// <summary>Gets the release tagged with a version, with or without a leading <c>v</c>, or <see langword="null" /> when there is none.</summary>
+    Task<ReleaseInfo?> Tagged(string repository, string version, CancellationToken cancellation = default);
+
     /// <summary>Downloads a file and checks its size and checksum.</summary>
     Task Download(ReleaseAsset asset, string path, CancellationToken cancellation = default);
 }
@@ -31,45 +34,12 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
 
     /// <inheritdoc />
     public async Task<ReleaseInfo?> Latest(string repository, CancellationToken cancellation = default)
-    {
-        if (!IsRepository(repository))
-        {
-            throw new PortalException("A repository is written as owner/name.");
-        }
+        => await Fetch(repository, "latest", cancellation);
 
-        try
-        {
-            using HttpRequestMessage request = await Request($"{config.GitHubApi.TrimEnd('/')}/repos/{repository}/releases/latest", "application/vnd.github+json", cancellation);
-            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            limit.CancelAfter(TimeSpan.FromSeconds(20));
-            using HttpResponseMessage response = await http.SendAsync(request, limit.Token);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                return null;
-            }
-
-            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
-            {
-                throw new PortalException("GitHub refused the request, probably because of its rate limit. Add an access token in System, or try later.");
-            }
-
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new PortalException($"GitHub answered {(int)response.StatusCode} for {repository}.");
-            }
-
-            using JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(limit.Token), cancellationToken: limit.Token);
-            return Read(document.RootElement);
-        }
-        catch (OperationCanceledException exception) when (!cancellation.IsCancellationRequested)
-        {
-            throw new PortalException("GitHub did not answer in time.", exception);
-        }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
-        {
-            throw new PortalException($"The newest release of {repository} could not be read: {exception.Message}", exception);
-        }
-    }
+    /// <inheritdoc />
+    public async Task<ReleaseInfo?> Tagged(string repository, string version, CancellationToken cancellation = default)
+        => await Fetch(repository, $"tags/{Uri.EscapeDataString(version)}", cancellation)
+            ?? await Fetch(repository, $"tags/v{Uri.EscapeDataString(version)}", cancellation);
 
     /// <inheritdoc />
     public async Task Download(ReleaseAsset asset, string path, CancellationToken cancellation = default)
@@ -133,6 +103,47 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
     [GeneratedRegex(@"^(?:(?:https?://)?(?:www\.)?github\.com/(?<name>[^/?#]+/[^/?#]+?)(?:\.git)?(?:[/?#].*)?|(?<name>[^:]*))\z", RegexOptions.IgnoreCase)]
     private static partial Regex Address();
 
+    private async Task<ReleaseInfo?> Fetch(string repository, string path, CancellationToken cancellation)
+    {
+        if (!IsRepository(repository))
+        {
+            throw new PortalException("A repository is written as owner/name.");
+        }
+
+        try
+        {
+            using HttpRequestMessage request = await Request($"{config.GitHubApi.TrimEnd('/')}/repos/{repository}/releases/{path}", "application/vnd.github+json", cancellation);
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            using HttpResponseMessage response = await http.SendAsync(request, limit.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            {
+                throw new PortalException("GitHub refused the request, probably because of its rate limit. Add an access token in System, or try later.");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new PortalException($"GitHub answered {(int)response.StatusCode} for {repository}.");
+            }
+
+            using JsonDocument document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(limit.Token), cancellationToken: limit.Token);
+            return Read(document.RootElement);
+        }
+        catch (OperationCanceledException exception) when (!cancellation.IsCancellationRequested)
+        {
+            throw new PortalException("GitHub did not answer in time.", exception);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            throw new PortalException($"A release of {repository} could not be read: {exception.Message}", exception);
+        }
+    }
+
     private async Task<HttpRequestMessage> Request(string url, string accept, CancellationToken cancellation)
     {
         HttpRequestMessage request = new(HttpMethod.Get, url);
@@ -154,7 +165,7 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
         string version = tag.StartsWith('v') || tag.StartsWith('V') ? tag[1..] : tag;
         if (!ReleaseVersion.IsSafe(version))
         {
-            throw new PortalException($"The tag '{tag}' of the newest release is not a version.");
+            throw new PortalException($"The tag '{tag}' of a release is not a version.");
         }
 
         List<ReleaseAsset> assets = [];
@@ -164,6 +175,7 @@ internal sealed partial class ReleaseSource(HttpClient http, ISettingsStore sett
             assets.Add(new ReleaseAsset
             {
                 Name = item.GetProperty("name").GetString()!,
+                Label = item.TryGetProperty("label", out JsonElement label) && label.ValueKind == JsonValueKind.String ? label.GetString() : null,
                 Url = item.GetProperty("browser_download_url").GetString()!,
                 ApiUrl = item.GetProperty("url").GetString()!,
                 Size = item.GetProperty("size").GetInt64(),

@@ -22,6 +22,7 @@ internal static class Page
         table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.45rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
         .muted{color:var(--muted)}.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}
         .flash{border-left:4px solid var(--good)}.flash.bad{border-left-color:var(--bad);color:var(--text)}
+        .install{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.5rem 0}.install span{width:16rem}.card .install input[type=text]{flex:1;min-width:8rem;max-width:16rem}.card .install button{display:block;width:auto;margin:0}
         .waiting{border-left:4px solid var(--warn)}.waiting table{max-width:32rem}.waiting td{vertical-align:middle}td.end{text-align:right;width:1%}td.end form{margin:0}
         .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:1rem}.tiles a{display:block;text-decoration:none;color:inherit;margin:0}
         .tiles a:hover{border-color:var(--accent)}pre{overflow:auto;max-height:28rem;background:var(--bg);padding:.75rem;border-radius:.4rem;font-size:12px}
@@ -30,6 +31,7 @@ internal static class Page
         header a{text-decoration:none}header .brand{font-weight:700;font-size:1.1rem}
         .account{display:flex;gap:1rem;align-items:center;margin-left:auto;min-width:0}.account>*{white-space:nowrap}.account .who{overflow:hidden;text-overflow:ellipsis}
         @media (max-width:47.99rem){
+        .install span{width:100%}
         header a,header .account>*{line-height:3rem}
         nav{position:fixed;left:0;right:0;bottom:0;z-index:1;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
         nav a{flex:auto;text-align:center;color:var(--muted);border-top:2px solid transparent}nav a[aria-current]{color:var(--accent);border-top-color:var(--accent);font-weight:600}

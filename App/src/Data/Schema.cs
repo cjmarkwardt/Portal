@@ -6,7 +6,7 @@ namespace Markwardt.Portal;
 internal static class Schema
 {
     /// <summary>Gets the columns added to tables that may already be there without them.</summary>
-    public static IReadOnlyList<(string Table, string Column, string Definition)> Columns { get; } = [("apps", "pending_version", "TEXT")];
+    public static IReadOnlyList<(string Table, string Column, string Definition)> Columns { get; } = [("apps", "pending_version", "TEXT"), ("apps", "bundled", "INTEGER NOT NULL DEFAULT 0")];
 
     /// <summary>Gets the statements that create what is missing.</summary>
     public static string Text { get; } = """

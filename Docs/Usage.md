@@ -98,26 +98,35 @@ Users can ask for a reset link from the sign-in page; administrators cannot.
 
 ## Writing and adding a module
 
+In a clone of the portal's repository:
+
 ```sh
 dotnet new install ./Template
-dotnet new portal-app -n Notes
-cd Notes && dotnet run
+dotnet new portal-app -n Notes -o Apps/Notes --inRepo
+dotnet sln Portal.slnx add Apps/Notes/Notes.csproj
+dotnet run --project Apps/Notes
 ```
 
-The name becomes the module's permanent id in lowercase, so use letters, digits and hyphens. Put the project in
-a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.dll`. The
-`Markwardt.Portal.Modules` package has to be published before a module can build.
+The name becomes the module's permanent id in lowercase, so use letters, digits and hyphens. Every module under
+`Apps/` is part of the next portal release.
 
-In the portal, under **Modules**, enter the repository's GitHub URL and a subdomain. For a private repository,
-first save a read-only GitHub token under **System**.
+In the portal, **Modules** lists under **Available** those of its version that are not installed: choose a
+subdomain and press **Install**. **Uninstall**, on a module's page, removes it and its settings, keeping its
+data unless **Delete data too** is ticked.
+
+A module can also have a repository of its own: create it without `-o` and `--inRepo`, release it with
+`dotnet run Scripts/Publish.cs`, which attaches `app.dll`, and enter the repository's URL and a subdomain under
+**Add from GitHub**. It builds only once the `Markwardt.Portal.Modules` package has been published.
+
+If the portal's repository or a module's is private, first save a read-only GitHub token under **System**.
 
 ## Updating
 
-The portal looks for releases every hour. A module with a newer one gets an **Update** button, and so does the
-portal under **System**. Updating only queues: queue as many as you like, then press **Restart** on the card
-that lists them, where each can also be cancelled. The portal is away for a few seconds; requests wait and
-WebSockets reconnect if the module does that itself. Queued updates also apply on any other restart, such as a
-reboot.
+The portal looks for releases every hour. **Update** under **System** queues a newer portal together with the
+modules that came with it; a module from its own repository has its own **Update** button. Updating only
+queues: queue as many as you like, then press **Restart** on the card that lists them, where each can also be
+cancelled. The portal is away for a few seconds; requests wait and WebSockets reconnect if the module does that
+itself. Queued updates also apply on any other restart, such as a reboot.
 
 Modules are test-loaded as they are queued, and again with a new portal before restarting, where you can restart
 anyway. A module that does not start goes back to its previous version while the other updates stay. A portal

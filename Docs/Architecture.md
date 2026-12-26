@@ -20,9 +20,15 @@ starting, stopping, removing and configuring an app need no restart, since none 
 systemd holds the portal's ports and hands them to each new process, so what arrives in between waits a few
 seconds instead of failing. Open WebSockets are cut.
 
+## Modules are released with the portal
+
+For now the modules live in the portal's repository, so there is one version to manage and no library to
+publish. Each is still a file of its own that is installed, checked, updated and rolled back alone, and can
+come from a repository of its own, so moving one out changes where it is released, not how the portal runs it.
+
 ## One file per app
 
-A release is one assembly with everything packed into it, which is downloaded, checked and kept as one thing.
+A module is one assembly with everything packed into it, which is downloaded, checked and kept as one thing.
 Packages and native libraries are unpacked beside it to be loaded.
 
 ## One account, trusted apps

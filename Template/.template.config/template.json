@@ -9,11 +9,20 @@
   "sourceName": "PortalApp",
   "preferNameDirectory": true,
   "symbols": {
+    "inRepo": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "The module is developed in the portal's repository, under Apps/, and released with it."
+    },
     "appId": {
       "type": "generated",
       "generator": "casing",
       "parameters": { "source": "name", "toLower": true },
       "replaces": "portal-app-id"
     }
-  }
+  },
+  "sources": [
+    { "modifiers": [{ "condition": "(inRepo)", "exclude": [".github/**", "Scripts/**", ".gitignore"] }] }
+  ]
 }

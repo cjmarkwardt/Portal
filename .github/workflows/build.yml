@@ -109,12 +109,16 @@ jobs:
       - name: Publish the portal
         run: dotnet publish App/App.csproj --configuration Release --runtime linux-x64 --output publish -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
+      # Publishing the library is off while modules are developed here, since nothing outside this repository needs
+      # it. The repository variable PUBLISH_LIBRARY set to "true" turns it back on.
       - name: Pack the module library
+        if: vars.PUBLISH_LIBRARY == 'true'
         # GeneratePackageOnBuild is meant for `dotnet build` only; with `dotnet pack` it upsets the order of
         # building and packing.
         run: dotnet pack Modules/Modules.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
       - name: Push to GitHub Packages
+        if: vars.PUBLISH_LIBRARY == 'true'
         run: >
           dotnet nuget push "nupkgs/*.nupkg"
           --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
@@ -128,19 +132,48 @@ jobs:
       # job runs. NUGET_USER is just the nuget.org profile name of a member of the policy-owning
       # account/org - not a secret, but kept as one here for convenience.
       - name: NuGet.org login (OIDC)
+        if: vars.PUBLISH_LIBRARY == 'true'
         id: nuget-login
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}
 
       - name: Push to NuGet.org
+        if: vars.PUBLISH_LIBRARY == 'true'
         run: >
           dotnet nuget push "nupkgs/*.nupkg"
           --source "https://api.nuget.org/v3/index.json"
           --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           --skip-duplicate
 
+      # Every project under Apps/ is a module the portal can install: <id>.dll in the release, shown under its
+      # name. They go up before the portal, so that a portal that sees its own file there sees every module too.
+      - name: Publish the modules
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          mkdir -p modules
+          files=()
+          for project in Apps/*/*.csproj; do
+            folder=$(dirname "$project")
+            id=$(jq -r .id "$folder/portal-app.json")
+            name=$(jq -r .name "$folder/portal-app.json")
+            [[ "$id" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || { echo "::error::$folder has no valid id"; exit 1; }
+            [ ! -e "modules/$id.dll" ] || { echo "::error::Two modules have the id $id"; exit 1; }
+            dotnet publish "$project" --configuration Release --output "module-output/$id" -p:Version="$VERSION" -p:UseAppHost=false -p:RestoreLockedMode=true
+            cp "module-output/$id/app.dll" "modules/$id.dll"
+            files+=("modules/$id.dll#${name//#/}")
+          done
+          if [ ${#files[@]} -gt 0 ]; then
+            gh release upload "$VERSION" "${files[@]}" --repo "${{ github.repository }}"
+          fi
+
       - name: Upload release assets
         env:
+          VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ steps.version.outputs.version }}" publish/Markwardt.Portal THIRD-PARTY-NOTICES.txt nupkgs/*.nupkg nupkgs/*.snupkg --repo "${{ github.repository }}"
+        run: |
+          shopt -s nullglob
+          gh release upload "$VERSION" publish/Markwardt.Portal THIRD-PARTY-NOTICES.txt nupkgs/*.nupkg nupkgs/*.snupkg --repo "${{ github.repository }}"

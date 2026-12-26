@@ -8,6 +8,9 @@ internal sealed record ReleaseAsset
     /// <summary>Gets the file name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Gets the name the release gives the file to be shown as.</summary>
+    public string? Label { get; init; }
+
     /// <summary>Gets the public download address.</summary>
     public required string Url { get; init; }
 

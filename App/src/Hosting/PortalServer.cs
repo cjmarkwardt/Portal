@@ -64,6 +64,7 @@ internal static class PortalServer
         services.AddSingleton<IMailService, MailService>();
         services.AddSingleton<IReleaseSource, ReleaseSource>();
         services.AddSingleton<IAppStore, AppStore>();
+        services.AddSingleton<IBundle, Bundle>();
         services.AddSingleton<ICommandRunner, CommandRunner>();
         services.AddSingleton<IModuleFile, ModuleFile>();
         services.AddSingleton<IModulePackage, ModulePackage>();

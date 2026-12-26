@@ -22,7 +22,13 @@ internal sealed class TestPortal : IAsyncDisposable
 
     public string Password { get; } = "correct horse battery";
 
-    public static async Task<TestPortal> Start(TimeProvider? time = null)
+    /// <summary>
+    /// Gets what stands in for the executable of an installed portal: a script that runs this build, so that a portal
+    /// that may update itself has one to download, keep and test-load modules with.
+    /// </summary>
+    public byte[] Executable { get; } = Encoding.UTF8.GetBytes($"#!/bin/sh\nexec dotnet \"{Path.Combine(AppContext.BaseDirectory, "Markwardt.Portal.dll")}\" \"$@\"\n");
+
+    public static async Task<TestPortal> Start(TimeProvider? time = null, bool installed = false)
     {
         TestPortal portal = new();
         await portal.GitHub.Start();
@@ -57,6 +63,10 @@ internal sealed class TestPortal : IAsyncDisposable
             services.AddSingleton(reachability.Object);
             services.AddSingleton(time ?? TimeProvider.System);
             services.AddLogging(logging => logging.ClearProviders());
+            if (installed)
+            {
+                services.AddSingleton(portal.Install());
+            }
         };
         await portal.Run();
         return portal;
@@ -110,6 +120,18 @@ internal sealed class TestPortal : IAsyncDisposable
     /// <summary>Publishes a release of the sample module.</summary>
     public async Task Release(string tag)
         => GitHub.Publish("owner/sample", tag, await Published.Sample());
+
+    private PortalInstallation Install()
+    {
+        string executable = folder.File("Markwardt.Portal");
+        if (!File.Exists(executable))
+        {
+            File.WriteAllBytes(executable, Executable);
+            File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        return PortalInstallation.Current() with { Executable = executable };
+    }
 
     private async Task Run()
     {

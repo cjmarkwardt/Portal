@@ -1,6 +1,3 @@
-using Markwardt.Portal.Modules;
-using System.Text.Encodings.Web;
-
 /// <summary>
 /// The app: its services, middleware and pages.
 /// </summary>

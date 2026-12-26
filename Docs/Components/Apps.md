@@ -4,9 +4,17 @@
 
 ## Installing
 
-`app.dll` is downloaded into a staging folder and read there (manifest, module library, needed runtime)
+A module comes from the portal's release, as `<id>.dll`, or from a repository of its own, as `app.dll`. Either
+is downloaded into a staging folder and read there (manifest, module library, needed runtime)
 before it is put in place and started. A first install stays installed when it does not start, because the
 settings it needs can only be filled in once it is there.
+
+## Modules that come with the portal
+
+They are the `.dll` files of the portal's release, named by their labels. Only the release of one version is
+read, never the latest: the running portal's to install, and the queued one's, if there is one, to update. A
+release that no longer has a module leaves it at its version. `Bundle` remembers a release only once it has
+the portal's executable, which is uploaded after the modules.
 
 ## Queuing an update
 

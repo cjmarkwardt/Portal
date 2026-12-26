@@ -11,6 +11,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         endpoints.MapGet("/admin/modules", List);
         endpoints.MapPost("/admin/modules", Add);
         endpoints.MapPost("/admin/modules/check", CheckAll);
+        endpoints.MapPost("/admin/modules/install", Install);
         endpoints.MapGet("/admin/modules/{id}", (HttpContext context, string id) => Show(context, id));
         endpoints.MapPost("/admin/modules/{id}/start", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Started."));
         endpoints.MapPost("/admin/modules/{id}/stop", (HttpContext context, string id) => Act(context, id, () => manager.Stop(id), "Stopped."));
@@ -52,13 +53,48 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             {Page.Field("Subdomain", "subdomain")}
             <button>Add</button>
             """));
-        await Page.Write(context, "Modules", Html.Of($"""{await waiting.Card(context)}{table}<div class="card"><h2>Add module</h2>{add}</div>"""));
+        await Page.Write(context, "Modules", Html.Of($"""{await waiting.Card(context)}{table}{await Available(context)}<div class="card"><h2>Add from GitHub</h2>{add}</div>"""));
     }
 
     private async Task Add(HttpContext context)
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
         string id = await manager.Add(form["repository"].ToString(), form["subdomain"].ToString(), context.RequestAborted);
+        await Installed(context, id);
+    }
+
+    // The modules of the portal's own release that are not installed, each with where it is to be served.
+    private async Task<Html> Available(HttpContext context)
+    {
+        IReadOnlyList<BundledModule> available;
+        try
+        {
+            available = await manager.Available(context.RequestAborted);
+        }
+        catch (PortalException exception)
+        {
+            return Html.Of($"""<div class="card"><h2>Available</h2><p class="bad">{exception.Message}</p></div>""");
+        }
+
+        return available.Count == 0
+            ? Html.Empty
+            : Html.Of($"""
+                <div class="card"><h2>Available</h2>{available.Select(module => Page.Form(context, "/admin/modules/install", Html.Of($"""
+                    <input type="hidden" name="id" value="{module.Id}"><div class="install"><span>{module.Name}</span><input type="text" name="subdomain" value="{module.Id}" aria-label="Subdomain of {module.Name}" required><button>Install</button></div>
+                    """)))}</div>
+                """);
+    }
+
+    private async Task Install(HttpContext context)
+    {
+        IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
+        string id = form["id"].ToString();
+        await manager.Install(id, form["subdomain"].ToString(), context.RequestAborted);
+        await Installed(context, id);
+    }
+
+    private async Task Installed(HttpContext context, string id)
+    {
         AppRecord app = (await apps.Find(id, context.RequestAborted))!;
         await Report(context, app, app.Error is null ? $"{app.Manifest.Name} {app.Version} installed." : $"{app.Manifest.Name} installed but did not start. {app.Error}", app.Error is not null);
         context.Response.Redirect($"/admin/modules/{id}");
@@ -86,7 +122,10 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         Html error = app.Error is null ? Html.Empty : Html.Of($"""<p class="bad">{app.Error}</p>""");
         Html update = app.HasUpdate
             ? Page.Form(context, $"{route}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""))
-            : Page.Button(context, $"{route}/check", "Check for updates");
+            : app.IsBundled ? Html.Empty : Page.Button(context, $"{route}/check", "Check for updates");
+        Html source = app.IsBundled
+            ? Html.Of($"""<span class="muted">Comes with the portal</span>""")
+            : Html.Of($"""<a href="https://github.com/{app.Repository}">github.com/{app.Repository}</a>""");
         Html run = app.IsEnabled
             ? Html.Of($"""{Page.Button(context, $"{route}/restart", "Restart")}{Page.Button(context, $"{route}/stop", "Stop")}""")
             : Page.Button(context, $"{route}/start", "Start");
@@ -101,7 +140,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         Html body = Html.Of($"""
             {await waiting.Card(context)}<div class="card"><p>{app.Manifest.Description}</p>
             <p>{State(app, state)} · version {app.Version} · library {app.LibraryVersion ?? "unknown"}<br>
-            <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br><a href="https://github.com/{app.Repository}">github.com/{app.Repository}</a></p>
+            <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br>{source}</p>
             {error}{run}{update}</div>
             <div class="columns">{settings}
             <div class="card">{Page.Form(context, $"{route}/subdomain", Html.Of($"""{Page.Field("Subdomain", "subdomain", value: app.Subdomain)}<button>Save</button>"""))}</div>
@@ -114,7 +153,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             <div class="card"><h2>Log</h2><pre>{await manager.Log(app.Id, cancellation)}</pre></div>
             <div class="card">{Page.Form(context, $"{route}/delete", Html.Of($"""
                 {Page.Check("Delete data too", "purge")}
-                <button class="danger">Delete</button>
+                <button class="danger">Uninstall</button>
                 """))}</div>
             """);
         await Page.Write(context, app.Manifest.Name, body);
@@ -207,7 +246,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
     {
         IFormCollection form = await context.Request.ReadFormAsync(context.RequestAborted);
         await manager.Delete(id, form.ContainsKey("purge"), context.RequestAborted);
-        flash.Set(context, "Deleted.");
+        flash.Set(context, "Uninstalled.");
         context.Response.Redirect("/admin/modules");
     }
 

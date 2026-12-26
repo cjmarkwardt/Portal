@@ -58,15 +58,15 @@ internal sealed class AdminSystemPages(
 
     private async Task Update(HttpContext context)
     {
-        await updater.Stage(context.RequestAborted);
-        IReadOnlyList<string> problems = await Problems(context);
-        flash.Set(context, problems.Count == 0 ? "Queued. Restart to apply." : $"Queued, but not everything loads with it. {string.Join(" ", problems)}", problems.Count > 0);
+        IReadOnlyList<string> unqueued = await apps.UpdatePortal(context.RequestAborted);
+        List<string> problems = [.. unqueued, .. await Problems(context)];
+        flash.Set(context, problems.Count == 0 ? "Queued. Restart to apply." : $"Queued, with problems. {string.Join(" ", problems.Distinct())}", problems.Count > 0);
         context.Response.Redirect("/admin/system");
     }
 
     private async Task Cancel(HttpContext context)
     {
-        await updater.Cancel(context.RequestAborted);
+        await apps.CancelPortal(context.RequestAborted);
         flash.Set(context, "Cancelled.");
         context.Response.Redirect("/admin/system");
     }

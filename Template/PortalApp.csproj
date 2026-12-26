@@ -4,10 +4,17 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--#if (inRepo) -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!--#endif -->
   </PropertyGroup>
 
   <ItemGroup>
+    <!--#if (inRepo) -->
+    <ProjectReference Include="..\..\Modules\Modules.csproj" />
+    <!--#else -->
     <PackageReference Include="Markwardt.Portal.Modules" Version="0.1.0" />
+    <!--#endif -->
   </ItemGroup>
 
   <ItemGroup>
@@ -15,4 +22,9 @@
     <!-- Scripts are file-based programs of their own, run with `dotnet run`. -->
     <Compile Remove="Scripts/**" />
   </ItemGroup>
+  <!--#if (inRepo) -->
+
+  <!-- A project using the package gets this by itself. -->
+  <Import Project="..\..\Modules\build\Markwardt.Portal.Modules.targets" />
+  <!--#endif -->
 </Project>

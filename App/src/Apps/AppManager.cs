@@ -11,6 +11,18 @@ internal interface IAppManager
     /// <summary>Installs the newest release of a repository, named by its GitHub address, starts it and returns the app's identifier.</summary>
     Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default);
 
+    /// <summary>Lists the modules that come with this portal and are not installed.</summary>
+    Task<IReadOnlyList<BundledModule>> Available(CancellationToken cancellation = default);
+
+    /// <summary>Installs a module that comes with this portal and starts it.</summary>
+    Task Install(string id, string subdomain, CancellationToken cancellation = default);
+
+    /// <summary>Queues the newest portal and, with it, its version of every installed module that comes with it, and describes what could not be queued.</summary>
+    Task<IReadOnlyList<string>> UpdatePortal(CancellationToken cancellation = default);
+
+    /// <summary>Drops the queued portal, and the module updates that came with it.</summary>
+    Task CancelPortal(CancellationToken cancellation = default);
+
     /// <summary>Downloads the newest release and test-loads it, to take the app's place when the portal restarts.</summary>
     Task Queue(string id, CancellationToken cancellation = default);
 
@@ -59,6 +71,7 @@ internal sealed class AppManager(
     IAppStore apps,
     IReleaseSource releases,
     IModulePackage package,
+    IBundle bundle,
     IModuleFile files,
     IModuleHost host,
     IModuleCheck check,
@@ -81,41 +94,94 @@ internal sealed class AppManager(
     public async Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default)
     {
         repository = ReleaseSource.RepositoryOf(repository) ?? throw new PortalException("Enter a GitHub repository URL.");
-        await naming.WaitAsync(cancellation);
-        try
+        return await AddFrom(
+            repository,
+            subdomain,
+            async () => await releases.Latest(repository, cancellation) ?? throw new PortalException($"{repository} has no release, or the portal cannot see it."),
+            PortalProtocol.PackageAsset,
+            null,
+            cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<BundledModule>> Available(CancellationToken cancellation = default)
+    {
+        HashSet<string> installed = [.. (await apps.List(cancellation)).Select(app => app.Id)];
+        return [.. (await bundle.Modules(updater.Version, cancellation)).Where(module => !installed.Contains(module.Id))];
+    }
+
+    /// <inheritdoc />
+    public async Task Install(string id, string subdomain, CancellationToken cancellation = default)
+    {
+        // From the release of the running version, which is what the module was built to run in.
+        BundledModule module = (await bundle.Modules(updater.Version, cancellation)).FirstOrDefault(candidate => candidate.Id == id)
+            ?? throw new PortalException("This version of the portal does not come with that module.");
+        await AddFrom(
+            config.UpdateRepository,
+            subdomain,
+            async () => (await bundle.Release(updater.Version, cancellation))!,
+            module.Asset,
+            id,
+            cancellation);
+
+        // A portal that waits for a restart brings its own version of the module.
+        if (updater.Queued is not null)
         {
-            subdomain = await Unused(subdomain, null, cancellation);
-            ReleaseInfo release = await releases.Latest(repository, cancellation)
-                ?? throw new PortalException($"{repository} has no release, or the portal cannot see it.");
-            string staging = Staging();
-            AppRecord app;
             try
             {
-                ModuleInfo module = await package.Fetch(release, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
-                string id = module.Manifest.Id;
-                if (await apps.Find(id, cancellation) is not null)
-                {
-                    throw new PortalException($"The module '{id}' is already installed.");
-                }
-
-                Require(module, updater.Version);
-                Place(staging, folders.Release(id, release.Version));
-                app = new AppRecord { Manifest = module.Manifest, Repository = repository, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version, LibraryVersion = module.Library.ToString(3) };
-                crashes.Clear(id);
-                await apps.Save(app, cancellation);
+                await CheckForUpdate(id, cancellation);
+                await Queue(id, cancellation);
             }
-            finally
+            catch (PortalException exception)
             {
-                Discard(staging);
+                logger.LogWarning("Queuing {Id} with the waiting portal failed: {Reason}", id, exception.Message);
             }
-
-            // It stays installed when it does not start: settings it needs can only be filled in once it is here.
-            await apps.Save(await Run(app, CancellationToken.None), CancellationToken.None);
-            return app.Id;
         }
-        finally
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> UpdatePortal(CancellationToken cancellation = default)
+    {
+        await updater.Stage(cancellation);
+        List<string> problems = [];
+        foreach (AppRecord app in (await apps.List(cancellation)).Where(app => app.IsBundled))
         {
-            naming.Release();
+            try
+            {
+                // What was queued for an earlier portal makes way for what comes with this one.
+                await Cancel(app.Id, cancellation);
+                await CheckForUpdate(app.Id, cancellation);
+                await Queue(app.Id, cancellation);
+            }
+            catch (PortalException exception)
+            {
+                problems.Add($"{app.Manifest.Name}: {exception.Message}");
+            }
+        }
+
+        return problems;
+    }
+
+    /// <inheritdoc />
+    public async Task CancelPortal(CancellationToken cancellation = default)
+    {
+        if (updater.Queued is not { } queued)
+        {
+            return;
+        }
+
+        await updater.Cancel(cancellation);
+        foreach (AppRecord listed in (await apps.List(cancellation)).Where(app => app.IsBundled))
+        {
+            await Locked(listed.Id, async app =>
+            {
+                bool came = app.PendingVersion == queued;
+                await apps.Save(app with { PendingVersion = came ? null : app.PendingVersion, LatestVersion = updater.Version }, cancellation);
+                if (came)
+                {
+                    Discard(folders.Release(app.Id, queued));
+                }
+            }, cancellation);
         }
     }
 
@@ -123,7 +189,7 @@ internal sealed class AppManager(
     public Task Queue(string id, CancellationToken cancellation = default)
         => Locked(id, async app =>
         {
-            ReleaseInfo release = await releases.Latest(app.Repository, cancellation) ?? throw new PortalException($"{app.Repository} has no release.");
+            (ReleaseInfo release, string asset) = await Newest(app, cancellation);
             if (!ReleaseVersion.IsNewer(release.Version, app.Version))
             {
                 await apps.Save(app with { LatestVersion = release.Version }, cancellation);
@@ -138,7 +204,7 @@ internal sealed class AppManager(
             string staging = Staging();
             try
             {
-                ModuleInfo module = await package.Fetch(release, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
+                ModuleInfo module = await package.Fetch(release, asset, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
                 if (module.Manifest.Id != app.Id)
                 {
                     throw new PortalException($"Release {release.Version} is of the app '{module.Manifest.Id}', not '{app.Id}'.");
@@ -285,8 +351,7 @@ internal sealed class AppManager(
     public Task CheckForUpdate(string id, CancellationToken cancellation = default)
         => Locked(id, async app =>
         {
-            ReleaseInfo? release = await releases.Latest(app.Repository, cancellation);
-            await apps.Save(app with { LatestVersion = release?.Version }, cancellation);
+            await apps.Save(app with { LatestVersion = await NewestVersion(app, cancellation) }, cancellation);
         }, cancellation);
 
     /// <inheritdoc />
@@ -377,6 +442,77 @@ internal sealed class AppManager(
         stream.Seek(Math.Max(0, stream.Length - 64 * 1024), SeekOrigin.Begin);
         using StreamReader reader = new(stream);
         return await reader.ReadToEndAsync(cancellation);
+    }
+
+    // Installs a module new to the portal. One that comes with the portal is asked for by its identifier.
+    private async Task<string> AddFrom(string repository, string subdomain, Func<Task<ReleaseInfo>> source, string asset, string? bundled, CancellationToken cancellation)
+    {
+        await naming.WaitAsync(cancellation);
+        try
+        {
+            subdomain = await Unused(subdomain, null, cancellation);
+            ReleaseInfo release = await source();
+            string staging = Staging();
+            AppRecord app;
+            try
+            {
+                ModuleInfo module = await package.Fetch(release, asset, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
+                string id = module.Manifest.Id;
+                if (bundled is not null && id != bundled)
+                {
+                    throw new PortalException($"{asset} is the module '{id}', not '{bundled}'.");
+                }
+
+                if (await apps.Find(id, cancellation) is not null)
+                {
+                    throw new PortalException($"The module '{id}' is already installed.");
+                }
+
+                Require(module, updater.Version);
+                Place(staging, folders.Release(id, release.Version));
+                app = new AppRecord { Manifest = module.Manifest, Repository = repository, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version, LibraryVersion = module.Library.ToString(3), IsBundled = bundled is not null };
+                crashes.Clear(id);
+                await apps.Save(app, cancellation);
+            }
+            finally
+            {
+                Discard(staging);
+            }
+
+            // It stays installed when it does not start: settings it needs can only be filled in once it is here.
+            await apps.Save(await Run(app, CancellationToken.None), CancellationToken.None);
+            return app.Id;
+        }
+        finally
+        {
+            naming.Release();
+        }
+    }
+
+    // A module that comes with the portal has the version of the portal that is, or is about to be, running.
+    private async Task<(ReleaseInfo Release, string Asset)> Newest(AppRecord app, CancellationToken cancellation)
+    {
+        if (!app.IsBundled)
+        {
+            ReleaseInfo latest = await releases.Latest(app.Repository, cancellation) ?? throw new PortalException($"{app.Repository} has no release.");
+            return (latest, PortalProtocol.PackageAsset);
+        }
+
+        string target = updater.Queued ?? updater.Version;
+        BundledModule module = (await bundle.Modules(target, cancellation)).FirstOrDefault(candidate => candidate.Id == app.Id)
+            ?? throw new PortalException($"Portal {target} does not come with it, so it stays at {app.Version}.");
+        return ((await bundle.Release(target, cancellation))!, module.Asset);
+    }
+
+    private async Task<string?> NewestVersion(AppRecord app, CancellationToken cancellation)
+    {
+        if (!app.IsBundled)
+        {
+            return (await releases.Latest(app.Repository, cancellation))?.Version;
+        }
+
+        string target = updater.Queued ?? updater.Version;
+        return (await bundle.Modules(target, cancellation)).Any(module => module.Id == app.Id) ? target : app.Version;
     }
 
     // What happens to each app when the portal starts.

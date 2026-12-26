@@ -14,6 +14,9 @@ internal sealed record AppRecord
     /// <summary>Gets the GitHub repository releases come from.</summary>
     public required string Repository { get; init; }
 
+    /// <summary>Gets a value indicating whether it comes with the portal, so that its versions are the portal's.</summary>
+    public bool IsBundled { get; init; }
+
     /// <summary>Gets the subdomain the app is served on.</summary>
     public required string Subdomain { get; init; }
 

@@ -48,11 +48,12 @@
 - Linux only. The portal is a framework-dependent single file and loads apps into its own process as modules, so both run on the installed .NET runtime. What users see (portal pages, messages, the usage guide) calls them modules, never apps; code, `portal-app.json` and the database keep `app`.
 - Module code is never unloaded: a new version of an app or of the portal is only loaded by a new process. No collectible load contexts, cache clearing or unload tests.
 - The database schema only grows (new tables, or columns with defaults), never renames or drops: after a failed update the previous version of the portal runs on the same database.
-- Release asset names are contracts: `Markwardt.Portal` for the portal and `app.dll` for apps. Installed portals look for exactly these.
+- `Apps/<Name>/` holds the modules released with the portal: each is in `Portal.slnx` and references the library project (`Template` with `--inRepo`). This is temporary, so a module can still come from a repository of its own: keep that working.
+- Release asset names are contracts: `Markwardt.Portal` for the portal, `<id>.dll` (labelled with the module's name) for its modules, and `app.dll` for a module's own repository. Installed portals look for exactly these, and every `.dll` of a portal release is offered as a module.
 - `Markwardt.Portal.Modules` is public API that installed apps were built against, and the portal supplies its own copy to all of them, so it stays backward compatible. A change to how apps are packed that a portal cannot cope with raises `PortalProtocol.Version` (with `PortalModuleProtocol` in the library's build targets), which the portal checks before loading an app.
 - The `check` command (arguments, request file, output line) is run by one version of the portal on another, so it only changes compatibly.
 - Portal pages are built with `Html.Of($"...")`, which encodes every value; `Html.Trusted` is only for fixed markup. Pages allow no script (CSP), except the one that follows a restart.
 - Local admin (`localPort`) needs no sign-in: it may do nothing an admin account cannot, and is told apart by its port, never by client address or `Host`, which whatever is in front controls.
 - Apps are trusted code installed by an administrator; visitors and signed-in users without a permission are not. Anything from a request is checked in the portal, not left to the app.
-- Keep `Sample/` using every library feature and `Template/` building; the integration tests publish the sample and run it in a real portal.
+- Keep `Sample/` using every library feature and `Template/` building; the integration tests publish the sample and run it in a real portal. `Sample/` is not released.
 

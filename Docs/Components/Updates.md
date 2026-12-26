@@ -5,7 +5,8 @@
 ## Queuing
 
 The new executable is downloaded beside the running one as `Markwardt.Portal.new`, with its version in
-`update.queued`, and the apps are test-loaded with it. Cancelling removes both.
+`update.queued`, and the apps are test-loaded with it. The modules that come with the portal are queued at its
+version, in place of any they had waiting. Cancelling removes all of this.
 
 ## Restarting
 
