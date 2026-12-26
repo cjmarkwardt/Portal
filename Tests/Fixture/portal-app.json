@@ -1,0 +1,5 @@
+{
+  "id": "fixture",
+  "name": "Fixture",
+  "settings": [{ "id": "word", "name": "Word", "default": "first" }]
+}

@@ -8,12 +8,9 @@ internal enum AppState
     /// <summary>It is not running.</summary>
     Stopped,
 
-    /// <summary>Its process runs.</summary>
+    /// <summary>Its module runs.</summary>
     Running,
 
-    /// <summary>It ended and is about to be started again.</summary>
-    Restarting,
-
-    /// <summary>It could not be run.</summary>
+    /// <summary>Its module did not start.</summary>
     Failed,
 }

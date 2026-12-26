@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// The administrator's pages about apps.
 /// </summary>
-internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReachability reachability, IFlash flash, PortalConfig config) : IPages
+internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReachability reachability, IWaitingUpdates waiting, IFlash flash, PortalConfig config) : IPages
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
@@ -17,6 +17,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         endpoints.MapPost("/admin/apps/{id}/restart", (HttpContext context, string id) => Act(context, id, () => manager.Start(id), "Restarted."));
         endpoints.MapPost("/admin/apps/{id}/check", Check);
         endpoints.MapPost("/admin/apps/{id}/update", Update);
+        endpoints.MapPost("/admin/apps/{id}/cancel", Cancel);
         endpoints.MapPost("/admin/apps/{id}/subdomain", SetSubdomain);
         endpoints.MapPost("/admin/apps/{id}/sender", SetSender);
         endpoints.MapPost("/admin/apps/{id}/settings", SaveSettings);
@@ -29,10 +30,12 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         List<Html> rows = [];
         foreach (AppRecord app in await apps.List(cancellation))
         {
-            AppState state = await manager.State(app.Id, cancellation);
+            AppState state = manager.State(app.Id);
             Html update = app.HasUpdate
                 ? Page.Form(context, $"/admin/apps/{app.Id}/update", Html.Of($"""<button>Update to {app.LatestVersion}</button>"""), inline: true)
-                : Html.Of($"""<span class="muted">Up to date</span>""");
+                : app.PendingVersion is null
+                    ? Html.Of($"""<span class="muted">Up to date</span>""")
+                    : Html.Of($"""<span class="warn">{app.PendingVersion} waiting</span>""");
             Html error = app.Error is null ? Html.Empty : Html.Of($"""<div class="bad">{app.Error}</div>""");
             rows.Add(Html.Of($"""
                 <tr><td><a href="/admin/apps/{app.Id}">{app.Manifest.Name}</a>{error}</td>
@@ -49,7 +52,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             {Page.Field("Subdomain", "subdomain")}
             <button>Add</button>
             """));
-        await Page.Write(context, "Apps", Html.Of($"""{table}<div class="card"><h2>Add app</h2>{add}</div>"""));
+        await Page.Write(context, "Apps", Html.Of($"""{await waiting.Card(context)}{table}<div class="card"><h2>Add app</h2>{add}</div>"""));
     }
 
     private async Task Add(HttpContext context)
@@ -78,7 +81,7 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         }
 
         string route = $"/admin/apps/{app.Id}";
-        AppState state = await manager.State(app.Id, cancellation);
+        AppState state = manager.State(app.Id);
         IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
         Html error = app.Error is null ? Html.Empty : Html.Of($"""<p class="bad">{app.Error}</p>""");
         Html update = app.HasUpdate
@@ -96,8 +99,8 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
             : Html.Of($"""<ul>{app.Manifest.Permissions.Select(permission => Html.Of($"""<li>{permission.Name} <span class="muted">{permission.Description}</span></li>"""))}</ul>""");
 
         Html body = Html.Of($"""
-            <div class="card"><p>{app.Manifest.Description}</p>
-            <p>{State(app, state)} · version {app.Version} · SDK {app.SdkVersion ?? "unknown"}<br>
+            {await waiting.Card(context)}<div class="card"><p>{app.Manifest.Description}</p>
+            <p>{State(app, state)} · version {app.Version} · library {app.LibraryVersion ?? "unknown"}<br>
             <a href="{config.Url(app.Subdomain)}/">{config.Url(app.Subdomain)}</a><br><a href="https://github.com/{app.Repository}">github.com/{app.Repository}</a></p>
             {error}{run}{update}</div>
             <div class="columns">{settings}
@@ -130,7 +133,6 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
         => state switch
         {
             AppState.Running => Html.Of($"""<span class="good">Running</span>"""),
-            AppState.Restarting => Html.Of($"""<span class="warn">Restarting</span>"""),
             AppState.Failed => Html.Of($"""<span class="bad">Failed</span>"""),
             _ => app.IsEnabled ? Html.Of($"""<span class="bad">Not running</span>""") : Html.Of($"""<span class="muted">Stopped</span>"""),
         };
@@ -147,9 +149,21 @@ internal sealed class AdminAppPages(IAppStore apps, IAppManager manager, IReacha
 
     private async Task Update(HttpContext context, string id)
     {
-        await manager.Update(id, context.RequestAborted);
-        await Act(context, id, () => Task.CompletedTask, "Updated.");
+        await manager.Queue(id, context.RequestAborted);
+        flash.Set(context, "Queued. Restart to apply.");
+        Back(context, $"/admin/apps/{id}");
     }
+
+    private async Task Cancel(HttpContext context, string id)
+    {
+        await manager.Cancel(id, context.RequestAborted);
+        flash.Set(context, "Cancelled.");
+        Back(context, $"/admin/apps/{id}");
+    }
+
+    // To the page the button was on, which may be the list, an app or the system page.
+    private void Back(HttpContext context, string otherwise)
+        => context.Response.Redirect(Uri.TryCreate(context.Request.Headers.Referer.ToString(), UriKind.Absolute, out Uri? from) ? LocalPath.Of(from.PathAndQuery) : otherwise);
 
     private async Task SetSubdomain(HttpContext context, string id)
     {

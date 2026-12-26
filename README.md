@@ -7,20 +7,21 @@
 
 A self-hosted front door for your own web apps. It signs users in once, gives each app its own
 subdomain, controls who may do what with roles, installs and updates apps from their GitHub releases,
-and sends mail for them. Apps are ASP.NET Core apps built with the `Markwardt.Portal.Sdk` package.
-Built on ASP.NET Core, YARP, SQLite and MailKit (see [third-party notices](THIRD-PARTY-NOTICES.txt)).
+and sends mail for them. Apps are ASP.NET Core apps built with the `Markwardt.Portal.Modules` package,
+each released as one file that the portal loads and runs inside itself.
+Built on ASP.NET Core, SQLite and MailKit (see [third-party notices](THIRD-PARTY-NOTICES.txt)).
 
 ## Requirements
 
 - Linux, x86-64, with systemd.
-- The ASP.NET Core 10 runtime, which the portal and its apps share.
+- The ASP.NET Core 10 runtime.
 - A domain whose subdomains reach the machine, with HTTPS provided in front of the portal, such as by a
   Cloudflare Tunnel.
 
 ## Installing
 
 Download `Markwardt.Portal` from the latest [Release](https://github.com/cjmarkwardt/Portal/releases)
-and, as the account that is to run the portal and its apps:
+and, as the account that is to run it:
 
 ```sh
 chmod +x Markwardt.Portal
@@ -37,20 +38,20 @@ dotnet new portal-app -n Notes
 ```
 
 ```csharp
-WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
-builder.AddPortal();
+await PortalModule.Run<AppModule>(args);
 
-WebApplication app = builder.Build();
-app.UsePortal();
-app.MapGet("/", (PortalUser user) => $"Hello, {user.Email}");
-app.Run();
+internal sealed class AppModule : IPortalModule
+{
+    public void Use(WebApplication app)
+        => app.MapGet("/", (PortalUser user) => $"Hello, {user.Email}");
+}
 ```
 
 ## Documentation
 
 | File | Covers |
 | --- | --- |
-| [Docs/Api.md](Docs/Api.md) | The app side: manifest, SDK and how the portal and an app talk. |
+| [Docs/Api.md](Docs/Api.md) | The app side: modules, manifest, packaging and what the portal provides. |
 | [Docs/Usage.md](Docs/Usage.md) | Installing and running the portal, and writing apps. |
 | [Docs/Architecture.md](Docs/Architecture.md) | Why it is built the way it is. |
 | [Docs/Project.md](Docs/Project.md) | Scripts, publishing and workflows. |

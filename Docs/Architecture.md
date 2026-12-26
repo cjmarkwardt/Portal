@@ -1,24 +1,41 @@
 # Architecture
 
-## Apps are processes behind a proxy
+## Apps are modules inside the portal
 
-Each app is its own process on a unix socket, and the portal forwards requests to it with YARP's forwarder.
-Loading apps into the portal as plugins would share one process, so an update or crash of one would take all
-of them down, and their dependencies would clash. Path prefixes (`/notes`) were rejected for subdomains:
-every app can then assume it owns its root, and the browser keeps apps apart.
+The apps are many, small and written by one person, so each being a process with its own unit, socket and
+proxy hop cost more than it gave. The portal loads each as a module into its own process. A module is still a
+web app of its own, with its own services and dependencies, so they do not clash. What is given up: a crash
+takes all of them down, and they trust each other completely. Path prefixes (`/notes`) were rejected for
+subdomains: every app can then assume it owns its root, and the browser keeps apps apart.
 
-## systemd runs the apps
+## Updates wait for a restart
 
-Apps are user units, so they go on while the portal restarts or updates, are restarted when they crash and
-start with the machine. A child-process runner exists for development and tests, where apps end with the
-portal.
+.NET cannot be relied on to unload code: one stray reference keeps an old version in memory. So a new version
+of an app, or of the portal, is only ever loaded by a new process. Updates are queued, test-loaded in a
+process of their own against the portal that is going to run them, and one restart applies them all. Adding,
+starting, stopping, removing and configuring an app need no restart, since none of them replaces loaded code.
+
+## Requests wait during a restart
+
+systemd holds the portal's ports and hands them to each new process, so what arrives in between waits a few
+seconds instead of failing. Open WebSockets are cut.
+
+## One file per app
+
+A release is one assembly with everything packed into it, which is downloaded, checked and kept as one thing.
+Packages and native libraries are unpacked beside it to be loaded.
 
 ## One account, trusted apps
 
-The portal and every app run as one user. Apps are installed by an administrator and trusted, so the portal
-does not defend its files against them: identity is a plain header, which is safe because only the portal
-can open an app's socket. Per-app accounts and signed tokens would add setup and code for a threat that is
-accepted.
+The portal and every app are one process of one user. Apps are installed by an administrator and trusted, so
+the portal does not defend itself or its data against them. Visitors are not trusted, so the portal decides
+who may reach an app before handing it a request.
+
+## Crashes
+
+An app that does not start stays off, and an update that does not start is undone. An exception nothing
+catches ends the process; the portal notes whose code it came through and, at the next start, turns off an app
+that keeps doing it. Native crashes, endless recursion and memory leaks cannot be traced to an app this way.
 
 ## Each host has its own cookie
 
@@ -45,7 +62,7 @@ marked `stack` become labelled rows, so each of their cells carries a `data-labe
 
 ## Updates by replacing one file
 
-The portal is a single framework-dependent executable. An update is downloaded next to it, swapped in after
+The portal is a single framework-dependent executable. An update is downloaded next to it, swapped in when
 the old version stops, and started by systemd. A script run before each start puts the old file back when
 the new one never reported that it was up. This is why the database schema only grows.
 

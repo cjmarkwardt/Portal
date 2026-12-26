@@ -1,24 +1,30 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// What the portal does by itself: starting the apps when it starts, and looking for releases every hour.
+/// What the portal does by itself: starting the apps when it starts, looking for releases every hour, and stopping the apps when it stops.
 /// </summary>
-internal sealed class PeriodicTasks(IAppManager apps, IPortalUpdater updater, IHostApplicationLifetime lifetime, ILogger<PeriodicTasks> logger) : BackgroundService
+internal sealed class PeriodicTasks(IAppManager apps, IModuleHost modules, IPortalUpdater updater, IHostApplicationLifetime lifetime, ILogger<PeriodicTasks> logger) : BackgroundService
 {
+    /// <inheritdoc />
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        await base.StopAsync(cancellationToken);
+        await modules.StopAll(cancellationToken);
+    }
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Apps reach the portal as they start, so it has to be listening first.
+        // Listening comes first: that the portal is up does not depend on any app.
         TaskCompletionSource started = new();
         using CancellationTokenRegistration registration = lifetime.ApplicationStarted.Register(() => started.TrySetResult());
         await started.Task.WaitAsync(stoppingToken);
 
         await Try("record the start", () => updater.Started(stoppingToken));
-        await Try("start the apps", () => apps.Reconcile(stoppingToken));
+        await Try("start the apps", () => apps.StartAll(stoppingToken));
         using PeriodicTimer timer = new(TimeSpan.FromHours(1));
         do
         {
-            await Try("trim the logs", () => apps.TrimLogs(stoppingToken));
             await Try("look for a portal release", () => updater.Check(stoppingToken));
             await Try("look for app releases", () => apps.CheckForUpdates(stoppingToken));
         }

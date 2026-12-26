@@ -8,6 +8,7 @@ internal sealed class TestPortal : IAsyncDisposable
     private readonly TempFolder folder = new();
 
     private WebApplication app = null!;
+    private Action<IServiceCollection> configure = null!;
 
     public FakeGitHub GitHub { get; } = new();
 
@@ -44,8 +45,6 @@ internal sealed class TestPortal : IAsyncDisposable
             PublicPort = port,
             LocalPort = localPort,
             DataFolder = portal.folder.File("data"),
-            RuntimeFolder = portal.folder.File("run"),
-            Runner = "process",
             GitHubApi = portal.GitHub.Url,
             StartTimeoutSeconds = 60,
         }.Resolve();
@@ -53,14 +52,34 @@ internal sealed class TestPortal : IAsyncDisposable
         // Nothing outside this machine knows these names, so asking whether they arrive is left out.
         Mock<IReachability> reachability = new();
         reachability.Setup(r => r.Reaches(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        portal.app = await PortalServer.Build(portal.Config, services =>
+        portal.configure = services =>
         {
             services.AddSingleton(reachability.Object);
             services.AddSingleton(time ?? TimeProvider.System);
             services.AddLogging(logging => logging.ClearProviders());
-        });
-        await portal.app.StartAsync();
+        };
+        await portal.Run();
         return portal;
+    }
+
+    /// <summary>Stops the portal and starts it again, as systemd does after <c>Restart</c>.</summary>
+    public async Task Restart()
+    {
+        await app.StopAsync();
+        await app.DisposeAsync();
+        await Run();
+    }
+
+    /// <summary>Restarts the portal by way of its page, and waits for the apps to be started again.</summary>
+    public async Task Restart(Browser admin)
+    {
+        TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = app.Lifetime.ApplicationStopping.Register(stopping.SetResult);
+        (_, string body, _) = await admin.Submit($"{Url}/admin/system", "/admin/system/restart");
+        Assert.True(body.Contains("Restarting..."), body);
+        await stopping.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True(Services.GetRequiredService<IRestart>().IsRequested);
+        await Restart();
     }
 
     public Browser Browser()
@@ -88,12 +107,15 @@ internal sealed class TestPortal : IAsyncDisposable
         return browser;
     }
 
-    /// <summary>Publishes a release of the sample app.</summary>
-    public async Task Release(string tag, Action<Dictionary<string, byte[]>>? change = null)
+    /// <summary>Publishes a release of the sample module.</summary>
+    public async Task Release(string tag)
+        => GitHub.Publish("owner/sample", tag, await Published.Sample());
+
+    private async Task Run()
     {
-        Dictionary<string, byte[]> files = await SamplePackage.Files();
-        change?.Invoke(files);
-        GitHub.Publish("owner/sample", tag, Make.Zip(files));
+        app = await PortalServer.Build(Config, configure);
+        await app.StartAsync();
+        await Services.GetRequiredService<IAppManager>().Ready.WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     public async ValueTask DisposeAsync()

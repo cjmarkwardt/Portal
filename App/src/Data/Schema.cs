@@ -5,6 +5,9 @@ namespace Markwardt.Portal;
 /// </summary>
 internal static class Schema
 {
+    /// <summary>Gets the columns added to tables that may already be there without them.</summary>
+    public static IReadOnlyList<(string Table, string Column, string Definition)> Columns { get; } = [("apps", "pending_version", "TEXT")];
+
     /// <summary>Gets the statements that create what is missing.</summary>
     public static string Text { get; } = """
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password TEXT, disabled INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);

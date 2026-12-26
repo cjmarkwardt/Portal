@@ -5,12 +5,14 @@ public sealed class AppManagerTests : IDisposable
     private readonly TempFolder folder = new();
     private readonly Mock<IAppStore> apps = new();
     private readonly Mock<IReleaseSource> releases = new();
-    private readonly Mock<IAppPackage> package = new();
-    private readonly Mock<IAppRunner> runner = new();
-    private readonly Mock<IAppClients> clients = new();
-    private readonly Mock<IHealthProbe> probe = new();
+    private readonly Mock<IModulePackage> package = new();
+    private readonly Mock<IModuleFile> files = new();
+    private readonly Mock<IModuleHost> host = new();
+    private readonly Mock<IModuleCheck> check = new();
+    private readonly Mock<ICrashLog> crashes = new();
+    private readonly Mock<IPortalUpdater> updater = new();
     private readonly List<AppRecord> saved = [];
-    private readonly List<AppLaunch> launched = [];
+    private readonly List<AppRecord> started = [];
     private readonly AppFolders folders;
     private readonly AppManager manager;
 
@@ -21,16 +23,18 @@ public sealed class AppManagerTests : IDisposable
         apps.Setup(a => a.Save(It.IsAny<AppRecord>(), It.IsAny<CancellationToken>())).Callback<AppRecord, CancellationToken>((app, _) => saved.Add(app));
         apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         apps.Setup(a => a.Settings(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<string, string>());
-        runner.Setup(r => r.Start(It.IsAny<AppLaunch>(), It.IsAny<CancellationToken>())).Callback<AppLaunch, CancellationToken>((launch, _) => launched.Add(launch));
-        probe.Setup(p => p.Wait("notes", It.IsAny<CancellationToken>())).ReturnsAsync(new HealthReport { Sdk = "0.1.0", Protocol = 1 });
-        package.Setup(p => p.Dotnet).Returns("dotnet");
+        host.Setup(h => h.Start(It.IsAny<AppRecord>(), It.IsAny<CancellationToken>())).Callback<AppRecord, CancellationToken>((app, _) => started.Add(app));
+        check.Setup(c => c.Run(It.IsAny<IReadOnlyList<ModuleToCheck>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        updater.Setup(u => u.Version).Returns("1.0.0");
         package.Setup(p => p.Fetch(It.IsAny<ReleaseInfo>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns<ReleaseInfo, string, CancellationToken>((_, target, _) =>
             {
-                Directory.CreateDirectory(target);
-                return Task.FromResult(Make.Manifest("notes", "edit"));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllText(target, "module");
+                return Task.FromResult(Make.Module(Make.Manifest("notes", "edit")));
             });
-        manager = new(apps.Object, releases.Object, package.Object, runner.Object, clients.Object, probe.Object, folders, config, NullLogger<AppManager>.Instance);
+        files.Setup(f => f.Read(It.IsAny<string>())).Returns(Make.Module(Make.Manifest("notes", "edit")));
+        manager = new(apps.Object, releases.Object, package.Object, files.Object, host.Object, check.Object, crashes.Object, updater.Object, folders, config, NullLogger<AppManager>.Instance);
     }
 
     public void Dispose()
@@ -43,12 +47,11 @@ public sealed class AppManagerTests : IDisposable
 
         Assert.Equal("notes", await manager.Add("owner/name", " Notes "));
 
-        Assert.True(Directory.Exists(folders.Release("notes", "1.0.0")));
+        Assert.True(File.Exists(folders.Module("notes", "1.0.0")));
         Assert.Equal("notes", saved[^1].Subdomain);
-        Assert.Equal("0.1.0", saved[^1].SdkVersion);
+        Assert.Equal("1.0.0", saved[^1].LibraryVersion);
         Assert.Null(saved[^1].Error);
-        Assert.Equal(folders.Data("notes"), launched[0].Variables["PORTAL_DATA"]);
-        Assert.Equal(folders.Socket("notes"), launched[0].Variables["PORTAL_SOCKET"]);
+        Assert.Equal("notes", Assert.Single(started).Id);
     }
 
     [Theory]
@@ -74,49 +77,134 @@ public sealed class AppManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task UpdatingKeepsOneEarlierVersion()
+    public async Task AModuleNeedsAPortalAsNewAsItsLibrary()
     {
-        Installed(Make.App(version: "1.1.0") with { PreviousVersion = "1.0.0" });
-        Directory.CreateDirectory(folders.Release("notes", "1.0.0"));
+        package.Setup(p => p.Fetch(It.IsAny<ReleaseInfo>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Make.Module(library: "1.1.0"));
+        Release("1.0.0");
+
+        PortalException refused = await Assert.ThrowsAsync<PortalException>(() => manager.Add("owner/name", "notes"));
+
+        Assert.Contains("needs portal 1.1.0", refused.Message);
+        Assert.Empty(saved);
+    }
+
+    [Fact]
+    public async Task AnUpdateIsOnlyQueued()
+    {
+        Installed(Make.App() with { PendingVersion = "1.1.0" });
         Directory.CreateDirectory(folders.Release("notes", "1.1.0"));
         Release("1.2.0");
 
-        await manager.Update("notes");
+        await manager.Queue("notes");
 
-        Assert.Equal("1.2.0", saved[^1].Version);
-        Assert.Equal("1.1.0", saved[^1].PreviousVersion);
+        Assert.Equal(("1.0.0", "1.2.0"), (saved[^1].Version, saved[^1].PendingVersion));
+        Assert.True(File.Exists(folders.Module("notes", "1.2.0")));
+        Assert.False(Directory.Exists(folders.Release("notes", "1.1.0")));
+        Assert.Empty(started);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatDoesNotLoadIsNotQueued()
+    {
+        Installed();
+        Release("2.0.0");
+        check.Setup(c => c.Run(It.IsAny<IReadOnlyList<ModuleToCheck>>(), null, It.IsAny<CancellationToken>())).ReturnsAsync([new ModuleProblem { Id = "notes", Error = "Broken." }]);
+
+        PortalException refused = await Assert.ThrowsAsync<PortalException>(() => manager.Queue("notes"));
+
+        Assert.Contains("Broken.", refused.Message);
+        Assert.Empty(saved);
+        Assert.False(Directory.Exists(folders.Release("notes", "2.0.0")));
+    }
+
+    [Theory]
+    [InlineData("1.0.0", null)]
+    [InlineData("1.1.0", "1.1.0")]
+    public async Task OnlyWhatIsNewAndNotYetQueuedIsQueued(string release, string? pending)
+    {
+        Installed(Make.App() with { PendingVersion = pending });
+        Release(release);
+
+        await Assert.ThrowsAsync<PortalException>(() => manager.Queue("notes"));
+        package.Verify(p => p.Fetch(It.IsAny<ReleaseInfo>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AQueuedUpdateCanBeDropped()
+    {
+        Installed(Make.App() with { PendingVersion = "1.1.0" });
+        Directory.CreateDirectory(folders.Release("notes", "1.1.0"));
+
+        await manager.Cancel("notes");
+
+        Assert.Null(saved[^1].PendingVersion);
+        Assert.False(Directory.Exists(folders.Release("notes", "1.1.0")));
+    }
+
+    [Fact]
+    public async Task StartingPutsQueuedUpdatesInPlaceAndKeepsOneEarlierVersion()
+    {
+        Installed(Make.App(version: "1.1.0") with { PreviousVersion = "1.0.0", PendingVersion = "1.2.0" });
+        foreach (string version in (string[])["1.0.0", "1.1.0", "1.2.0"])
+        {
+            Directory.CreateDirectory(folders.Release("notes", version));
+        }
+
+        await manager.StartAll();
+
+        Assert.True(manager.Ready.IsCompleted);
+        Assert.Equal(("1.2.0", "1.1.0", null), (saved[^1].Version, saved[^1].PreviousVersion, saved[^1].PendingVersion));
         Assert.False(Directory.Exists(folders.Release("notes", "1.0.0")));
         Assert.True(Directory.Exists(folders.Release("notes", "1.1.0")));
         apps.Verify(a => a.KeepGrants("notes", It.Is<IReadOnlyCollection<string>>(permissions => permissions.Contains("edit")), It.IsAny<CancellationToken>()));
     }
 
     [Fact]
-    public async Task AVersionThatDoesNotStartIsTakenBack()
+    public async Task AQueuedVersionThatDoesNotStartIsTakenBack()
     {
-        Installed();
-        Release("2.0.0");
-        probe.SetupSequence(p => p.Wait("notes", It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new PortalException("It ended while starting."))
-            .ReturnsAsync(new HealthReport { Sdk = "0.1.0", Protocol = 1 });
+        Installed(Make.App() with { PendingVersion = "2.0.0" });
+        Directory.CreateDirectory(folders.Release("notes", "2.0.0"));
+        host.Setup(h => h.Start(It.Is<AppRecord>(app => app.Version == "2.0.0"), It.IsAny<CancellationToken>())).ThrowsAsync(new PortalException("It broke."));
 
-        PortalException failure = await Assert.ThrowsAsync<PortalException>(() => manager.Update("notes"));
+        await manager.StartAll();
 
-        Assert.Contains("1.0.0 was restored", failure.Message);
-        Assert.Equal("1.0.0", saved[^1].Version);
-        Assert.Equal("2.0.0", saved[^1].LatestVersion);
-        Assert.Contains("It ended", saved[^1].Error);
-        Assert.Equal(folders.Release("notes", "1.0.0"), launched[^1].Folder);
+        Assert.Equal(("1.0.0", null), (saved[^1].Version, saved[^1].PendingVersion));
+        Assert.Contains("1.0.0 was restored. It broke.", saved[^1].Error);
+        Assert.Equal("1.0.0", started[^1].Version);
         Assert.False(Directory.Exists(folders.Release("notes", "2.0.0")));
     }
 
     [Fact]
-    public async Task UpdatingWithoutANewerReleaseSaysSo()
+    public async Task AQueuedVersionThatNeedsAPortalThatDidNotComeIsDropped()
     {
-        Installed();
-        Release("1.0.0");
+        Installed(Make.App() with { PendingVersion = "2.0.0" });
+        files.Setup(f => f.Read(folders.Module("notes", "2.0.0"))).Returns(Make.Module(library: "1.1.0"));
 
-        await Assert.ThrowsAsync<PortalException>(() => manager.Update("notes"));
-        Assert.Empty(launched);
+        await manager.StartAll();
+
+        Assert.Equal(("1.0.0", null), (saved[^1].Version, saved[^1].PendingVersion));
+        Assert.Contains("needs portal 1.1.0", saved[^1].Error);
+        Assert.Equal("1.0.0", Assert.Single(started).Version);
+    }
+
+    [Fact]
+    public async Task VerifyingLoadsWhatARestartWouldLoad()
+    {
+        apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([Make.App() with { PendingVersion = "2.0.0" }, Make.App("other"), Make.App("off") with { IsEnabled = false }]);
+        List<IReadOnlyList<ModuleToCheck>> checks = [];
+        check.Setup(c => c.Run(It.IsAny<IReadOnlyList<ModuleToCheck>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<ModuleToCheck>, string?, CancellationToken>((modules, _, _) => checks.Add(modules))
+            .ReturnsAsync([new ModuleProblem { Id = "notes", Error = "Broken." }]);
+
+        Assert.Equal(["notes 2.0.0: Broken."], await manager.Verify());
+        Assert.Equal(folders.Module("notes", "2.0.0"), Assert.Single(checks[^1]).File);
+
+        // A new portal is a change for every running app.
+        updater.Setup(u => u.Queued).Returns("1.5.0");
+        updater.Setup(u => u.QueuedExecutable).Returns("/portal.new");
+        await manager.Verify();
+        Assert.Equal(["notes", "other"], checks[^1].Select(module => module.Id));
+        check.Verify(c => c.Run(It.IsAny<IReadOnlyList<ModuleToCheck>>(), "/portal.new", It.IsAny<CancellationToken>()));
     }
 
     [Theory]
@@ -132,21 +220,19 @@ public sealed class AppManagerTests : IDisposable
 
         Assert.Equal(kept, Directory.Exists(folders.Data("notes")));
         Assert.False(Directory.Exists(folders.Releases("notes")));
-        runner.Verify(r => r.Remove("notes", It.IsAny<CancellationToken>()));
+        host.Verify(h => h.Forget("notes", It.IsAny<CancellationToken>()));
     }
 
     [Fact]
     public async Task OnlyDeclaredSettingsAreSaved()
     {
-        AppRecord app = Make.App() with { Manifest = Make.Manifest() with { Settings = [new ManifestSetting { Id = "greeting", Name = "Greeting", Default = "Hello" }] } };
-        Installed(app);
-        Directory.CreateDirectory(folders.Root("notes"));
+        Installed(Make.App() with { Manifest = Make.Manifest() with { Settings = [new ManifestSetting { Id = "greeting", Name = "Greeting" }] } });
 
         await manager.SaveSettings("notes", new Dictionary<string, string?> { ["greeting"] = "Hi", ["other"] = "x" });
 
         apps.Verify(a => a.SetSetting("notes", "greeting", "Hi", It.IsAny<CancellationToken>()));
         apps.Verify(a => a.SetSetting("notes", "other", It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        Assert.Contains("Hello", await File.ReadAllTextAsync(folders.Settings("notes")));
+        Assert.Single(started);
     }
 
     [Fact]
@@ -157,22 +243,20 @@ public sealed class AppManagerTests : IDisposable
         await manager.Stop("notes");
 
         Assert.False(saved[^1].IsEnabled);
-        runner.Verify(r => r.Stop("notes", It.IsAny<CancellationToken>()));
+        host.Verify(h => h.Stop("notes", It.IsAny<CancellationToken>()));
         await manager.Start("notes");
         Assert.True(saved[^1].IsEnabled);
     }
 
     [Fact]
-    public async Task ReconcilingStartsWhatShouldRun()
+    public async Task StartingLeavesStoppedAppsAlone()
     {
-        apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([Make.App(), Make.App("off") with { IsEnabled = false }]);
-        apps.Setup(a => a.Find("notes", It.IsAny<CancellationToken>())).ReturnsAsync(Make.App());
-        runner.Setup(r => r.State("notes", It.IsAny<CancellationToken>())).ReturnsAsync(AppState.Stopped);
+        apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([Make.App() with { IsEnabled = false }]);
+        Installed(Make.App() with { IsEnabled = false });
 
-        await manager.Reconcile();
+        await manager.StartAll();
 
-        Assert.Equal("notes", Assert.Single(launched).Id);
-        runner.Verify(r => r.Stop("off", It.IsAny<CancellationToken>()));
+        Assert.Empty(started);
     }
 
     [Theory]
@@ -189,22 +273,24 @@ public sealed class AppManagerTests : IDisposable
     }
 
     [Fact]
-    public async Task LargeLogsAreTrimmed()
+    public async Task TheEndOfALogIsRead()
     {
-        apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([Make.App()]);
-        Directory.CreateDirectory(folders.Root("notes"));
         Assert.Empty(await manager.Log("notes"));
-        await File.WriteAllTextAsync(folders.Log("notes"), new string('x', 6 * 1024 * 1024));
+        Directory.CreateDirectory(folders.Root("notes"));
+        await File.WriteAllTextAsync(folders.Log("notes"), new string('x', 100 * 1024));
+
         Assert.Equal(64 * 1024, (await manager.Log("notes")).Length);
-
-        await manager.TrimLogs();
-
-        Assert.Equal(0, new FileInfo(folders.Log("notes")).Length);
-        Assert.True(File.Exists($"{folders.Log("notes")}.1"));
     }
 
     private void Installed(AppRecord? app = null)
-        => apps.Setup(a => a.Find("notes", It.IsAny<CancellationToken>())).ReturnsAsync(app ?? Make.App());
+    {
+        AppRecord record = app ?? Make.App();
+        apps.Setup(a => a.Find("notes", It.IsAny<CancellationToken>())).ReturnsAsync(record);
+        if (record.PendingVersion is not null)
+        {
+            apps.Setup(a => a.List(It.IsAny<CancellationToken>())).ReturnsAsync([record]);
+        }
+    }
 
     private void Release(string version)
         => releases.Setup(r => r.Latest("owner/name", It.IsAny<CancellationToken>())).ReturnsAsync(new ReleaseInfo { Version = version });

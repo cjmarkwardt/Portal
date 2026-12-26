@@ -2,7 +2,7 @@
 #:property TreatWarningsAsErrors=true
 
 // Runs a portal for development at http://portal.localhost:5080, managed without signing in at http://localhost:5081,
-// with apps as child processes and its data in Scripts/Support/Data.
+// with its data in Scripts/Support/Data.
 // Run from the repo root: `dotnet run Scripts/Run.cs`.
 
 using Markwardt.ScriptUtilities;
@@ -20,9 +20,7 @@ if (!File.Exists(config))
           "localPort": 5081,
           "publicPort": 5080,
           "clientIpHeader": null,
-          "runner": "process",
-          "dataFolder": "{{data}}/portal",
-          "runtimeFolder": "{{data}}/run"
+          "dataFolder": "{{data}}/portal"
         }
         """);
 }

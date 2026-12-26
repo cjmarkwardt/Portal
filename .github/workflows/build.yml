@@ -109,10 +109,10 @@ jobs:
       - name: Publish the portal
         run: dotnet publish App/App.csproj --configuration Release --runtime linux-x64 --output publish -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
-      - name: Pack the SDK
+      - name: Pack the module library
         # GeneratePackageOnBuild is meant for `dotnet build` only; with `dotnet pack` it upsets the order of
         # building and packing.
-        run: dotnet pack Sdk/Sdk.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
+        run: dotnet pack Modules/Modules.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
       - name: Push to GitHub Packages
         run: >

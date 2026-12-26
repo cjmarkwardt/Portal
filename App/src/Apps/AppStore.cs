@@ -14,14 +14,8 @@ internal interface IAppStore
     /// <summary>Finds the app of a subdomain.</summary>
     Task<AppRecord?> FindBySubdomain(string subdomain, CancellationToken cancellation = default);
 
-    /// <summary>Finds the app a key was given to.</summary>
-    Task<AppRecord?> FindByKey(string key, CancellationToken cancellation = default);
-
     /// <summary>Adds or saves an app.</summary>
     Task Save(AppRecord app, CancellationToken cancellation = default);
-
-    /// <summary>Saves the key the app is being started with.</summary>
-    Task SetKey(string id, string key, CancellationToken cancellation = default);
 
     /// <summary>Removes an app with its settings, grants and sessions.</summary>
     Task Delete(string id, CancellationToken cancellation = default);
@@ -39,7 +33,7 @@ internal interface IAppStore
 /// <inheritdoc />
 internal sealed class AppStore(IDatabase database) : IAppStore
 {
-    private readonly string columns = "SELECT manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error FROM apps";
+    private readonly string columns = "SELECT manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version FROM apps";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AppRecord>> List(CancellationToken cancellation = default)
@@ -54,29 +48,21 @@ internal sealed class AppStore(IDatabase database) : IAppStore
         => (await database.Query($"{columns} WHERE subdomain = $subdomain", Read, [("$subdomain", subdomain)], cancellation)).FirstOrDefault();
 
     /// <inheritdoc />
-    public async Task<AppRecord?> FindByKey(string key, CancellationToken cancellation = default)
-        => (await database.Query($"{columns} WHERE key_hash = $hash", Read, [("$hash", Secrets.Hash(key))], cancellation)).FirstOrDefault();
-
-    /// <inheritdoc />
     public async Task Save(AppRecord app, CancellationToken cancellation = default)
         => await database.Execute(
             """
-            INSERT INTO apps(id, manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error)
-            VALUES($id, $manifest, $repository, $subdomain, $version, $previous, $latest, $enabled, $senderName, $senderAddress, $sdk, $error)
+            INSERT INTO apps(id, manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version)
+            VALUES($id, $manifest, $repository, $subdomain, $version, $previous, $latest, $enabled, $senderName, $senderAddress, $library, $error, $pending)
             ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest, repository = excluded.repository, subdomain = excluded.subdomain, version = excluded.version,
                 previous_version = excluded.previous_version, latest_version = excluded.latest_version, enabled = excluded.enabled, sender_name = excluded.sender_name,
-                sender_address = excluded.sender_address, sdk_version = excluded.sdk_version, error = excluded.error
+                sender_address = excluded.sender_address, sdk_version = excluded.sdk_version, error = excluded.error, pending_version = excluded.pending_version
             """,
             [
                 ("$id", app.Id), ("$manifest", JsonSerializer.Serialize(app.Manifest, PortalProtocol.Json)), ("$repository", app.Repository), ("$subdomain", app.Subdomain),
                 ("$version", app.Version), ("$previous", app.PreviousVersion), ("$latest", app.LatestVersion), ("$enabled", app.IsEnabled),
-                ("$senderName", app.SenderName), ("$senderAddress", app.SenderAddress), ("$sdk", app.SdkVersion), ("$error", app.Error),
+                ("$senderName", app.SenderName), ("$senderAddress", app.SenderAddress), ("$library", app.LibraryVersion), ("$error", app.Error), ("$pending", app.PendingVersion),
             ],
             cancellation);
-
-    /// <inheritdoc />
-    public async Task SetKey(string id, string key, CancellationToken cancellation = default)
-        => await database.Execute("UPDATE apps SET key_hash = $hash WHERE id = $id", [("$id", id), ("$hash", Secrets.Hash(key))], cancellation);
 
     /// <inheritdoc />
     public async Task Delete(string id, CancellationToken cancellation = default)
@@ -120,8 +106,9 @@ internal sealed class AppStore(IDatabase database) : IAppStore
             IsEnabled = row.GetBoolean(6),
             SenderName = Text(7),
             SenderAddress = Text(8),
-            SdkVersion = Text(9),
+            LibraryVersion = Text(9),
             Error = Text(10),
+            PendingVersion = Text(11),
         };
     }
 }

@@ -29,26 +29,14 @@ internal sealed partial record PortalConfig
     /// <summary>Gets the folder of the database and the apps.</summary>
     public string DataFolder { get; init; } = "~/.local/share/portal";
 
-    /// <summary>Gets the folder of the local sockets; by default under the runtime folder of the account.</summary>
-    public string? RuntimeFolder { get; init; }
-
-    /// <summary>Gets how apps are run: <c>systemd</c> units of the account, or <c>process</c> children of the portal for development.</summary>
-    public string Runner { get; init; } = "systemd";
-
     /// <summary>Gets the folder unit files are written to.</summary>
     public string UnitFolder { get; init; } = "~/.config/systemd/user";
-
-    /// <summary>Gets the start of the names of the app units.</summary>
-    public string UnitPrefix { get; init; } = "portal-app-";
 
     /// <summary>Gets the GitHub repository the portal updates itself from.</summary>
     public string UpdateRepository { get; init; } = "cjmarkwardt/Portal";
 
     /// <summary>Gets the address of the GitHub API.</summary>
     public string GitHubApi { get; init; } = "https://api.github.com";
-
-    /// <summary>Gets the <c>dotnet</c> command apps are run with; by default the one of the installed runtime.</summary>
-    public string? DotnetPath { get; init; }
 
     /// <summary>Gets how long an app may take to start before it counts as failed.</summary>
     public int StartTimeoutSeconds { get; init; } = 30;
@@ -87,9 +75,9 @@ internal sealed partial record PortalConfig
             throw new FormatException("The config needs a domain and a portal subdomain of letters, digits and hyphens.");
         }
 
-        if (Scheme is not ("http" or "https") || Runner is not ("systemd" or "process") || Port is < 1 or > 65535)
+        if (Scheme is not ("http" or "https") || Port is < 1 or > 65535)
         {
-            throw new FormatException("The scheme is http or https, the runner is systemd or process, and the port is 1 to 65535.");
+            throw new FormatException("The scheme is http or https, and the port is 1 to 65535.");
         }
 
         if (LocalPort is < 1 or > 65535 || LocalPort == Port)
@@ -97,13 +85,11 @@ internal sealed partial record PortalConfig
             throw new FormatException("The local port is 1 to 65535 and differs from the port.");
         }
 
-        string runtime = RuntimeFolder ?? Path.Combine(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? Path.Combine(Path.GetTempPath(), $"portal-{Environment.UserName}"), "portal");
         return this with
         {
             Domain = Domain.Trim().Trim('.').ToLowerInvariant(),
             PortalSubdomain = PortalSubdomain!.ToLowerInvariant(),
             DataFolder = Path.GetFullPath(Expand(DataFolder)),
-            RuntimeFolder = Path.GetFullPath(Expand(runtime)),
             UnitFolder = Path.GetFullPath(Expand(UnitFolder)),
         };
     }

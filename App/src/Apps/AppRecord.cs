@@ -23,6 +23,9 @@ internal sealed record AppRecord
     /// <summary>Gets the version installed before, which is kept.</summary>
     public string? PreviousVersion { get; init; }
 
+    /// <summary>Gets the version that is downloaded and takes the app's place when the portal restarts.</summary>
+    public string? PendingVersion { get; init; }
+
     /// <summary>Gets the newest version seen in the repository.</summary>
     public string? LatestVersion { get; init; }
 
@@ -35,12 +38,12 @@ internal sealed record AppRecord
     /// <summary>Gets the sender address of the app's mail.</summary>
     public string? SenderAddress { get; init; }
 
-    /// <summary>Gets the version of the SDK the running app reported.</summary>
-    public string? SdkVersion { get; init; }
+    /// <summary>Gets the version of the module library the installed release was built with.</summary>
+    public string? LibraryVersion { get; init; }
 
     /// <summary>Gets what last went wrong.</summary>
     public string? Error { get; init; }
 
-    /// <summary>Gets a value indicating whether a newer release is known.</summary>
-    public bool HasUpdate => ReleaseVersion.IsNewer(LatestVersion, Version);
+    /// <summary>Gets a value indicating whether a newer release is known that is not yet queued.</summary>
+    public bool HasUpdate => ReleaseVersion.IsNewer(LatestVersion, Version) && LatestVersion != PendingVersion;
 }

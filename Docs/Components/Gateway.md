@@ -1,7 +1,7 @@
 # Gateway
 
-`AppGateway`, `ForwardTransformer`, `PortalCookies`, `PublicPaths`, `AuthorizationCodes` and
-`ConnectionRegistry` handle everything that arrives on an app's host.
+`AppGateway`, `PortalCookies`, `PublicPaths`, `AuthorizationCodes` and `ConnectionRegistry` handle everything
+that arrives on an app's host.
 
 ## Signing in on an app
 
@@ -10,10 +10,11 @@ random `state` also set as a cookie on the app's host. The portal issues a one-t
 and redirects to `/_portal/callback`, which requires the matching cookie before it creates the app session.
 The cookie stops a link from signing someone in as somebody else. Requests that are not page loads get `401`.
 
-## What is forwarded
+## What an app gets
 
-`X-Portal-*`, `X-Forwarded-*` and `Forwarded` from the visitor are dropped and written anew, and the portal's
-cookies are removed. An app's `Set-Cookie` loses any `Domain`, and may not use the portal's names.
+`X-Portal-*`, `X-Forwarded-*` and `Forwarded` from the visitor and the portal's cookies are removed. Who is
+signed in travels beside the request, not in it, so a visitor cannot claim it. An app's `Set-Cookie` loses any
+`Domain`, and may not use the portal's names.
 
 ## Other sites
 
@@ -27,5 +28,5 @@ public.
 
 ## Ending access
 
-Forwarded requests are registered by user and portal session. Signing out, changing the password, disabling
-a user or changing roles aborts them, which is what closes open WebSockets.
+Requests handed to apps are registered by user and portal session. Signing out, changing the password,
+disabling a user or changing roles aborts them, which is what closes open WebSockets.

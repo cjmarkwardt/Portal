@@ -9,25 +9,25 @@ internal static class PortalServer
     public static async Task<WebApplication> Build(PortalConfig config, Action<IServiceCollection>? configure = null, CancellationToken cancellation = default)
     {
         Directory.CreateDirectory(config.DataFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        Directory.CreateDirectory(config.RuntimeFolder!, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        AppFolders folders = new(config);
-        File.Delete(folders.ApiSocket);
 
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = AppContext.BaseDirectory, EnvironmentName = Environments.Production });
-        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddFilter("Yarp", LogLevel.Warning).AddFilter("System.Net.Http", LogLevel.Warning);
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning).AddFilter("System.Net.Http", LogLevel.Warning);
         builder.Host.UseSystemd();
         builder.WebHost.ConfigureKestrel(options =>
         {
             options.AddServerHeader = false;
 
-            // Loopback only: the outside world arrives through whatever is in front, such as a tunnel.
-            options.ListenLocalhost(config.Port);
-            options.ListenLocalhost(config.LocalPort);
-            options.ListenUnixSocket(folders.ApiSocket, listen => listen.Use(next => connection =>
+            // Sockets that systemd holds stay open while the portal restarts, so that requests wait rather than fail.
+            if (System.Environment.GetEnvironmentVariable("LISTEN_PID") == System.Environment.ProcessId.ToString(CultureInfo.InvariantCulture))
             {
-                connection.Features.Set(new ApiConnection());
-                return next(connection);
-            }));
+                options.UseSystemd();
+            }
+            else
+            {
+                // Loopback only: the outside world arrives through whatever is in front, such as a tunnel.
+                options.ListenLocalhost(config.Port);
+                options.ListenLocalhost(config.LocalPort);
+            }
         });
 
         IServiceCollection services = builder.Services;
@@ -43,9 +43,8 @@ internal static class PortalServer
             options.Cookie.Path = "/";
             options.SuppressXFrameOptionsHeader = false;
         });
-        services.AddHttpForwarder();
         services.AddSingleton(config);
-        services.AddSingleton<IAppFolders>(folders);
+        services.AddSingleton<IAppFolders, AppFolders>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(PortalInstallation.Current());
         services.AddSingleton<PortalInstance>();
@@ -66,19 +65,16 @@ internal static class PortalServer
         services.AddSingleton<IReleaseSource, ReleaseSource>();
         services.AddSingleton<IAppStore, AppStore>();
         services.AddSingleton<ICommandRunner, CommandRunner>();
-        services.AddSingleton<IAppPackage, AppPackage>();
-        if (config.Runner == "systemd")
-        {
-            services.AddSingleton<IAppRunner, SystemdRunner>();
-        }
-        else
-        {
-            services.AddSingleton<IAppRunner, ProcessRunner>();
-        }
-
-        services.AddSingleton<IAppClients, AppClients>();
-        services.AddSingleton<IHealthProbe, HealthProbe>();
+        services.AddSingleton<IModuleFile, ModuleFile>();
+        services.AddSingleton<IModulePackage, ModulePackage>();
+        services.AddSingleton<IModuleLoader, ModuleLoader>();
+        services.AddSingleton<IModuleRequests, ModuleRequests>();
+        services.AddSingleton<IModulePortals, ModulePortals>();
+        services.AddSingleton<ICrashLog, CrashLog>();
+        services.AddSingleton<IModuleHost, ModuleHost>();
+        services.AddSingleton<IModuleCheck, ModuleCheck>();
         services.AddSingleton<IAppManager, AppManager>();
+        services.AddSingleton<IRestart, Restart>();
         services.AddSingleton<IPortalUpdater, PortalUpdater>();
         services.AddSingleton<IReachability, Reachability>();
         services.AddSingleton<IConnectionRegistry, ConnectionRegistry>();
@@ -86,8 +82,8 @@ internal static class PortalServer
         services.AddSingleton<IPortalCookies, PortalCookies>();
         services.AddSingleton<IAppGateway, AppGateway>();
         services.AddSingleton<IFlash, Flash>();
+        services.AddSingleton<IWaitingUpdates, WaitingUpdates>();
         services.AddSingleton<IPortalSite, PortalSite>();
-        services.AddSingleton<IAppApi, AppApi>();
         services.AddSingleton<IPages, AuthPages>();
         services.AddSingleton<IPages, UserPages>();
         services.AddSingleton<IPages, AdminAppPages>();
@@ -102,6 +98,7 @@ internal static class PortalServer
         WebApplication app = builder.Build();
         await app.Services.GetRequiredService<IDatabase>().Initialize(cancellation);
         Route(app, config);
+        app.Lifetime.ApplicationStopping.Register(app.Services.GetRequiredService<IModuleHost>().Stopping);
         return app;
     }
 
@@ -112,20 +109,10 @@ internal static class PortalServer
         IAppStore apps = app.Services.GetRequiredService<IAppStore>();
         IAppGateway gateway = app.Services.GetRequiredService<IAppGateway>();
 
+        IAppManager manager = app.Services.GetRequiredService<IAppManager>();
+
         app.Use(async (context, next) =>
         {
-            if (context.Features.Get<ApiConnection>() is not null)
-            {
-                if (context.Request.Path.StartsWithSegments("/api"))
-                {
-                    await next(context);
-                    return;
-                }
-
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
             // What is in front speaks to the portal in plain HTTP; visitors see the configured scheme and arrive from the named address.
             // The local port has nothing in front of it.
             bool local = context.Connection.LocalPort == config.LocalPort;
@@ -158,21 +145,19 @@ internal static class PortalServer
             string host = context.Request.Host.Host.TrimEnd('.').ToLowerInvariant();
             if (host == config.PortalHost)
             {
-                if (context.Request.Path.StartsWithSegments("/api"))
-                {
-                    context.Response.StatusCode = StatusCodes.Status404NotFound;
-                    return;
-                }
-
                 await site.Invoke(context, next);
                 return;
             }
 
-            if (host.EndsWith($".{config.Domain}", StringComparison.Ordinal)
-                && await apps.FindBySubdomain(host[..^(config.Domain.Length + 1)], context.RequestAborted) is { } found)
+            if (host.EndsWith($".{config.Domain}", StringComparison.Ordinal))
             {
-                await gateway.Handle(context, found);
-                return;
+                // While the portal is still starting the apps, requests for them wait, as they do while it is restarting.
+                await manager.Ready.WaitAsync(context.RequestAborted);
+                if (await apps.FindBySubdomain(host[..^(config.Domain.Length + 1)], context.RequestAborted) is { } found)
+                {
+                    await gateway.Handle(context, found);
+                    return;
+                }
             }
 
             await Page.Message(context, StatusCodes.Status404NotFound, "Nothing here", "There is no app at this address.", ($"{config.PortalUrl}/", "Go to the portal"));
@@ -182,7 +167,5 @@ internal static class PortalServer
         {
             pages.Map(app);
         }
-
-        app.Services.GetRequiredService<IAppApi>().Map(app);
     }
 }

@@ -5,9 +5,6 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IAppFolders
 {
-    /// <summary>Gets the socket apps reach the portal on.</summary>
-    string ApiSocket { get; }
-
     /// <summary>Gets the folder of an app.</summary>
     string Root(string id);
 
@@ -17,20 +14,14 @@ internal interface IAppFolders
     /// <summary>Gets the folder of one release.</summary>
     string Release(string id, string version);
 
+    /// <summary>Gets the module file of one release.</summary>
+    string Module(string id, string version);
+
     /// <summary>Gets the folder of an app's own data, which updates never touch.</summary>
     string Data(string id);
 
-    /// <summary>Gets the file of an app's settings.</summary>
-    string Settings(string id);
-
-    /// <summary>Gets the file of an app's environment variables.</summary>
-    string Environment(string id);
-
-    /// <summary>Gets the file of an app's output.</summary>
+    /// <summary>Gets the file of an app's log.</summary>
     string Log(string id);
-
-    /// <summary>Gets the socket an app listens on.</summary>
-    string Socket(string id);
 
     /// <summary>Writes a file only the portal's account can read.</summary>
     Task WritePrivate(string path, string content, CancellationToken cancellation = default);
@@ -39,9 +30,6 @@ internal interface IAppFolders
 /// <inheritdoc />
 internal sealed class AppFolders(PortalConfig config) : IAppFolders
 {
-    /// <inheritdoc />
-    public string ApiSocket => Path.Combine(config.RuntimeFolder!, "api.sock");
-
     /// <inheritdoc />
     public string Root(string id) => Path.Combine(config.DataFolder, "apps", id);
 
@@ -52,19 +40,13 @@ internal sealed class AppFolders(PortalConfig config) : IAppFolders
     public string Release(string id, string version) => Path.Combine(Releases(id), version);
 
     /// <inheritdoc />
+    public string Module(string id, string version) => Path.Combine(Release(id, version), PortalProtocol.PackageAsset);
+
+    /// <inheritdoc />
     public string Data(string id) => Path.Combine(Root(id), "data");
 
     /// <inheritdoc />
-    public string Settings(string id) => Path.Combine(Root(id), "settings.json");
-
-    /// <inheritdoc />
-    public string Environment(string id) => Path.Combine(Root(id), "env");
-
-    /// <inheritdoc />
     public string Log(string id) => Path.Combine(Root(id), "app.log");
-
-    /// <inheritdoc />
-    public string Socket(string id) => Path.Combine(config.RuntimeFolder!, $"{id}.sock");
 
     /// <inheritdoc />
     public async Task WritePrivate(string path, string content, CancellationToken cancellation = default)

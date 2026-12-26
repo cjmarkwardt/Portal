@@ -1,15 +1,31 @@
 # Apps
 
-`AppManager`, `AppPackage`, `IAppRunner`, `HealthProbe` and `AppFolders` install, update and run apps.
+`AppManager`, `ModulePackage`, `CrashLog` and `AppFolders` install, update and keep track of apps.
 
-## Installing and updating
+## Installing
 
-A package is downloaded and unpacked in a staging folder and checked there (manifest, entry assembly,
-needed runtime) before anything is replaced. After a switch the app is started and must answer
-`/_portal/health`; otherwise an update goes back to the installed release. A first install stays installed
-when it does not start, because the settings it needs can only be filled in once it is there.
+`app.dll` is downloaded into a staging folder and read there (manifest, module library, needed runtime)
+before it is put in place and started. A first install stays installed when it does not start, because the
+settings it needs can only be filled in once it is there.
 
-The release before the current one is kept, older ones are removed.
+## Queuing an update
+
+The new release is read, required to fit the portal that will be running after the restart (the queued one if
+there is one), and test-loaded with that portal and the app's settings. Only then is it recorded as pending;
+the running version is not touched. Cancelling removes the pending release.
+
+## At start
+
+Apps are started one after another once the portal is up, and requests for apps wait for that. For each:
+
+1. If the portal ended while this app was starting, a pending version that did it is dropped; otherwise the
+   app is turned off.
+2. An app that unhandled exceptions were traced to three times within an hour is turned off.
+3. A pending version takes the current one's place. If it no longer fits the portal (a portal update it needs
+   was undone) it is dropped. If it does not start, the previous version is restored and started. An update of
+   a stopped app is tried the same way and the app stopped again.
+
+Turning an app on by hand forgets its crashes.
 
 ## Locking
 
@@ -17,11 +33,7 @@ Actions on one app are serialized, and choosing subdomains is serialized across 
 
 ## Folders
 
-Under the data folder, `apps/<id>/` holds `releases/<version>/`, `data/`, the settings and environment files
-and the log. Sockets are in the runtime folder. Only `data/` survives a delete without purge. Logs are copied
-aside and emptied in place when they grow past 5 MB.
-
-## Keys
-
-Each start gives the app a new key for the portal's API, written to its environment file; the database
-keeps its hash.
+Under the data folder, `apps/<id>/` holds `releases/<version>/` (the module and what was unpacked from it),
+`data/` and the log. The release before the current one is kept, older ones are removed. Only `data/` survives
+a delete without purge. A log that grows past 5 MB is moved to `.1`. `crashes/` holds what is known about
+apps that ended the portal.

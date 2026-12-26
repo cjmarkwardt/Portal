@@ -5,16 +5,22 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IAppManager
 {
-    /// <summary>Installs the newest release of a repository, named by its GitHub address, and returns the app's identifier.</summary>
+    /// <summary>Gets what completes once the portal has started the apps it was to start.</summary>
+    Task Ready { get; }
+
+    /// <summary>Installs the newest release of a repository, named by its GitHub address, starts it and returns the app's identifier.</summary>
     Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default);
 
-    /// <summary>Installs the newest release, going back to the installed one when the new one does not start.</summary>
-    Task Update(string id, CancellationToken cancellation = default);
+    /// <summary>Downloads the newest release and test-loads it, to take the app's place when the portal restarts.</summary>
+    Task Queue(string id, CancellationToken cancellation = default);
+
+    /// <summary>Drops the update that waits for a restart.</summary>
+    Task Cancel(string id, CancellationToken cancellation = default);
 
     /// <summary>Removes an app, and its data when asked.</summary>
     Task Delete(string id, bool purge, CancellationToken cancellation = default);
 
-    /// <summary>Starts an app and keeps it running.</summary>
+    /// <summary>Starts an app, or starts it anew.</summary>
     Task Start(string id, CancellationToken cancellation = default);
 
     /// <summary>Stops an app and keeps it stopped.</summary>
@@ -35,27 +41,29 @@ internal interface IAppManager
     /// <summary>Looks for newer releases of every app, noting failures on the app.</summary>
     Task CheckForUpdates(CancellationToken cancellation = default);
 
-    /// <summary>Starts the apps that should run and do not.</summary>
-    Task Reconcile(CancellationToken cancellation = default);
+    /// <summary>Puts queued updates in place and starts the apps that should run. Done once, when the portal starts.</summary>
+    Task StartAll(CancellationToken cancellation = default);
+
+    /// <summary>Test-loads what a restart would load, with the portal it would run in, and describes what does not load.</summary>
+    Task<IReadOnlyList<string>> Verify(CancellationToken cancellation = default);
 
     /// <summary>Tells what an app is doing.</summary>
-    Task<AppState> State(string id, CancellationToken cancellation = default);
+    AppState State(string id);
 
-    /// <summary>Reads the end of an app's output.</summary>
+    /// <summary>Reads the end of an app's log.</summary>
     Task<string> Log(string id, CancellationToken cancellation = default);
-
-    /// <summary>Keeps the output files of the apps from growing without end.</summary>
-    Task TrimLogs(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 internal sealed class AppManager(
     IAppStore apps,
     IReleaseSource releases,
-    IAppPackage package,
-    IAppRunner runner,
-    IAppClients clients,
-    IHealthProbe probe,
+    IModulePackage package,
+    IModuleFile files,
+    IModuleHost host,
+    IModuleCheck check,
+    ICrashLog crashes,
+    IPortalUpdater updater,
     IAppFolders folders,
     PortalConfig config,
     ILogger<AppManager> logger) : IAppManager
@@ -64,7 +72,10 @@ internal sealed class AppManager(
 
     private readonly SemaphoreSlim naming = new(1, 1);
 
-    private readonly int logSize = 5 * 1024 * 1024;
+    private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <inheritdoc />
+    public Task Ready => ready.Task;
 
     /// <inheritdoc />
     public async Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default)
@@ -76,18 +87,21 @@ internal sealed class AppManager(
             subdomain = await Unused(subdomain, null, cancellation);
             ReleaseInfo release = await releases.Latest(repository, cancellation)
                 ?? throw new PortalException($"{repository} has no release, or the portal cannot see it.");
-            string staging = Path.Combine(config.DataFolder, "staging", Guid.NewGuid().ToString("N"));
+            string staging = Staging();
             AppRecord app;
             try
             {
-                PortalManifest manifest = await package.Fetch(release, staging, cancellation);
-                if (await apps.Find(manifest.Id, cancellation) is not null)
+                ModuleInfo module = await package.Fetch(release, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
+                string id = module.Manifest.Id;
+                if (await apps.Find(id, cancellation) is not null)
                 {
-                    throw new PortalException($"The app '{manifest.Id}' is already installed.");
+                    throw new PortalException($"The app '{id}' is already installed.");
                 }
 
-                Place(staging, folders.Release(manifest.Id, release.Version));
-                app = new AppRecord { Manifest = manifest, Repository = repository, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version };
+                Require(module, updater.Version);
+                Place(staging, folders.Release(id, release.Version));
+                app = new AppRecord { Manifest = module.Manifest, Repository = repository, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version, LibraryVersion = module.Library.ToString(3) };
+                crashes.Clear(id);
                 await apps.Save(app, cancellation);
             }
             finally
@@ -106,7 +120,7 @@ internal sealed class AppManager(
     }
 
     /// <inheritdoc />
-    public Task Update(string id, CancellationToken cancellation = default)
+    public Task Queue(string id, CancellationToken cancellation = default)
         => Locked(id, async app =>
         {
             ReleaseInfo release = await releases.Latest(app.Repository, cancellation) ?? throw new PortalException($"{app.Repository} has no release.");
@@ -116,16 +130,22 @@ internal sealed class AppManager(
                 throw new PortalException($"{app.Manifest.Name} is up to date at {app.Version}.");
             }
 
-            string staging = Path.Combine(config.DataFolder, "staging", Guid.NewGuid().ToString("N"));
-            PortalManifest manifest;
+            if (release.Version == app.PendingVersion)
+            {
+                throw new PortalException($"{app.Manifest.Name} {release.Version} is already waiting for a restart.");
+            }
+
+            string staging = Staging();
             try
             {
-                manifest = await package.Fetch(release, staging, cancellation);
-                if (manifest.Id != app.Id)
+                ModuleInfo module = await package.Fetch(release, Path.Combine(staging, PortalProtocol.PackageAsset), cancellation);
+                if (module.Manifest.Id != app.Id)
                 {
-                    throw new PortalException($"Release {release.Version} is of the app '{manifest.Id}', not '{app.Id}'.");
+                    throw new PortalException($"Release {release.Version} is of the app '{module.Manifest.Id}', not '{app.Id}'.");
                 }
 
+                // What it has to run in is the portal as it will be after the restart.
+                Require(module, updater.Queued ?? updater.Version);
                 Place(staging, folders.Release(id, release.Version));
             }
             finally
@@ -133,42 +153,52 @@ internal sealed class AppManager(
                 Discard(staging);
             }
 
-            // From here on the switch is carried through even when the request that asked for it is gone.
-            AppRecord updated = app with { Manifest = manifest, Version = release.Version, PreviousVersion = app.Version, LatestVersion = release.Version };
-            await apps.Save(updated, CancellationToken.None);
-            AppRecord started = await Run(updated, CancellationToken.None);
-            if (started.Error is not null)
+            bool kept = false;
+            try
             {
-                string failure = $"Version {release.Version} did not start, so {app.Version} was restored. {started.Error}";
-                AppRecord restored = await Run(app with { LatestVersion = release.Version }, CancellationToken.None);
-                await apps.Save(restored with { Error = restored.Error is null ? failure : $"{failure} The restored version did not start either: {restored.Error}" }, CancellationToken.None);
-                Discard(folders.Release(id, release.Version));
-                await StopIfDisabled(app, CancellationToken.None);
-                throw new PortalException(failure);
-            }
-
-            await apps.Save(started, CancellationToken.None);
-            await apps.KeepGrants(id, [.. manifest.Permissions.Select(permission => permission.Id)], CancellationToken.None);
-            foreach (string folder in Directory.GetDirectories(folders.Releases(id)))
-            {
-                if (Path.GetFileName(folder) != started.Version && Path.GetFileName(folder) != started.PreviousVersion)
+                ModuleProblem? problem = (await check.Run([await ToCheck(app, release.Version, cancellation)], updater.QueuedExecutable, cancellation)).FirstOrDefault();
+                if (problem is not null)
                 {
-                    Discard(folder);
+                    throw new PortalException($"Version {release.Version} does not load, so it was not queued. {problem.Error}");
+                }
+
+                await apps.Save(app with { PendingVersion = release.Version, LatestVersion = release.Version }, cancellation);
+                kept = true;
+            }
+            finally
+            {
+                if (!kept)
+                {
+                    Discard(folders.Release(id, release.Version));
                 }
             }
 
-            await StopIfDisabled(app, CancellationToken.None);
+            if (app.PendingVersion is { } replaced)
+            {
+                Discard(folders.Release(id, replaced));
+            }
+        }, cancellation);
+
+    /// <inheritdoc />
+    public Task Cancel(string id, CancellationToken cancellation = default)
+        => Locked(id, async app =>
+        {
+            if (app.PendingVersion is { } pending)
+            {
+                await apps.Save(app with { PendingVersion = null }, cancellation);
+                Discard(folders.Release(id, pending));
+            }
         }, cancellation);
 
     /// <inheritdoc />
     public Task Delete(string id, bool purge, CancellationToken cancellation = default)
         => Locked(id, async app =>
         {
-            await runner.Remove(id, cancellation);
-            clients.Reset(id);
+            await host.Forget(id, cancellation);
             await apps.Delete(id, cancellation);
+            crashes.Clear(id);
             Discard(folders.Releases(id));
-            foreach (string file in (string[])[folders.Settings(id), folders.Environment(id), folders.Log(id), $"{folders.Log(id)}.1", folders.Socket(id)])
+            foreach (string file in (string[])[folders.Log(id), $"{folders.Log(id)}.1"])
             {
                 Remove(file);
             }
@@ -183,6 +213,7 @@ internal sealed class AppManager(
     public Task Start(string id, CancellationToken cancellation = default)
         => Locked(id, async app =>
         {
+            crashes.Clear(id);
             AppRecord started = await Run(app with { IsEnabled = true }, cancellation);
             await apps.Save(started, cancellation);
             if (started.Error is not null)
@@ -196,8 +227,7 @@ internal sealed class AppManager(
         => Locked(id, async app =>
         {
             await apps.Save(app with { IsEnabled = false, Error = null }, cancellation);
-            await runner.Stop(id, cancellation);
-            clients.Reset(id);
+            await host.Stop(id, cancellation);
         }, cancellation);
 
     /// <inheritdoc />
@@ -276,31 +306,63 @@ internal sealed class AppManager(
     }
 
     /// <inheritdoc />
-    public async Task Reconcile(CancellationToken cancellation = default)
+    public async Task StartAll(CancellationToken cancellation = default)
     {
-        foreach (AppRecord app in await apps.List(cancellation))
+        try
         {
-            try
+            foreach (AppRecord app in await apps.List(cancellation))
             {
-                if (app.IsEnabled && await runner.State(app.Id, cancellation) is AppState.Stopped or AppState.Failed)
+                try
                 {
-                    await Locked(app.Id, current => Launch(current, cancellation), cancellation);
+                    await Locked(app.Id, current => Boot(current, cancellation), cancellation);
                 }
-                else if (!app.IsEnabled)
+                catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    await runner.Stop(app.Id, cancellation);
+                    logger.LogError(exception, "App {Id} could not be started.", app.Id);
                 }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger.LogError(exception, "App {Id} could not be started.", app.Id);
-            }
+        }
+        finally
+        {
+            ready.TrySetResult();
         }
     }
 
     /// <inheritdoc />
-    public Task<AppState> State(string id, CancellationToken cancellation = default)
-        => runner.State(id, cancellation);
+    public async Task<IReadOnlyList<string>> Verify(CancellationToken cancellation = default)
+    {
+        string target = updater.Queued ?? updater.Version;
+        List<ModuleToCheck> modules = [];
+        List<string> problems = [];
+        Dictionary<string, string> names = [];
+        foreach (AppRecord app in await apps.List(cancellation))
+        {
+            // A new portal is a change for every app, not only for those with an update of their own.
+            string? version = app.PendingVersion ?? (updater.Queued is not null && app.IsEnabled ? app.Version : null);
+            if (version is null)
+            {
+                continue;
+            }
+
+            names[app.Id] = $"{app.Manifest.Name} {version}";
+            try
+            {
+                Require(files.Read(folders.Module(app.Id, version)), target);
+                modules.Add(await ToCheck(app, version, cancellation));
+            }
+            catch (PortalException exception)
+            {
+                problems.Add($"{names[app.Id]}: {exception.Message}");
+            }
+        }
+
+        problems.AddRange((await check.Run(modules, updater.QueuedExecutable, cancellation)).Select(problem => $"{names[problem.Id]}: {problem.Error}"));
+        return problems;
+    }
+
+    /// <inheritdoc />
+    public AppState State(string id)
+        => host.State(id);
 
     /// <inheritdoc />
     public async Task<string> Log(string id, CancellationToken cancellation = default)
@@ -317,74 +379,117 @@ internal sealed class AppManager(
         return await reader.ReadToEndAsync(cancellation);
     }
 
-    /// <inheritdoc />
-    public async Task TrimLogs(CancellationToken cancellation = default)
+    // What happens to each app when the portal starts.
+    private async Task Boot(AppRecord app, CancellationToken cancellation)
     {
-        foreach (AppRecord app in await apps.List(cancellation))
+        // What is worth saying about this start, even when the app then runs.
+        string? note = null;
+        if (await crashes.Interrupted(app.Id, cancellation) is { } starting)
         {
-            string path = folders.Log(app.Id);
-            if (File.Exists(path) && new FileInfo(path).Length > logSize)
+            crashes.Started(app.Id);
+            if (starting != app.PendingVersion)
             {
-                File.Copy(path, $"{path}.1", true);
-
-                // Emptied in place: the app's output stays attached to this file.
-                await using FileStream stream = new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                stream.SetLength(0);
+                await TurnOff(app, "It took the portal down while starting, so it was turned off.", cancellation);
+                return;
             }
+
+            note = $"Version {starting} took the portal down while starting, so {app.Version} stays.";
+            app = await Drop(app, note, cancellation);
+        }
+
+        if (await crashes.Repeated(app.Id, cancellation))
+        {
+            crashes.Clear(app.Id);
+            await TurnOff(app, "It took the portal down again and again, so it was turned off.", cancellation);
+            return;
+        }
+
+        if (app.PendingVersion is not null)
+        {
+            await Apply(app, cancellation);
+        }
+        else if (app.IsEnabled)
+        {
+            AppRecord running = await Run(app, cancellation);
+            await apps.Save(running with { Error = running.Error ?? note }, cancellation);
         }
     }
 
-    private async Task Launch(AppRecord app, CancellationToken cancellation)
+    // The queued version takes the app's place, and gives it back when it does not start.
+    private async Task Apply(AppRecord app, CancellationToken cancellation)
     {
-        Directory.CreateDirectory(folders.Data(app.Id));
-        Directory.CreateDirectory(config.RuntimeFolder!, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-
-        IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
-        Dictionary<string, string> settings = app.Manifest.Settings.ToDictionary(setting => setting.Id, setting => saved.GetValueOrDefault(setting.Id, setting.Default));
-        await folders.WritePrivate(folders.Settings(app.Id), JsonSerializer.Serialize(new Dictionary<string, object> { ["Settings"] = settings }), cancellation);
-
-        string key = Secrets.New();
-        await apps.SetKey(app.Id, key, cancellation);
-        string release = folders.Release(app.Id, app.Version);
-        await runner.Start(
-            new AppLaunch
+        string version = app.PendingVersion!;
+        ModuleInfo module;
+        try
+        {
+            module = files.Read(folders.Module(app.Id, version));
+            Require(module, updater.Version);
+        }
+        catch (PortalException exception)
+        {
+            // Such as after an update of the portal that this version needs was taken back.
+            AppRecord kept = await Drop(app, $"Version {version} was dropped, so {app.Version} stays. {exception.Message}", cancellation);
+            if (kept.IsEnabled)
             {
-                Id = app.Id,
-                Dotnet = package.Dotnet,
-                Entry = Path.Combine(release, app.Manifest.Entry),
-                Folder = release,
-                LogFile = folders.Log(app.Id),
-                VariablesFile = folders.Environment(app.Id),
-                Variables = new Dictionary<string, string>
-                {
-                    ["ASPNETCORE_ENVIRONMENT"] = "Production",
-                    ["DOTNET_ENVIRONMENT"] = "Production",
-                    ["PORTAL_APP_ID"] = app.Id,
-                    ["PORTAL_SOCKET"] = folders.Socket(app.Id),
-                    ["PORTAL_API_SOCKET"] = folders.ApiSocket,
-                    ["PORTAL_API_KEY"] = key,
-                    ["PORTAL_DATA"] = folders.Data(app.Id),
-                    ["PORTAL_SETTINGS"] = folders.Settings(app.Id),
-                },
-            },
-            cancellation);
-        clients.Reset(app.Id);
+                AppRecord running = await Run(kept, cancellation);
+                await apps.Save(running with { Error = running.Error ?? kept.Error }, cancellation);
+            }
+
+            return;
+        }
+
+        AppRecord updated = app with { Manifest = module.Manifest, Version = version, PreviousVersion = app.Version, PendingVersion = null, LibraryVersion = module.Library.ToString(3) };
+        await apps.Save(updated, cancellation);
+        AppRecord started = await Run(updated, cancellation);
+        if (started.Error is not null)
+        {
+            string failure = $"Version {version} did not start, so {app.Version} was restored. {started.Error}";
+            AppRecord previous = app with { PendingVersion = null, Error = null };
+            await apps.Save(previous, cancellation);
+            AppRecord restored = await Run(previous, cancellation);
+            await apps.Save(restored with { Error = restored.Error is null ? failure : $"{failure} The restored version did not start either: {restored.Error}" }, cancellation);
+            Discard(folders.Release(app.Id, version));
+            await StopIfDisabled(app, cancellation);
+            return;
+        }
+
+        await apps.Save(started, cancellation);
+        await apps.KeepGrants(app.Id, [.. module.Manifest.Permissions.Select(permission => permission.Id)], cancellation);
+        foreach (string folder in Directory.GetDirectories(folders.Releases(app.Id)))
+        {
+            if (Path.GetFileName(folder) != started.Version && Path.GetFileName(folder) != started.PreviousVersion)
+            {
+                Discard(folder);
+            }
+        }
+
+        await StopIfDisabled(app, cancellation);
     }
 
-    // Starts the app and waits for it to answer; the outcome is in the returned record.
+    private async Task<AppRecord> Drop(AppRecord app, string reason, CancellationToken cancellation)
+    {
+        AppRecord kept = app with { PendingVersion = null, Error = reason };
+        await apps.Save(kept, cancellation);
+        Discard(folders.Release(app.Id, app.PendingVersion!));
+        return kept;
+    }
+
+    private async Task TurnOff(AppRecord app, string reason, CancellationToken cancellation)
+    {
+        logger.LogWarning("App {Id}: {Reason}", app.Id, reason);
+        await apps.Save(app with { IsEnabled = false, Error = reason }, cancellation);
+    }
+
+    // Starts the app; the outcome is in the returned record.
     private async Task<AppRecord> Run(AppRecord app, CancellationToken cancellation)
     {
         try
         {
-            await runner.Stop(app.Id, cancellation);
-            Remove(folders.Socket(app.Id));
-            await Launch(app, cancellation);
-            HealthReport report = await probe.Wait(app.Id, cancellation);
-            return app with { SdkVersion = report.Sdk, Error = null };
+            await host.Start(app, cancellation);
+            return app with { Error = null };
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (PortalException exception)
         {
-            logger.LogWarning(exception, "App {Id} did not start.", app.Id);
             return app with { Error = exception.Message };
         }
     }
@@ -394,7 +499,27 @@ internal sealed class AppManager(
     {
         if (!app.IsEnabled)
         {
-            await runner.Stop(app.Id, cancellation);
+            await host.Stop(app.Id, cancellation);
+        }
+    }
+
+    private async Task<ModuleToCheck> ToCheck(AppRecord app, string version, CancellationToken cancellation)
+    {
+        IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
+        return new ModuleToCheck
+        {
+            Id = app.Id,
+            File = folders.Module(app.Id, version),
+            Settings = app.Manifest.Settings.ToDictionary(setting => setting.Id, setting => saved.GetValueOrDefault(setting.Id, setting.Default)),
+        };
+    }
+
+    // The module library comes with the portal, so a module built with a newer one needs a newer portal.
+    private void Require(ModuleInfo module, string portal)
+    {
+        if (Version.TryParse(portal.Split('-', '+')[0], out Version? version) && module.Library > new Version(version.Major, version.Minor, Math.Max(0, version.Build), int.MaxValue))
+        {
+            throw new PortalException($"It needs portal {module.Library.ToString(3)} or newer.");
         }
     }
 
@@ -427,6 +552,9 @@ internal sealed class AppManager(
 
         return name;
     }
+
+    private string Staging()
+        => Path.Combine(config.DataFolder, "staging", Guid.NewGuid().ToString("N"));
 
     private void Place(string staging, string target)
     {

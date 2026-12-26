@@ -232,15 +232,14 @@ public sealed class RulesTests
     }
 
     [Theory]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"Notes.dll","publicPaths":["/s/*"],}""", true)]
-    [InlineData("""{"id":"Notes","name":"Notes","entry":"Notes.dll"}""", false)]
-    [InlineData("""{"id":"notes","name":" ","entry":"Notes.dll"}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"../Notes.dll"}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"Notes.dll","publicPaths":["/*/x"]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"Notes.dll","permissions":[{"id":"access","name":"A"}]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"Notes.dll","settings":[{"id":"a","name":"A"},{"id":"a","name":"B"}]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","entry":"Notes.dll","settings":null}""", false)]
-    [InlineData("""{"name":"Notes","entry":"Notes.dll"}""", false)]
+    [InlineData("""{"id":"notes","name":"Notes","publicPaths":["/s/*"],}""", true)]
+    [InlineData("""{"id":"Notes","name":"Notes"}""", false)]
+    [InlineData("""{"id":"notes","name":" "}""", false)]
+    [InlineData("""{"id":"notes","name":"Notes","publicPaths":["/*/x"]}""", false)]
+    [InlineData("""{"id":"notes","name":"Notes","permissions":[{"id":"access","name":"A"}]}""", false)]
+    [InlineData("""{"id":"notes","name":"Notes","settings":[{"id":"a","name":"A"},{"id":"a","name":"B"}]}""", false)]
+    [InlineData("""{"id":"notes","name":"Notes","settings":null}""", false)]
+    [InlineData("""{"name":"Notes"}""", false)]
     [InlineData("null", false)]
     public void ManifestsAreChecked(string json, bool valid)
     {
@@ -252,26 +251,6 @@ public sealed class RulesTests
         {
             Assert.Throws<FormatException>(() => PortalManifest.Parse(json));
         }
-    }
-
-    [Fact]
-    public void IdentitySurvivesTheTripToTheApp()
-    {
-        PortalIdentity identity = new()
-        {
-            PortalUrl = "https://portal.example.test",
-            AppUrl = "https://notes.example.test",
-            User = new PortalUser { Id = "u1", Email = "zoë@example.test", Permissions = ["edit"] },
-            Apps = [new PortalAppLink { Name = "Notes", Url = "https://notes.example.test" }],
-        };
-
-        PortalIdentity? read = PortalIdentity.Decode(identity.Encode());
-
-        Assert.Equal("zoë@example.test", read!.User!.Email);
-        Assert.True(read.User.Can("edit"));
-        Assert.False(read.User.Can("delete"));
-        Assert.Null(PortalIdentity.Decode("not base64!"));
-        Assert.Null(PortalIdentity.Decode(null));
     }
 
     [Fact]

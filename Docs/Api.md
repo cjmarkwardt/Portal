@@ -1,15 +1,18 @@
 # API
 
-The public API is the `Markwardt.Portal.Sdk` package and the `portal-app.json` manifest. An app calls
-`AddPortal` on its builder and `UsePortal` on the built app, and from then on treats the signed-in portal
+The public API is the `Markwardt.Portal.Modules` package and the `portal-app.json` manifest. An app is a
+module: an ASP.NET Core web app that the portal loads and runs inside itself. It treats the signed-in portal
 user as its own.
 
 ## Shape
 
-`AddPortal` connects the app: where it listens, authentication and authorization, settings, data
-protection keys and an `IPortal` service for the things only the portal can do (user directory, mail, the
-app's own address, the data folder). `UsePortal` adds the per-request work and the health check, so it goes
-before the app's own middleware and endpoints.
+A module has one class implementing `IPortalModule`, with a constructor without parameters: `Add` registers
+its services and `Use` adds its middleware and endpoints. Its `Program` is only
+`PortalModule.Run<TModule>(args)`, which runs it outside the portal.
+
+Both get an ordinary `WebApplicationBuilder` and `WebApplication`, with these already set up: authentication
+and authorization, data protection keys, settings, and an `IPortal` service for what only the portal can do
+(user directory, mail, the app's own address, the data folder).
 
 What concerns the current request comes with the request: the `PortalUser` (also a minimal API parameter,
 and `HttpContext.User`) and the `PortalIdentity`, which adds the addresses and the other apps the user may
@@ -17,14 +20,13 @@ open. What concerns the portal as a whole is asked of `IPortal`.
 
 ## Manifest
 
-`portal-app.json` sits at the root of the released package.
+`portal-app.json` sits at the root of the project.
 
 ```json
 {
   "id": "notes",
   "name": "Notes",
   "description": "Shared notes.",
-  "entry": "Notes.dll",
   "publicPaths": ["/shared/*"],
   "permissions": [{ "id": "edit", "name": "Edit notes", "description": "" }],
   "settings": [{ "id": "title", "name": "Title", "description": "", "default": "Notes", "secret": false }]
@@ -32,20 +34,37 @@ open. What concerns the portal as a whole is asked of `IPortal`.
 ```
 
 - `id` never changes: data, settings and role grants hang on it. Lowercase letters, digits and hyphens.
-- `entry` is the assembly the portal runs with `dotnet`.
 - `publicPaths` are exact paths, or prefixes ending in `/*`, that need no sign-in.
 - `permissions` are what roles can grant. Every app also has `access`, without which a user cannot open it.
 - `settings` are filled in by an administrator and read as `Configuration["Settings:title"]`. Saving them
   restarts the app. A `secret` one is never shown again.
 
-## Flow
+## Packaging
 
-1. The portal starts the app with the socket to listen on, the socket and key to reach the portal, its data
-   folder and its settings.
-2. It waits for the health check, which reports the SDK version the app was built with.
-3. For each request it decides whether the visitor may pass, then forwards it with the identity.
-4. The app checks permissions of its own with `RequirePermission`, `[Permission("edit")]` or
-   `user.Can("edit")`. Administrators pass all of them.
+`dotnet publish` makes `app.dll`, the one file a release has: the app's assembly with its packages, their
+native libraries for 64-bit Linux, its static web files, `portal-app.json` and `appsettings.json` packed into
+it. `-p:PortalBundle=true` packs on a plain build too. .NET and ASP.NET Core are the portal's and are not
+packed.
+
+## Inside the portal
+
+- Each app has its own services, configuration, middleware and copies of its packages, but shares the
+  process: environment variables, the current directory, the thread pool and anything else the whole process
+  has.
+- The portal is the server. Addresses and server options the app sets have no effect.
+- The environment is Production and the content root holds only what was packed. Write to
+  `IPortal.DataFolder` and nowhere else.
+- Stopping, restarting or changing settings builds a new web app from code that stays loaded, so static
+  fields keep their values. Background work ends with the web app (hosted services,
+  `IHostApplicationLifetime`), and so should long requests and whatever holds a file open, such as a database
+  connection pool.
+- An exception nothing catches, on a thread or in an `async void`, ends the whole portal.
+
+## Requests
+
+For each request the portal decides whether the visitor may pass, then hands it to the app with the
+identity. The app checks permissions of its own with `RequirePermission`, `[Permission("edit")]` or
+`user.Can("edit")`. Administrators pass all of them.
 
 On a public path the user is `null` unless the visitor is signed in to this app and may open it.
 
@@ -75,9 +94,15 @@ the administrator asks otherwise. The portal does not back it up or convert it: 
 format converts it itself, and keeps in mind that the portal goes back to the previous release when the new
 one does not start.
 
+## Versions
+
+The portal supplies the module library to every app, so an app built with a newer library than the portal
+needs a newer portal, and one built with an older library keeps working.
+
 ## Running outside the portal
 
-In the Development environment (`dotnet run`), a stand-in user is signed in, mail is written to the log,
-data goes to `.portal-data/` and settings take their defaults. Configuration changes the stand-in:
-`Portal:Dev:Email`, `Portal:Dev:Admin` (default `true`) and `Portal:Dev:Permissions`. In any other
-environment nobody is signed in, so a misplaced deployment grants nothing.
+In the Development environment (`dotnet run`, through `Properties/launchSettings.json`), a stand-in user is
+signed in, mail is written to the log, data goes to `.portal-data/` and settings take their defaults.
+Configuration changes the stand-in: `Portal:Dev:Email`, `Portal:Dev:Admin` (default `true`) and
+`Portal:Dev:Permissions`. In any other environment nobody is signed in, so a misplaced deployment grants
+nothing.

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Markwardt.Portal.Modules</RootNamespace>
+    <AssemblyName>Markwardt.Portal.Modules</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The portal is published for this runtime, which restores this project for it too. -->
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <PackageId>Markwardt.Portal.Modules</PackageId>
+    <Description>Library for modules hosted by Markwardt Portal: signed-in user, permissions, settings, data folder, user directory, mail, a shared header, and packing a module into one assembly.</Description>
+    <PackageTags>portal;aspnetcore;hosting;modules</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <GeneratePackageOnBuild Condition="'$(Configuration)' == 'Release'">true</GeneratePackageOnBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Remove="build\**" />
+    <None Include="build\Markwardt.Portal.Modules.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+</Project>

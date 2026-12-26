@@ -1,13 +1,14 @@
 global using System.Diagnostics;
-global using System.IO.Compression;
 global using System.Net;
 global using System.Net.Sockets;
 global using System.Net.WebSockets;
+global using System.Reflection.Metadata;
+global using System.Reflection.PortableExecutable;
 global using System.Security.Cryptography;
 global using System.Text;
 global using System.Text.Json;
 global using System.Text.RegularExpressions;
-global using Markwardt.Portal.Sdk;
+global using Markwardt.Portal.Modules;
 global using Microsoft.AspNetCore.Builder;
 global using Microsoft.AspNetCore.Hosting;
 global using Microsoft.AspNetCore.Http;

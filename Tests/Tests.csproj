@@ -16,8 +16,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\App\App.csproj" />
-    <ProjectReference Include="..\Sdk\Sdk.csproj" />
+    <ProjectReference Include="..\Modules\Modules.csproj" />
     <ProjectReference Include="..\Sample\Sample.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="Fixture\Fixture.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- The fixture module is a project of its own. -->
+  <ItemGroup>
+    <Compile Remove="Fixture/**" />
+    <Content Remove="Fixture/**" />
+    <None Remove="Fixture/**" />
   </ItemGroup>
 
   <ItemGroup>

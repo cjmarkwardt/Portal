@@ -14,15 +14,24 @@ public sealed class AppTests
 
         (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "https://github.com/owner/sample"), ("subdomain", "sample"));
         Assert.True(installed.Contains("1.0.0 installed."), installed);
-        Assert.DoesNotContain("XML encryptor", await Log(portal));
+        string log = await portal.Services.GetRequiredService<IAppManager>().Log("sample");
+        Assert.Contains("Started version 1.0.0.", log);
+        Assert.DoesNotContain("XML encryptor", log);
 
         // The sign-in of the portal carries over to the app by itself.
         (HttpStatusCode home, string body, Uri address) = await admin.Get($"{app}/");
         Assert.Equal((HttpStatusCode.OK, $"{app}/"), (home, address.ToString()));
         Assert.Contains("Hello, admin@example.test", body);
         Assert.Contains("portal-header", body);
+        (_, string component, _) = await admin.Get($"{app}/component");
+        Assert.Contains("portal-header", component);
 
+        // Static files come out of the module.
         using Browser visitor = portal.Browser();
+        (HttpStatusCode styled, string css, _) = await visitor.Get($"{app}/sample.css");
+        Assert.Equal(HttpStatusCode.OK, styled);
+        Assert.Contains("font:", css);
+
         (_, string open, _) = await visitor.Get($"{app}/open");
         Assert.Contains("Visitor: anonymous", open);
         (_, _, Uri login) = await visitor.Get($"{app}/reports");
@@ -32,24 +41,27 @@ public sealed class AppTests
 
         // What a visitor claims never reaches the app, and the portal's cookies stay with the portal.
         using HttpRequestMessage claims = new(HttpMethod.Get, $"{app}/request");
-        claims.Headers.Add("X-Portal-Forged", "yes");
+        claims.Headers.Add("X-Forwarded-For", "198.51.100.1");
         claims.Headers.Add("CF-Connecting-IP", "203.0.113.9");
         claims.Headers.Add("Cookie", "theme=dark");
         (_, string seen, _) = await admin.Send(claims);
         JsonElement request = JsonDocument.Parse(seen).RootElement;
-        Assert.Equal("", request.GetProperty("forged").GetString());
+        Assert.Equal("", request.GetProperty("forwarded").GetString());
         Assert.Equal("203.0.113.9", request.GetProperty("client").GetString());
         Assert.DoesNotContain("portal_", request.GetProperty("cookie").GetString());
         Assert.Contains("theme=dark", request.GetProperty("cookie").GetString());
+        using HttpResponseMessage cookies = await admin.Http.GetAsync($"{app}/cookie");
+        string set = Assert.Single(cookies.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith("theme=dark", set);
+        Assert.DoesNotContain("domain", set, StringComparison.OrdinalIgnoreCase);
 
         using HttpRequestMessage foreign = new(HttpMethod.Post, $"{app}/visit");
         foreign.Headers.Add("Origin", "http://evil.test");
         (HttpStatusCode crossSite, _, _) = await admin.Send(foreign);
         Assert.Equal(HttpStatusCode.Forbidden, crossSite);
-        using HttpRequestMessage visit = new(HttpMethod.Post, $"{app}/visit");
-        visit.Headers.Add("Origin", app);
-        (_, string visits, _) = await admin.Send(visit);
-        Assert.Equal("1", visits);
+
+        // The database is a package with a native library, both of which come out of the module.
+        Assert.Equal("1", await Visit(admin, app));
 
         // Settings, the user list and mail.
         await admin.Submit(page, "/admin/apps/sample/settings", ("setting.greeting", "Howdy"), ("setting.api-key", "secret value"));
@@ -107,24 +119,24 @@ public sealed class AppTests
         (_, _, Uri signedOut) = await sam.Get($"{app}/");
         Assert.Equal("/login", signedOut.AbsolutePath);
 
-        // A new release is offered and installed; data and settings stay.
+        // A new release waits for a restart, while the installed one goes on; data and settings stay.
         await portal.Release("v1.1.0");
         (_, string offered, _) = await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps/check");
         Assert.Contains("Update to 1.1.0", offered);
-        (_, string updated, _) = await admin.Submit(page, "/admin/apps/sample/update");
+        (_, string waiting, _) = await admin.Submit(page, "/admin/apps/sample/update");
+        Assert.Contains("1 update waiting", waiting);
+        Assert.Contains("version 1.0.0", waiting);
+        (_, string dropped, _) = await admin.Submit(page, "/admin/apps/sample/cancel");
+        Assert.DoesNotContain("waiting</h2>", dropped);
+        Assert.Contains("Update to 1.1.0", dropped);
+        await admin.Submit(page, "/admin/apps/sample/update");
+        await portal.Restart(admin);
+        (_, string updated, _) = await admin.Get(page);
         Assert.Contains("version 1.1.0", updated);
-        using HttpRequestMessage second = new(HttpMethod.Post, $"{app}/visit");
-        second.Headers.Add("Origin", app);
-        (_, string counted, _) = await admin.Send(second);
-        Assert.Equal("2", counted);
-
-        // A release that does not start is taken back.
-        await portal.Release("v1.2.0", files => files["Sample.dll"] = [0, 1, 2]);
-        await admin.Submit(page, "/admin/apps/sample/check");
-        (_, string failed, _) = await admin.Submit(page, "/admin/apps/sample/update");
-        Assert.True(failed.Contains("did not start, so 1.1.0 was restored"), failed);
-        (HttpStatusCode back, _, _) = await admin.Get($"{app}/");
-        Assert.Equal(HttpStatusCode.OK, back);
+        Assert.DoesNotContain("waiting</h2>", updated);
+        Assert.Equal("2", await Visit(admin, app));
+        (_, string kept, _) = await admin.Get($"{app}/");
+        Assert.Contains("Howdy, admin@example.test", kept);
 
         // Stopping, starting and moving.
         (_, string stopped, _) = await admin.Submit(page, "/admin/apps/sample/stop");
@@ -141,29 +153,23 @@ public sealed class AppTests
         Assert.Equal(HttpStatusCode.NotFound, old);
 
         // Deleting keeps the data unless it is to go.
-        string data = Path.Combine(portal.Config.DataFolder, "apps", "sample", "data", "visits.txt");
+        string data = Path.Combine(portal.Config.DataFolder, "apps", "sample", "data", "sample.db");
         await admin.Submit(page, "/admin/apps/sample/delete");
         Assert.True(File.Exists(data));
         await portal.Release("v1.3.0");
         await admin.Submit($"{portal.Url}/admin/apps", "/admin/apps", ("repository", "owner/sample"), ("subdomain", "sample"));
-        Assert.Equal("2", await File.ReadAllTextAsync(data));
+        await admin.Get($"{app}/");
+        Assert.Equal("3", await Visit(admin, app));
         await admin.Submit(page, "/admin/apps/sample/delete", ("purge", "on"));
         Assert.False(File.Exists(data));
     }
 
-    // The log is written behind the app's back, so wait until it has got as far as the start.
-    private async Task<string> Log(TestPortal portal)
+    private async Task<string> Visit(Browser browser, string app)
     {
-        IAppManager manager = portal.Services.GetRequiredService<IAppManager>();
-        Stopwatch waited = Stopwatch.StartNew();
-        string log = await manager.Log("sample");
-        while (!log.Contains("Application started") && waited.Elapsed < TimeSpan.FromSeconds(30))
-        {
-            await Task.Delay(100);
-            log = await manager.Log("sample");
-        }
-
-        Assert.Contains("Application started", log);
-        return log;
+        using HttpRequestMessage visit = new(HttpMethod.Post, $"{app}/visit");
+        visit.Headers.Add("Origin", app);
+        (HttpStatusCode status, string count, _) = await browser.Send(visit);
+        Assert.True(status == HttpStatusCode.OK, $"The visit was answered {status}: {count}");
+        return count;
     }
 }

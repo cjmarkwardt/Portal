@@ -22,6 +22,7 @@ internal static class Page
         table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.45rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
         .muted{color:var(--muted)}.bad{color:var(--bad)}.good{color:var(--good)}.warn{color:var(--warn)}
         .flash{border-left:4px solid var(--good)}.flash.bad{border-left-color:var(--bad);color:var(--text)}
+        .waiting{border-left:4px solid var(--warn)}.waiting table{max-width:32rem}.waiting td{vertical-align:middle}td.end{text-align:right;width:1%}td.end form{margin:0}
         .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:1rem}.tiles a{display:block;text-decoration:none;color:inherit;margin:0}
         .tiles a:hover{border-color:var(--accent)}pre{overflow:auto;max-height:28rem;background:var(--bg);padding:.75rem;border-radius:.4rem;font-size:12px}
         code.link{display:block;overflow-wrap:anywhere;background:var(--bg);padding:.6rem;border-radius:.4rem;user-select:all}

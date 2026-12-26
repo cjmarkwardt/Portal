@@ -2,7 +2,6 @@
   "id": "portal-app-id",
   "name": "PortalApp",
   "description": "",
-  "entry": "PortalApp.dll",
   "publicPaths": [],
   "permissions": [],
   "settings": []

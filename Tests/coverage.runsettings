@@ -4,7 +4,7 @@
     <DataCollectors>
       <DataCollector friendlyName="XPlat Code Coverage">
         <Configuration>
-          <Include>[Markwardt.Portal]*,[Markwardt.Portal.Sdk]*</Include>
+          <Include>[Markwardt.Portal]*,[Markwardt.Portal.Modules]*</Include>
         </Configuration>
       </DataCollector>
     </DataCollectors>

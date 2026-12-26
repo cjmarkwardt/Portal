@@ -1,0 +1,49 @@
+<Project>
+  <!-- Publishing a module packs everything it needs into its own assembly, which is also copied to app.dll:
+       its manifest, appsettings, static files, the assemblies of its packages and projects, and their native
+       libraries for this platform. The portal, .NET, ASP.NET Core and this library are not packed. -->
+  <PropertyGroup>
+    <!-- Which version of how the portal runs modules this library is built for: PortalProtocol.Version. -->
+    <PortalModuleProtocol>1</PortalModuleProtocol>
+    <PortalBundle Condition="'$(PortalBundle)' == ''">$(_IsPublishing)</PortalBundle>
+  </PropertyGroup>
+
+  <Target Name="PortalBundleModule" DependsOnTargets="ResolveReferences;ResolveStaticWebAssetsInputs" BeforeTargets="AssignTargetPaths">
+    <ItemGroup Condition="'$(PortalBundle)' == 'true'">
+      <_PortalLibrary Include="@(ReferenceCopyLocalPaths)"
+                      Condition="('%(Extension)' == '.dll' Or '%(Extension)' == '.so') And '%(Filename)' != 'Markwardt.Portal.Modules'" />
+      <_PortalForeign Include="@(_PortalLibrary)"
+                      Condition="'%(_PortalLibrary.RuntimeIdentifier)' != '' And '%(_PortalLibrary.RuntimeIdentifier)' != 'linux-x64' And '%(_PortalLibrary.RuntimeIdentifier)' != 'linux' And '%(_PortalLibrary.RuntimeIdentifier)' != 'unix'" />
+      <_PortalLibrary Remove="@(_PortalForeign)" />
+      <_PortalPath Include="@(_PortalLibrary)">
+        <PortalPath>%(_PortalLibrary.DestinationSubDirectory)%(_PortalLibrary.Filename)%(_PortalLibrary.Extension)</PortalPath>
+      </_PortalPath>
+      <EmbeddedResource Include="@(_PortalPath)" LogicalName="portal/lib/%(PortalPath)" WithCulture="false" />
+
+      <_PortalAsset Include="@(StaticWebAsset)" Condition="'%(StaticWebAsset.AssetRole)' == 'Primary' And '%(StaticWebAsset.AssetKind)' != 'Build'">
+        <PortalPath>$([System.String]::new($([System.Text.RegularExpressions.Regex]::Replace('%(StaticWebAsset.BasePath)/%(StaticWebAsset.RelativePath)', '#\[[^\]]*\]\??', ''))).Trim('/'))</PortalPath>
+      </_PortalAsset>
+      <EmbeddedResource Include="@(_PortalAsset)" LogicalName="portal/wwwroot/%(PortalPath)" WithCulture="false" />
+
+      <_PortalFile Include="portal-app.json;appsettings.json;appsettings.Production.json" />
+      <_PortalFile Remove="@(_PortalFile)" Condition="!Exists('%(Identity)')" />
+      <EmbeddedResource Include="@(_PortalFile)" LogicalName="portal/files/%(Filename)%(Extension)" WithCulture="false" />
+    </ItemGroup>
+
+    <WriteLinesToFile Condition="'$(PortalBundle)' == 'true'" File="$(IntermediateOutputPath)portal.protocol" Lines="$(PortalModuleProtocol)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup Condition="'$(PortalBundle)' == 'true'">
+      <EmbeddedResource Include="$(IntermediateOutputPath)portal.protocol" LogicalName="portal/protocol" WithCulture="false" />
+    </ItemGroup>
+
+    <!-- What is packed is older than the last assembly, so the compiler is told when the list of it changes. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)portal.bundle" Lines="$(PortalBundle);@(_PortalPath);@(_PortalAsset);@(_PortalFile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)portal.bundle" />
+      <FileWrites Include="$(IntermediateOutputPath)portal.bundle;$(IntermediateOutputPath)portal.protocol" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PortalCopyModule" AfterTargets="Publish" Condition="'$(PortalBundle)' == 'true'">
+    <Copy SourceFiles="$(PublishDir)$(AssemblyName).dll" DestinationFiles="$(PublishDir)app.dll" />
+  </Target>
+</Project>

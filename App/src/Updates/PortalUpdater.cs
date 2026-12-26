@@ -20,11 +20,20 @@ internal interface IPortalUpdater
     /// <summary>Looks for a newer release.</summary>
     Task Check(CancellationToken cancellation = default);
 
-    /// <summary>Downloads the newest release, to be put in place when the portal has shut down.</summary>
+    /// <summary>Gets the version that is downloaded and takes this one's place when the portal restarts.</summary>
+    string? Queued { get; }
+
+    /// <summary>Gets the executable of the queued version.</summary>
+    string? QueuedExecutable { get; }
+
+    /// <summary>Downloads the newest release, to be put in place when the portal restarts.</summary>
     Task Stage(CancellationToken cancellation = default);
 
-    /// <summary>Puts a downloaded release in place; does nothing when none was downloaded.</summary>
-    void Apply();
+    /// <summary>Drops the queued version.</summary>
+    Task Cancel(CancellationToken cancellation = default);
+
+    /// <summary>Puts the queued version in place and tells whether there was one.</summary>
+    bool Apply();
 
     /// <summary>Records that this version started well, or that an update before it did not.</summary>
     Task Started(CancellationToken cancellation = default);
@@ -39,13 +48,14 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
 
     private readonly string failureSetting = "update.failure";
 
-    private string? staged;
-
     /// <inheritdoc />
     public string Version => installation.Version;
 
     /// <inheritdoc />
     public bool CanUpdate => installation.Executable is not null;
+
+    /// <summary>Gets the marker of a downloaded version that waits for a restart.</summary>
+    public static string QueuedMarker => "update.queued";
 
     /// <summary>Gets the marker of an update that has not yet started well.</summary>
     public static string PendingMarker => "update.pending";
@@ -55,6 +65,24 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
 
     /// <summary>Gets the marker the fall back script leaves after taking an update back.</summary>
     public static string FailedMarker => "update.failed";
+
+    /// <inheritdoc />
+    public string? Queued
+    {
+        get
+        {
+            if (installation.Executable is not { } executable || !File.Exists($"{executable}.new"))
+            {
+                return null;
+            }
+
+            string marker = Marker(executable, QueuedMarker);
+            return File.Exists(marker) ? File.ReadAllText(marker).Trim() : null;
+        }
+    }
+
+    /// <inheritdoc />
+    public string? QueuedExecutable => Queued is null ? null : $"{installation.Executable}.new";
 
     /// <inheritdoc />
     public Task<string?> Latest(CancellationToken cancellation = default)
@@ -78,11 +106,6 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
         await updating.WaitAsync(cancellation);
         try
         {
-            if (staged is not null)
-            {
-                throw new PortalException("The portal is already restarting with an update.");
-            }
-
             ReleaseInfo release = await releases.Latest(config.UpdateRepository, cancellation) ?? throw new PortalException($"{config.UpdateRepository} has no release, or the portal cannot see it.");
             if (!ReleaseVersion.IsNewer(release.Version, installation.Version))
             {
@@ -90,14 +113,21 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
                 throw new PortalException($"The portal is up to date at {installation.Version}.");
             }
 
+            if (release.Version == Queued)
+            {
+                throw new PortalException($"Portal {release.Version} is already waiting for a restart.");
+            }
+
             ReleaseAsset asset = release.Assets.FirstOrDefault(candidate => candidate.Name == PortalInstallation.AssetName)
                 ?? throw new PortalException($"Release {release.Version} has no {PortalInstallation.AssetName} file.");
-            string download = $"{executable}.new";
+            string download = $"{executable}.download";
             await releases.Download(asset, download, cancellation);
             File.SetUnixFileMode(download, File.GetUnixFileMode(executable) | UnixFileMode.UserExecute);
+            File.Delete(Marker(executable, QueuedMarker));
+            File.Move(download, $"{executable}.new", true);
+            await File.WriteAllTextAsync(Marker(executable, QueuedMarker), release.Version, cancellation);
             await settings.Set(latestSetting, release.Version, cancellation);
             await settings.Set(failureSetting, null, cancellation);
-            staged = release.Version;
         }
         finally
         {
@@ -106,18 +136,37 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
     }
 
     /// <inheritdoc />
-    public void Apply()
+    public async Task Cancel(CancellationToken cancellation = default)
     {
-        if (staged is null || installation.Executable is not { } executable)
+        await updating.WaitAsync(cancellation);
+        try
         {
-            return;
+            if (installation.Executable is { } executable)
+            {
+                File.Delete(Marker(executable, QueuedMarker));
+                File.Delete($"{executable}.new");
+            }
+        }
+        finally
+        {
+            updating.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public bool Apply()
+    {
+        if (Queued is not { } version || installation.Executable is not { } executable)
+        {
+            return false;
         }
 
-        string folder = Path.GetDirectoryName(executable)!;
         File.Copy(executable, $"{executable}.previous", true);
-        File.Delete(Path.Combine(folder, AttemptedMarker));
-        File.WriteAllText(Path.Combine(folder, PendingMarker), staged);
+        File.Delete(Marker(executable, AttemptedMarker));
+        File.WriteAllText(Marker(executable, PendingMarker), version);
         File.Move($"{executable}.new", executable, true);
+        File.Delete(Marker(executable, QueuedMarker));
+        return true;
     }
 
     /// <inheritdoc />
@@ -140,4 +189,7 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
         File.Delete(Path.Combine(folder, PendingMarker));
         File.Delete(Path.Combine(folder, AttemptedMarker));
     }
+
+    private string Marker(string executable, string name)
+        => Path.Combine(Path.GetDirectoryName(executable)!, name);
 }

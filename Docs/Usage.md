@@ -2,7 +2,7 @@
 
 ## Installing the portal
 
-Run the portal under an account of its own, which the apps run under too.
+Run the portal under an account of its own. Apps run inside it, so they have what that account has.
 
 ```sh
 sudo useradd --create-home --shell /bin/bash portal
@@ -20,7 +20,7 @@ chmod +x Markwardt.Portal
 ```
 
 `install` copies the executable to `~/.local/opt/portal`, writes `~/.config/portal/config.json` and starts
-`portal.service`. It takes `--port` (5080), `--local-port` (5081), `--subdomain` (`portal`), `--config`,
+`portal.service`, with `portal.socket` holding its ports so that requests wait while it restarts. It takes `--port` (5080), `--local-port` (5081), `--subdomain` (`portal`), `--config`,
 `--install-folder`, `--unit-folder` and `--unit-name`.
 
 ## Local admin
@@ -75,11 +75,12 @@ The portal speaks plain HTTP on loopback and can sit behind any reverse proxy th
 ```
 
 `clientIpHeader` names the header carrying the visitor's address (`CF-Connecting-IP` by default), which
-sign-in limits depend on. The proxy must overwrite it, not pass on what the visitor sent. Restart the portal
-after editing the config.
+sign-in limits depend on. The proxy must overwrite it, not pass on what the visitor sent.
 
-Other keys: `dataFolder`, `runtimeFolder`, `runner` (`systemd` or `process`), `unitFolder`, `unitPrefix`,
-`updateRepository`, `gitHubApi`, `dotnetPath` and `startTimeoutSeconds`.
+Other keys: `dataFolder`, `unitFolder`, `updateRepository`, `gitHubApi` and `startTimeoutSeconds`.
+
+Restart the portal after editing the config. After changing `port` or `localPort`, run `install` again, since
+systemd holds the ports.
 
 ## Sending mail
 
@@ -104,20 +105,30 @@ cd Notes && dotnet run
 ```
 
 The name becomes the app's permanent id in lowercase, so use letters, digits and hyphens. Put the project in
-a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.zip`. The
-`Markwardt.Portal.Sdk` package has to be published before an app can build.
+a GitHub repository and release it with `dotnet run Scripts/Publish.cs`, which attaches `app.dll`. The
+`Markwardt.Portal.Modules` package has to be published before an app can build.
 
 In the portal, under **Apps**, enter the repository's GitHub URL and a subdomain. For a private repository,
 first save a read-only GitHub token under **System**.
 
 ## Updating
 
-The portal looks for releases every hour. An app with a newer one gets an **Update** button; a release that
-does not start is replaced by the one before. The portal updates itself the same way under **System**, while
-apps keep running.
+The portal looks for releases every hour. An app with a newer one gets an **Update** button, and so does the
+portal under **System**. Updating only queues: queue as many as you like, then press **Restart** on the card
+that lists them, where each can also be cancelled. The portal is away for a few seconds; requests wait and
+WebSockets reconnect if the app does that itself. Queued updates also apply on any other restart, such as a
+reboot.
+
+Apps are test-loaded as they are queued, and again with a new portal before restarting, where you can restart
+anyway. An app that does not start goes back to its previous version while the other updates stay. A portal
+that does not start goes back too, and app updates that need it are dropped.
 
 ## When something is wrong
 
 - An app's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
+- An app that takes the portal down while starting, or three times within an hour, is turned off and says so.
+  **Start** tries it again.
 - The portal's log: `journalctl --user -u portal`.
+- Stopping the portal takes both units, or the next request starts it again:
+  `systemctl --user stop portal.socket portal.service`.
 - Everything the portal keeps is in `~/.local/share/portal`: the database, keys and apps. Back up that folder.

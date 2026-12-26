@@ -1,7 +1,7 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// Everything that arrives on an app's host: signing in there, deciding who gets through and forwarding to the app.
+/// Everything that arrives on an app's host: signing in there, deciding who gets through and handing the request to the app's module.
 /// </summary>
 internal interface IAppGateway
 {
@@ -17,13 +17,10 @@ internal sealed class AppGateway(
     IAppStore apps,
     IAuthorizationCodes codes,
     IConnectionRegistry connections,
-    IAppClients clients,
-    IHttpForwarder forwarder,
+    IModuleHost modules,
     IPortalCookies cookies,
     PortalConfig config) : IAppGateway
 {
-    private readonly ForwarderRequestConfig forwarding = new() { ActivityTimeout = TimeSpan.FromHours(1) };
-
     /// <inheritdoc />
     public async Task Handle(HttpContext context, AppRecord app)
     {
@@ -97,17 +94,26 @@ internal sealed class AppGateway(
         };
 
         using IDisposable? registration = allowed ? connections.Register(user!.Id, session!.RootId, context.Abort) : null;
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
-        {
-            // The app sets its own limit.
-            size.MaxRequestBodySize = null;
-        }
 
-        ForwarderError error = await forwarder.SendAsync(context, "http://app/", clients.Get(app.Id), forwarding, new ForwardTransformer(identity, cookies));
-        if (error != ForwarderError.None && !context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+        // Registered before the module can register anything, so that it runs after, and sees every cookie set.
+        context.Response.OnStarting(() =>
         {
-            context.Response.Headers.RetryAfter = "3";
-            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One moment", $"{app.Manifest.Name} is not answering. Retrying...", refresh: 3);
+            Confine(context.Response);
+            return Task.CompletedTask;
+        });
+        if (!await modules.Handle(app.Id, context, identity))
+        {
+            context.Response.Headers.RetryAfter = "5";
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One moment", $"{app.Manifest.Name} is not running.", refresh: 5);
+        }
+    }
+
+    // A module's cookies are never the portal's, and never wider than the module's own host.
+    private void Confine(HttpResponse response)
+    {
+        if (response.Headers.SetCookie.Count > 0)
+        {
+            response.Headers.SetCookie = response.Headers.SetCookie.Select(value => cookies.Confine(value!)).Where(value => value is not null).ToArray();
         }
     }
 

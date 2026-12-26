@@ -12,6 +12,7 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
           Markwardt.Portal install --domain <domain> [--port <n>] [--local-port <n>] [--subdomain <name>]
                                    [--config <file>] [--install-folder <folder>] [--unit-folder <folder>]
                                    [--unit-name <name>]
+          Markwardt.Portal check <file>                        Test-load modules (used by the portal itself).
           Markwardt.Portal version
         """;
 
@@ -47,6 +48,9 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
                 case "install" when values.Count == 0:
                     await Install(configPath, options, cancellation);
                     return 0;
+                case "check" when values.Count == 1:
+                    await Check(values[0], cancellation);
+                    return 0;
                 case "version" when values.Count == 0:
                     await output.WriteLineAsync(PortalInstallation.Current().Version);
                     return 0;
@@ -64,12 +68,26 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
 
     private async Task Serve(string configPath, CancellationToken cancellation)
     {
-        await using WebApplication app = await PortalServer.Build(await PortalConfig.Load(configPath, cancellation), cancellation: cancellation);
-        IPortalUpdater updater = app.Services.GetRequiredService<IPortalUpdater>();
-        await app.RunAsync(cancellation);
+        // Under systemd a restart is ending the process; otherwise the portal is put together again in this one.
+        bool supervised = System.Environment.GetEnvironmentVariable(Installer.SupervisedVariable) is not null;
+        bool again = true;
+        while (again)
+        {
+            await using WebApplication app = await PortalServer.Build(await PortalConfig.Load(configPath, cancellation), cancellation: cancellation);
+            IPortalUpdater updater = app.Services.GetRequiredService<IPortalUpdater>();
+            await app.RunAsync(cancellation);
 
-        // The new version takes the file's place only now that this one has stopped; systemd then starts it.
-        updater.Apply();
+            // The new version takes the file's place only now that this one has stopped; systemd then starts it.
+            again = !updater.Apply() && !supervised && app.Services.GetRequiredService<IRestart>().IsRequested;
+        }
+    }
+
+    private async Task Check(string request, CancellationToken cancellation)
+    {
+        ModuleToCheck[] modules = JsonSerializer.Deserialize<ModuleToCheck[]>(await File.ReadAllTextAsync(request, cancellation), PortalProtocol.Json)!;
+        ModuleChecker checker = new(new ModuleLoader(new ModuleFile()));
+        IReadOnlyList<ModuleProblem> problems = await checker.Check(modules, cancellation);
+        await output.WriteLineAsync($"\n{ModuleCheck.Marker}{JsonSerializer.Serialize(problems, PortalProtocol.Json)}");
     }
 
     private async Task Admin(PortalConfig config, string email, CancellationToken cancellation)

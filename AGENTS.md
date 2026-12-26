@@ -45,12 +45,14 @@
 
 ## Portal
 
-- Linux only. The portal and its apps use the installed .NET runtime; the portal is published as a framework-dependent single file.
+- Linux only. The portal is published as a framework-dependent single file, and apps are modules it loads into its own process, so both run on the installed .NET runtime.
+- Module code is never unloaded: a new version of an app or of the portal is only loaded by a new process. No collectible load contexts, cache clearing or unload tests.
 - The database schema only grows (new tables, or columns with defaults), never renames or drops: after a failed update the previous version of the portal runs on the same database.
-- Release asset names are contracts: `Markwardt.Portal` for the portal and `app.zip` for apps. Installed portals look for exactly these.
-- `Markwardt.Portal.Sdk` is public API that installed apps were built against. A change an older SDK cannot cope with raises `PortalProtocol.Version`, which the portal checks when it starts an app.
-- Portal pages are built with `Html.Of($"...")`, which encodes every value; `Html.Trusted` is only for fixed markup. Pages allow no script (CSP), except the one that follows a portal update.
+- Release asset names are contracts: `Markwardt.Portal` for the portal and `app.dll` for apps. Installed portals look for exactly these.
+- `Markwardt.Portal.Modules` is public API that installed apps were built against, and the portal supplies its own copy to all of them, so it stays backward compatible. A change to how apps are packed that a portal cannot cope with raises `PortalProtocol.Version` (with `PortalModuleProtocol` in the library's build targets), which the portal checks before loading an app.
+- The `check` command (arguments, request file, output line) is run by one version of the portal on another, so it only changes compatibly.
+- Portal pages are built with `Html.Of($"...")`, which encodes every value; `Html.Trusted` is only for fixed markup. Pages allow no script (CSP), except the one that follows a restart.
 - Local admin (`localPort`) needs no sign-in: it may do nothing an admin account cannot, and is told apart by its port, never by client address or `Host`, which whatever is in front controls.
 - Apps are trusted code installed by an administrator; visitors and signed-in users without a permission are not. Anything from a request is checked in the portal, not left to the app.
-- Keep `Sample/` using every SDK feature and `Template/` building; the integration tests publish the sample and run it in a real portal.
+- Keep `Sample/` using every library feature and `Template/` building; the integration tests publish the sample and run it in a real portal.
 

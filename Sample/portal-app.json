@@ -2,8 +2,7 @@
   "id": "sample",
   "name": "Sample",
   "description": "Shows what an app can do with the portal.",
-  "entry": "Sample.dll",
-  "publicPaths": ["/open", "/open/*"],
+  "publicPaths": ["/open", "/open/*", "/sample.css"],
   "permissions": [
     { "id": "reports", "name": "See reports", "description": "Open the reports page and the list of users." }
   ],

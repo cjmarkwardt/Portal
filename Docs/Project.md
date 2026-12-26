@@ -5,10 +5,11 @@ Documentation for this repository's own tooling and workflow.
 ## Layout
 
 - `App/` - the portal.
-- `Sdk/` - `Markwardt.Portal.Sdk`, the library apps use.
-- `Sample/` - an app using every SDK feature, also run by the integration tests.
+- `Modules/` - `Markwardt.Portal.Modules`, the library apps are built with, including the build targets that
+  pack an app into one file.
+- `Sample/` - an app using every library feature, also run by the integration tests.
 - `Template/` - the `dotnet new portal-app` template.
-- `Tests/` - unit and integration tests.
+- `Tests/` - unit and integration tests. `Tests/Fixture/` is a module that fails on demand.
 
 ## Scripts
 
@@ -16,7 +17,7 @@ Documentation for this repository's own tooling and workflow.
 
 - `Scripts/Publish.cs` - cuts a release (see Publishing below). A manual, human-only action.
 - `Scripts/Run.cs` - runs a development portal at `http://portal.localhost:5080`, managed at
-  `http://localhost:5081`, with its data in `Scripts/Support/Data/`; apps run as child processes and are at
+  `http://localhost:5081`, with its data in `Scripts/Support/Data/`; apps are at
   `http://<subdomain>.localhost:5080`.
 
 ## Publishing
@@ -26,7 +27,7 @@ Run `Scripts/Publish.cs` locally to cut a release:
 1. It prompts for the version to publish (e.g. `1.2.3`). The projects carry no `<Version>` of their own.
 2. It creates the GitHub Release (and its underlying tag) for that version locally via `gh release create`.
 3. It dispatches `build.yml` with the version. The workflow verifies the dispatcher has Admin permission,
-   refuses to run from anything but `main`, publishes the portal as `Markwardt.Portal`, packs the SDK, pushes
+   refuses to run from anything but `main`, publishes the portal as `Markwardt.Portal`, packs the module library, pushes
    the package to GitHub Packages and nuget.org, and uploads the executable, the notices and the packages as
    release assets.
 4. It waits for that run, rolling the release and tag back if it fails.
@@ -34,8 +35,8 @@ Run `Scripts/Publish.cs` locally to cut a release:
 Installed portals offer the release once it is the latest one of the repository. The nuget.org push needs a
 Trusted Publishing policy for this repository and `build.yml`, and a `NUGET_USER` secret.
 
-The template refers to a version of the SDK (`Template/PortalApp.csproj`); raise it when new apps should
-start from a newer one.
+The template refers to a version of the module library (`Template/PortalApp.csproj`); raise it when new apps
+should start from a newer one. An app built with it needs a portal of at least that version.
 
 ## Workflows
 

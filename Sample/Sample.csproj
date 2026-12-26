@@ -11,10 +11,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Sdk\Sdk.csproj" />
+    <ProjectReference Include="..\Modules\Modules.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- A package with a native library, which is packed into the module like the rest. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Update="portal-app.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- A project using the package gets this by itself. -->
+  <Import Project="..\Modules\build\Markwardt.Portal.Modules.targets" />
 </Project>

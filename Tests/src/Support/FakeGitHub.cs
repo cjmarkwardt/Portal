@@ -50,7 +50,7 @@ internal sealed class FakeGitHub : IAsyncDisposable
     }
 
     /// <summary>Makes a release the newest one of a repository.</summary>
-    public void Publish(string repository, string tag, byte[] content, string asset = "app.zip")
+    public void Publish(string repository, string tag, byte[] content, string asset = "app.dll")
         => releases[repository] = (tag, asset, content);
 
     /// <inheritdoc />

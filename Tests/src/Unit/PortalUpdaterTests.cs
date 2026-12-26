@@ -24,15 +24,49 @@ public sealed class PortalUpdaterTests : IDisposable
         Release("2.0.0");
         PortalUpdater updater = Updater();
 
-        updater.Apply();
+        Assert.False(updater.Apply());
         Assert.Equal("old", File.ReadAllText(executable));
+        Assert.Null(updater.QueuedExecutable);
         await updater.Stage();
         await Assert.ThrowsAsync<PortalException>(() => updater.Stage());
-        updater.Apply();
+        Assert.Equal(("2.0.0", $"{executable}.new"), (updater.Queued, updater.QueuedExecutable));
+
+        // What is queued is still so for a portal started afresh.
+        updater = Updater();
+        Assert.True(updater.Apply());
+        Assert.Null(updater.Queued);
 
         Assert.Equal("new", File.ReadAllText(executable));
         Assert.Equal("old", File.ReadAllText($"{executable}.previous"));
         Assert.Equal("2.0.0", File.ReadAllText(folder.File("update.pending")));
+    }
+
+    [Fact]
+    public async Task AQueuedUpdateCanBeDropped()
+    {
+        Release("2.0.0");
+        PortalUpdater updater = Updater();
+        await updater.Stage();
+
+        await updater.Cancel();
+
+        Assert.Null(updater.Queued);
+        Assert.False(updater.Apply());
+        Assert.False(File.Exists($"{executable}.new"));
+    }
+
+    [Theory]
+    [InlineData(1, "new")]
+    [InlineData(2, "old")]
+    public void TheRecoveryScriptPutsAQueuedVersionInPlace(int starts, string expected)
+    {
+        File.WriteAllText($"{executable}.new", "new");
+        File.WriteAllText(folder.File("update.queued"), "2.0.0");
+
+        Recover(starts);
+
+        Assert.Equal(expected, File.ReadAllText(executable));
+        Assert.False(File.Exists($"{executable}.new"));
     }
 
     [Fact]
@@ -92,17 +126,22 @@ public sealed class PortalUpdaterTests : IDisposable
         File.WriteAllText(executable, "new");
         File.WriteAllText($"{executable}.previous", "old");
         File.WriteAllText(folder.File("update.pending"), "2.0.0");
-        File.WriteAllText(folder.File("recover.sh"), Installer.RecoverScript);
 
+        Recover(starts);
+
+        Assert.Equal(expected, File.ReadAllText(executable));
+        Assert.Equal(failed, File.Exists(folder.File("update.failed")));
+    }
+
+    private void Recover(int starts)
+    {
+        File.WriteAllText(folder.File("recover.sh"), Installer.RecoverScript);
         for (int start = 0; start < starts; start++)
         {
             using Process script = Process.Start("/bin/sh", [folder.File("recover.sh")]);
             script.WaitForExit();
             Assert.Equal(0, script.ExitCode);
         }
-
-        Assert.Equal(expected, File.ReadAllText(executable));
-        Assert.Equal(failed, File.Exists(folder.File("update.failed")));
     }
 
     private PortalUpdater Updater(bool installed = true)

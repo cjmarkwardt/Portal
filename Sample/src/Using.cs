@@ -1,4 +1,9 @@
+global using System.Globalization;
 global using System.Net.WebSockets;
 global using System.Text;
 global using System.Text.Encodings.Web;
-global using Markwardt.Portal.Sdk;
+global using Markwardt.Portal.Modules;
+global using Microsoft.AspNetCore.Components;
+global using Microsoft.AspNetCore.Components.Rendering;
+global using Microsoft.AspNetCore.Http.HttpResults;
+global using Microsoft.Data.Sqlite;

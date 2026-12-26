@@ -34,6 +34,14 @@ internal sealed class Database(string path) : IDatabase
 
         // Changes to the schema only ever add to it, so that the previous version of the portal still runs after a fall back.
         await Execute(Schema.Text, cancellation: cancellation);
+        foreach ((string table, string column, string definition) in Schema.Columns)
+        {
+            if (await Scalar<long>("SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column", [("$table", table), ("$column", column)], cancellation) == 0)
+            {
+                await Execute($"ALTER TABLE {table} ADD COLUMN {column} {definition}", cancellation: cancellation);
+            }
+        }
+
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
