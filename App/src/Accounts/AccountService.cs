@@ -9,7 +9,7 @@ internal interface IAccountService
     Task<string> SignIn(string email, string password, string address, CancellationToken cancellation = default);
 
     /// <summary>Adds a user without a password and returns the link that lets them choose one, which is also mailed to them.</summary>
-    Task<string> Invite(string email, IReadOnlyCollection<long> roleIds, CancellationToken cancellation = default);
+    Task<string> Invite(string email, IReadOnlyCollection<long> roleIds, string name = "", CancellationToken cancellation = default);
 
     /// <summary>Makes a new password link for a user, mails it and returns it.</summary>
     Task<string> SendLink(string userId, CancellationToken cancellation = default);
@@ -20,8 +20,8 @@ internal interface IAccountService
     /// <summary>Tells whose password a link sets, or <see langword="null" /> when it no longer works.</summary>
     Task<User?> FindByLink(string token, CancellationToken cancellation = default);
 
-    /// <summary>Sets the password of the user of a link and ends their sessions.</summary>
-    Task UseLink(string token, string password, CancellationToken cancellation = default);
+    /// <summary>Sets the password of the user of a link, which also confirms the address, ends their sessions and returns the account as it then is.</summary>
+    Task<User> UseLink(string token, string password, CancellationToken cancellation = default);
 
     /// <summary>Changes a user's own password and ends their other sessions.</summary>
     Task ChangePassword(string userId, string current, string password, string keepSession, CancellationToken cancellation = default);
@@ -32,8 +32,29 @@ internal interface IAccountService
     /// <summary>Ends every session of a user.</summary>
     Task SignOutEverywhere(string userId, CancellationToken cancellation = default);
 
-    /// <summary>Changes the email a user signs in with.</summary>
+    /// <summary>Changes the email a user signs in with, as an administrator does.</summary>
     Task SetEmail(string userId, string email, CancellationToken cancellation = default);
+
+    /// <summary>Changes a user's name; one who changes their own is no longer verified.</summary>
+    Task SetName(string userId, string name, bool own, CancellationToken cancellation = default);
+
+    /// <summary>Mails a link to a new address that moves the account there once confirmed.</summary>
+    Task RequestEmail(string userId, string email, string password, string session, CancellationToken cancellation = default);
+
+    /// <summary>Tells the address a link would move a user's account to, or <see langword="null" /> when it cannot.</summary>
+    Task<string?> FindEmailChange(string userId, string token, CancellationToken cancellation = default);
+
+    /// <summary>Moves a user's account to the address they confirmed.</summary>
+    Task ConfirmEmail(string userId, string token, CancellationToken cancellation = default);
+
+    /// <summary>Deletes the account of a user who asked for it with their password.</summary>
+    Task DeleteOwn(string userId, string password, string session, CancellationToken cancellation = default);
+
+    /// <summary>Lets an account that waits for approval sign in, and tells its owner.</summary>
+    Task Approve(string userId, CancellationToken cancellation = default);
+
+    /// <summary>Marks an account as being who it says, or takes the mark away.</summary>
+    Task SetVerified(string userId, bool verified, CancellationToken cancellation = default);
 
     /// <summary>Replaces the roles of a user.</summary>
     Task SetRoles(string userId, IReadOnlyCollection<long> roleIds, CancellationToken cancellation = default);
@@ -72,6 +93,9 @@ internal sealed class AccountService(
     IRoleStore roles,
     ISessionStore sessions,
     ITokenStore tokens,
+    IEmailChangeStore emails,
+    IInviteStore invites,
+    IAccountGate gate,
     IPasswords passwords,
     ILoginThrottle throttle,
     IMailService mail,
@@ -79,8 +103,6 @@ internal sealed class AccountService(
     ISettingsStore settings,
     PortalConfig config) : IAccountService
 {
-    private readonly SemaphoreSlim changing = new(1, 1);
-
     private readonly string localSetting = "local_admin";
 
     /// <inheritdoc />
@@ -98,7 +120,15 @@ internal sealed class AccountService(
         }
 
         User? user = await users.FindByEmail(email.Trim(), cancellation);
-        if (!passwords.Verify(user?.PasswordHash, password) || user is null || user.IsDisabled)
+        bool right = passwords.Verify(user?.PasswordHash, password);
+
+        // Only whoever knows the password learns that the account is there and waits.
+        if (right && user is { IsPending: true })
+        {
+            throw new PortalException("Your account is waiting for approval.");
+        }
+
+        if (!right || user is null || user.IsDisabled)
         {
             throttle.Fail(email, address);
             throw new PortalException("The email or password is wrong.");
@@ -109,20 +139,15 @@ internal sealed class AccountService(
     }
 
     /// <inheritdoc />
-    public async Task<string> Invite(string email, IReadOnlyCollection<long> roleIds, CancellationToken cancellation = default)
+    public async Task<string> Invite(string email, IReadOnlyCollection<long> roleIds, string name = "", CancellationToken cancellation = default)
     {
         User user;
-        await changing.WaitAsync(cancellation);
-        try
+        using (await gate.Enter(cancellation))
         {
             string address = await Unused(email, null, cancellation);
-            user = new User { Id = Guid.NewGuid().ToString("N"), Email = address };
+            user = new User { Id = Guid.NewGuid().ToString("N"), Email = address, Name = PersonName.Of(name) };
             await users.Add(user, cancellation);
             await users.SetRoles(user.Id, roleIds, cancellation);
-        }
-        finally
-        {
-            changing.Release();
         }
 
         return await Link(user, cancellation);
@@ -153,58 +178,145 @@ internal sealed class AccountService(
     }
 
     /// <inheritdoc />
-    public async Task UseLink(string token, string password, CancellationToken cancellation = default)
+    public async Task<User> UseLink(string token, string password, CancellationToken cancellation = default)
     {
         Check(password);
         User user;
 
         // Saving writes the whole account, so it must not cross a change an administrator makes meanwhile.
-        await changing.WaitAsync(cancellation);
-        try
+        using (await gate.Enter(cancellation))
         {
             user = await FindByLink(token, cancellation) ?? throw new PortalException("This link no longer works. Ask for a new one.");
-            await users.Save(user with { PasswordHash = passwords.Hash(password) }, cancellation);
+
+            // The address is confirmed now; what still needs approval cannot sign in until it has it.
+            user = user with { PasswordHash = passwords.Hash(password), IsUnconfirmed = false, IsDisabled = user.IsPending };
+            await users.Save(user, cancellation);
             await tokens.Delete(user.Id, cancellation);
-        }
-        finally
-        {
-            changing.Release();
         }
 
         await SignOutEverywhere(user.Id, cancellation);
+        return user;
     }
 
     /// <inheritdoc />
     public async Task ChangePassword(string userId, string current, string password, string keepSession, CancellationToken cancellation = default)
     {
-        // A borrowed session must not be a way to guess the password.
-        string attempt = $"change:{userId}";
-        if (!throttle.IsAllowed(attempt, keepSession))
+        using (await gate.Enter(cancellation))
         {
-            throw new PortalException("Too many failed attempts. Wait 15 minutes and try again.");
-        }
-
-        await changing.WaitAsync(cancellation);
-        try
-        {
-            User user = await Require(userId, cancellation);
-            if (user.IsDisabled || !passwords.Verify(user.PasswordHash, current))
-            {
-                throttle.Fail(attempt, keepSession);
-                throw new PortalException("The current password is wrong.");
-            }
-
+            User user = await Reauthenticate(userId, current, keepSession, cancellation);
             Check(password);
             await users.Save(user with { PasswordHash = passwords.Hash(password) }, cancellation);
             await tokens.Delete(userId, cancellation);
-        }
-        finally
-        {
-            changing.Release();
+            await emails.Delete(userId, cancellation);
         }
 
         await sessions.DeleteAll(userId, keepSession, cancellation);
         connections.RevokeUser(userId, keepSession);
+    }
+
+    /// <inheritdoc />
+    public async Task RequestEmail(string userId, string email, string password, string session, CancellationToken cancellation = default)
+    {
+        using IDisposable pass = await gate.Enter(cancellation);
+        User user = await Reauthenticate(userId, password, session, cancellation);
+        string address = Address(email);
+        if (address == user.Email)
+        {
+            throw new PortalException("That is already your address.");
+        }
+
+        if (await mail.Settings(cancellation) is null)
+        {
+            throw new PortalException("Mail is not set up, so ask an administrator to change it.");
+        }
+
+        // Another account's address gets nothing, and the answer is the same, so that it does not tell which exist.
+        User? existing = await users.FindByEmail(address, cancellation);
+        if (existing is not null && existing.Id != userId)
+        {
+            return;
+        }
+
+        string token = await emails.Create(userId, address, cancellation);
+        await mail.Queue(
+            new OutgoingMail
+            {
+                To = address,
+                Subject = "Confirm your new address",
+                Text = $"Open this link, signed in to your account, to use this address (it works for one day):\n\n{config.PortalUrl}/email?token={token}\n\nIf you did not ask for this, you can ignore it.\n",
+            },
+            cancellation);
+        await mail.Queue(
+            new OutgoingMail
+            {
+                To = user.Email,
+                Subject = "Your address is being changed",
+                Text = $"Someone signed in to your account asked to move it to {address}. If that was not you, change your password at {config.PortalUrl}/account.\n",
+            },
+            cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> FindEmailChange(string userId, string token, CancellationToken cancellation = default)
+        => await emails.Find(token, cancellation) is { } change && change.UserId == userId ? change.Email : null;
+
+    /// <inheritdoc />
+    public async Task ConfirmEmail(string userId, string token, CancellationToken cancellation = default)
+    {
+        using IDisposable pass = await gate.Enter(cancellation);
+        string address = await FindEmailChange(userId, token, cancellation) ?? throw new PortalException("This link no longer works for this account.");
+        User user = await Require(userId, cancellation);
+        await users.Save(user with { Email = await Unused(address, userId, cancellation), IsVerified = false }, cancellation);
+        await tokens.Delete(userId, cancellation);
+        await emails.Delete(userId, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task SetName(string userId, string name, bool own, CancellationToken cancellation = default)
+    {
+        using IDisposable pass = await gate.Enter(cancellation);
+        User user = await Require(userId, cancellation);
+        string given = PersonName.Of(name);
+        await users.Save(user with { Name = given, IsVerified = user.IsVerified && (!own || given == user.Name) }, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task SetVerified(string userId, bool verified, CancellationToken cancellation = default)
+    {
+        using IDisposable pass = await gate.Enter(cancellation);
+        await users.Save(await Require(userId, cancellation) with { IsVerified = verified }, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task Approve(string userId, CancellationToken cancellation = default)
+    {
+        User user;
+        using (await gate.Enter(cancellation))
+        {
+            user = await Require(userId, cancellation);
+            if (!user.IsPending || user.PasswordHash is null)
+            {
+                throw new PortalException("That account is not waiting for approval.");
+            }
+
+            await users.Save(user with { IsPending = false, IsDisabled = false }, cancellation);
+        }
+
+        await mail.Queue(new OutgoingMail { To = user.Email, Subject = "Your account was approved", Text = $"You can sign in now:\n\n{config.PortalUrl}/login\n" }, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteOwn(string userId, string password, string session, CancellationToken cancellation = default)
+    {
+        using (await gate.Enter(cancellation))
+        {
+            await Reauthenticate(userId, password, session, cancellation);
+            await KeepAnAdmin(userId, cancellation);
+            await invites.Release(userId, cancellation);
+            await users.Delete(userId, cancellation);
+        }
+
+        connections.RevokeUser(userId);
     }
 
     /// <inheritdoc />
@@ -224,24 +336,17 @@ internal sealed class AccountService(
     /// <inheritdoc />
     public async Task SetEmail(string userId, string email, CancellationToken cancellation = default)
     {
-        await changing.WaitAsync(cancellation);
-        try
-        {
-            User user = await Require(userId, cancellation);
-            await users.Save(user with { Email = await Unused(email, userId, cancellation) }, cancellation);
-            await tokens.Delete(userId, cancellation);
-        }
-        finally
-        {
-            changing.Release();
-        }
+        using IDisposable pass = await gate.Enter(cancellation);
+        User user = await Require(userId, cancellation);
+        await users.Save(user with { Email = await Unused(email, userId, cancellation) }, cancellation);
+        await tokens.Delete(userId, cancellation);
+        await emails.Delete(userId, cancellation);
     }
 
     /// <inheritdoc />
     public async Task SetRoles(string userId, IReadOnlyCollection<long> roleIds, CancellationToken cancellation = default)
     {
-        await changing.WaitAsync(cancellation);
-        try
+        using (await gate.Enter(cancellation))
         {
             await Require(userId, cancellation);
             if (!roleIds.Contains(Role.AdminId))
@@ -251,10 +356,6 @@ internal sealed class AccountService(
 
             await users.SetRoles(userId, roleIds, cancellation);
         }
-        finally
-        {
-            changing.Release();
-        }
 
         connections.RevokeUser(userId);
     }
@@ -262,8 +363,7 @@ internal sealed class AccountService(
     /// <inheritdoc />
     public async Task SetDisabled(string userId, bool disabled, CancellationToken cancellation = default)
     {
-        await changing.WaitAsync(cancellation);
-        try
+        using (await gate.Enter(cancellation))
         {
             User user = await Require(userId, cancellation);
             if (disabled)
@@ -271,16 +371,13 @@ internal sealed class AccountService(
                 await KeepAnAdmin(userId, cancellation);
             }
 
-            await users.Save(user with { IsDisabled = disabled }, cancellation);
-        }
-        finally
-        {
-            changing.Release();
+            await users.Save(user with { IsDisabled = disabled, IsPending = disabled && user.IsPending }, cancellation);
         }
 
         if (disabled)
         {
             await tokens.Delete(userId, cancellation);
+            await emails.Delete(userId, cancellation);
             await SignOutEverywhere(userId, cancellation);
         }
     }
@@ -288,15 +385,10 @@ internal sealed class AccountService(
     /// <inheritdoc />
     public async Task Delete(string userId, CancellationToken cancellation = default)
     {
-        await changing.WaitAsync(cancellation);
-        try
+        using (await gate.Enter(cancellation))
         {
             await KeepAnAdmin(userId, cancellation);
             await users.Delete(userId, cancellation);
-        }
-        finally
-        {
-            changing.Release();
         }
 
         connections.RevokeUser(userId);
@@ -342,7 +434,7 @@ internal sealed class AccountService(
         }
         else
         {
-            await users.Save(user with { PasswordHash = passwords.Hash(password), IsDisabled = false }, cancellation);
+            await users.Save(user with { PasswordHash = passwords.Hash(password), IsDisabled = false, IsPending = false, IsUnconfirmed = false }, cancellation);
         }
 
         IReadOnlyList<Role> current = await users.Roles(user.Id, cancellation);
@@ -359,38 +451,52 @@ internal sealed class AccountService(
     public async Task SetLocalAdmin(bool enabled, CancellationToken cancellation = default)
     {
         // Under the same lock as the changes that remove administrators, so that the last way in cannot go from both sides at once.
-        await changing.WaitAsync(cancellation);
-        try
+        using IDisposable pass = await gate.Enter(cancellation);
+        if (!enabled && await users.CountOtherAdmins(string.Empty, cancellation) == 0)
         {
-            if (!enabled && await users.CountOtherAdmins(string.Empty, cancellation) == 0)
-            {
-                throw new PortalException("First create an administrator account and choose its password.");
-            }
+            throw new PortalException("First create an administrator account and choose its password.");
+        }
 
-            await settings.Set(localSetting, enabled ? null : "off", cancellation);
-        }
-        finally
-        {
-            changing.Release();
-        }
+        await settings.Set(localSetting, enabled ? null : "off", cancellation);
     }
 
     private async Task<string> Link(User user, CancellationToken cancellation)
     {
         bool invite = user.PasswordHash is null;
-        string token = await tokens.Create(user.Id, invite ? TimeSpan.FromDays(7) : TimeSpan.FromHours(1), cancellation);
+        string token = await tokens.Create(user.Id, user.IsUnconfirmed ? TimeSpan.FromDays(1) : invite ? TimeSpan.FromDays(7) : TimeSpan.FromHours(1), cancellation);
         string link = $"{config.PortalUrl}/password?token={token}";
         await mail.Queue(
             new OutgoingMail
             {
                 To = user.Email,
-                Subject = invite ? "You are invited to the portal" : "Reset your portal password",
-                Text = invite
-                    ? $"An account was made for you. Choose your password here (the link works for 7 days):\n\n{link}\n"
-                    : $"Choose a new password here (the link works for one hour):\n\n{link}\n\nIf you did not expect this, you can ignore it.\n",
+                Subject = user.IsUnconfirmed ? "Confirm your account" : invite ? "You are invited to the portal" : "Reset your portal password",
+                Text = user.IsUnconfirmed
+                    ? $"Choose your password here to finish making your account (the link works for one day):\n\n{link}\n\nIf you did not ask for an account, you can ignore it.\n"
+                    : invite
+                        ? $"An account was made for you. Choose your password here (the link works for 7 days):\n\n{link}\n"
+                        : $"Choose a new password here (the link works for one hour):\n\n{link}\n\nIf you did not expect this, you can ignore it.\n",
             },
             cancellation);
         return link;
+    }
+
+    private async Task<User> Reauthenticate(string userId, string password, string session, CancellationToken cancellation)
+    {
+        // A borrowed session must not be a way to guess the password.
+        string attempt = $"change:{userId}";
+        if (!throttle.IsAllowed(attempt, session))
+        {
+            throw new PortalException("Too many failed attempts. Wait 15 minutes and try again.");
+        }
+
+        User user = await Require(userId, cancellation);
+        if (user.IsDisabled || !passwords.Verify(user.PasswordHash, password))
+        {
+            throttle.Fail(attempt, session);
+            throw new PortalException("The current password is wrong.");
+        }
+
+        return user;
     }
 
     private async Task<User> Require(string userId, CancellationToken cancellation)

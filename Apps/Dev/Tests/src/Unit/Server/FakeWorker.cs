@@ -1,0 +1,55 @@
+namespace Markwardt.Portal.Dev.Tests;
+
+/// <summary>A worker that records what it is asked and reports what a test tells it to.</summary>
+internal sealed class FakeWorker : IWorkerClient
+{
+    private readonly object gate = new();
+    private readonly List<WorkerEvent> events = [];
+    private long number;
+
+    /// <summary>Everything asked of it, in order.</summary>
+    public List<object> Requests { get; } = [];
+
+    /// <summary>Answers of a test's own, by the request's type.</summary>
+    public Dictionary<Type, Func<object, object>> Answers { get; } = new()
+    {
+        [typeof(ApplyWork)] = _ => new CheckpointResult { Commit = "applied", HasChanges = true },
+        [typeof(Checkpoint)] = _ => new CheckpointResult { Commit = "checkpoint", HasChanges = true },
+    };
+
+    /// <summary>The requests of one type.</summary>
+    public IReadOnlyList<T> Of<T>()
+    {
+        lock (gate)
+        {
+            return [.. Requests.OfType<T>()];
+        }
+    }
+
+    /// <summary>Reports something of a job.</summary>
+    public void Emit(string jobId, WorkerEventKind kind, Func<WorkerEvent, WorkerEvent>? with = null)
+    {
+        lock (gate)
+        {
+            WorkerEvent item = new() { Number = ++number, JobId = jobId, Kind = kind };
+            events.Add(with?.Invoke(item) ?? item);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
+    {
+        lock (gate)
+        {
+            if (request is GetEvents after)
+            {
+                return Task.FromResult((TResponse)(object)new WorkerEvents { Events = [.. events.Where(item => item.Number > after.After)] });
+            }
+
+            Requests.Add(request);
+            return Task.FromResult(Answers.TryGetValue(request.GetType(), out Func<object, object>? answer)
+                ? (TResponse)answer(request)
+                : (TResponse)Activator.CreateInstance(typeof(TResponse))!);
+        }
+    }
+}

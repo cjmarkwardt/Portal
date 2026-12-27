@@ -1,0 +1,33 @@
+@inject IMarkdown Renderer
+<div class="md">
+    @foreach (MarkdownPart part in parts)
+    {
+        if (part.Diagram is not null)
+        {
+            <Diagram Source="@part.Diagram" />
+        }
+        else
+        {
+            @((MarkupString)part.Html!)
+        }
+    }
+</div>
+
+@code {
+    private IReadOnlyList<MarkdownPart> parts = [];
+    private string? rendered;
+
+    /// <summary>Gets or sets the markdown.</summary>
+    [Parameter]
+    public string Text { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (rendered != Text)
+        {
+            rendered = Text;
+            parts = Renderer.Render(Text);
+        }
+    }
+}

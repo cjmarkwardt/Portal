@@ -1,0 +1,72 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject IAccount Account
+@inject INotices Notices
+@inject NavigationManager Navigation
+
+<PageTitle>Portal</PageTitle>
+<PortalShell Title="Portal" HomeUrl="/" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
+             SignOutUrl="logout" Target="_self" Narrow="@Narrow" Extra="@extra">
+    @if (Notices.Current is { } notice)
+    {
+        <div class="card flash@(notice.IsError ? " bad" : string.Empty)" role="status">
+            @notice.Message
+            @if (notice.Link is not null)
+            {
+                <code class="link">@notice.Link</code>
+            }
+        </div>
+    }
+    @Body
+</PortalShell>
+
+@code {
+    private readonly (string Url, string Text)[] sections =
+        [("admin/modules", "Modules"), ("admin/users", "Users"), ("admin/invites", "Invites"), ("admin/roles", "Roles"), ("admin/mail", "Mail"), ("admin/system", "System")];
+
+    private readonly string[] narrow = ["login", "logout", "forgot", "password", "signup", "invite", "email"];
+
+    private RenderFragment? extra;
+
+    private string Path => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+
+    private bool Narrow => narrow.Contains(Path);
+
+    private IReadOnlyList<HeaderLink> Menu => Account.Me is { IsAdmin: true } ? [.. sections.Select(section => new HeaderLink(section.Text, section.Url))] : [];
+
+    private string? Current => sections.Select(section => section.Url).FirstOrDefault(url => Path == url || Path.StartsWith($"{url}/", StringComparison.Ordinal));
+
+    private string? UserName => Account.Me is { SignedIn: true } me ? me.Name.Length > 0 ? me.Name : me.Email : null;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Account.Changed -= Redraw;
+        Notices.Changed -= Redraw;
+        Navigation.LocationChanged -= Moved;
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Account.Changed += Redraw;
+        Notices.Changed += Redraw;
+        Navigation.LocationChanged += Moved;
+    }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+        => extra = Account.Me is { Local: true } ? @<span class="muted">Local admin</span> : null;
+
+    private void Redraw()
+    {
+        extra = Account.Me is { Local: true } ? @<span class="muted">Local admin</span> : null;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void Moved(object? sender, LocationChangedEventArgs arguments)
+    {
+        Notices.Show(null);
+        Redraw();
+    }
+}

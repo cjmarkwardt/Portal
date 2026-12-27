@@ -1,0 +1,58 @@
+namespace Markwardt.Portal.Dev.Shared;
+
+/// <summary>
+/// A change in a list.
+/// </summary>
+public sealed record ChangeSummary
+{
+    /// <summary>The identifier.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>Its number in the suite.</summary>
+    public required int Number { get; init; }
+
+    /// <summary>The suite.</summary>
+    public required string SuiteId { get; init; }
+
+    /// <summary>The product.</summary>
+    public required string ProductId { get; init; }
+
+    /// <summary>The product's name.</summary>
+    public required string ProductName { get; init; }
+
+    /// <summary>The line.</summary>
+    public string? LineId { get; init; }
+
+    /// <summary>The line's name.</summary>
+    public string? LineName { get; init; }
+
+    /// <summary>The title.</summary>
+    public required string Title { get; init; }
+
+    /// <summary>The state.</summary>
+    public required ChangeState State { get; init; }
+
+    /// <summary>Whether a soft pause is waiting.</summary>
+    public bool IsPausing { get; init; } = false;
+
+    /// <summary>Whether a paused change will resume by itself.</summary>
+    public bool AutoResumes { get; init; } = false;
+
+    /// <summary>Its labels.</summary>
+    public IReadOnlyList<string> LabelIds { get; init; } = [];
+
+    /// <summary>Who reported it.</summary>
+    public required Person Reporter { get; init; }
+
+    /// <summary>When it last changed.</summary>
+    public required DateTimeOffset Updated { get; init; }
+
+    /// <summary>Whether it changed since the viewer saw it.</summary>
+    public bool Unread { get; init; } = false;
+
+    /// <summary>Whether the viewer tracks it.</summary>
+    public bool Tracked { get; init; } = false;
+
+    /// <summary>Number of comments.</summary>
+    public int Comments { get; init; } = 0;
+}

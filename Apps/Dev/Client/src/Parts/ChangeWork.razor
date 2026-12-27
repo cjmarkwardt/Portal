@@ -1,0 +1,228 @@
+@* The AI's side of a change: the thread, queued and prepared prompts, and sending more. *@
+@inject IDevApi Api
+@inject IDevScripts Scripts
+
+<div class="thread">
+    @foreach (ThreadEntry entry in View.Thread)
+    {
+        <div class="entry @entry.Kind.ToString().ToLowerInvariant()" @key="entry.Id">
+            <div class="entry-head">
+                @if (entry.Kind == ThreadEntryKind.Prompt)
+                {
+                    <Who Person="entry.Author" />
+                }
+                else
+                {
+                    <strong>@entry.Kind</strong>
+                }
+                <span class="muted">@entry.Time.Shown</span>
+                @if (entry.EngineName is not null && entry.Kind != ThreadEntryKind.Prompt)
+                {
+                    <span class="muted">@entry.EngineName</span>
+                }
+            </div>
+            <Markdown Text="@entry.Text" />
+            <Attached Files="entry.Attachments" />
+        </div>
+    }
+</div>
+
+@if (View.Activity is not null)
+{
+    <p class="activity" role="status"><span class="spinner" aria-hidden="true"></span>@View.Activity</p>
+}
+
+@{ int place = 0; }
+@foreach (Prompt prompt in View.Queued)
+{
+    place++;
+    <PromptCard @key="prompt.Id" Prompt="prompt" Queued="true" Position="place" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
+                CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
+}
+@foreach (Prompt prompt in View.Prepared)
+{
+    <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
+                CanSend="CanSend" CanQueue="Working" CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
+}
+
+@if (NoLine && !Finished && View.Can.May(PermissionKeys.RunAi))
+{
+    <p class="muted">Choose a line to start work.</p>
+}
+
+@if (CanSend || CanSave)
+{
+    <div class="send">
+        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Tell the AI">
+            @if (CanSend)
+            {
+                @if (!Paused)
+                {
+                    <Act Text="Send" Run="@(() => Send(false))" Disabled="@Empty" />
+                }
+                @if (Working || Paused)
+                {
+                    <Act Text="Queue" Class="@(Paused ? null : "quiet")" Run="@(() => Send(true))" Disabled="@Empty" />
+                }
+            }
+            @if (CanSave)
+            {
+                <Act Text="Save for later" Class="quiet" Run="SaveForLater" Disabled="@Empty" />
+            }
+            @if (CanSend && View.Loop is null)
+            {
+                <button type="button" class="quiet" @onclick="Looping">Loop</button>
+            }
+        </Composer>
+        @if (CanSend)
+        {
+            <details class="settings">
+                <summary>@Chosen</summary>
+                <div class="row">
+                    @if (View.EngineId is null)
+                    {
+                        <div>
+                            <label for="send-engine">Engine</label>
+                            <select id="send-engine" @bind="engineId" @bind:after="Moved">
+                                <option value="">Default</option>
+                                @foreach (EngineChoice engine in View.Engines)
+                                {
+                                    <option value="@engine.Id">@engine.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div><ModelPicker Prefix="send" Models="Models" @bind-Model="model" @bind-Effort="effort" /></div>
+                </div>
+            </details>
+        }
+    </div>
+}
+
+@if (looping)
+{
+    <FormDialog Title="Loop" SubmitText="Start" OnSubmit="Loop" OnClose="() => looping = false">
+        <label for="loop-text">Prompt</label>
+        <textarea id="loop-text" rows="4" @bind="loopText" required></textarea>
+        <label for="loop-interval">Minutes between runs</label>
+        <input id="loop-interval" type="number" min="0" @bind="interval" />
+        <label for="loop-most">Runs at most (empty for no limit)</label>
+        <input id="loop-most" type="number" min="1" @bind="most" />
+        <label for="loop-until">Until (optional)</label>
+        <input id="loop-until" type="datetime-local" @bind="until" />
+    </FormDialog>
+}
+
+@code {
+    private readonly List<Attachment> files = [];
+    private string text = string.Empty;
+    private string engineId = string.Empty;
+    private string model = string.Empty;
+    private string effort = string.Empty;
+    private string loopText = string.Empty;
+    private bool looping;
+    private int interval;
+    private int? most = 5;
+    private DateTime? until;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private bool NoLine => View.Summary.LineId is null;
+
+    private bool Working => View.Summary.State == ChangeState.Working;
+
+    private bool Paused => View.Summary.State == ChangeState.Paused;
+
+    private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine;
+
+    private bool CanSave => View.Can.May(PermissionKeys.EditPrompts) && !Finished;
+
+    private bool Empty => text.Trim().Length == 0;
+
+    private IReadOnlyList<ModelOption> Models
+    {
+        get
+        {
+            string? id = View.EngineId ?? (engineId.Length > 0 ? engineId : null);
+            return id is null
+                ? [.. View.Engines.SelectMany(engine => engine.Models).DistinctBy(option => option.Name)]
+                : View.Engines.FirstOrDefault(engine => engine.Id == id)?.Models ?? [];
+        }
+    }
+
+    private string Chosen
+    {
+        get
+        {
+            string? id = View.EngineId ?? (engineId.Length > 0 ? engineId : null);
+            string engine = id is null ? "Default engine" : View.Engines.FirstOrDefault(other => other.Id == id)?.Name ?? "Engine";
+            string? shownModel = model.Length > 0 ? model : View.Model;
+            string? shownEffort = effort.Length > 0 ? effort : View.Effort;
+            return string.Join(" · ", new[] { engine, shownModel, shownEffort }.Where(part => part is { Length: > 0 }));
+        }
+    }
+
+    private void Moved()
+    {
+        model = string.Empty;
+        effort = string.Empty;
+    }
+
+    private async Task Send(bool queue)
+    {
+        await Page.Do(new SendPrompt
+        {
+            ChangeId = View.Summary.Id,
+            Text = text,
+            AttachmentIds = [.. files.Select(file => file.Id)],
+            Queue = queue,
+            EngineId = View.EngineId is null && engineId.Length > 0 ? engineId : null,
+            Model = model.Length > 0 ? model : null,
+            Effort = effort.Length > 0 ? effort : null,
+        });
+        Clear();
+    }
+
+    private async Task SaveForLater()
+    {
+        await Page.Do(new SavePrompt { ChangeId = View.Summary.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
+        Clear();
+    }
+
+    private void Clear()
+    {
+        text = string.Empty;
+        files.Clear();
+        model = string.Empty;
+        effort = string.Empty;
+        StateHasChanged();
+    }
+
+    private void Looping()
+    {
+        loopText = text;
+        looping = true;
+    }
+
+    private async Task Loop()
+    {
+        await Page.Do(new StartLoop
+        {
+            ChangeId = View.Summary.Id,
+            Text = loopText,
+            IntervalMinutes = interval,
+            MaxRuns = most,
+            Until = until is { } end ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Local)) : null,
+            EngineId = View.EngineId is null && engineId.Length > 0 ? engineId : null,
+        });
+        Clear();
+    }
+}

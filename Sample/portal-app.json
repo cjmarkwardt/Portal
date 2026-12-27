@@ -4,7 +4,8 @@
   "description": "Shows what a module can do with the portal.",
   "publicPaths": ["/open", "/open/*", "/sample.css"],
   "permissions": [
-    { "id": "reports", "name": "See reports", "description": "Open the reports page and the list of users." }
+    { "id": "reports", "name": "See reports", "description": "Open the reports page and the list of users." },
+    { "id": "invite", "name": "Invite people", "description": "Make invite links." }
   ],
   "settings": [
     { "id": "greeting", "name": "Greeting", "description": "Shown on the home page.", "default": "Hello" },

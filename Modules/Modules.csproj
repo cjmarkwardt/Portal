@@ -27,6 +27,6 @@
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
     <None Remove="build\**" />
-    <None Include="build\Markwardt.Portal.Modules.targets" Pack="true" PackagePath="build\" />
+    <None Include="build\*.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>
 </Project>

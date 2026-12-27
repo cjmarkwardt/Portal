@@ -1,0 +1,284 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Backups of suites.</summary>
+internal interface IBackups
+{
+    /// <summary>The backups of a suite, newest first.</summary>
+    /// <param name="backupLocation">Where backups go.</param>
+    /// <param name="suiteId">The suite.</param>
+    /// <returns>The result.</returns>
+    IReadOnlyList<string> List(string backupLocation, string suiteId);
+
+    /// <summary>Backs a suite up, noting how it went.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task Make(string suiteId, CancellationToken cancellation = default);
+
+    /// <summary>Puts a suite back as a backup had it.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="backup">The backup.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task Restore(string suiteId, string backup, CancellationToken cancellation = default);
+
+    /// <summary>Recreates a suite from a backup folder.</summary>
+    /// <param name="folder">The folder.</param>
+    /// <param name="location">The folder.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>The result.</returns>
+    Task<string> Recreate(string folder, string location, Caller caller, CancellationToken cancellation = default);
+}
+
+/// <inheritdoc />
+/// <param name="store">The state.</param>
+/// <param name="database">The databases.</param>
+/// <param name="worker">The worker.</param>
+/// <param name="folders">The suite folders.</param>
+/// <param name="access">The permissions.</param>
+/// <param name="notifier">The notifications.</param>
+/// <param name="releases">The releases.</param>
+/// <param name="actions">The actions.</param>
+/// <param name="time">The clock.</param>
+/// <param name="logger">The log.</param>
+internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger) : IBackups
+{
+    private readonly SemaphoreSlim one = new(1, 1);
+    private readonly int kept = 7;
+    private readonly string[] copied = ["releases", "attachments", "runs"];
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> List(string backupLocation, string suiteId)
+    {
+        string folder = Path.Combine(backupLocation, suiteId);
+        try
+        {
+            return Directory.Exists(folder)
+                ? [.. Directory.EnumerateDirectories(folder).Where(path => File.Exists(Path.Combine(path, "suite.db"))).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal).Reverse()]
+                : [];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task Make(string suiteId, CancellationToken cancellation = default)
+    {
+        await one.WaitAsync(cancellation);
+        try
+        {
+            (SuiteRef Suite, string Destination)? target = await store.Run(
+                () =>
+                {
+                    if (store.Suite(suiteId) is not { } suite)
+                    {
+                        return ((SuiteRef, string)?)null;
+                    }
+
+                    suite.Data.LastBackupTry = time.GetUtcNow();
+                    return (suite.Ref, suite.Data.BackupLocation);
+                },
+                cancellation);
+            if (target is not var (reference, location))
+            {
+                return;
+            }
+
+            string folder = Path.Combine(location, suiteId, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
+            string? error = null;
+            try
+            {
+                Directory.CreateDirectory(folder);
+                await worker.Send(new BackUpSuite { Suite = reference, Destination = folder }, cancellation);
+                foreach (string name in copied)
+                {
+                    Paths.Copy(Path.Combine(reference.Location, name), Path.Combine(folder, name));
+                }
+
+                // The records go last: a folder with them is a whole backup.
+                await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(folder, "suite.db"), cancellation);
+                foreach (string old in List(location, suiteId).Skip(kept))
+                {
+                    Paths.Delete(Path.Combine(location, suiteId, old));
+                }
+            }
+            catch (Exception exception) when (exception is DevException or IOException or UnauthorizedAccessException or SqliteException)
+            {
+                logger.LogWarning(exception, "Backing up the suite {Suite} failed.", suiteId);
+                error = exception.Message;
+                try
+                {
+                    Paths.Delete(folder);
+                }
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogDebug(failure, "The unfinished backup stays.");
+                }
+            }
+
+            await store.Run(
+                () =>
+                {
+                    if (store.Suite(suiteId) is not { } suite)
+                    {
+                        return;
+                    }
+
+                    if (error is not null && suite.Data.BackupError is null)
+                    {
+                        notifier.Notify(
+                            suite.Data.Members.Where(member => access.IsOwner(suite.Data, member.Key)).Select(member => member.Key),
+                            $"{suite.Data.Name}: the backup failed",
+                            error,
+                            $"suites/{suite.Id}");
+                    }
+
+                    suite.Data.BackupError = error;
+                    suite.Data.LastBackup = error is null ? time.GetUtcNow() : suite.Data.LastBackup;
+                },
+                cancellation);
+        }
+        finally
+        {
+            one.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task Restore(string suiteId, string backup, CancellationToken cancellation = default)
+    {
+        await one.WaitAsync(cancellation);
+        try
+        {
+            (SuiteRef reference, string source, string location, int hours) = await store.Run(
+                () =>
+                {
+                    SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
+                    if (suite.Jobs.Count > 0 || suite.Releases.Any(release => release.JobId is not null))
+                    {
+                        throw new DevException("Wait until no work runs in the suite.");
+                    }
+
+                    if (!List(suite.Data.BackupLocation, suiteId).Contains(backup))
+                    {
+                        throw DevException.Missing("The backup");
+                    }
+
+                    return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours);
+                },
+                cancellation);
+            await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
+            Bring(source, reference.Location);
+            await store.Reload(suiteId, cancellation);
+            await store.Run(
+                () =>
+                {
+                    SuiteState suite = store.Suite(suiteId)!;
+                    Settle(suite);
+                    suite.Data.BackupLocation = location;
+                    suite.Data.BackupHours = hours;
+                },
+                cancellation);
+        }
+        finally
+        {
+            one.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<string> Recreate(string folder, string location, Caller caller, CancellationToken cancellation = default)
+    {
+        PortalUser user = caller.Require();
+        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        string suiteId = Path.GetFileName(Path.GetDirectoryName(folder)) ?? "";
+        if (!File.Exists(Path.Combine(folder, "suite.db")))
+        {
+            throw new DevException("That folder holds no backup. Choose the folder of one backup, named by its time.");
+        }
+
+        string target = await store.Run(
+            // One whose folder is gone, as with a lost drive, is still remembered but not there.
+            () => store.Suite(suiteId) is null
+                ? folders.Prepare(location, "restored", suiteId)
+                : throw new DevException("That suite is here already. Restore it from its settings."),
+            cancellation);
+        await one.WaitAsync(cancellation);
+        try
+        {
+            Bring(folder, target);
+            SuiteState read = new(suiteId, target);
+            await database.Load(read.File, read.All, cancellation);
+
+            // Only those the suite belonged to, or a portal admin, may bring its contents back.
+            if (read.Data.Name.Length == 0 || (!user.IsAdmin && !access.IsOwner(read.Data, user.Id)))
+            {
+                folders.Delete(target);
+                throw DevException.Forbidden("Only an owner of the suite in that backup, or a portal admin, can restore it.");
+            }
+
+            await worker.Send(new RestoreSuiteData { Suite = read.Ref, Source = folder }, cancellation);
+            await store.Run(() => store.Global.Suites.Add(new() { Id = suiteId, Location = target }), cancellation);
+            await store.Reload(suiteId, cancellation);
+            await store.Run(
+                () =>
+                {
+                    SuiteState suite = store.Suite(suiteId)!;
+                    Settle(suite);
+                    suite.Data.Invites.Clear();
+                },
+                cancellation);
+            return suiteId;
+        }
+        finally
+        {
+            one.Release();
+        }
+    }
+
+    private void Bring(string backup, string location)
+    {
+        foreach (string name in copied)
+        {
+            Paths.Delete(Path.Combine(location, name));
+            Paths.Copy(Path.Combine(backup, name), Path.Combine(location, name));
+        }
+
+        File.Copy(Path.Combine(backup, "suite.db"), Path.Combine(location, "suite.db"), true);
+    }
+
+    // What was under way when the backup was made is no longer.
+    private void Settle(SuiteState suite)
+    {
+        foreach (JobData job in suite.Jobs.ToList())
+        {
+            suite.Jobs.Remove(job.Id);
+        }
+
+        foreach (ChangeData change in suite.Changes)
+        {
+            change.JobId = null;
+            change.TitleJobId = null;
+            change.MoveEngineId = null;
+            if (change.State == ChangeState.Working)
+            {
+                change.State = ChangeState.Paused;
+                change.Interrupted = true;
+                change.Pause = new() { Reason = "Restored from a backup" };
+            }
+        }
+
+        foreach (ReleaseData release in suite.Releases.Where(release => release.JobId is not null).ToList())
+        {
+            releases.Fail(suite, release, "Restored from a backup.");
+        }
+
+        foreach (RunData run in suite.Runs.Where(run => run.State is RunState.Waiting or RunState.Running).ToList())
+        {
+            actions.Finish(suite, run, false, "Restored from a backup.");
+        }
+    }
+}

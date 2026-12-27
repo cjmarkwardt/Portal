@@ -95,7 +95,7 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
     /// <inheritdoc />
     public async Task Check(CancellationToken cancellation = default)
     {
-        ReleaseInfo? release = await releases.Latest(config.UpdateRepository, cancellation);
+        ReleaseInfo? release = await releases.Latest(config.UpdateRepository, cancellation: cancellation);
         await settings.Set(latestSetting, release?.Version, cancellation);
     }
 
@@ -106,7 +106,7 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
         await updating.WaitAsync(cancellation);
         try
         {
-            ReleaseInfo release = await releases.Latest(config.UpdateRepository, cancellation) ?? throw new PortalException($"{config.UpdateRepository} has no release, or the portal cannot see it.");
+            ReleaseInfo release = await releases.Latest(config.UpdateRepository, cancellation: cancellation) ?? throw new PortalException($"{config.UpdateRepository} has no release, or the portal cannot see it.");
             if (!ReleaseVersion.IsNewer(release.Version, installation.Version))
             {
                 await settings.Set(latestSetting, release.Version, cancellation);

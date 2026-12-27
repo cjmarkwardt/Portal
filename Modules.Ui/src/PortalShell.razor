@@ -1,0 +1,111 @@
+@* The frame of a page of the portal or a module: a sidebar on a desktop, a header and a tab bar on a phone. *@
+<div class="shell@(Menu.Count > 0 ? " tabs" : string.Empty)">
+    <header class="top">
+        <a class="brand" href="@HomeUrl">@Title</a>
+        @if (Menu.Count > 0)
+        {
+            <nav class="menu">
+                @foreach (HeaderLink link in Menu)
+                {
+                    <a href="@link.Url" aria-current="@(link.Url == Current ? "page" : null)">@link.Text</a>
+                }
+            </nav>
+        }
+        <div class="account">
+            @if (Apps.Count > 0)
+            {
+                <details class="apps">
+                    <summary>Modules</summary>
+                    <div>
+                        @if (PortalUrl is not null)
+                        {
+                            <a href="@PortalUrl" target="_top">Portal</a>
+                        }
+                        @foreach (HeaderLink app in Apps)
+                        {
+                            <a href="@app.Url" target="_top">@app.Text</a>
+                        }
+                    </div>
+                </details>
+            }
+            else if (PortalUrl is not null)
+            {
+                <a href="@PortalUrl" target="_top">Portal</a>
+            }
+            @Extra
+            @if (UserName is not null)
+            {
+                <a class="who" href="@UserUrl" target="@Target">@UserName</a>
+                @if (SignOutUrl is not null)
+                {
+                    <a href="@SignOutUrl" target="@Target">Sign out</a>
+                }
+            }
+            else if (SignInUrl is not null)
+            {
+                <a href="@SignInUrl" target="@Target">Sign in</a>
+            }
+        </div>
+    </header>
+    <main class="@(Narrow ? "narrow" : null)">
+        @ChildContent
+    </main>
+</div>
+
+@code {
+    /// <summary>Gets or sets the name shown at the top.</summary>
+    [Parameter]
+    public string Title { get; set; } = "Portal";
+
+    /// <summary>Gets or sets where the name leads.</summary>
+    [Parameter]
+    public string HomeUrl { get; set; } = "./";
+
+    /// <summary>Gets or sets the address of the portal, or null to leave the link out.</summary>
+    [Parameter]
+    public string? PortalUrl { get; set; }
+
+    /// <summary>Gets or sets the modules the viewer may open.</summary>
+    [Parameter]
+    public IReadOnlyList<HeaderLink> Apps { get; set; } = [];
+
+    /// <summary>Gets or sets the sections of this site.</summary>
+    [Parameter]
+    public IReadOnlyList<HeaderLink> Menu { get; set; } = [];
+
+    /// <summary>Gets or sets the address of the section shown.</summary>
+    [Parameter]
+    public string? Current { get; set; }
+
+    /// <summary>Gets or sets the viewer's name, or null for a visitor.</summary>
+    [Parameter]
+    public string? UserName { get; set; }
+
+    /// <summary>Gets or sets where the viewer's name leads.</summary>
+    [Parameter]
+    public string? UserUrl { get; set; }
+
+    /// <summary>Gets or sets where signing out is done.</summary>
+    [Parameter]
+    public string? SignOutUrl { get; set; }
+
+    /// <summary>Gets or sets where a visitor signs in.</summary>
+    [Parameter]
+    public string? SignInUrl { get; set; }
+
+    /// <summary>Gets or sets where the account links open: the whole window, unless the site serves them itself.</summary>
+    [Parameter]
+    public string Target { get; set; } = "_top";
+
+    /// <summary>Gets or sets a value indicating whether the content is a narrow column, such as a sign-in form.</summary>
+    [Parameter]
+    public bool Narrow { get; set; }
+
+    /// <summary>Gets or sets what else is shown beside the account.</summary>
+    [Parameter]
+    public RenderFragment? Extra { get; set; }
+
+    /// <summary>Gets or sets the page.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

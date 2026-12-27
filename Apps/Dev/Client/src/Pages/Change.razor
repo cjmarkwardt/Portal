@@ -1,0 +1,196 @@
+@page "/changes/{Id}"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null && product is not null)
+    {
+        ChangeSummary change = view.Summary;
+        <Crumbs Items="Above" />
+        <div class="spread">
+            <h1>
+                <span class="muted">#@change.Number</span> @change.Title
+                @if (CanRename)
+                {
+                    <button type="button" class="link small" @onclick="Renaming">Rename</button>
+                }
+            </h1>
+        </div>
+        <p class="row meta">
+            <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
+            <span>@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
+            <LabelChips Labels="labels" Ids="change.LabelIds" />
+            <span class="muted">by <Who Person="change.Reporter" /></span>
+            @if (view.QueuePosition > 0)
+            {
+                <span class="badge">@view.QueuePosition. in queue</span>
+            }
+            @if (view.ReleaseVersion is not null)
+            {
+                <span class="badge good">In @view.ReleaseVersion</span>
+            }
+        </p>
+
+        @if (view.CompatibilityWarning is not null)
+        {
+            <div class="card waiting">@view.CompatibilityWarning</div>
+        }
+        @if (view.ConflictWarning is not null)
+        {
+            <div class="card waiting">@view.ConflictWarning</div>
+        }
+        @if (view.FailureReason is not null)
+        {
+            <div class="card flash bad">Merge failed: @view.FailureReason</div>
+        }
+        @if (view.DuplicateOf is { } original)
+        {
+            <div class="card">Duplicate of <a href="changes/@original.ChangeId">#@original.Number @original.Title</a></div>
+        }
+        @if (view.CancelReason is not null)
+        {
+            <div class="card">Cancelled: @view.CancelReason</div>
+        }
+        @if (view.Pause is { } pause)
+        {
+            <div class="card waiting">
+                <strong>@(pause.IsFailure ? "Failed" : "Paused")</strong>: @pause.Reason
+                @if (pause.AutoResumes)
+                {
+                    <div class="spread">
+                        <span>
+                            Resumes @(pause.ResumeAt is { } at ? $"at {at.Shown}" : pause.ResumeBelowUsage is { } usage ? $"once usage is below {usage}%" : "by itself")
+                        </span>
+                        @if (view.Can.May(PermissionKeys.RunAi))
+                        {
+                            <Act Text="Cancel that" Class="quiet" Run="@(() => Do(new SetAutoResume { ChangeId = Id }))" />
+                        }
+                    </div>
+                }
+            </div>
+        }
+
+        <div class="action-bar">
+            <ChangeActions View="view" Page="this" />
+        </div>
+
+        <div class="change">
+            <div class="change-main">
+                <div class="tabbar">
+                    <button type="button" class="@(tab == "discussion" ? "active" : null)" @onclick="@(() => tab = "discussion")">
+                        Discussion@(view.Comments.Count > 0 ? $" {view.Comments.Count}" : null)
+                    </button>
+                    <button type="button" class="@(tab == "work" ? "active" : null)" @onclick="@(() => tab = "work")">AI work</button>
+                    @if (view.HasFiles)
+                    {
+                        <button type="button" class="@(tab == "files" ? "active" : null)" @onclick="@(() => tab = "files")">Changed files</button>
+                    }
+                </div>
+                @* Kept while another tab shows, so that what is typed stays. *@
+                <div hidden="@(tab != "discussion")">
+                    <Discussion @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
+                </div>
+                <div hidden="@(tab != "work")">
+                    <ChangeWork @key="Id" View="view" Page="this" />
+                </div>
+                @if (tab == "files" && view.HasFiles)
+                {
+                    <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
+                }
+            </div>
+            <aside class="change-side">
+                <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" />
+            </aside>
+        </div>
+    }
+</Loading>
+
+@if (renaming)
+{
+    <FormDialog Title="Rename" OnSubmit="Rename" OnClose="() => renaming = false">
+        <label for="change-title">Title</label>
+        <input id="change-title" type="text" @bind="title" maxlength="200" required />
+    </FormDialog>
+}
+
+@code {
+    private ChangeView? view;
+    private ProductView? product;
+    private IReadOnlyList<Label> labels = [];
+    private string suiteName = string.Empty;
+    private string tab = string.Empty;
+    private bool renaming;
+    private string title = string.Empty;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    private IReadOnlyList<(string Text, string Url)> Above
+    {
+        get
+        {
+            ChangeSummary change = view!.Summary;
+            List<(string Text, string Url)> above = [("Suites", "./"), (suiteName, $"suites/{change.SuiteId}"), (change.ProductName, $"products/{change.ProductId}")];
+            if (change.LineId is not null && change.LineName != change.ProductName)
+            {
+                above.Add((change.LineName!, $"lines/{change.LineId}"));
+            }
+
+            return above;
+        }
+    }
+
+    private bool CanRename
+        => product?.State == LifeState.Active && (view!.Can.May(PermissionKeys.Triage) || (view.Summary.Reporter.Id == Session.User?.Id && view.Can.May(PermissionKeys.Report)));
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        product = null;
+        tab = string.Empty;
+        renaming = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        string id = Id;
+        ChangeView next = await Api.Send(new GetChange { ChangeId = id });
+        ProductView owner = product is { } known && known.Id == next.Summary.ProductId ? known : await Api.Send(new GetProduct { ProductId = next.Summary.ProductId });
+        SuiteView suite = await Api.Send(new GetSuite { SuiteId = next.Summary.SuiteId });
+        suiteName = suite.Name;
+        labels = suite.Labels;
+        product = owner;
+        view = next;
+
+        // The tab to start on is chosen once, so that what arrives later does not move the viewer.
+        if (tab.Length == 0)
+        {
+            tab = next.Comments.Count == 0 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
+        }
+
+        if (next.Summary.Unread && Session.User is not null)
+        {
+            await Api.Send(new MarkSeen { ChangeId = id });
+        }
+    }
+
+    private void Renaming()
+    {
+        title = view!.Summary.Title;
+        renaming = true;
+    }
+
+    private async Task Rename() => await Do(new SetTitle { ChangeId = Id, Title = title });
+
+    private async Task MakePrompt(Comment comment)
+    {
+        string where = comment.File is null ? string.Empty : $"On {comment.File}{(comment.Line is { } line ? $", line {line}" : string.Empty)}:\n\n";
+        await Do(new SavePrompt { ChangeId = Id, Text = where + comment.Text, AttachmentIds = [.. comment.Attachments.Select(file => file.Id)] });
+        tab = "work";
+        StateHasChanged();
+    }
+}

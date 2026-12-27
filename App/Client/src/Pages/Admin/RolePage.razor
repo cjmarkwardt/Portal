@@ -1,0 +1,98 @@
+@page "/admin/roles/{Id:long}"
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <h1>Role</h1>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/roles">All roles</a></p></div>
+}
+else if (view is not null && view.Id == Id)
+{
+    <h1>@view.Name</h1>
+    <div class="columns">
+        <div class="card">
+            <h2>Permissions</h2>
+            @if (view.Modules.Count == 0)
+            {
+                <p class="muted">No modules.</p>
+            }
+            else
+            {
+                <form @onsubmit="SaveGrants">
+                    @foreach (RoleModule module in view.Modules)
+                    {
+                        <fieldset>
+                            <legend>@module.Name</legend>
+                            @foreach (PermissionView permission in module.Permissions)
+                            {
+                                GrantView grant = new() { Module = module.Id, Permission = permission.Id };
+                                <label class="check">
+                                    <input type="checkbox" checked="@granted.Contains(grant)" @onchange="change => Change(grant, change.Value is true)" />
+                                    @permission.Name
+                                </label>
+                            }
+                        </fieldset>
+                    }
+                    <button disabled="@Busy">Save</button>
+                </form>
+            }
+        </div>
+        <div class="card">
+            <form @onsubmit="Rename">
+                <label for="name">Name</label>
+                <input id="name" type="text" required @bind="name" />
+                <button disabled="@Busy">Rename</button>
+            </form>
+        </div>
+        <div class="card">
+            <form @onsubmit="Delete">
+                <label class="check"><input type="checkbox" required /> Delete for good</label>
+                <button class="danger" disabled="@Busy">Delete</button>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly HashSet<GrantView> granted = [];
+
+    private RoleDetail? view;
+    private string name = string.Empty;
+
+    /// <summary>Gets or sets the role.</summary>
+    [Parameter]
+    public long Id { get; set; }
+
+    private string Path => $"api/admin/roles/{Id}";
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        RoleDetail loaded = await Api.Get<RoleDetail>(Path);
+        view = loaded;
+        name = loaded.Name;
+        granted.Clear();
+        granted.UnionWith(loaded.Modules.SelectMany(module => module.Permissions.Where(permission => permission.Granted).Select(permission => new GrantView { Module = module.Id, Permission = permission.Id })));
+    }
+
+    private void Change(GrantView grant, bool on)
+    {
+        if (on)
+        {
+            granted.Add(grant);
+        }
+        else
+        {
+            granted.Remove(grant);
+        }
+    }
+
+    private Task SaveGrants()
+        => Do($"{Path}/grants", new GrantsRequest { Grants = [.. granted] });
+
+    private Task Rename()
+        => Do($"{Path}/name", new NameRequest { Name = name });
+
+    private Task Delete()
+        => Do($"{Path}/delete");
+}

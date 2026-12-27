@@ -1,0 +1,36 @@
+# Dev's worker
+
+`Apps/Dev/Worker/` is the program the Dev module carries and the portal runs as a service of its own. It does the
+AI work, the git and the scripts, so that none of it shares the portal's process and it carries on while the
+portal restarts. The module talks to it in HTTP over a Unix socket, with the records of `Protocol/`.
+
+## Jobs
+
+AI work, merges, script runs and release builds are jobs. So many run at once and the rest wait; those of one
+change never run together, merges into one line happen one after another, and local models one at a time. Jobs
+are kept on disk: AI work cut off by a restart continues its conversation, while a script, which may already have
+published something, is reported as failed instead of run again.
+
+## Repositories
+
+Each product is a bare repository with a branch for each line and unmerged change. A change's copy is a folder of
+plain files whose git data is kept outside it, so nothing the AI writes there can become a git setting or hook.
+Files over 5 MB stay out of git: each content is stored once and the repository holds a small pointer.
+
+A merge brings the line into the change's copy, has the AI check and resolve, and only then moves the line, so a
+failed merge lands nothing.
+
+## Engines
+
+Claude Code, Codex and local models are driven through the Live AI library. Their programs and sign-ins stay on
+the worker's computer, while their file and shell tools are confined to the change's isolated environment. Every
+message of a run but the last is a status update, and the last is its summary. A line `CANNOT: <reason>` in it
+means the work failed. A conversation belongs to one change and engine; moving a change to another engine passes
+a summary on.
+
+Secrets are masked in everything a script prints, including one split between two pieces of output.
+
+## Development and tests
+
+`DEV_SANDBOX=direct` runs everything on the computer itself without isolation, and `DEV_STAND_IN=1` replaces the
+AI with a scripted engine. Both are for tests and development only.

@@ -1,0 +1,22 @@
+<div class="meter">
+    <div class="spread"><strong>@Name</strong><span class="muted">@Text</span></div>
+    <progress value="@(Max > 0 ? Math.Min(1, Value / Max) : 0).ToString(CultureInfo.InvariantCulture)" max="1">@Text</progress>
+</div>
+
+@code {
+    /// <summary>Gets or sets what is measured.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets how much is used.</summary>
+    [Parameter]
+    public double Value { get; set; }
+
+    /// <summary>Gets or sets how much there is.</summary>
+    [Parameter]
+    public double Max { get; set; }
+
+    /// <summary>Gets or sets the value in words.</summary>
+    [Parameter]
+    public string Text { get; set; } = string.Empty;
+}

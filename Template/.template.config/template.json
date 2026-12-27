@@ -20,6 +20,18 @@
       "generator": "casing",
       "parameters": { "source": "name", "toLower": true },
       "replaces": "portal-app-id"
+    },
+    "projectFile": {
+      "type": "generated",
+      "generator": "join",
+      "parameters": { "symbols": [{ "type": "ref", "value": "name" }, { "type": "const", "value": ".csproj" }] },
+      "replaces": "PortalApp.csproj"
+    },
+    "clientFile": {
+      "type": "generated",
+      "generator": "join",
+      "parameters": { "symbols": [{ "type": "ref", "value": "name" }, { "type": "const", "value": ".Client.csproj" }] },
+      "replaces": "PortalApp.Client.csproj"
     }
   },
   "sources": [

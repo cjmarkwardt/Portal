@@ -1,0 +1,50 @@
+@page "/email"
+@inherits PortalPage
+
+<h1>New address</h1>
+<div class="card">
+    @if (Problem is not null)
+    {
+        <p class="bad">@Problem</p>
+    }
+    else if (change is not null && !done)
+    {
+        <p>@change.Email</p>
+        <button type="button" disabled="@Busy" @onclick="Confirm">Use this address</button>
+    }
+    <p><a href="account">Account</a></p>
+</div>
+
+@code {
+    private EmailChangeView? change;
+    private bool done;
+
+    /// <summary>Gets or sets the token of the link.</summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "token")]
+    public string? Token { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if (done)
+        {
+            await Account.Refresh();
+        }
+        else
+        {
+            change = await Api.Get<EmailChangeView>($"api/email?token={Uri.EscapeDataString(Token ?? string.Empty)}");
+        }
+    }
+
+    private async Task Confirm()
+    {
+        done = true;
+        if (await Do("api/email", new TokenRequest { Token = Token }) is { IsError: true } reply)
+        {
+            done = false;
+            await Reload();
+            Notices.Show(reply);
+        }
+    }
+}

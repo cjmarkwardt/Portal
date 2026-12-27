@@ -1,0 +1,89 @@
+@* The custom actions that can be run on something, each asking where when it runs on the viewer's computer. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+@foreach (ActionInfo action in Actions.Where(action => action.CanRun && action.Kind == ActionKind.Custom))
+{
+    <button type="button" class="quiet" @key="action.Id" title="@action.Script" @onclick="() => Start(action)">Run @action.Name</button>
+}
+@if (chosen is not null)
+{
+    <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && computerId.Length == 0)">
+        @if (chosen.IsRemote)
+        {
+            <p>Runs on the server.</p>
+        }
+        else if (computers is null)
+        {
+            <p class="muted">Loading...</p>
+        }
+        else if (computers.Count == 0)
+        {
+            <p>It runs on your computer. <a href="computers">Add one</a> first.</p>
+        }
+        else
+        {
+            <label for="run-computer">Computer</label>
+            <select id="run-computer" @bind="computerId">
+                @foreach (Computer computer in computers)
+                {
+                    <option value="@computer.Id">@computer.Name@(computer.IsOnline ? string.Empty : " (offline)")</option>
+                }
+            </select>
+        }
+    </FormDialog>
+}
+
+@code {
+    private ActionInfo? chosen;
+    private IReadOnlyList<Computer>? computers;
+    private string computerId = string.Empty;
+
+    /// <summary>Gets or sets the actions.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ActionInfo> Actions { get; set; } = [];
+
+    /// <summary>Gets or sets the line to run on.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <summary>Gets or sets the release to run on.</summary>
+    [Parameter]
+    public string? ReleaseId { get; set; }
+
+    /// <summary>Gets or sets the change whose checkpoint to run on.</summary>
+    [Parameter]
+    public string? ChangeId { get; set; }
+
+    private async Task Start(ActionInfo action)
+    {
+        chosen = action;
+        computerId = string.Empty;
+        if (action.IsRemote)
+        {
+            return;
+        }
+
+        try
+        {
+            computers = (await Api.Send(new GetComputers())).Computers;
+            computerId = computers.OrderByDescending(computer => computer.IsOnline).Select(computer => computer.Id).FirstOrDefault() ?? string.Empty;
+        }
+        catch (DevError)
+        {
+            computers = [];
+        }
+    }
+
+    private async Task Run()
+    {
+        IdResult made = await Api.Send(new RunAction
+        {
+            ActionId = chosen!.Id,
+            LineId = LineId,
+            ReleaseId = ReleaseId,
+            ChangeId = ChangeId,
+            ComputerId = chosen.IsRemote ? null : computerId,
+        });
+        Navigation.NavigateTo($"runs/{made.Id}");
+    }
+}

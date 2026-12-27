@@ -1,0 +1,90 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>The public release API: open to anyone when the product says so, else to those who may download or hold a token.</summary>
+/// <param name="web">The shared handling.</param>
+/// <param name="store">The state.</param>
+/// <param name="access">The permissions.</param>
+/// <param name="releases">The releases.</param>
+/// <param name="people">The users.</param>
+internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, IReleases releases, IPeople people) : IEndpoints
+{
+    /// <inheritdoc />
+    public void Map(WebApplication app)
+    {
+        string root = DevRoutes.Releases + "{suiteId}/{productId}/";
+        app.MapGet(root + "latest", (HttpContext context, string suiteId, string productId, int? major, int? minor)
+            => web.Answer(context, () => Describe(context, suiteId, productId, suite
+                => releases.Latest(suite, productId, null, major, minor)))).AllowAnonymous();
+        app.MapGet(root + "{version}", (HttpContext context, string suiteId, string productId, string version)
+            => web.Answer(context, () => Describe(context, suiteId, productId, suite => Find(suite, productId, version)))).AllowAnonymous();
+        app.MapGet(root + "{version}/files/{name}", (HttpContext context, string suiteId, string productId, string version, string name)
+            => web.Answer(context, () => Download(context, suiteId, productId, version, name))).AllowAnonymous();
+    }
+
+    private ReleaseData? Find(SuiteState suite, string productId, string version)
+        => suite.Releases.FirstOrDefault(release => release.ProductId == productId && release.IsPublished && release.Version == version);
+
+    private string? Token(HttpContext context)
+    {
+        string header = context.Request.Headers.Authorization.ToString();
+        return header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim()
+            : context.Request.Query["token"].ToString() is { Length: > 0 } query ? query
+            : null;
+    }
+
+    private SuiteState Require(HttpContext context, Caller caller, string suiteId, string productId)
+    {
+        SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The product");
+        ProductData product = suite.Products.Find(productId) ?? throw DevException.Missing("The product");
+        if (access.Has(suite.Data, null, PermissionKeys.Download, product) || access.Has(suite.Data, caller.Id, PermissionKeys.Download, product))
+        {
+            return suite;
+        }
+
+        string? hash = Token(context) is { } token ? Ids.Hash(token) : null;
+        return product.Tokens.Any(item => item.Hash == hash) ? suite : throw DevException.Forbidden("These releases need a download token.");
+    }
+
+    private async Task<IResult> Describe(HttpContext context, string suiteId, string productId, Func<SuiteState, ReleaseData?> find)
+    {
+        Caller caller = web.Caller(context);
+        await people.Refresh(caller.User, context.RequestAborted);
+        PublishedRelease found = await store.Run(
+            () =>
+            {
+                SuiteState suite = Require(context, caller, suiteId, productId);
+                ReleaseData release = find(suite) ?? throw DevException.Missing("The release");
+
+                // A token given in the address is carried to the files, which are fetched by address alone.
+                string suffix = context.Request.Query["token"].ToString() is { Length: > 0 } token ? "?token=" + Uri.EscapeDataString(token) : "";
+                string url = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suiteId}/{productId}/{release.Version}/files/";
+                return new PublishedRelease
+                {
+                    Version = release.Version,
+                    Time = release.Time,
+                    Notes = release.Notes,
+                    Summary = release.Highlights,
+                    Files = release.IsRetired ? [] : [.. release.Files.Select(file => new PublishedFile { Name = file.Name, Size = file.Size, Sha256 = file.Sha256, Url = url + Uri.EscapeDataString(file.Name) + suffix })],
+                    Links = [.. release.Links.Where(link => suite.Products.Find(link.ProductId) is { } linked && (linked.Id == productId || access.Sees(suite.Data, caller.Id, linked) || access.Has(suite.Data, null, PermissionKeys.Download, linked)))],
+                };
+            },
+            context.RequestAborted);
+        return Results.Json(found, DevJson.Options);
+    }
+
+    private async Task<IResult> Download(HttpContext context, string suiteId, string productId, string version, string name)
+    {
+        Caller caller = web.Caller(context);
+        await people.Refresh(caller.User, context.RequestAborted);
+        string path = await store.Run(
+            () =>
+            {
+                SuiteState suite = Require(context, caller, suiteId, productId);
+                return Find(suite, productId, version) is { IsRetired: false } release && release.Files.Any(file => file.Name == name)
+                    ? Path.Combine(releases.Folder(suite, release.Id), name)
+                    : throw DevException.Missing("The file");
+            },
+            context.RequestAborted);
+        return File.Exists(path) && new FileInfo(path).LinkTarget is null ? Results.File(path, "application/octet-stream", name) : throw DevException.Missing("The file");
+    }
+}

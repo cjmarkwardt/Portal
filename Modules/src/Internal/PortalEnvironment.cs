@@ -18,6 +18,8 @@ internal sealed record PortalEnvironment
     /// <summary>Gets the stand-in user of a module run by itself during development.</summary>
     public PortalUser? DevelopmentUser { get; init; }
 
+    public string? WorkerSocket { get; init; }
+
     public static PortalEnvironment Read(IConfiguration configuration, IHostEnvironment host)
     {
         string manifestPath = Path.Combine(host.ContentRootPath, PortalProtocol.ManifestFile);
@@ -44,6 +46,7 @@ internal sealed record PortalEnvironment
             DataFolder = configuration["Portal:Dev:Data"] ?? Path.Combine(host.ContentRootPath, ".portal-data"),
             Manifest = manifest,
             DevelopmentUser = developer,
+            WorkerSocket = configuration["Portal:Dev:WorkerSocket"],
         };
     }
 

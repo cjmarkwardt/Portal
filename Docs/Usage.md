@@ -94,7 +94,20 @@ Under **Users**, invite an email address. The user gets a link to choose a passw
 shows for passing on by hand. Under **Roles**, tick what each role may do in each module. The Admin role can do
 everything. While local admin is off, the last administrator cannot be removed.
 
-Users can ask for a reset link from the sign-in page; administrators cannot.
+Users can change their name and email address (the new one is confirmed by mail), delete their account, and
+ask for a reset link from the sign-in page; administrators cannot reset by mail. **Verify** on a user's page
+marks an account as known to be who it says, which modules can see; it goes when the user changes their name
+or address.
+
+## Letting people make accounts
+
+- **Invite links**, under **Invites**: set how many accounts one makes, how many days it works and whether
+  they need approval, and pass it on. Modules can make invite links of their own.
+- **Sign-up**, under **Users**, off by default and needing mail: anyone can make an account, confirming the
+  address by mail. Accounts can be made to wait for approval, on the user's page.
+
+Without mail, whoever follows an invite link chooses a password at once, and nothing confirms the address. New
+accounts have no role, so they open only open modules until given one.
 
 ## Writing and adding a module
 
@@ -103,7 +116,7 @@ In a clone of the portal's repository:
 ```sh
 dotnet new install ./Template
 dotnet new portal-app -n Notes -o Apps/Notes --inRepo
-dotnet sln Portal.slnx add Apps/Notes/Notes.csproj
+dotnet sln Portal.slnx add Apps/Notes/Notes.csproj Apps/Notes/Client/Notes.Client.csproj
 dotnet run --project Apps/Notes
 ```
 
@@ -116,7 +129,10 @@ data unless **Delete data too** is ticked.
 
 A module can also have a repository of its own: create it without `-o` and `--inRepo`, release it with
 `dotnet run Scripts/Publish.cs`, which attaches `app.dll`, and enter the repository's URL and a subdomain under
-**Add from GitHub**. It builds only once the `Markwardt.Portal.Modules` package has been published.
+**Add**. It builds only once the module library packages have been published.
+
+**Add** also takes a release address, `https://<host>/api/releases/<suite>/<product>`, with a token if it
+asks for one; the token can be replaced on the module's page.
 
 If the portal's repository or a module's is private, first save a read-only GitHub token under **System**.
 
@@ -132,12 +148,33 @@ Modules are test-loaded as they are queued, and again with a new portal before r
 anyway. A module that does not start goes back to its previous version while the other updates stay. A portal
 that does not start goes back too, and module updates that need it are dropped.
 
+## Dev
+
+**Dev** is a module released with the portal: install it under **Modules**. It needs a computer with hardware
+virtualization, and Incus, `sshfs` and `git`, which it sets up itself under its **Settings** with passwordless
+`sudo`, or shows the command for. Its AI engines use the programs signed in for the portal's account.
+
+People install its runner from **Computers**, which shows the command for Linux and for Windows.
+
+Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names
+the machine (`dev-...`), then
+
+```sh
+incus delete --force <machine>
+incus network delete devbr0
+incus network acl delete devbr0-isolated
+```
+
+and, where `ufw` is used, delete the rules naming `devbr0` that `sudo ufw show added` lists.
+
 ## When something is wrong
 
 - A module's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
+- A module's worker logs to `journalctl --user -u portal-worker-<id>`.
 - A module that takes the portal down while starting, or three times within an hour, is turned off and says so.
   **Start** tries it again.
 - The portal's log: `journalctl --user -u portal`.
 - Stopping the portal takes both units, or the next request starts it again:
-  `systemctl --user stop portal.socket portal.service`.
+  `systemctl --user stop portal.socket portal.service`. Workers run on; stopping their modules first, or
+  `systemctl --user stop 'portal-worker-*'`, stops them.
 - Everything the portal keeps is in `~/.local/share/portal`: the database, keys and modules. Back up that folder.

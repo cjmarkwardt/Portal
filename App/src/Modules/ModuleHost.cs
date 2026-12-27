@@ -5,11 +5,11 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IModuleHost : IDisposable
 {
-    /// <summary>Starts a module, or starts it anew with its settings as they are now. Its code is loaded once for each version.</summary>
+    /// <summary>Starts a module and its worker, or starts it anew with its settings as they are now. Its code is loaded once for each version.</summary>
     /// <exception cref="PortalException">The module did not start.</exception>
     Task Start(AppRecord app, CancellationToken cancellation = default);
 
-    /// <summary>Stops a module.</summary>
+    /// <summary>Stops a module and its worker.</summary>
     Task Stop(string id, CancellationToken cancellation = default);
 
     /// <summary>Stops a module and no longer counts its loaded code as that of the app.</summary>
@@ -25,7 +25,7 @@ internal interface IModuleHost : IDisposable
     /// <summary>Tells every module that the portal is about to stop.</summary>
     void Stopping();
 
-    /// <summary>Stops every module.</summary>
+    /// <summary>Stops every module; a worker that can outlive the portal goes on.</summary>
     Task StopAll(CancellationToken cancellation = default);
 }
 
@@ -38,6 +38,7 @@ internal sealed class ModuleHost : IModuleHost
     private readonly IAppStore apps;
     private readonly IAppFolders folders;
     private readonly ICrashLog crashes;
+    private readonly IWorkerHost workers;
     private readonly PortalConfig config;
     private readonly TimeProvider time;
     private readonly ILogger<ModuleHost> logger;
@@ -48,7 +49,7 @@ internal sealed class ModuleHost : IModuleHost
     /// <summary>
     /// Initializes a new instance of the <see cref="ModuleHost" /> class.
     /// </summary>
-    public ModuleHost(IModuleLoader loader, IModulePortals portals, IModuleRequests requests, IAppStore apps, IAppFolders folders, ICrashLog crashes, PortalConfig config, TimeProvider time, ILogger<ModuleHost> logger)
+    public ModuleHost(IModuleLoader loader, IModulePortals portals, IModuleRequests requests, IAppStore apps, IAppFolders folders, ICrashLog crashes, IWorkerHost workers, PortalConfig config, TimeProvider time, ILogger<ModuleHost> logger)
     {
         this.loader = loader;
         this.portals = portals;
@@ -56,6 +57,7 @@ internal sealed class ModuleHost : IModuleHost
         this.apps = apps;
         this.folders = folders;
         this.crashes = crashes;
+        this.workers = workers;
         this.config = config;
         this.time = time;
         this.logger = logger;
@@ -65,7 +67,7 @@ internal sealed class ModuleHost : IModuleHost
     /// <inheritdoc />
     public async Task Start(AppRecord app, CancellationToken cancellation = default)
     {
-        await Stop(app.Id, cancellation);
+        await Halt(app.Id);
         Directory.CreateDirectory(folders.Data(app.Id));
         ModuleLog log = new(folders.Log(app.Id), time);
         try
@@ -95,17 +97,15 @@ internal sealed class ModuleHost : IModuleHost
     /// <inheritdoc />
     public async Task Stop(string id, CancellationToken cancellation = default)
     {
-        failed.TryRemove(id, out _);
-        if (running.TryRemove(id, out Running? instance))
-        {
-            await instance.DisposeAsync();
-        }
+        await Halt(id);
+        await workers.Stop(id, cancellation);
     }
 
     /// <inheritdoc />
     public async Task Forget(string id, CancellationToken cancellation = default)
     {
-        await Stop(id, cancellation);
+        await Halt(id);
+        await workers.Remove(id, cancellation);
         foreach ((string Id, string Version) key in loaded.Keys.Where(key => key.Id == id))
         {
             loaded.TryRemove(key, out _);
@@ -162,7 +162,10 @@ internal sealed class ModuleHost : IModuleHost
 
     /// <inheritdoc />
     public async Task StopAll(CancellationToken cancellation = default)
-        => await Task.WhenAll(running.Keys.ToArray().Select(id => Stop(id, cancellation)));
+    {
+        await Task.WhenAll(running.Keys.ToArray().Select(Halt));
+        await workers.Shutdown(cancellation);
+    }
 
     /// <inheritdoc />
     public void Dispose()
@@ -183,13 +186,27 @@ internal sealed class ModuleHost : IModuleHost
         }
 
         IReadOnlyDictionary<string, string> saved = await apps.Settings(app.Id, cancellation);
+        WorkerSpec? worker = app.Manifest.Worker is { } program
+            ? new WorkerSpec { Id = app.Id, Program = Path.Combine(module.Worker, program), Data = folders.Worker(app.Id), Socket = folders.Socket(app.Id) }
+            : null;
+        if (worker is not null)
+        {
+            if (!File.Exists(worker.Program))
+            {
+                throw new PortalException($"It does not have its worker, {app.Manifest.Worker}.");
+            }
+
+            Private(worker.Data);
+            Private(Path.GetDirectoryName(worker.Socket)!);
+        }
+
         ModuleServer server = new();
         WebApplication web = loader.Build(module, new ModuleOptions
         {
             Name = app.Manifest.Name,
             DataFolder = folders.Data(app.Id),
             Settings = app.Manifest.Settings.ToDictionary(setting => setting.Id, setting => saved.GetValueOrDefault(setting.Id, setting.Default)),
-            Portal = portals.Create(app.Id, folders.Data(app.Id)),
+            Portal = portals.Create(app.Id, folders.Data(app.Id), worker?.Socket),
             Server = server,
             Log = log,
         });
@@ -197,6 +214,14 @@ internal sealed class ModuleHost : IModuleHost
         {
             using AssemblyLoadContext.ContextualReflectionScope scope = module.Context.EnterContextualReflection();
             await web.StartAsync(cancellation);
+            if (worker is not null)
+            {
+                await workers.Start(worker, cancellation);
+            }
+            else
+            {
+                await workers.Remove(app.Id, cancellation);
+            }
         }
         catch
         {
@@ -205,6 +230,22 @@ internal sealed class ModuleHost : IModuleHost
         }
 
         return new Running(module, web, server, log, logger);
+    }
+
+    private async Task Halt(string id)
+    {
+        failed.TryRemove(id, out _);
+        if (running.TryRemove(id, out Running? instance))
+        {
+            await instance.DisposeAsync();
+        }
+    }
+
+    private void Private(string folder)
+    {
+        UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(folder, mode);
+        File.SetUnixFileMode(folder, mode);
     }
 
     private string Describe(Exception exception)

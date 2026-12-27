@@ -1,0 +1,181 @@
+@* A prepared or queued prompt, edited by one person at a time. *@
+@implements IAsyncDisposable
+@inject IDevApi Api
+@inject IDevState State
+
+<div class="prompt@(Queued ? " queued" : string.Empty)">
+    <div class="entry-head">
+        <span class="badge">@(Queued ? $"Queued {Position}" : Prompt.IsFirst ? "Report" : "Prepared")</span>
+        <Who Person="Prompt.Author" />
+        @if (!editing && Prompt.LockedBy is { } holder)
+        {
+            <span class="warn small">@(holder.Id == Me ? "You are editing it" : $"{holder.Name} is editing")</span>
+        }
+    </div>
+    @if (editing)
+    {
+        <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Prompt">
+            <Act Text="Save" Run="Save" />
+            <button type="button" class="quiet" @onclick="Leave">Discard</button>
+        </Composer>
+        @if (lost is not null)
+        {
+            <p class="bad" role="alert">@lost</p>
+        }
+    }
+    else
+    {
+        <Markdown Text="@Prompt.Text" />
+        <Attached Files="Prompt.Attachments" />
+        <div class="row">
+            @if (CanSend)
+            {
+                <Act Text="Send" Run="@(() => Send(false))" />
+                @if (CanQueue)
+                {
+                    <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
+                }
+            }
+            @if (Prompt.CanEdit)
+            {
+                @if (!HeldByOther)
+                {
+                    <Act Text="Edit" Class="quiet" Run="@(() => Edit(false))" />
+                    <Act Text="Remove" Class="quiet" Confirm="Remove this prompt?" Run="@(() => Page.Do(new RemovePrompt { ChangeId = ChangeId, PromptId = Prompt.Id }))" />
+                }
+                else if (CanModerate)
+                {
+                    <Act Text="Take over" Class="quiet" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private readonly List<Attachment> files = [];
+    private CancellationTokenSource? holding;
+    private bool editing;
+    private string text = string.Empty;
+    private string? lost;
+
+    /// <summary>Gets or sets the prompt.</summary>
+    [Parameter, EditorRequired]
+    public Prompt Prompt { get; set; } = default!;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public string ChangeId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether it waits in the queue.</summary>
+    [Parameter]
+    public bool Queued { get; set; }
+
+    /// <summary>Gets or sets its place in the queue.</summary>
+    [Parameter]
+    public int Position { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it can be sent now.</summary>
+    [Parameter]
+    public bool CanSend { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it can be queued.</summary>
+    [Parameter]
+    public bool CanQueue { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the viewer may take it from another.</summary>
+    [Parameter]
+    public bool CanModerate { get; set; }
+
+    private string? Me => State.Session?.User?.Id;
+
+    private bool HeldByOther => Prompt.LockedBy is { } holder && holder.Id != Me;
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (editing)
+        {
+            await Release();
+        }
+    }
+
+    private async Task Edit(bool takeOver)
+    {
+        await Api.Send(new LockPrompt { ChangeId = ChangeId, PromptId = Prompt.Id, TakeOver = takeOver });
+        text = Prompt.Text;
+        files.Clear();
+        files.AddRange(Prompt.Attachments);
+        lost = null;
+        editing = true;
+        holding = new CancellationTokenSource();
+        _ = Hold(holding.Token);
+        StateHasChanged();
+    }
+
+    // The lock lasts a minute, so that it goes with an editor who closes the page.
+    private async Task Hold(CancellationToken cancellation = default)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(20), cancellation);
+                try
+                {
+                    await Api.Send(new LockPrompt { ChangeId = ChangeId, PromptId = Prompt.Id }, cancellation);
+                    lost = null;
+                }
+                catch (DevError error)
+                {
+                    lost = error.Message;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task Save()
+    {
+        await Api.Send(new SavePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
+        await Leave();
+    }
+
+    private async Task Leave()
+    {
+        editing = false;
+        await Release();
+        await Page.Reload();
+    }
+
+    private async Task Release()
+    {
+        if (holding is not null)
+        {
+            await holding.CancelAsync();
+            holding.Dispose();
+            holding = null;
+        }
+
+        try
+        {
+            await Api.Send(new UnlockPrompt { ChangeId = ChangeId, PromptId = Prompt.Id });
+        }
+        catch (DevError)
+        {
+        }
+    }
+
+    private async Task Send(bool queue) => await Page.Do(new SendPrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Queue = queue });
+}

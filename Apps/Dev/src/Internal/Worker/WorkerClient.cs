@@ -1,0 +1,80 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Sends requests to the worker over its Unix socket.</summary>
+internal interface IWorkerClient
+{
+    /// <summary>Sends a request and reads the answer.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellation">Cancels the wait.</param>
+    /// <returns>The answer.</returns>
+    /// <exception cref="DevException">With status 503 when the worker cannot be reached, otherwise what it refused with.</exception>
+    Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default);
+}
+
+/// <inheritdoc cref="IWorkerClient" />
+/// <param name="portal">The portal, which says where the socket is.</param>
+internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
+{
+    private HttpClient? client;
+
+    /// <inheritdoc />
+    public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
+    {
+        string socket = portal.WorkerSocket ?? throw new DevException("The Dev worker is not running.", 503);
+        client ??= Connect(socket);
+        string name = request.GetType().Name;
+        using StringContent content = new(JsonSerializer.Serialize(request, request.GetType(), DevJson.Options), Encoding.UTF8, "application/json");
+        try
+        {
+            using HttpResponseMessage response = await client.PostAsync($"http://worker/{WorkerEnvironment.Rpc}{name}", content, cancellation);
+            string body = await response.Content.ReadAsStringAsync(cancellation);
+            return response.IsSuccessStatusCode
+                ? JsonSerializer.Deserialize<TResponse>(body, DevJson.Options) ?? throw new DevException("The Dev worker answered with nothing.")
+                : throw new DevException(Error(body) ?? $"The Dev worker failed with status {(int)response.StatusCode}.");
+        }
+        catch (Exception exception) when (exception is HttpRequestException or SocketException or IOException or JsonException)
+        {
+            throw new DevException("The Dev worker cannot be reached. Try again shortly.", 503);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+        => client?.Dispose();
+
+    private string? Error(string body)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(body);
+            return document.RootElement.GetProperty("error").GetString();
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private HttpClient Connect(string socket)
+        => new(new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, cancellation) =>
+            {
+                Socket connection = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                try
+                {
+                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(socket), cancellation);
+                    return new NetworkStream(connection, true);
+                }
+                catch
+                {
+                    connection.Dispose();
+                    throw;
+                }
+            },
+        })
+        {
+            // Long polls and setting isolation up take as long as they take.
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+}

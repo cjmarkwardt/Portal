@@ -1,0 +1,19 @@
+<span class="badge @(IsPausing ? "warn" : State.Style)">@(IsPausing ? "Pausing" : State.ToString())</span>
+@if (AutoResumes)
+{
+    <span class="badge" title="Resumes by itself">auto</span>
+}
+
+@code {
+    /// <summary>Gets or sets the state.</summary>
+    [Parameter, EditorRequired]
+    public ChangeState State { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a soft pause is waiting.</summary>
+    [Parameter]
+    public bool IsPausing { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it resumes by itself.</summary>
+    [Parameter]
+    public bool AutoResumes { get; set; }
+}

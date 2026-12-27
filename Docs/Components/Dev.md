@@ -1,0 +1,58 @@
+# Dev
+
+`Apps/Dev/` is the module people collaborate in: it holds suites, products, changes, people, releases and
+notifications. It never runs AI or git itself; a worker does, which the module tells what to do and follows.
+
+## Records
+
+Records are JSON documents in SQLite: `dev.db` in the module's data folder for what is for all of Dev, and a
+`suite.db` in each suite's own folder, so that a suite and everything of it sits on the drive chosen for it. They
+are held in memory and changed one at a time. A change that throws is undone, and one that succeeds is saved
+whole. The schema is one table, so it only ever grows.
+
+Secrets and engine API keys are stored as they are in the suite's records, so its backups hold them.
+
+## Talking to the worker
+
+A request that belongs to a change of state is saved with it and sent afterwards, in order, so a worker that is
+away or restarting gets it when it is back. What happens to a job comes back as numbered events that the module
+asks for. After a restart of either side the module compares the jobs it expects with the ones the worker holds,
+and starts again what was lost.
+
+A prompt the AI never received, such as one whose work failed while being set up, is kept and given again rather
+than replaced by a request to continue.
+
+## Changes
+
+One state machine moves changes, whether a person, a job's result or the scheduler asks. The scheduler does what
+is due at a time: resuming paused work, change cycles, queued merges, releasing abandoned prompt locks and
+backups.
+
+## Permissions
+
+Each request finds its suite, product or change through one guard, which answers for what a person may not see as
+though it were not there. Portal permissions cover only what no suite's table can: creating suites, Dev's own
+settings and inviting people who have no account.
+
+## Releases
+
+A release is built by the worker from a line: the check, the AI fixing what it finds, publishing and the summary.
+Its files are plain files in the suite's folder, so they download without the worker.
+
+Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
+`<version>` and `<version>/files/<name>`. A product whose downloads are not public takes a download token, as a
+bearer token or `?token=`; only its hash is kept. A portal installs modules through this API.
+
+## Backups
+
+A backup is a folder holding the suite's repositories as ordinary bare git repositories, its large files as plain
+files, its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
+last, so a folder that has them is whole. The newest seven are kept.
+
+## Web app
+
+`Client/` is a Blazor WebAssembly app. It sends requests as JSON to `api/rpc/<request>`, with the records of
+`Shared/` compiled into both sides, and waits on a number that moves with every change to know when to read
+again. Every rule is enforced by the module.
+
+Notifications use browser push, so they arrive with the page closed.

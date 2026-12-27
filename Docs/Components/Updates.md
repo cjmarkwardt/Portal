@@ -12,8 +12,8 @@ version, in place of any they had waiting. Cancelling removes all of this.
 
 Under systemd a restart is the process ending. Once the portal has stopped it keeps the running file as
 `.previous`, writes `update.pending` and moves the new one into place; the next process then applies the
-queued app updates. A portal that ended without stopping is swapped by `recover.sh`. The page shown while
-restarting is the portal's only script: it asks until a different process answers.
+queued app updates. A portal that ended without stopping is swapped by `recover.sh`. The page that asked for
+the restart polls until a different process answers.
 
 Run without systemd, the portal rebuilds itself in the same process.
 

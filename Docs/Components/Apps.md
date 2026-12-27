@@ -4,8 +4,8 @@
 
 ## Installing
 
-A module comes from the portal's release, as `<id>.dll`, or from a repository of its own, as `app.dll`. Either
-is downloaded into a staging folder and read there (manifest, module library, needed runtime)
+A module comes from the portal's release, as `<id>.dll`, or from a repository or release address of its own,
+as `app.dll`. Either is downloaded into a staging folder and read there (manifest, module library, needed runtime)
 before it is put in place and started. A first install stays installed when it does not start, because the
 settings it needs can only be filled in once it is there.
 
@@ -42,6 +42,6 @@ Actions on one app are serialized, and choosing subdomains is serialized across 
 ## Folders
 
 Under the data folder, `apps/<id>/` holds `releases/<version>/` (the module and what was unpacked from it),
-`data/` and the log. The release before the current one is kept, older ones are removed. Only `data/` survives
+`data/` (with `data/worker/` for a worker) and the log. The release before the current one is kept, older ones are removed. Only `data/` survives
 a delete without purge. A log that grows past 5 MB is moved to `.1`. `crashes/` holds what is known about
 apps that ended the portal.

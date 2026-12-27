@@ -17,15 +17,18 @@
   <ItemGroup>
     <ProjectReference Include="..\App\App.csproj" />
     <ProjectReference Include="..\Modules\Modules.csproj" />
+    <ProjectReference Include="..\Apps\Dev\Shared\Dev.Shared.csproj" />
+    <ProjectReference Include="..\Apps\Dev\Dev.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\Sample\Sample.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixture\Fixture.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="OpenFixture\OpenFixture.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
-  <!-- The fixture module is a project of its own. -->
+  <!-- The fixture modules are projects of their own. -->
   <ItemGroup>
-    <Compile Remove="Fixture/**" />
-    <Content Remove="Fixture/**" />
-    <None Remove="Fixture/**" />
+    <Compile Remove="Fixture/**;OpenFixture/**" />
+    <Content Remove="Fixture/**;OpenFixture/**" />
+    <None Remove="Fixture/**;OpenFixture/**" />
   </ItemGroup>
 
   <ItemGroup>

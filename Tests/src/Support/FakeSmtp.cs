@@ -30,12 +30,35 @@ internal sealed class FakeSmtp : IDisposable
         }
     }
 
+    /// <summary>Waits for the message to an address that says something, and returns it readable.</summary>
+    public async Task<string> Receive(string to, string containing)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            if (Messages.Select(Readable).FirstOrDefault(message => message.Contains($"To: {to}", StringComparison.Ordinal) && message.Contains(containing, StringComparison.Ordinal)) is { } found)
+            {
+                return found;
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException($"No mail to {to} with '{containing}' arrived among:\n{string.Join('\n', Messages.Select(Readable))}");
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
         stopping.Cancel();
         listener.Stop();
     }
+
+    // Undoes quoted-printable, which long lines such as those with a link are sent in.
+    private string Readable(string message)
+        => message.Contains("Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase)
+            ? Regex.Replace(Regex.Replace(message, "=\r?\n", string.Empty), "=([0-9A-F]{2})", match => ((char)Convert.ToByte(match.Groups[1].Value, 16)).ToString())
+            : message;
 
     private async Task Accept()
     {

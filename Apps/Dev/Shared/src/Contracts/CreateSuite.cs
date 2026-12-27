@@ -1,0 +1,16 @@
+namespace Markwardt.Portal.Dev.Shared;
+
+/// <summary>
+/// Creates a suite, with the viewer as owner.
+/// </summary>
+public sealed record CreateSuite : IRequest<IdResult>
+{
+    /// <summary>The name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The folder to store it in.</summary>
+    public required string Location { get; init; }
+
+    /// <summary>Where backups go.</summary>
+    public required string BackupLocation { get; init; }
+}

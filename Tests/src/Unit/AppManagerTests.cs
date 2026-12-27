@@ -56,6 +56,17 @@ public sealed class AppManagerTests : IDisposable
         Assert.Equal("notes", Assert.Single(started).Id);
     }
 
+    [Fact]
+    public async Task AReleaseAddressIsKeptWithItsToken()
+    {
+        Release("1.0.0", "https://dev.example.test/api/releases/s/p", "secret");
+
+        await manager.Add(" https://dev.example.test/api/releases/s/p/latest ", "notes", " secret ");
+
+        Assert.Equal(("https://dev.example.test/api/releases/s/p", "secret"), (saved[^1].Repository, saved[^1].SourceToken));
+        await Assert.ThrowsAsync<PortalException>(() => manager.Add("https://dev.example.test/api/releases/s/p", "other", "two words"));
+    }
+
     [Theory]
     [InlineData("portal")]
     [InlineData("taken")]
@@ -333,7 +344,7 @@ public sealed class AppManagerTests : IDisposable
         Assert.Equal("gone: Portal 1.1.0 does not come with it, so it stays at 1.0.0.", problem);
         Assert.Contains(saved, app => app.Id == "notes" && app.PendingVersion == "1.1.0");
         Assert.True(File.Exists(folders.Module("notes", "1.1.0")));
-        releases.Verify(r => r.Latest(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        releases.Verify(r => r.Latest(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -381,6 +392,6 @@ public sealed class AppManagerTests : IDisposable
         }
     }
 
-    private void Release(string version)
-        => releases.Setup(r => r.Latest("owner/name", It.IsAny<CancellationToken>())).ReturnsAsync(new ReleaseInfo { Version = version });
+    private void Release(string version, string source = "owner/name", string? token = null)
+        => releases.Setup(r => r.Latest(source, token, It.IsAny<CancellationToken>())).ReturnsAsync(new ReleaseInfo { Version = version });
 }

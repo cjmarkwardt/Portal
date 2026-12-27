@@ -30,17 +30,26 @@ internal sealed class ModuleServer : IModuleServer
         process = async features =>
         {
             TContext context = application.CreateContext(features);
+            Exception? failure = null;
+
+            // A response without a body is only started once the module is done with it, and what the module asked to
+            // run then still needs the context. Registered before anything of the module's, this runs after it all.
+            features.GetRequiredFeature<IHttpResponseFeature>().OnCompleted(
+                _ =>
+                {
+                    application.DisposeContext(context, failure);
+                    return Task.CompletedTask;
+                },
+                this);
             try
             {
                 await application.ProcessRequestAsync(context);
             }
             catch (Exception exception)
             {
-                application.DisposeContext(context, exception);
+                failure = exception;
                 throw;
             }
-
-            application.DisposeContext(context, null);
         };
         return Task.CompletedTask;
     }

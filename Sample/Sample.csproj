@@ -8,10 +8,13 @@
     <AssemblyName>Sample</AssemblyName>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <IsPackable>false</IsPackable>
+    <!-- The web app has a project of its own here. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Modules\Modules.csproj" />
+    <ProjectReference Include="Client\Sample.Client.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,21 @@
+@inject HttpClient Http
+
+<PortalShell Title="PortalApp" PortalUrl="@home?.PortalUrl" Apps="@(home?.Apps ?? [])" UserName="@home?.Email"
+             UserUrl="@Account("account")" SignOutUrl="@Account("logout")">
+    @if (home is not null)
+    {
+        <h1>PortalApp</h1>
+        <p>Hello, @home.Email.</p>
+    }
+</PortalShell>
+
+@code {
+    private Home? home;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+        => home = await Http.GetFromJsonAsync<Home>("api/home");
+
+    private string? Account(string page)
+        => home?.PortalUrl is { } portal ? $"{portal}/{page}" : null;
+}

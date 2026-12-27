@@ -49,7 +49,9 @@ public sealed class PortalHeader : ComponentBase
         }
         else
         {
-            html.Append("<a href=\"").Append(encoder.Encode($"{identity.PortalUrl}/login")).Append("\">Sign in</a>");
+            // By way of the module's own address, so that signing in comes back to this page.
+            string back = Uri.EscapeDataString($"{context.Request.PathBase}{context.Request.Path}{context.Request.QueryString}");
+            html.Append("<a href=\"").Append(encoder.Encode($"{identity.AppUrl}{PortalProtocol.ReservedPath}/signin?return={back}")).Append("\">Sign in</a>");
         }
 
         return html.Append("</span></header>").ToString();

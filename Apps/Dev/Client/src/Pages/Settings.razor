@@ -1,0 +1,240 @@
+@page "/settings"
+@inherits LiveView
+@implements IAsyncDisposable
+<Loading Loaded="Loaded" Problem="@Problem">
+    <h1>Settings</h1>
+    <div class="card">
+        <h2>Isolation</h2>
+        @if (isolationError is not null)
+        {
+            <p class="bad" role="alert">@isolationError</p>
+        }
+        @if (isolation is null)
+        {
+            <p class="muted">@(checking ? "Checking..." : "Unknown.")</p>
+        }
+        else
+        {
+            <p>
+                <span class="badge @(isolation.IsReady ? "good" : "warn")">@(isolation.IsReady ? "Ready" : isolation.IsSupported ? "Not set up" : "Not supported")</span>
+                @if (isolation.IsBusy)
+                {
+                    <span class="activity"><span class="spinner" aria-hidden="true"></span>@(isolation.Progress ?? "Setting up")</span>
+                }
+            </p>
+            <ul class="plain">
+                @foreach (SetupCheck check in isolation.Checks)
+                {
+                    <li @key="check.Name">
+                        <span class="@(check.IsMet ? "good" : "bad")">@(check.IsMet ? "✓" : "✗")</span> @check.Name
+                        @if (check.Detail is not null)
+                        {
+                            <span class="muted small">@check.Detail</span>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (isolation.ManualCommand is not null)
+            {
+                <p>Run once on the server:</p>
+                <code class="link">@isolation.ManualCommand</code>
+            }
+            @if (isolation.Output is { Length: > 0 })
+            {
+                <pre>@isolation.Output</pre>
+            }
+        }
+        @if (isolation is { IsSupported: true, IsReady: false, IsBusy: false })
+        {
+            <Act Text="Set up" Run="SetUp" />
+        }
+        <Act Text="Check again" Class="quiet" Run="Check" />
+    </div>
+
+    @if (settings is not null)
+    {
+        <div class="card">
+            <h2>Dev</h2>
+            <form @onsubmit="Save">
+                <label for="vm-cpus">Virtual machine CPUs</label>
+                <input id="vm-cpus" type="number" min="1" @bind="cpus" @bind:after="Edited" />
+                <label for="vm-memory">Virtual machine memory, GB</label>
+                <input id="vm-memory" type="number" min="1" @bind="memory" @bind:after="Edited" />
+                <label for="vm-disk">Virtual machine disk, GB</label>
+                <input id="vm-disk" type="number" min="10" @bind="disk" @bind:after="Edited" />
+                <label for="suite-disk">Largest suite disk, GB</label>
+                <input id="suite-disk" type="number" min="1" @bind="suiteDisk" @bind:after="Edited" />
+                <label for="concurrent">AI work and remote actions at once</label>
+                <input id="concurrent" type="number" min="1" @bind="concurrent" @bind:after="Edited" />
+                <label class="check"><input type="checkbox" @bind="dictation" @bind:after="Edited" /> Dictation</label>
+                <label for="images">Images</label>
+                <select id="images" @bind="images" @bind:after="Edited">
+                    <option value="none">None</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="local">Local server</option>
+                </select>
+                @if (images == "openai")
+                {
+                    <label for="image-key">OpenAI API key</label>
+                    <input id="image-key" type="password" autocomplete="off" @bind="imageKey" @bind:after="Edited" placeholder="@(settings.HasImageKey ? "Saved" : string.Empty)" />
+                }
+                else if (images == "local")
+                {
+                    <label for="image-server">Image server address</label>
+                    <input id="image-server" type="url" @bind="imageServer" @bind:after="Edited" />
+                    <label for="image-model">Checkpoint</label>
+                    <input id="image-model" type="text" @bind="imageModel" @bind:after="Edited" />
+                }
+                <p>
+                    <button type="submit" disabled="@(!dirty)">Save</button>
+                    @if (saveError is not null)
+                    {
+                        <span class="bad" role="alert">@saveError</span>
+                    }
+                </p>
+            </form>
+        </div>
+    }
+</Loading>
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+    private IsolationSetup? isolation;
+    private DevSettings? settings;
+    private bool checking;
+    private bool asked;
+    private bool polling;
+    private bool dirty;
+    private bool dictation;
+    private int cpus;
+    private int memory;
+    private int disk;
+    private int suiteDisk;
+    private int concurrent;
+    private string images = "none";
+    private string imageKey = string.Empty;
+    private string imageServer = string.Empty;
+    private string imageModel = string.Empty;
+    private string? isolationError;
+    private string? saveError;
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await gone.CancelAsync();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        settings = await Api.Send(new GetDevSettings());
+        if (!dirty)
+        {
+            cpus = settings.VmCpus;
+            memory = settings.VmMemoryGb;
+            disk = settings.VmDiskGb;
+            suiteDisk = settings.SuiteDiskGb;
+            concurrent = settings.MaxConcurrent;
+            dictation = settings.DictationEnabled;
+            images = settings.ImageService;
+            imageServer = settings.ImageServer ?? string.Empty;
+            imageModel = settings.ImageModel ?? string.Empty;
+        }
+
+        if (!asked)
+        {
+            asked = true;
+            _ = Check();
+        }
+    }
+
+    private async Task Check()
+    {
+        checking = true;
+        try
+        {
+            isolation = await Api.Send(new GetIsolation());
+            isolationError = null;
+        }
+        catch (DevError error)
+        {
+            isolationError = error.Message;
+        }
+
+        checking = false;
+        StateHasChanged();
+        if (isolation is { IsBusy: true } && !polling)
+        {
+            await Poll();
+        }
+    }
+
+    private async Task SetUp()
+    {
+        isolation = await Api.Send(new ConfigureIsolation());
+        StateHasChanged();
+        if (isolation.IsBusy && !polling)
+        {
+            _ = Poll();
+        }
+    }
+
+    private async Task Poll()
+    {
+        polling = true;
+        try
+        {
+            while (isolation is { IsBusy: true })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), gone.Token);
+                isolation = await Api.Send(new GetIsolation(), gone.Token);
+                StateHasChanged();
+            }
+        }
+        catch (DevError error)
+        {
+            isolationError = error.Message;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            polling = false;
+        }
+    }
+
+    private void Edited() => dirty = true;
+
+    private async Task Save()
+    {
+        saveError = null;
+        try
+        {
+            await Api.Send(new SaveDevSettings
+            {
+                Settings = new()
+                {
+                    VmCpus = cpus,
+                    VmMemoryGb = memory,
+                    VmDiskGb = disk,
+                    SuiteDiskGb = suiteDisk,
+                    MaxConcurrent = concurrent,
+                    DictationEnabled = dictation,
+                    ImageService = images,
+                    ImageServer = imageServer.Length > 0 ? imageServer : null,
+                    ImageModel = imageModel.Length > 0 ? imageModel : null,
+                    ImageKey = imageKey.Length > 0 ? imageKey : null,
+                },
+            });
+            dirty = false;
+            imageKey = string.Empty;
+            await State.Refresh();
+            await Reload();
+        }
+        catch (DevError error)
+        {
+            saveError = error.Message;
+        }
+    }
+}

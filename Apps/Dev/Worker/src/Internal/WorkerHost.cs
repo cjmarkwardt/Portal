@@ -1,0 +1,95 @@
+namespace Markwardt.Portal.Dev.Worker;
+
+/// <summary>
+/// Puts the worker together: an HTTP server on a Unix socket that answers the requests of the protocol.
+/// </summary>
+internal static class WorkerHost
+{
+    /// <summary>Builds the worker.</summary>
+    /// <param name="options">How it was started.</param>
+    /// <returns>The application, not yet running.</returns>
+    public static WebApplication Build(WorkerOptions options)
+    {
+        Directory.CreateDirectory(options.Data);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(options.Socket))!);
+        File.Delete(options.Socket);
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = options.Data });
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.Socket));
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+        IServiceCollection services = builder.Services;
+        services.AddSingleton(options);
+        services.AddSingleton<IDataFiles, DataFiles>();
+        services.AddSingleton<ISettingsStore, SettingsStore>();
+        services.AddSingleton<IProcessRunner, ProcessRunner>();
+        services.AddSingleton<IMachine, HostMachine>();
+        services.AddSingleton<IGit, Git>();
+        services.AddSingleton<ILargeFiles, LargeFiles>();
+        services.AddSingleton<IRepositoryStore, RepositoryStore>();
+        services.AddSingleton<ICopyStore, CopyStore>();
+        services.AddSingleton<ITreeReader, TreeReader>();
+        services.AddSingleton<IBackupStore, BackupStore>();
+
+        if (options.IsDirect)
+        {
+            services.AddSingleton<ISandbox, DirectSandbox>();
+            services.AddSingleton<IIsolation, NoIsolation>();
+        }
+        else
+        {
+            services.AddSingleton<IIncus, Incus>();
+            services.AddSingleton<IContainerImages, ContainerImages>();
+            services.AddSingleton<ISandbox, IncusSandbox>();
+            services.AddSingleton<IIsolation, Isolation>();
+        }
+
+        services.AddSingleton<IEngine>(provider => new EngineRouter(
+            options,
+            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>()),
+            new StandInEngine(provider.GetRequiredService<IDataFiles>())));
+        services.AddSingleton<IEventLog, EventLog>();
+        services.AddSingleton<IJobFiles, JobFiles>();
+        services.AddSingleton<WorkJob>();
+        services.AddSingleton<MergeJob>();
+        services.AddSingleton<ScriptJob>();
+        services.AddSingleton<BuildJob>();
+        services.AddSingleton<IJobQueue>(provider => new JobQueue(
+            provider.GetRequiredService<IDataFiles>(),
+            provider.GetRequiredService<IEventLog>(),
+            provider.GetRequiredService<ISettingsStore>(),
+            job => job switch
+            {
+                { Script: not null } => provider.GetRequiredService<ScriptJob>(),
+                { Build: not null } => provider.GetRequiredService<BuildJob>(),
+                { Work.Kind: JobKind.Merge } => provider.GetRequiredService<MergeJob>(),
+                _ => provider.GetRequiredService<WorkJob>()
+            },
+            provider.GetRequiredService<ILogger<JobQueue>>()));
+        services.AddSingleton<IWaveReader, WaveReader>();
+        services.AddSingleton<ISpeech, Speech>();
+        services.AddSingleton<IRequestGroup, JobRequests>();
+        services.AddSingleton<IRequestGroup, SystemRequests>();
+        services.AddSingleton<IRequestGroup, StoreRequests>();
+        services.AddSingleton<IRoutes, Routes>();
+        services.AddHostedService<WorkerLifetime>();
+
+        WebApplication app = builder.Build();
+        app.MapPost($"/{WorkerEnvironment.Rpc}{{name}}", async (string name, HttpContext context, IRoutes routes, ILogger<Routes> logger) =>
+        {
+            try
+            {
+                object answer = await routes.Answer(name, context.Request.Body, context.RequestAborted);
+                return Results.Json(answer, DevJson.Options);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                if (exception is not WorkerException)
+                {
+                    logger.LogError(exception, "The request {Name} failed.", name);
+                }
+
+                return Results.Json(new Dictionary<string, string> { ["error"] = exception.Message }, DevJson.Options, statusCode: 400);
+            }
+        });
+        return app;
+    }
+}

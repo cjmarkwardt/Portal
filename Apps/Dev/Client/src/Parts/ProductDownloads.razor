@@ -1,0 +1,66 @@
+<div class="card">
+    <h2>Release API</h2>
+    <code class="link">@Product.ApiUrl</code>
+    <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(Product.ApiUrl))" />
+</div>
+@if (Product.Can.May(PermissionKeys.ManageReleases))
+{
+    <div class="card">
+        <div class="spread">
+            <h2>Download tokens</h2>
+            <button type="button" @onclick="() => { name = string.Empty; creating = true; }">New token</button>
+        </div>
+        @if (Product.Tokens.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        <ul class="plain">
+            @foreach (DownloadToken token in Product.Tokens)
+            {
+                <li class="spread" @key="token.Id">
+                    <span>@token.Name <span class="muted">@token.Created.Shown</span></span>
+                    <Act Text="Revoke" Class="quiet" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
+                         Run="@(() => Do(new RemoveToken { ProductId = Product.Id, TokenId = token.Id }))" />
+                </li>
+            }
+        </ul>
+    </div>
+}
+@if (creating)
+{
+    <FormDialog Title="New token" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+        <label for="token-name">What is it for?</label>
+        <input id="token-name" type="text" @bind="name" maxlength="80" required />
+    </FormDialog>
+}
+@if (secret is not null)
+{
+    <Dialog Title="Token" OnClose="() => secret = null">
+        <p>Copy it now: it is not shown again.</p>
+        <code class="link">@secret</code>
+        <Act Text="Copy" Run="@(() => Scripts.Copy(secret!))" />
+    </Dialog>
+}
+
+@code {
+    private bool creating;
+    private string name = string.Empty;
+    private string? secret;
+
+    /// <summary>Gets or sets the product.</summary>
+    [Parameter, EditorRequired]
+    public ProductView Product { get; set; } = default!;
+
+    /// <summary>Gets or sets what has a request carried out and reloads.</summary>
+    [Parameter, EditorRequired]
+    public Func<IRequest<Done>, Task> Do { get; set; } = default!;
+
+    /// <summary>Gets or sets what makes a token and reloads.</summary>
+    [Parameter, EditorRequired]
+    public Func<CreateToken, Task<TextResult>> Make { get; set; } = default!;
+
+    [Inject]
+    private IDevScripts Scripts { get; set; } = default!;
+
+    private async Task Create() => secret = (await Make(new CreateToken { ProductId = Product.Id, Name = name })).Text;
+}

@@ -1,0 +1,270 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Does what is due at a time: resuming, loops, change cycles, merges, lock expiry, invites and backups.</summary>
+internal interface IScheduler
+{
+    /// <summary>Does everything due now.</summary>
+    /// <param name="cancellation">Cancels it.</param>
+    /// <returns>A task, which ends once backups that were due are started.</returns>
+    Task Tick(CancellationToken cancellation = default);
+
+    /// <summary>Waits for the backups started by ticks.</summary>
+    /// <returns>A task.</returns>
+    Task Settle();
+}
+
+/// <inheritdoc />
+internal sealed class Scheduler : IScheduler
+{
+    private readonly TimeSpan inviteEvery = TimeSpan.FromMinutes(1);
+    private readonly TimeSpan usageEvery = TimeSpan.FromMinutes(5);
+    private readonly IStore store;
+    private readonly IChangeMachine machine;
+    private readonly IChangeFactory changes;
+    private readonly IBriefs briefs;
+    private readonly IAccess access;
+    private readonly IEngineLimits limits;
+    private readonly IInvites invites;
+    private readonly IBackups backups;
+    private readonly IPeople people;
+    private readonly IWorkerClient worker;
+    private readonly TimeProvider time;
+    private readonly ILogger<Scheduler> logger;
+    private DateTimeOffset invitesAt;
+    private DateTimeOffset usageAt;
+    private Task backing = Task.CompletedTask;
+
+    /// <summary>Creates it.</summary>
+    /// <param name="store">The state.</param>
+    /// <param name="machine">The change states.</param>
+    /// <param name="changes">The changes.</param>
+    /// <param name="briefs">What the AI is given.</param>
+    /// <param name="access">The permissions.</param>
+    /// <param name="limits">The engine limits.</param>
+    /// <param name="invites">The invites.</param>
+    /// <param name="backups">The backups.</param>
+    /// <param name="people">The users.</param>
+    /// <param name="worker">The worker.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="logger">Reports failures.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, TimeProvider time, ILogger<Scheduler> logger)
+    {
+        this.store = store;
+        this.machine = machine;
+        this.changes = changes;
+        this.briefs = briefs;
+        this.access = access;
+        this.limits = limits;
+        this.invites = invites;
+        this.backups = backups;
+        this.people = people;
+        this.worker = worker;
+        this.time = time;
+        this.logger = logger;
+    }
+
+    /// <inheritdoc />
+    public async Task Tick(CancellationToken cancellation = default)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        await people.Refresh(cancellation: cancellation);
+        if (now >= invitesAt)
+        {
+            invitesAt = now + inviteEvery;
+            await invites.Sync(cancellation);
+        }
+
+        if (now >= usageAt)
+        {
+            usageAt = now + usageEvery;
+            await ReadUsage(cancellation);
+        }
+
+        List<string> due = await store.Run(
+            () =>
+            {
+                foreach (SuiteState suite in store.Suites.ToList())
+                {
+                    ExpireLocks(suite);
+                    if (suite.Data.State == LifeState.Active)
+                    {
+                        // One thing that cannot be done must not hold back the rest.
+                        foreach (ChangeData change in suite.Changes.Where(change => IsActive(suite, change.ProductId)).ToList())
+                        {
+                            Try(() => Resume(suite, change));
+                            Try(() => machine.Loop(suite, change));
+                        }
+
+                        foreach (ProductData product in suite.Products.Where(product => product.State == LifeState.Active).ToList())
+                        {
+                            foreach (CycleData cycle in product.Cycles.Where(cycle => !cycle.IsPaused).ToList())
+                            {
+                                Try(() => Run(suite, product, cycle));
+                            }
+                        }
+                    }
+
+                    Try(() => machine.PumpMerges(suite));
+                }
+
+                return store.Suites.Where(suite => IsBackupDue(suite.Data)).Select(suite => suite.Id).ToList();
+            },
+            cancellation);
+        if (due.Count > 0 && backing.IsCompleted)
+        {
+            backing = BackUp(due, cancellation);
+        }
+    }
+
+    /// <inheritdoc />
+    public Task Settle()
+        => backing;
+
+    private async Task BackUp(IReadOnlyList<string> suiteIds, CancellationToken cancellation = default)
+    {
+        foreach (string suiteId in suiteIds)
+        {
+            try
+            {
+                await backups.Make(suiteId, cancellation);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError(exception, "Backing up the suite {Suite} failed.", suiteId);
+            }
+        }
+    }
+
+    private bool IsBackupDue(SuiteData suite)
+        => suite.BackupHours > 0 && suite.BackupLocation.Length > 0
+            && (suite.LastBackupTry ?? suite.LastBackup) is var last && (last is null || last.Value.AddHours(suite.BackupHours) <= time.GetUtcNow());
+
+    private void Try(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (DevException exception)
+        {
+            logger.LogWarning("Something due could not be done: {Message}", exception.Message);
+        }
+    }
+
+    private bool IsActive(SuiteState suite, string productId)
+        => suite.Products.Find(productId)?.State == LifeState.Active;
+
+    private void ExpireLocks(SuiteState suite)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        foreach (PromptData prompt in suite.Changes.SelectMany(change => change.Prepared.Concat(change.Queued)))
+        {
+            if (prompt.LockedById is not null && prompt.LockedUntil <= now)
+            {
+                prompt.LockedById = null;
+            }
+        }
+    }
+
+    private void Resume(SuiteState suite, ChangeData change)
+    {
+        if (change.State != ChangeState.Paused || change.Pause is not { } pause || change.MoveEngineId is not null
+            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit))
+        {
+            return;
+        }
+
+        if (briefs.EngineOf(suite, change) is not { } engine || limits.IsOver(engine))
+        {
+            return;
+        }
+
+        if ((pause.ResumeAt is { } at && at > time.GetUtcNow()) || (pause.BelowUsage is { } share && limits.Share(engine) >= share))
+        {
+            return;
+        }
+
+        if (pause.UserId is null || !machine.MayRun(suite, change, pause.UserId))
+        {
+            pause.ResumeAt = null;
+            pause.BelowUsage = null;
+            pause.IsLimit = false;
+            machine.Note(change, "It no longer resumes by itself: whoever set that may no longer run it.");
+            return;
+        }
+
+        machine.Resume(suite, change, pause.UserId);
+    }
+
+    private void Run(SuiteState suite, ProductData product, CycleData cycle)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        if ((cycle.MaxRuns is { } max && cycle.Runs >= max) || (cycle.LastStart is { } last && last.AddMinutes(cycle.IntervalMinutes) > now)
+            || suite.Changes.Find(cycle.LastChangeId) is { State: ChangeState.Working or ChangeState.Merging })
+        {
+            return;
+        }
+
+        LineData? line = suite.Lines.Find(cycle.LineId);
+        EngineData? engine = briefs.DefaultEngine(suite, product);
+        cycle.Problem = line is null ? "Its line is gone."
+            : engine is null ? "There is no default engine."
+            : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || !access.MayUse(suite.Data, cycle.UserId, engine, product)
+                ? "Whoever set it up may no longer run it."
+            : cycle.AutoMerge && !access.Has(suite.Data, cycle.UserId, PermissionKeys.Merge, product) ? "Whoever set it up may no longer merge."
+            : null;
+        if (cycle.Problem is not null || limits.IsOver(engine!))
+        {
+            return;
+        }
+
+        ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, []);
+        cycle.Runs++;
+        cycle.LastStart = now;
+        cycle.LastChangeId = change.Id;
+        change.CycleId = cycle.Id;
+        change.Title = $"{cycle.Name} {cycle.Runs}";
+        change.HasOwnTitle = true;
+        change.Prepared.Clear();
+        change.AutoComplete = cycle.AutoComplete;
+        change.AutoCompleteBy = cycle.AutoComplete ? cycle.UserId : null;
+        change.AutoMerge = cycle.AutoMerge;
+        change.AutoMergeBy = cycle.AutoMerge ? cycle.UserId : null;
+        machine.Prompt(suite, change, new() { Id = Ids.New(), Text = cycle.Text, AuthorId = cycle.UserId, UserId = cycle.UserId }, false);
+    }
+
+    // What a paused change waits on is asked of the provider, since nothing else runs to report it.
+    private async Task ReadUsage(CancellationToken cancellation = default)
+    {
+        List<(string SuiteId, string EngineId, GetUsage Request)> ask = await store.Run(
+            () => store.Suites.SelectMany(suite => suite.Changes
+                    .Where(change => change.State == ChangeState.Paused && change.Pause is { } pause && (pause.IsLimit || pause.BelowUsage is not null))
+                    .Select(change => briefs.EngineOf(suite, change))
+                    .OfType<EngineData>()
+                    .Where(engine => !engine.IsLocal && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex)
+                    .Distinct()
+                    .Select(engine => (suite.Id, engine.Id, new GetUsage { Engine = new() { EngineId = engine.Id, Provider = engine.Provider } })))
+                .ToList(),
+            cancellation);
+        foreach ((string suiteId, string engineId, GetUsage request) in ask)
+        {
+            try
+            {
+                EngineUsage usage = await worker.Send(request, cancellation);
+                await store.Run(
+                    () =>
+                    {
+                        if (store.Suite(suiteId)?.Data.Engines.FirstOrDefault(engine => engine.Id == engineId) is { } engine)
+                        {
+                            limits.Record(engine, 0, usage.Windows);
+                        }
+                    },
+                    cancellation);
+            }
+            catch (DevException exception)
+            {
+                logger.LogDebug("Usage could not be read: {Message}", exception.Message);
+            }
+        }
+    }
+}

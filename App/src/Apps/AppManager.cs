@@ -8,8 +8,11 @@ internal interface IAppManager
     /// <summary>Gets what completes once the portal has started the apps it was to start.</summary>
     Task Ready { get; }
 
-    /// <summary>Installs the newest release of a repository, named by its GitHub address, starts it and returns the app's identifier.</summary>
-    Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default);
+    /// <summary>Installs the newest release of a GitHub repository or a release API address, starts it and returns the app's identifier.</summary>
+    Task<string> Add(string source, string subdomain, string? token = null, CancellationToken cancellation = default);
+
+    /// <summary>Changes the token of an app's release API.</summary>
+    Task SetToken(string id, string? token, CancellationToken cancellation = default);
 
     /// <summary>Lists the modules that come with this portal and are not installed.</summary>
     Task<IReadOnlyList<BundledModule>> Available(CancellationToken cancellation = default);
@@ -91,17 +94,24 @@ internal sealed class AppManager(
     public Task Ready => ready.Task;
 
     /// <inheritdoc />
-    public async Task<string> Add(string repository, string subdomain, CancellationToken cancellation = default)
+    public async Task<string> Add(string source, string subdomain, string? token = null, CancellationToken cancellation = default)
     {
-        repository = ReleaseSource.RepositoryOf(repository) ?? throw new PortalException("Enter a GitHub repository URL.");
+        string? api = ReleaseSource.ApiOf(source);
+        string repository = api ?? ReleaseSource.RepositoryOf(source) ?? throw new PortalException("Enter a GitHub repository or release URL.");
+        string? secret = api is null ? null : Token(token);
         return await AddFrom(
             repository,
+            secret,
             subdomain,
-            async () => await releases.Latest(repository, cancellation) ?? throw new PortalException($"{repository} has no release, or the portal cannot see it."),
+            async () => await releases.Latest(repository, secret, cancellation) ?? throw new PortalException($"{repository} has no release, or the portal cannot see it."),
             PortalProtocol.PackageAsset,
             null,
             cancellation);
     }
+
+    /// <inheritdoc />
+    public Task SetToken(string id, string? token, CancellationToken cancellation = default)
+        => Locked(id, async app => await apps.Save(app with { SourceToken = Token(token) }, cancellation), cancellation);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<BundledModule>> Available(CancellationToken cancellation = default)
@@ -118,6 +128,7 @@ internal sealed class AppManager(
             ?? throw new PortalException("This version of the portal does not come with that module.");
         await AddFrom(
             config.UpdateRepository,
+            null,
             subdomain,
             async () => (await bundle.Release(updater.Version, cancellation))!,
             module.Asset,
@@ -445,7 +456,7 @@ internal sealed class AppManager(
     }
 
     // Installs a module new to the portal. One that comes with the portal is asked for by its identifier.
-    private async Task<string> AddFrom(string repository, string subdomain, Func<Task<ReleaseInfo>> source, string asset, string? bundled, CancellationToken cancellation)
+    private async Task<string> AddFrom(string repository, string? token, string subdomain, Func<Task<ReleaseInfo>> source, string asset, string? bundled, CancellationToken cancellation)
     {
         await naming.WaitAsync(cancellation);
         try
@@ -470,7 +481,7 @@ internal sealed class AppManager(
 
                 Require(module, updater.Version);
                 Place(staging, folders.Release(id, release.Version));
-                app = new AppRecord { Manifest = module.Manifest, Repository = repository, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version, LibraryVersion = module.Library.ToString(3), IsBundled = bundled is not null };
+                app = new AppRecord { Manifest = module.Manifest, Repository = repository, SourceToken = token, Subdomain = subdomain, Version = release.Version, LatestVersion = release.Version, LibraryVersion = module.Library.ToString(3), IsBundled = bundled is not null };
                 crashes.Clear(id);
                 await apps.Save(app, cancellation);
             }
@@ -489,12 +500,23 @@ internal sealed class AppManager(
         }
     }
 
+    private string? Token(string? token)
+    {
+        string trimmed = (token ?? string.Empty).Trim();
+        if (trimmed.Length > 500 || trimmed.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
+        {
+            throw new PortalException("That is not a token.");
+        }
+
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
     // A module that comes with the portal has the version of the portal that is, or is about to be, running.
     private async Task<(ReleaseInfo Release, string Asset)> Newest(AppRecord app, CancellationToken cancellation)
     {
         if (!app.IsBundled)
         {
-            ReleaseInfo latest = await releases.Latest(app.Repository, cancellation) ?? throw new PortalException($"{app.Repository} has no release.");
+            ReleaseInfo latest = await releases.Latest(app.Repository, app.SourceToken, cancellation) ?? throw new PortalException($"{app.Repository} has no release.");
             return (latest, PortalProtocol.PackageAsset);
         }
 
@@ -508,7 +530,7 @@ internal sealed class AppManager(
     {
         if (!app.IsBundled)
         {
-            return (await releases.Latest(app.Repository, cancellation))?.Version;
+            return (await releases.Latest(app.Repository, app.SourceToken, cancellation))?.Version;
         }
 
         string target = updater.Queued ?? updater.Version;
@@ -614,6 +636,7 @@ internal sealed class AppManager(
     {
         logger.LogWarning("Module {Id}: {Reason}", app.Id, reason);
         await apps.Save(app with { IsEnabled = false, Error = reason }, cancellation);
+        await host.Stop(app.Id, cancellation);
     }
 
     // Starts the app; the outcome is in the returned record.

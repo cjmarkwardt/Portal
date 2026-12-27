@@ -1,0 +1,173 @@
+@page "/releases/{Id}"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null && product is not null)
+    {
+        ReleaseSummary release = view.Summary;
+        <Crumbs Items="@([("Suites", "./"), (suiteName, $"suites/{product.SuiteId}"), (product.Name, $"products/{product.Id}"), (product.Lines.FirstOrDefault(line => line.Id == release.LineId)?.Name ?? "Line", $"lines/{release.LineId}")])" />
+        <div class="spread">
+            <h1>
+                @view.ProductName @release.Version
+                @if (release.State != RunState.Succeeded)
+                {
+                    <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Being made" : release.State.ToString())</span>
+                }
+                @if (release.IsRetired)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+            </h1>
+            <div>
+                @if (view.Can.May(PermissionKeys.SeeFiles))
+                {
+                    <a class="button quiet" href="files?product=@product.Id&release=@Id">Files</a>
+                    <a class="button quiet" href="@($"{DevRoutes.Zip}?product={product.Id}&release={Id}")" download>Zip</a>
+                }
+                <RunActions Actions="product.Actions" ReleaseId="@Id" />
+                @if (view.Can.May(PermissionKeys.ManageReleases))
+                {
+                    @if (release.IsRetired)
+                    {
+                        <Act Text="Restore" Confirm="@($"Build {release.Version} again from its source?")" Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = false }))" />
+                    }
+                    else if (release.State == RunState.Succeeded)
+                    {
+                        <Act Text="Retire" Class="danger" Confirm="@($"Retire {release.Version}? Its files are deleted. It can be restored by building it again.")"
+                             Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = true }))" />
+                    }
+                }
+            </div>
+        </div>
+        <p class="muted">@release.Time.Shown</p>
+
+        @if (view.Failure is not null)
+        {
+            <div class="card flash bad">@view.Failure</div>
+        }
+        <div class="card">
+            @if (view.Highlights.Length > 0)
+            {
+                <Markdown Text="@view.Highlights" />
+            }
+            @if (view.Notes.Length > 0)
+            {
+                <Markdown Text="@view.Notes" />
+            }
+            @if (view.Links.Count > 0)
+            {
+                <p>For @string.Join(", ", view.Links.Select(link => $"{link.ProductName} {link.Version}"))</p>
+            }
+            @if (view.CanEditLinks)
+            {
+                <button type="button" class="quiet" @onclick="Edit">Edit notes and links</button>
+            }
+        </div>
+        @if (view.Files.Count > 0)
+        {
+            <div class="card">
+                <h2>Downloads</h2>
+                <table class="stack">
+                    <tbody>
+                        @foreach (ReleaseFile file in view.Files)
+                        {
+                            <tr @key="file.Name">
+                                <td><a href="@file.Url" download>@file.Name</a></td>
+                                <td data-label="Size">@file.Size.Size</td>
+                                <td data-label="SHA-256"><code class="small hash">@file.Sha256</code></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (view.Changes.Count > 0)
+        {
+            <div class="card">
+                <h2>Changes</h2>
+                <ul class="plain">
+                    @foreach (ReleasedChange change in view.Changes)
+                    {
+                        <li @key="change.ChangeId"><a href="changes/@change.ChangeId"><span class="muted">#@change.Number</span> @change.Title</a></li>
+                    }
+                </ul>
+            </div>
+        }
+        @if (view.Output.Length > 0)
+        {
+            <div class="card">
+                <details open="@(release.State != RunState.Succeeded)">
+                    <summary>Output</summary>
+                    <pre>@view.Output</pre>
+                </details>
+            </div>
+        }
+    }
+</Loading>
+
+@if (editing)
+{
+    <FormDialog Title="Notes and links" OnSubmit="Save" OnClose="() => editing = false">
+        <label for="edit-notes">Notes</label>
+        <textarea id="edit-notes" rows="5" @bind="notes"></textarea>
+        <LinkChoice Offered="offered" Chosen="links" />
+    </FormDialog>
+}
+
+@code {
+    private readonly Dictionary<string, VersionLink> links = [];
+    private ReleaseView? view;
+    private ProductView? product;
+    private IReadOnlyList<VersionLink> offered = [];
+    private string suiteName = string.Empty;
+    private string notes = string.Empty;
+    private bool editing;
+
+    /// <summary>Gets or sets the release.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        product = null;
+        editing = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        ReleaseView next = await Api.Send(new GetRelease { ReleaseId = Id });
+        ProductView owner = await Api.Send(new GetProduct { ProductId = next.Summary.ProductId });
+        suiteName = (await Api.Send(new ListSuites())).Suites.FirstOrDefault(suite => suite.Id == owner.SuiteId)?.Name ?? "Suite";
+        product = owner;
+        view = next;
+    }
+
+    private async Task Edit()
+    {
+        links.Clear();
+        foreach (VersionLink link in view!.Links)
+        {
+            links[link.ProductId] = link;
+        }
+
+        try
+        {
+            ReleasePreview preview = await Api.Send(new PreviewRelease { LineId = view.Summary.LineId });
+            offered = [.. view.Links.Concat(preview.Links).Concat(preview.OtherLinks).DistinctBy(link => (link.ProductId, link.Version))];
+        }
+        catch (DevError)
+        {
+            offered = view.Links;
+        }
+
+        notes = view.Notes;
+        editing = true;
+    }
+
+    private async Task Save() => await Do(new EditRelease { ReleaseId = Id, Notes = notes, Links = [.. links.Values] });
+}

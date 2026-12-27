@@ -45,6 +45,9 @@ jobs:
       - name: Test
         run: dotnet test Tests/Tests.csproj --configuration Debug
 
+      - name: Test Dev
+        run: dotnet test Apps/Dev/Tests/Dev.Tests.csproj --configuration Debug
+
   publish:
     needs: build-and-test
     if: github.event_name == 'workflow_dispatch'
@@ -111,11 +114,13 @@ jobs:
 
       # Publishing the library is off while modules are developed here, since nothing outside this repository needs
       # it. The repository variable PUBLISH_LIBRARY set to "true" turns it back on.
-      - name: Pack the module library
+      - name: Pack the module libraries
         if: vars.PUBLISH_LIBRARY == 'true'
         # GeneratePackageOnBuild is meant for `dotnet build` only; with `dotnet pack` it upsets the order of
         # building and packing.
-        run: dotnet pack Modules/Modules.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
+        run: |
+          dotnet pack Modules/Modules.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
+          dotnet pack Modules.Ui/Modules.Ui.csproj --configuration Release --output nupkgs -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
       - name: Push to GitHub Packages
         if: vars.PUBLISH_LIBRARY == 'true'

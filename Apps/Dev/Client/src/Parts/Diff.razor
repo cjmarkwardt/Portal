@@ -1,0 +1,140 @@
+@* One altered file: its diff, with the comments on its lines under them. *@
+<details class="diff" open="@(open)">
+    <summary @onclick="Toggle" @onclick:preventDefault="true">
+        <span class="diff-path">@File.Path</span>
+        <span class="badge">@File.Status</span>
+        <span class="good">+@File.Added</span>
+        <span class="bad">-@File.Removed</span>
+        @if (Comments.Count > 0)
+        {
+            <span title="Comments">💬 @Comments.Count</span>
+        }
+    </summary>
+    @if (open)
+    {
+        @if (File.Diff is null)
+        {
+            <p class="muted pad">@(File.IsBinary ? "Binary file." : "Too large to show.")</p>
+        }
+        else
+        {
+            <div class="diff-lines">
+                @foreach (DiffLine line in File.Diff.Lines)
+                {
+                    <div class="diff-line kind-@Style(line.Kind)">
+                        @if (line.Kind == '@')
+                        {
+                            <span class="diff-hunk">@line.Text</span>
+                        }
+                        else
+                        {
+                            <span class="diff-number">@line.Old</span>
+                            @if (CanComment && line.New is not null)
+                            {
+                                <button type="button" class="diff-number" title="Comment on this line" @onclick="() => Start(line.New.Value)">@line.New</button>
+                            }
+                            else
+                            {
+                                <span class="diff-number">@line.New</span>
+                            }
+                            <span class="diff-sign">@line.Kind</span>
+                            <code>@line.Text</code>
+                        }
+                    </div>
+                    @if (line.New is { } number)
+                    {
+                        @foreach (Comment comment in Comments.Where(comment => comment.Line == number))
+                        {
+                            @CommentView(comment)
+                        }
+                        @if (writing == number)
+                        {
+                            <div class="diff-comment">
+                                <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2">
+                                    <Act Text="Comment" Run="@(() => Send(number))" />
+                                    <button type="button" class="quiet" @onclick="() => writing = null">Discard</button>
+                                </Composer>
+                            </div>
+                        }
+                    }
+                }
+            </div>
+        }
+        @foreach (Comment comment in Comments.Where(comment => comment.Line is not { } number || File.Diff?.Lines.Any(line => line.New == number) != true))
+        {
+            @CommentView(comment)
+        }
+    }
+</details>
+
+@code {
+    private readonly List<Attachment> files = [];
+    private bool? toggled;
+    private int? writing;
+    private string text = string.Empty;
+
+    /// <summary>Gets or sets the file.</summary>
+    [Parameter, EditorRequired]
+    public ChangedFile File { get; set; } = default!;
+
+    /// <summary>Gets or sets the comments on it.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Comment> Comments { get; set; } = [];
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether lines can be commented on.</summary>
+    [Parameter]
+    public bool CanComment { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it starts open.</summary>
+    [Parameter]
+    public bool StartOpen { get; set; }
+
+    /// <summary>Gets or sets what adds a comment on a line.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, int, string, IReadOnlyList<string>, Task> OnComment { get; set; } = default!;
+
+    /// <summary>Gets or sets what turns a comment into a prepared prompt, when the viewer may.</summary>
+    [Parameter]
+    public Func<Comment, Task>? OnPrompt { get; set; }
+
+    private bool open => toggled ?? StartOpen;
+
+    private void Toggle() => toggled = !open;
+
+    private string Style(char kind) => kind switch { '+' => "add", '-' => "remove", '@' => "hunk", _ => "same" };
+
+    private void Start(int number)
+    {
+        if (writing != number)
+        {
+            writing = number;
+            text = string.Empty;
+            files.Clear();
+        }
+    }
+
+    private async Task Send(int number)
+    {
+        await OnComment(File.Path, number, text, [.. files.Select(file => file.Id)]);
+        writing = null;
+        text = string.Empty;
+        files.Clear();
+    }
+
+    private RenderFragment CommentView(Comment comment) => __builder =>
+    {
+        <div class="diff-comment">
+            <div class="entry-head"><Who Person="comment.Author" /> <span class="muted">@comment.Time.Shown@(comment.Line is { } number ? $", line {number}" : null)</span></div>
+            <Markdown Text="@comment.Text" />
+            <Attached Files="comment.Attachments" />
+            @if (OnPrompt is not null)
+            {
+                <Act Text="Make a prompt" Class="quiet" Run="@(() => OnPrompt(comment))" />
+            }
+        </div>
+    };
+}

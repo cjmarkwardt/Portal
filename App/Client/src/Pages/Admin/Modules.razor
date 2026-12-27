@@ -1,0 +1,115 @@
+@page "/admin/modules"
+@inherits PortalPage
+
+<h1>Modules</h1>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    <Waiting Updates="view.Waiting" Cancel="Cancel" />
+    <div class="card">
+        @if (view.Modules.Count == 0)
+        {
+            <p>No modules.</p>
+        }
+        else
+        {
+            <table class="stack">
+                <thead><tr><th>Module</th><th>Address</th><th>State</th><th>Version</th><th>Update</th></tr></thead>
+                <tbody>
+                    @foreach (ModuleRow module in view.Modules)
+                    {
+                        <tr>
+                            <td>
+                                <a href="admin/modules/@module.Id">@module.Name</a>
+                                @if (module.Error is not null)
+                                {
+                                    <div class="bad">@module.Error</div>
+                                }
+                            </td>
+                            <td data-label="Address"><a href="@($"{module.Url}/")" target="_top">@module.Address</a></td>
+                            <td data-label="State"><State Value="@module.State" /></td>
+                            <td data-label="Version">@module.Version</td>
+                            <td data-label="Update">
+                                @if (module.Update is not null)
+                                {
+                                    <button type="button" disabled="@Busy" @onclick='() => Do($"api/admin/modules/{module.Id}/update")'>Update to @module.Update</button>
+                                }
+                                else if (module.Pending is not null)
+                                {
+                                    <span class="warn">@module.Pending waiting</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">Up to date</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/modules/check")'>Check for updates</button>
+        }
+    </div>
+    @if (view.AvailableError is not null || view.Available.Count > 0)
+    {
+        <div class="card">
+            <h2>Available</h2>
+            @if (view.AvailableError is not null)
+            {
+                <p class="bad">@view.AvailableError</p>
+            }
+            @foreach (BundledRow module in view.Available)
+            {
+                <form class="row" @onsubmit="() => Install(module.Id)">
+                    <span class="grow">@module.Name</span>
+                    <input class="grow" type="text" aria-label="Subdomain of @module.Name" required value="@Subdomain(module.Id)"
+                           @onchange="change => subdomains[module.Id] = change.Value?.ToString() ?? string.Empty" />
+                    <button disabled="@Busy">Install</button>
+                </form>
+            }
+        </div>
+    }
+    <div class="card">
+        <h2>Add</h2>
+        <form @onsubmit="Add">
+            <label for="source">GitHub or release URL</label>
+            <input id="source" type="text" placeholder="https://github.com/owner/name" required @bind="source" @bind:event="oninput" />
+            <label for="subdomain">Subdomain</label>
+            <input id="subdomain" type="text" required @bind="subdomain" />
+            @if (source.Contains("/api/releases/", StringComparison.Ordinal))
+            {
+                <label for="token">Token</label>
+                <input id="token" type="password" autocomplete="new-password" @bind="token" />
+            }
+            <button disabled="@Busy">Add</button>
+        </form>
+    </div>
+}
+
+@code {
+    private readonly Dictionary<string, string> subdomains = [];
+
+    private ModulesView? view;
+    private string source = string.Empty;
+    private string subdomain = string.Empty;
+    private string token = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => view = await Api.Get<ModulesView>("api/admin/modules");
+
+    private string Subdomain(string id)
+        => subdomains.GetValueOrDefault(id, id);
+
+    private Task Install(string id)
+        => Do("api/admin/modules/install", new InstallRequest { Id = id, Subdomain = Subdomain(id) });
+
+    private Task Add()
+        => Do("api/admin/modules", new AddModuleRequest { Source = source, Subdomain = subdomain, Token = token });
+
+    private Task Cancel(WaitingUpdate update)
+        => Do(update.Module is null ? "api/admin/system/cancel" : $"api/admin/modules/{update.Module}/cancel");
+}

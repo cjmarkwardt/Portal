@@ -32,16 +32,10 @@ internal static class PortalServer
 
         IServiceCollection services = builder.Services;
         services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(5));
-        services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(config.DataFolder, "keys"))).SetApplicationName("portal");
-        // Linux has nothing to lock the keys to the account with. Saying they are stored plain on purpose stops the warning about it.
-        services.Configure<KeyManagementOptions>(options => options.XmlEncryptor = new NullXmlEncryptor());
-        services.AddAntiforgery(options =>
+        services.AddResponseCompression(options =>
         {
-            options.Cookie.Name = config.IsSecure ? "__Host-portal_csrf" : "portal_csrf";
-            options.Cookie.SecurePolicy = config.IsSecure ? CookieSecurePolicy.Always : CookieSecurePolicy.None;
-            options.Cookie.SameSite = SameSiteMode.Lax;
-            options.Cookie.Path = "/";
-            options.SuppressXFrameOptionsHeader = false;
+            options.EnableForHttps = true;
+            options.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, "application/wasm", "application/octet-stream"];
         });
         services.AddSingleton(config);
         services.AddSingleton<IAppFolders, AppFolders>();
@@ -58,7 +52,12 @@ internal static class PortalServer
         services.AddSingleton<IPasswords, Passwords>();
         services.AddSingleton<ILoginThrottle, LoginThrottle>();
         services.AddSingleton<IAccessService, AccessService>();
+        services.AddSingleton<IAccountGate, AccountGate>();
+        services.AddSingleton<IEmailChangeStore, EmailChangeStore>();
+        services.AddSingleton<IInviteStore, InviteStore>();
         services.AddSingleton<IAccountService, AccountService>();
+        services.AddSingleton<IInviteService, InviteService>();
+        services.AddSingleton<IJoinService, JoinService>();
         services.AddSingleton<IMailStore, MailStore>();
         services.AddSingleton<IMailTransport, MailTransport>();
         services.AddSingleton<IMailService, MailService>();
@@ -72,6 +71,17 @@ internal static class PortalServer
         services.AddSingleton<IModuleRequests, ModuleRequests>();
         services.AddSingleton<IModulePortals, ModulePortals>();
         services.AddSingleton<ICrashLog, CrashLog>();
+
+        // Under systemd a worker is a service of its own; anywhere else it is a process of the portal.
+        if (System.Environment.GetEnvironmentVariable(Installer.SupervisedVariable) == "1")
+        {
+            services.AddSingleton<IWorkerHost, SystemdWorkerHost>();
+        }
+        else
+        {
+            services.AddSingleton<IWorkerHost, ProcessWorkerHost>();
+        }
+
         services.AddSingleton<IModuleHost, ModuleHost>();
         services.AddSingleton<IModuleCheck, ModuleCheck>();
         services.AddSingleton<IAppManager, AppManager>();
@@ -82,16 +92,18 @@ internal static class PortalServer
         services.AddSingleton<IAuthorizationCodes, AuthorizationCodes>();
         services.AddSingleton<IPortalCookies, PortalCookies>();
         services.AddSingleton<IAppGateway, AppGateway>();
-        services.AddSingleton<IFlash, Flash>();
         services.AddSingleton<IWaitingUpdates, WaitingUpdates>();
+        services.AddSingleton<IClientFiles, ClientFiles>();
         services.AddSingleton<IPortalSite, PortalSite>();
-        services.AddSingleton<IPages, AuthPages>();
-        services.AddSingleton<IPages, UserPages>();
-        services.AddSingleton<IPages, AdminAppPages>();
-        services.AddSingleton<IPages, AdminUserPages>();
-        services.AddSingleton<IPages, AdminRolePages>();
-        services.AddSingleton<IPages, AdminMailPages>();
-        services.AddSingleton<IPages, AdminSystemPages>();
+        services.AddSingleton<IEndpointGroup, AuthorizeEndpoint>();
+        services.AddSingleton<IEndpointGroup, MeApi>();
+        services.AddSingleton<IEndpointGroup, SessionApi>();
+        services.AddSingleton<IEndpointGroup, AccountApi>();
+        services.AddSingleton<IEndpointGroup, ModuleAdminApi>();
+        services.AddSingleton<IEndpointGroup, UserAdminApi>();
+        services.AddSingleton<IEndpointGroup, RoleAdminApi>();
+        services.AddSingleton<IEndpointGroup, MailAdminApi>();
+        services.AddSingleton<IEndpointGroup, SystemAdminApi>();
         services.AddHostedService<MailDelivery>();
         services.AddHostedService<PeriodicTasks>();
         configure?.Invoke(services);
@@ -164,9 +176,13 @@ internal static class PortalServer
             await Page.Message(context, StatusCodes.Status404NotFound, "Nothing here", "There is no module at this address.", ($"{config.PortalUrl}/", "Go to the portal"));
         });
 
-        foreach (IPages pages in app.Services.GetServices<IPages>())
+        foreach (IEndpointGroup group in app.Services.GetServices<IEndpointGroup>())
         {
-            pages.Map(app);
+            group.Map(app);
         }
+
+        // An address of the API that does not exist is not a page of the web app.
+        app.Map("/api/{**rest}", () => Results.NotFound());
+        app.MapPortalClient(app.Services.GetRequiredService<IClientFiles>());
     }
 }

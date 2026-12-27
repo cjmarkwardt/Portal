@@ -1,0 +1,151 @@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (settings is not null)
+    {
+        <div class="card">
+            <h2>Settings</h2>
+            <form @onsubmit="Save">
+                <label for="settings-name">Name</label>
+                <input id="settings-name" type="text" @bind="name" @bind:after="Edited" maxlength="80" required />
+                <label>Stored in</label>
+                <code class="link">@settings.Location</code>
+                <label for="settings-status">Minutes between status updates</label>
+                <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
+                <FolderPicker Label="Backup folder" Value="@backupLocation" ValueChanged="Moved" />
+                <label for="settings-hours">Hours between backups</label>
+                <input id="settings-hours" type="number" min="1" max="720" @bind="hours" @bind:after="Edited" />
+                <p>
+                    <button type="submit" disabled="@(!dirty)">Save</button>
+                    @if (saveError is not null)
+                    {
+                        <span class="bad" role="alert">@saveError</span>
+                    }
+                </p>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Backups</h2>
+            @if (settings.BackupError is not null)
+            {
+                <p class="bad">Last backup failed: @settings.BackupError</p>
+            }
+            <p>Last good backup: @(settings.LastBackup?.Shown ?? "none yet")</p>
+            <Act Text="Back up now" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" />
+            @if (settings.Backups.Count > 0)
+            {
+                <ul class="plain">
+                    @foreach (string backup in settings.Backups)
+                    {
+                        <li class="spread" @key="backup">
+                            <span>@backup</span>
+                            <Act Text="Restore" Class="quiet" Confirm="@($"Put the suite back as it was at {backup}? What happened since is lost.")"
+                                 Run="@(() => Do(new RestoreSuiteBackup { SuiteId = Suite.Id, Backup = backup }))" />
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+    @if (Suite.Can.May(PermissionKeys.RetireSuite) || Suite.Can.May(PermissionKeys.DeleteSuite))
+    {
+        <div class="card">
+            <h2>Suite</h2>
+            @if (Suite.State == LifeState.Active)
+            {
+                @if (Suite.Can.May(PermissionKeys.RetireSuite))
+                {
+                    <Act Text="Retire suite" Class="danger" Confirm="Retire the suite? Nothing new starts, and its releases are retired and their files deleted."
+                         Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Retired }))" />
+                }
+            }
+            else
+            {
+                @if (Suite.Can.May(PermissionKeys.RetireSuite))
+                {
+                    <Act Text="Restore suite" Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Active }))" />
+                }
+                @if (Suite.Can.May(PermissionKeys.DeleteSuite))
+                {
+                    <button type="button" class="danger" @onclick="() => { confirmation = string.Empty; deleting = true; }">Delete suite</button>
+                }
+            }
+        </div>
+    }
+</Loading>
+
+@if (deleting)
+{
+    <FormDialog Title="Delete suite" SubmitText="Delete forever" Danger="true" OnSubmit="Delete" OnClose="() => deleting = false" Disabled="@(confirmation != Suite.Name)">
+        <p>The suite, its changes, code and releases are deleted for good. Backups are left.</p>
+        <label for="delete-name">Type the suite's name</label>
+        <input id="delete-name" type="text" @bind="confirmation" @bind:event="oninput" />
+    </FormDialog>
+}
+
+@code {
+    private SuiteSettings? settings;
+    private bool dirty;
+    private bool deleting;
+    private string name = string.Empty;
+    private string backupLocation = string.Empty;
+    private string confirmation = string.Empty;
+    private int status;
+    private int hours;
+    private string? saveError;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public SuiteView Suite { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override string Key => Suite.Id;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if (!Suite.Can.May(PermissionKeys.SuiteSettings))
+        {
+            return;
+        }
+
+        settings = await Api.Send(new GetSuiteSettings { SuiteId = Suite.Id });
+
+        // What is being edited stays as typed.
+        if (!dirty)
+        {
+            name = settings.Name;
+            status = settings.StatusMinutes;
+            hours = settings.BackupHours;
+            backupLocation = settings.BackupLocation;
+        }
+    }
+
+    private void Edited() => dirty = true;
+
+    private void Moved(string folder)
+    {
+        backupLocation = folder;
+        dirty = true;
+    }
+
+    private async Task Save()
+    {
+        saveError = null;
+        try
+        {
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
+            dirty = false;
+            await Reload();
+        }
+        catch (DevError error)
+        {
+            saveError = error.Message;
+        }
+    }
+
+    private async Task Delete()
+    {
+        await Api.Send(new DeleteSuite { SuiteId = Suite.Id });
+        Navigation.NavigateTo("./");
+    }
+}

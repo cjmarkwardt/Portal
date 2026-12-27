@@ -13,11 +13,11 @@ public sealed class ModuleTests
         await apps.Add("owner/fixture", "fixture");
         await apps.Add("owner/sample", "sample");
         string app = portal.AppUrl("fixture");
-        string page = $"{portal.Url}/admin/modules/fixture";
+        string page = $"{portal.Url}/api/admin/modules/fixture";
 
         // The code stays loaded when the app is restarted: only its web app is made anew.
         Assert.Equal("first 1", (await admin.Get($"{app}/")).Body);
-        await admin.Submit(page, "/admin/modules/fixture/settings", ("setting.word", "second"));
+        await admin.Do($"{page}/settings", new SettingsRequest { Values = new Dictionary<string, string> { ["word"] = "second" } });
         Assert.Equal("second 2", (await admin.Get($"{app}/")).Body);
 
         // An exception of a request ends that request only.
@@ -38,16 +38,15 @@ public sealed class ModuleTests
         await portal.Release("v1.3.0");
         await apps.Queue("fixture");
         await apps.Queue("sample");
-        (_, string waiting, _) = await admin.Get($"{portal.Url}/admin/system");
-        Assert.Contains("2 updates waiting", waiting);
+        Assert.Equal(2, (await admin.Read<SystemView>($"{portal.Url}/api/admin/system")).Waiting.Count);
         Assert.Empty(await apps.Verify());
         await portal.Restart(admin);
 
-        (_, string failed, _) = await admin.Get(page);
-        Assert.True(failed.Contains("did not start, so 1.0.0 was restored"), failed);
-        Assert.Contains("version 1.0.0", failed);
+        ModuleDetail failed = await admin.Read<ModuleDetail>(page);
+        Assert.Contains("did not start, so 1.0.0 was restored", failed.Module.Error);
+        Assert.Equal("1.0.0", failed.Module.Version);
         Assert.Equal("second 1", (await admin.Get($"{app}/")).Body);
-        Assert.Contains("version 1.3.0", (await admin.Get($"{portal.Url}/admin/modules/sample")).Body);
+        Assert.Equal("1.3.0", (await admin.Read<ModuleDetail>($"{portal.Url}/api/admin/modules/sample")).Module.Version);
     }
 
     [Fact]

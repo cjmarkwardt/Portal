@@ -1,0 +1,50 @@
+@page "/login"
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (Loaded)
+{
+    <h1>Sign in</h1>
+    <div class="card">
+        <form @onsubmit="SignIn">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" required @bind="email" />
+            <label for="password">Password</label>
+            <input id="password" type="password" autocomplete="current-password" required @bind="password" />
+            <button disabled="@Busy">Sign in</button>
+        </form>
+        <p class="row">
+            <a href="forgot">Forgot password?</a>
+            @if (Me.SignUpOpen)
+            {
+                <a href="signup">Sign up</a>
+            }
+        </p>
+    </div>
+}
+
+@code {
+    private string email = string.Empty;
+    private string password = string.Empty;
+
+    /// <summary>Gets or sets where to go once signed in.</summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "return")]
+    public string? Return { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if ((await Account.Refresh()).SignedIn)
+        {
+            // The portal only takes a path of its own here.
+            Navigation.NavigateTo(Return is ['/', ..] && (Return.Length == 1 || Return[1] is not ('/' or '\\')) ? Return : "/", forceLoad: true);
+        }
+    }
+
+    private Task SignIn()
+        => Do("api/session", new SignInRequest { Email = email, Password = password, Return = Return }, leave: true);
+}

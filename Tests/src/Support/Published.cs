@@ -13,6 +13,14 @@ internal static class Published
     public static Task<byte[]> Sample()
         => Module(Path.Combine("Sample", "Sample.csproj"));
 
+    /// <summary>Gets the Dev module.</summary>
+    public static Task<byte[]> Dev()
+        => Module(Path.Combine("Apps", "Dev", "Dev.csproj"));
+
+    /// <summary>Gets the module of the open fixture, which has a worker.</summary>
+    public static Task<byte[]> Open()
+        => Module(Path.Combine("Tests", "OpenFixture", "OpenFixture.csproj"));
+
     /// <summary>Gets the module of the fixture, told to be <c>fine</c>, to fail to <c>load</c> or to fail to <c>start</c>.</summary>
     public static async Task<byte[]> Fixture(string behavior = "fine")
     {

@@ -75,10 +75,12 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
         {
             await using WebApplication app = await PortalServer.Build(await PortalConfig.Load(configPath, cancellation), cancellation: cancellation);
             IPortalUpdater updater = app.Services.GetRequiredService<IPortalUpdater>();
+            IRestart restart = app.Services.GetRequiredService<IRestart>();
+            // Running disposes the app, so nothing is asked of it afterwards.
             await app.RunAsync(cancellation);
 
             // The new version takes the file's place only now that this one has stopped; systemd then starts it.
-            again = !updater.Apply() && !supervised && app.Services.GetRequiredService<IRestart>().IsRequested;
+            again = !updater.Apply() && !supervised && restart.IsRequested;
         }
     }
 
@@ -106,6 +108,9 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
             new RoleStore(database),
             new SessionStore(database, TimeProvider.System),
             new TokenStore(database, TimeProvider.System),
+            new EmailChangeStore(database, TimeProvider.System),
+            new InviteStore(database, TimeProvider.System),
+            new AccountGate(),
             new Passwords(),
             new LoginThrottle(TimeProvider.System),
             new MailService(new MailStore(database, TimeProvider.System), settings, new MailTransport(), Microsoft.Extensions.Logging.Abstractions.NullLogger<MailService>.Instance),

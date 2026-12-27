@@ -31,6 +31,12 @@ come from a repository of its own, so moving one out changes where it is release
 A module is one assembly with everything packed into it, which is downloaded, checked and kept as one thing.
 Packages and native libraries are unpacked beside it to be loaded.
 
+## Workers are the exception
+
+What has to survive a portal restart, or could take the portal down, cannot live inside it. A module brings
+such work as a second program, which systemd runs and restarts on its own, and talks to it over a socket only
+the portal's account can reach. It is still the same user and equally trusted.
+
 ## One account, trusted apps
 
 The portal and every app are one process of one user. Apps are installed by an administrator and trusted, so
@@ -57,10 +63,14 @@ in front of the portal also connects from the computer and controls the `Host` h
 from public. A second port that nothing is forwarded to does. It can do nothing an administrator account
 cannot, and can be turned off.
 
-## Server-rendered pages without script
+## A web app and an API
 
-The portal's pages are plain HTML forms, built by an interpolated-string handler that encodes every value.
-There is no front-end build and the content security policy can forbid script.
+The portal's pages are a Blazor WebAssembly app in the executable, so that the portal and its modules are
+written the same way and look alike through one shared component library. It only shows and asks: every rule
+is enforced by the API, and the content security policy allows only the portal's own script and WebAssembly.
+A change needs a header of the web app's own and an `Origin` that is the page's, which no other site can
+send. The few pages that answer a browser directly, such as a module's host saying it is stopped, are plain
+HTML built by an interpolated-string handler that encodes every value.
 
 Desktop and phone get the same markup, laid out by style alone. From 48rem wide the menu is a sidebar and
 cards sit in two columns where there is room; below that the menu is a tab bar at the bottom, and tables
@@ -72,7 +82,8 @@ The portal is a single framework-dependent executable. An update is downloaded n
 the old version stops, and started by systemd. A script run before each start puts the old file back when
 the new one never reported that it was up. This is why the database schema only grows.
 
-## Releases from GitHub, no uploads
+## Releases, no uploads
 
-Apps and the portal are installed from GitHub releases, with the size and checksum checked. There is no way
-to upload a package, so what runs on the machine always has a source and a version.
+Apps and the portal are installed from releases, on GitHub or (apps only) at a release address, with the size
+and checksum checked. There is no way to upload a package, so what runs on the machine always has a source and
+a version.

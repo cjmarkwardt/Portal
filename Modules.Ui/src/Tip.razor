@@ -1,0 +1,18 @@
+@* An explanation shown on hover, or on tapping on a phone. *@
+<span class="tip@(open ? " open" : string.Empty)" tabindex="0" title="@Text" @onclick="Toggle" @onclick:stopPropagation="true" @onclick:preventDefault="true" @onblur="Close">@ChildContent<span class="tip-mark" aria-hidden="true">?</span><span class="tip-text" role="tooltip">@Text</span></span>
+
+@code {
+    private bool open;
+
+    /// <summary>Gets or sets the explanation.</summary>
+    [Parameter]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what is explained.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private void Toggle() => open = !open;
+
+    private void Close() => open = false;
+}

@@ -1,0 +1,129 @@
+@* What can be done next with a change, by its state. *@
+@if (Can(PermissionKeys.RunAi))
+{
+    if (State == ChangeState.Working)
+    {
+        @if (View.Summary.IsPausing)
+        {
+            <Act Text="Pause now" Class="quiet" Run="@(() => Pause(PauseMode.Hard))" />
+        }
+        else
+        {
+            <button type="button" @onclick="() => pausing = true">Pause</button>
+        }
+    }
+    if (State == ChangeState.Paused)
+    {
+        <Act Text="Resume" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
+        <Act Text="Drop work" Class="quiet" Confirm="Abandon the paused work? Nothing is reverted, and queued prompts start."
+             Run="@(() => Page.Do(new DropWork { ChangeId = Id }))" />
+        <button type="button" class="quiet" @onclick="Later">Resume later</button>
+    }
+    if (State == ChangeState.Ready)
+    {
+        <Act Text="Mark complete" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
+    }
+    if (View.CheckpointBehind && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Failed)
+    {
+        <Act Text="Update checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
+    }
+}
+@if (Can(PermissionKeys.Merge) && State == ChangeState.Complete)
+{
+    <Act Text="Merge" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
+}
+@if (Can(PermissionKeys.Merge) && State == ChangeState.Failed)
+{
+    <Act Text="Merge again" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
+}
+@if (Can(PermissionKeys.RunAi) && State is ChangeState.Complete or ChangeState.Failed)
+{
+    <Act Text="Mark incomplete" Class="quiet" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = false }))" />
+}
+@if (Can(PermissionKeys.Cancel) && State == ChangeState.Cancelled)
+{
+    <Act Text="Reopen" Run="@(() => Page.Do(new ReopenChange { ChangeId = Id }))" />
+}
+
+@if (pausing)
+{
+    <Dialog Title="Pause" OnClose="() => pausing = false">
+        <p>Soft: the AI is told to pause, and finishes its step. Hard: it is cut off at once.</p>
+        <div class="row end">
+            <Act Text="Soft pause" Run="@(() => Pause(PauseMode.Soft))" />
+            <Act Text="Hard pause" Class="danger" Run="@(() => Pause(PauseMode.Hard))" />
+        </div>
+    </Dialog>
+}
+@if (later)
+{
+    <FormDialog Title="Resume later" OnSubmit="SetLater" OnClose="() => later = false">
+        <label for="resume-when">Resume</label>
+        <select id="resume-when" @bind="when">
+            <option value="after">after a while</option>
+            <option value="at">at a time</option>
+            <option value="usage">once usage is below</option>
+        </select>
+        @if (when == "after")
+        {
+            <label for="resume-after">Minutes</label>
+            <input id="resume-after" type="number" min="1" @bind="minutes" required />
+        }
+        else if (when == "at")
+        {
+            <label for="resume-at">Time</label>
+            <input id="resume-at" type="datetime-local" @bind="at" required />
+        }
+        else
+        {
+            <label for="resume-usage">Percent of the engine's usage</label>
+            <input id="resume-usage" type="number" min="1" max="100" @bind="usage" required />
+        }
+    </FormDialog>
+}
+
+@code {
+    private bool pausing;
+    private bool later;
+    private string when = "after";
+    private int minutes = 60;
+    private DateTime at;
+    private double usage = 50;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private string Id => View.Summary.Id;
+
+    private ChangeState State => View.Summary.State;
+
+    private bool Can(string key) => View.Can.May(key);
+
+    private async Task Pause(PauseMode mode)
+    {
+        await Page.Do(new PauseWork { ChangeId = Id, Mode = mode });
+        pausing = false;
+        StateHasChanged();
+    }
+
+    private void Later()
+    {
+        at = DateTime.Now.AddHours(1);
+        at = at.AddSeconds(-at.Second);
+        later = true;
+    }
+
+    private async Task SetLater()
+        => await Page.Do(new SetAutoResume
+        {
+            ChangeId = Id,
+            At = when == "at" ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Local)) : null,
+            AfterMinutes = when == "after" ? minutes : null,
+            BelowUsage = when == "usage" ? usage : null,
+        });
+}

@@ -6,6 +6,9 @@ public sealed class AccountServiceTests
     private readonly Mock<IRoleStore> roles = new();
     private readonly Mock<ISessionStore> sessions = new();
     private readonly Mock<ITokenStore> tokens = new();
+    private readonly Mock<IEmailChangeStore> emails = new();
+    private readonly Mock<IInviteStore> invites = new();
+    private readonly Mock<IAccountGate> gate = new();
     private readonly Mock<IPasswords> passwords = new();
     private readonly Mock<ILoginThrottle> throttle = new();
     private readonly Mock<IMailService> mail = new();
@@ -19,7 +22,8 @@ public sealed class AccountServiceTests
         users.Setup(u => u.Roles(It.IsAny<string>(), default)).ReturnsAsync([]);
         roles.Setup(r => r.List(default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }, new Role { Id = 2, Name = "Editors" }]);
         roles.Setup(r => r.Members(2, default)).ReturnsAsync(["u1"]);
-        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, settings.Object, Make.Config());
+        gate.Setup(g => g.Enter(It.IsAny<CancellationToken>())).ReturnsAsync(Mock.Of<IDisposable>());
+        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, emails.Object, invites.Object, gate.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, settings.Object, Make.Config());
     }
 
     [Fact]
@@ -198,6 +202,68 @@ public sealed class AccountServiceTests
 
         tokens.Verify(t => t.Delete("u1", default), Times.Once);
         sessions.Verify(s => s.DeleteAll("u1", null, default));
+    }
+
+    [Theory]
+    [InlineData("Sam", true, "Sam", true)]
+    [InlineData("Samantha", true, "Samantha", false)]
+    [InlineData("Samantha", false, "Samantha", true)]
+    public async Task AVerificationIsOfTheNameItsOwnerHad(string name, bool own, string saved, bool verified)
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { Name = "Sam", IsVerified = true });
+
+        await accounts.SetName("u1", $" {name} ", own);
+
+        users.Verify(u => u.Save(It.Is<User>(user => user.Name == saved && user.IsVerified == verified), default));
+    }
+
+    [Fact]
+    public async Task OnlyAWaitingAccountIsApproved()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+        await Assert.ThrowsAsync<PortalException>(() => accounts.Approve("u1"));
+
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsPending = true, IsDisabled = true });
+        await accounts.Approve("u1");
+
+        users.Verify(u => u.Save(It.Is<User>(user => !user.IsPending && !user.IsDisabled), default), Times.Once);
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default));
+    }
+
+    [Fact]
+    public async Task ANewAddressIsConfirmedByMailAndAnothersIsNotGivenAway()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "new@example.test", "current", "s1"));
+
+        mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new MailSettings { Host = "h", Port = 25, Security = "none", User = string.Empty, FromAddress = "portal@example.test" });
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "u1@example.test", "current", "s1"));
+        users.Setup(u => u.FindByEmail("taken@example.test", default)).ReturnsAsync(Make.User("u2"));
+        await accounts.RequestEmail("u1", "taken@example.test", "current", "s1");
+        mail.Verify(m => m.Queue(It.IsAny<OutgoingMail>(), default), Times.Never);
+
+        emails.Setup(e => e.Create("u1", "new@example.test", default)).ReturnsAsync("abc");
+        await accounts.RequestEmail("u1", "new@example.test", "current", "s1");
+
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains("/email?token=abc")), default));
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default));
+        users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeletingOnesOwnAccountNeedsThePasswordAndGivesUpInvites()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.DeleteOwn("u1", "wrong", "s1"));
+        users.Verify(u => u.Delete("u1", default), Times.Never);
+        await accounts.DeleteOwn("u1", "current", "s1");
+
+        invites.Verify(i => i.Release("u1", default));
+        users.Verify(u => u.Delete("u1", default), Times.Once);
+        connections.Verify(c => c.RevokeUser("u1", null));
     }
 
     [Fact]

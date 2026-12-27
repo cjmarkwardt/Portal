@@ -16,4 +16,7 @@ internal sealed record LoadedModule
 
     /// <summary>Gets the folder of its files, such as settings and static files.</summary>
     public required string Files { get; init; }
+
+    /// <summary>Gets the folder of its worker's program, when it has one.</summary>
+    public required string Worker { get; init; }
 }

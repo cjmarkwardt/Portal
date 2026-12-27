@@ -185,6 +185,9 @@
           "Microsoft.Extensions.Hosting.Systemd": "[10.0.16, )"
         }
       },
+      "Markwardt.Portal.Dev.Shared": {
+        "type": "Project"
+      },
       "Markwardt.Portal.Modules": {
         "type": "Project"
       }

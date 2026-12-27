@@ -7,6 +7,8 @@
     <!--#if (inRepo) -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!--#endif -->
+    <!-- The web app has a project of its own here. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +17,7 @@
     <!--#else -->
     <PackageReference Include="Markwardt.Portal.Modules" Version="0.1.0" />
     <!--#endif -->
+    <ProjectReference Include="Client\PortalApp.Client.csproj" />
   </ItemGroup>
 
   <ItemGroup>

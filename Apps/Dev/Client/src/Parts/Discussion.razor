@@ -1,0 +1,97 @@
+@* A change's discussion. *@
+<div class="thread">
+    @if (Report is { Length: > 0 })
+    {
+        <div class="entry">
+            <div class="entry-head"><Who Person="View.Summary.Reporter" /> <span class="muted">reported</span></div>
+            <Markdown Text="@Report" />
+        </div>
+    }
+    @foreach (Comment comment in View.Comments)
+    {
+        <div class="entry" @key="comment.Id">
+            <div class="entry-head">
+                <Who Person="comment.Author" />
+                <span class="muted">@comment.Time.Shown</span>
+                @if (comment.File is not null)
+                {
+                    <code class="small">@comment.File@(comment.Line is { } line ? $":{line}" : null)</code>
+                }
+            </div>
+            @if (editingId == comment.Id)
+            {
+                <textarea rows="4" aria-label="Comment" @bind="edited" @bind:event="oninput"></textarea>
+                <Act Text="Save" Run="SaveEdit" />
+                <button type="button" class="quiet" @onclick="() => editingId = null">Discard</button>
+            }
+            else
+            {
+                <Markdown Text="@comment.Text" />
+                <Attached Files="comment.Attachments" />
+                <div class="row entry-actions">
+                    @if (comment.CanEdit)
+                    {
+                        <button type="button" class="link" @onclick="() => { editingId = comment.Id; edited = comment.Text; }">Edit</button>
+                    }
+                    @if (comment.CanDelete)
+                    {
+                        <Act Text="Delete" Class="link" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View.Summary.Id, CommentId = comment.Id }))" />
+                    }
+                    @if (View.Can.May(PermissionKeys.EditPrompts) && !Finished)
+                    {
+                        <Act Text="Make a prompt" Class="link" Run="@(() => OnPrompt(comment))" />
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@if (View.DiscussionLocked)
+{
+    <p class="muted">Discussion locked.</p>
+}
+@if (View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate)))
+{
+    <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Comment" Rows="3">
+        <Act Text="Comment" Run="Send" Disabled="@(text.Trim().Length == 0 && files.Count == 0)" />
+    </Composer>
+}
+
+@code {
+    private readonly List<Attachment> files = [];
+    private string text = string.Empty;
+    private string edited = string.Empty;
+    private string? editingId;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets what turns a comment into a prepared prompt.</summary>
+    [Parameter, EditorRequired]
+    public Func<Comment, Task> OnPrompt { get; set; } = default!;
+
+    private string? Report => View.Report;
+
+    private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private async Task Send()
+    {
+        await Page.Do(new AddComment { ChangeId = View.Summary.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
+        text = string.Empty;
+        files.Clear();
+        StateHasChanged();
+    }
+
+    private async Task SaveEdit()
+    {
+        await Page.Do(new EditComment { ChangeId = View.Summary.Id, CommentId = editingId!, Text = edited });
+        editingId = null;
+        StateHasChanged();
+    }
+}

@@ -1,0 +1,301 @@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <div class="spread">
+            <h2>Engines</h2>
+            @if (view.CanManage || view.CanAddLocal)
+            {
+                <button type="button" @onclick="() => Edit(null)">Add engine</button>
+            }
+        </div>
+        @foreach (EngineInfo engine in view.Engines)
+        {
+            <div class="card" @key="engine.Id">
+                <div class="spread">
+                    <h3>
+                        @engine.Name
+                        <span class="badge">@engine.Provider</span>
+                        @if (engine.IsLocal)
+                        {
+                            <span class="badge">local</span>
+                        }
+                        @if (engine.Id == view.Defaults.EngineId)
+                        {
+                            <span class="badge accent">default</span>
+                        }
+                    </h3>
+                    @if (engine.CanManage)
+                    {
+                        <span>
+                            <button type="button" class="quiet" @onclick="() => Edit(engine)">Edit</button>
+                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                        </span>
+                    }
+                </div>
+                <p class="muted small">
+                    @if (engine.Owner is not null)
+                    {
+                        <span>Of <Who Person="engine.Owner" /> · </span>
+                    }
+                    @(engine.UsesApiKey ? "API key" : engine.Provider == ProviderKind.Local ? "Local models" : "Subscription")
+                    @if (engine.LimitPercent is { } percent)
+                    {
+                        <span> · up to @percent% of usage</span>
+                    }
+                    @if (engine.LimitTokens is { } tokens)
+                    {
+                        <span> · @tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @engine.LimitPeriodHours h</span>
+                    }
+                </p>
+                <p class="small">@string.Join(" · ", engine.Models.Select(model => model.Efforts.Count > 0 ? $"{model.Name} ({string.Join(", ", model.Efforts)})" : model.Name))</p>
+                @foreach (UsageWindow window in engine.Usage)
+                {
+                    <Meter Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}%{(window.Resets is { } resets ? $", resets {resets.Shown}" : string.Empty)}")" />
+                }
+            </div>
+        }
+
+        @if (view.Engines.Any(engine => !engine.IsLocal))
+        {
+            <DefaultsEditor Engines="view.Engines" Defaults="view.Defaults" CanEdit="view.CanManage"
+                            Save="@(defaults => Do(new SaveSuiteDefaults { SuiteId = SuiteId, Defaults = defaults }))" />
+        }
+
+        @if (personal is { Rows.Count: > 0 })
+        {
+            <div class="card perm-card">
+                <h2>Who may use my engines</h2>
+                <p class="muted">Nothing ticked: only you.</p>
+                <table class="perm">
+                    <thead>
+                        <tr>
+                            <th>Engine</th>
+                            @foreach (RoleInfo column in personal.Columns)
+                            {
+                                <th @key="column.Id">@column.Name</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (TableRow row in personal.Rows)
+                        {
+                            <tr @key="row.Key">
+                                <th scope="row"><Tip Text="@row.Tooltip">@row.Name</Tip></th>
+                                @foreach (RoleInfo column in personal.Columns)
+                                {
+                                    TableCell? cell = personal.Cells.FirstOrDefault(cell => cell.Key == row.Key && cell.RoleId == column.Id);
+                                    <td @key="column.Id">
+                                        <input type="checkbox" checked="@(cell?.State == CellState.Ticked)" aria-label="@($"{column.Name} may use {row.Name}")"
+                                               @onchange="args => Tick(row, column, args.Value is true)" />
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (refusal is not null)
+                {
+                    <p class="bad" role="alert">@refusal</p>
+                }
+            </div>
+        }
+
+        <div class="card">
+            <h2>Signing in a subscription</h2>
+            @foreach (string help in view.SignInHelp)
+            {
+                <p class="small">@help</p>
+            }
+        </div>
+    }
+</Loading>
+
+@if (editing is not null)
+{
+    <FormDialog Title="@(editing.Id.Length == 0 ? "Add engine" : "Engine")" OnSubmit="Save" OnClose="() => editing = null">
+        <label for="engine-name">Name</label>
+        <input id="engine-name" type="text" @bind="name" maxlength="40" required />
+        @if (editing.Id.Length == 0 && view!.CanAddLocal && view.CanManage)
+        {
+            <label class="check"><input type="checkbox" @bind="isLocal" @bind:after="Placed" /> On my computer</label>
+        }
+        @if (isLocal)
+        {
+            <label for="engine-computer">Computer</label>
+            @if (view!.Computers.Count == 0)
+            {
+                <p class="muted">No computer is ready for local engines. <a href="computers">Computers</a></p>
+            }
+            else
+            {
+                <select id="engine-computer" @bind="computerId">
+                    @foreach (Computer computer in view.Computers)
+                    {
+                        <option value="@computer.Id">@computer.Name</option>
+                    }
+                </select>
+            }
+        }
+        <label for="engine-provider">Provider</label>
+        <select id="engine-provider" @bind="provider" disabled="@(editing.Id.Length > 0)">
+            <option value="@ProviderKind.Claude">Claude</option>
+            <option value="@ProviderKind.Codex">Codex</option>
+            <option value="@ProviderKind.Local">Local models</option>
+        </select>
+        @if (provider == ProviderKind.Local)
+        {
+            <label for="engine-server">Model server address</label>
+            <input id="engine-server" type="url" @bind="server" placeholder="http://localhost:11434" />
+        }
+        else
+        {
+            <label for="engine-key">API key (empty for a subscription)</label>
+            <input id="engine-key" type="password" @bind="apiKey" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
+            @if (editing.UsesApiKey)
+            {
+                <label class="check"><input type="checkbox" @bind="removeKey" /> Remove the saved key</label>
+            }
+        }
+        <label>Models</label>
+        @foreach (ModelRow row in models)
+        {
+            <div class="row nowrap" @key="row">
+                <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
+                <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, comma separated" @bind="row.Efforts" />
+                <button type="button" class="quiet" aria-label="Remove model" @onclick="() => models.Remove(row)">&times;</button>
+            </div>
+        }
+        <button type="button" class="quiet" @onclick="() => models.Add(new())">Add model</button>
+        @if (!isLocal)
+        {
+            <Act Text="Fetch models" Class="quiet" Run="Fetch" />
+        }
+        @if (UsesKey)
+        {
+            <label for="engine-tokens">Token limit (empty for none)</label>
+            <input id="engine-tokens" type="number" min="1" @bind="limitTokens" />
+            <label for="engine-period">Per how many hours</label>
+            <input id="engine-period" type="number" min="1" max="744" @bind="period" />
+        }
+        else
+        {
+            <label for="engine-percent">Usage limit, % of the subscription (empty for none)</label>
+            <input id="engine-percent" type="number" min="1" max="100" @bind="limitPercent" />
+        }
+    </FormDialog>
+}
+
+@code {
+    private readonly List<ModelRow> models = [];
+    private EnginesView? view;
+    private PermissionTable? personal;
+    private EngineInfo? editing;
+    private string name = string.Empty;
+    private string apiKey = string.Empty;
+    private string server = string.Empty;
+    private string computerId = string.Empty;
+    private bool isLocal;
+    private bool removeKey;
+    private ProviderKind provider;
+    private double? limitPercent;
+    private long? limitTokens;
+    private int period = 24;
+    private string? refusal;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    private bool UsesKey => provider == ProviderKind.Local || apiKey.Length > 0 || (editing?.UsesApiKey == true && !removeKey);
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        EnginesView next = await Api.Send(new GetEngines { SuiteId = SuiteId });
+        try
+        {
+            personal = await Api.Send(new GetPersonalTable { SuiteId = SuiteId });
+        }
+        catch (DevError)
+        {
+            personal = null;
+        }
+
+        view = next;
+    }
+
+    private void Edit(EngineInfo? engine)
+    {
+        editing = engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude, IsLocal = !view!.CanManage };
+        name = editing.Name;
+        provider = editing.Provider;
+        isLocal = editing.IsLocal;
+        computerId = editing.ComputerId ?? (view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty);
+        server = editing.Server ?? string.Empty;
+        apiKey = string.Empty;
+        removeKey = false;
+        limitPercent = editing.LimitPercent;
+        limitTokens = editing.LimitTokens;
+        period = editing.LimitPeriodHours;
+        models.Clear();
+        models.AddRange(editing.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
+    }
+
+    private void Placed()
+    {
+        if (isLocal && computerId.Length == 0)
+        {
+            computerId = view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty;
+        }
+    }
+
+    private async Task Fetch()
+    {
+        ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, Server = provider == ProviderKind.Local && server.Length > 0 ? server : null });
+        models.Clear();
+        models.AddRange(list.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
+        StateHasChanged();
+    }
+
+    private async Task Save()
+        => await Do(new SaveEngine
+        {
+            SuiteId = SuiteId,
+            Engine = new()
+            {
+                Id = editing!.Id,
+                Name = name,
+                Provider = provider,
+                IsLocal = isLocal,
+                ComputerId = isLocal ? computerId : null,
+                ApiKey = provider == ProviderKind.Local ? null : apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null,
+                Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
+                Models = [.. models.Where(row => row.Name.Trim().Length > 0)
+                    .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })],
+                LimitPercent = UsesKey ? null : limitPercent,
+                LimitTokens = UsesKey ? limitTokens : null,
+                LimitPeriodHours = period,
+            },
+        });
+
+    private async Task Tick(TableRow row, RoleInfo column, bool ticked)
+    {
+        refusal = null;
+        try
+        {
+            await Do(new SetPersonalCell { SuiteId = SuiteId, EngineId = row.Key[PermissionKeys.Engine.Length..], RoleId = column.Id, Ticked = ticked });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+    }
+
+    private sealed class ModelRow
+    {
+        public string Name { get; set; } = string.Empty;
+
+        public string Efforts { get; set; } = string.Empty;
+    }
+}

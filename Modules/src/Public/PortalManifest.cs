@@ -24,6 +24,19 @@ public sealed partial record PortalManifest
     public IReadOnlyList<ManifestSetting> Settings { get; init; } = [];
 
     /// <summary>
+    /// Gets a value indicating whether anyone may open the module: visitors are served without an identity and every
+    /// signed-in user with one, without a role granting it. The module then checks everything itself. A visitor signs
+    /// in at <c>/_portal/signin?return=/path</c>.
+    /// </summary>
+    public bool Open { get; init; }
+
+    /// <summary>
+    /// Gets the file name of the assembly of the module's worker, a program packed with the module that the portal
+    /// runs as a service of its own, or <see langword="null" /> when there is none.
+    /// </summary>
+    public string? Worker { get; init; }
+
+    /// <summary>
     /// Reads and checks a manifest.
     /// </summary>
     /// <param name="json">The text of the file.</param>
@@ -69,6 +82,11 @@ public sealed partial record PortalManifest
         if (PublicPaths.Any(path => path is null || !path.StartsWith('/') || (path.Contains('*') && (!path.EndsWith("/*", StringComparison.Ordinal) || path.IndexOf('*') != path.Length - 1))))
         {
             throw new FormatException("A public path starts with / and may only end with /*.");
+        }
+
+        if (Worker is not null && (!Worker.EndsWith(".dll", StringComparison.Ordinal) || Worker.IndexOfAny(['/', '\\', ' ', '"']) >= 0))
+        {
+            throw new FormatException("The worker is the file name of an assembly.");
         }
 
         CheckIds("permission", Permissions.Select(permission => permission?.Id));

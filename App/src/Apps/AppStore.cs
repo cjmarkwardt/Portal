@@ -33,7 +33,7 @@ internal interface IAppStore
 /// <inheritdoc />
 internal sealed class AppStore(IDatabase database) : IAppStore
 {
-    private readonly string columns = "SELECT manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled FROM apps";
+    private readonly string columns = "SELECT manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled, source_token FROM apps";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AppRecord>> List(CancellationToken cancellation = default)
@@ -51,16 +51,16 @@ internal sealed class AppStore(IDatabase database) : IAppStore
     public async Task Save(AppRecord app, CancellationToken cancellation = default)
         => await database.Execute(
             """
-            INSERT INTO apps(id, manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled)
-            VALUES($id, $manifest, $repository, $subdomain, $version, $previous, $latest, $enabled, $senderName, $senderAddress, $library, $error, $pending, $bundled)
+            INSERT INTO apps(id, manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled, source_token)
+            VALUES($id, $manifest, $repository, $subdomain, $version, $previous, $latest, $enabled, $senderName, $senderAddress, $library, $error, $pending, $bundled, $token)
             ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest, repository = excluded.repository, subdomain = excluded.subdomain, version = excluded.version,
                 previous_version = excluded.previous_version, latest_version = excluded.latest_version, enabled = excluded.enabled, sender_name = excluded.sender_name,
-                sender_address = excluded.sender_address, sdk_version = excluded.sdk_version, error = excluded.error, pending_version = excluded.pending_version, bundled = excluded.bundled
+                sender_address = excluded.sender_address, sdk_version = excluded.sdk_version, error = excluded.error, pending_version = excluded.pending_version, bundled = excluded.bundled, source_token = excluded.source_token
             """,
             [
                 ("$id", app.Id), ("$manifest", JsonSerializer.Serialize(app.Manifest, PortalProtocol.Json)), ("$repository", app.Repository), ("$subdomain", app.Subdomain),
                 ("$version", app.Version), ("$previous", app.PreviousVersion), ("$latest", app.LatestVersion), ("$enabled", app.IsEnabled),
-                ("$senderName", app.SenderName), ("$senderAddress", app.SenderAddress), ("$library", app.LibraryVersion), ("$error", app.Error), ("$pending", app.PendingVersion), ("$bundled", app.IsBundled),
+                ("$senderName", app.SenderName), ("$senderAddress", app.SenderAddress), ("$library", app.LibraryVersion), ("$error", app.Error), ("$pending", app.PendingVersion), ("$bundled", app.IsBundled), ("$token", app.SourceToken),
             ],
             cancellation);
 
@@ -110,6 +110,7 @@ internal sealed class AppStore(IDatabase database) : IAppStore
             Error = Text(10),
             PendingVersion = Text(11),
             IsBundled = row.GetBoolean(12),
+            SourceToken = Text(13),
         };
     }
 }

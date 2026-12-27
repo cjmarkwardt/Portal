@@ -1,0 +1,14 @@
+@foreach (Label label in Labels.Where(label => Ids.Contains(label.Id)))
+{
+    <span class="label" @key="label.Id"><span class="dot" style="background:@label.Color"></span>@label.Name</span>
+}
+
+@code {
+    /// <summary>Gets or sets the labels there are.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Label> Labels { get; set; } = [];
+
+    /// <summary>Gets or sets the ones to show.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Ids { get; set; } = [];
+}

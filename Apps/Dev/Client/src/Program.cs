@@ -1,0 +1,17 @@
+WebAssemblyHostBuilder builder = WebAssemblyHostBuilder.CreateDefault(args);
+builder.RootComponents.Add<Markwardt.Portal.Dev.Client.App>("#app");
+builder.RootComponents.Add<HeadOutlet>("head::after");
+builder.Services.AddScoped(_ =>
+{
+    HttpClient http = new() { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress), Timeout = TimeSpan.FromMinutes(10) };
+
+    // Dev takes a request only with this header, which no other site can send it.
+    http.DefaultRequestHeaders.Add(DevRoutes.Header, "1");
+    return http;
+});
+builder.Services.AddScoped<IDevApi, DevApi>();
+builder.Services.AddScoped<IDevState, DevState>();
+builder.Services.AddScoped<IMarkdown, MarkdownRenderer>();
+builder.Services.AddScoped<IDevScripts, DevScripts>();
+builder.Services.AddScoped<IDiagrams, Diagrams>();
+await builder.Build().RunAsync();

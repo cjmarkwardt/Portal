@@ -5,32 +5,24 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IWaitingUpdates
 {
-    /// <summary>Makes a card that lists them with a way to drop each and to restart, or nothing when there are none.</summary>
-    Task<Html> Card(HttpContext context);
+    /// <summary>Lists them.</summary>
+    Task<IReadOnlyList<WaitingUpdate>> List(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 internal sealed class WaitingUpdates(IAppStore apps, IPortalUpdater updater) : IWaitingUpdates
 {
     /// <inheritdoc />
-    public async Task<Html> Card(HttpContext context)
+    public async Task<IReadOnlyList<WaitingUpdate>> List(CancellationToken cancellation = default)
     {
-        List<Html> rows = [.. (await apps.List(context.RequestAborted))
+        List<WaitingUpdate> waiting = [.. (await apps.List(cancellation))
             .Where(app => app.PendingVersion is not null)
-            .Select(app => Row(context, $"{app.Manifest.Name} {app.PendingVersion}", $"/admin/modules/{app.Id}/cancel"))];
+            .Select(app => new WaitingUpdate { Name = $"{app.Manifest.Name} {app.PendingVersion}", Module = app.Id })];
         if (updater.Queued is { } version)
         {
-            rows.Add(Row(context, $"Portal {version}", "/admin/system/cancel"));
+            waiting.Add(new WaitingUpdate { Name = $"Portal {version}" });
         }
 
-        return rows.Count == 0
-            ? Html.Empty
-            : Html.Of($"""
-                <div class="card waiting"><h2>{rows.Count} {(rows.Count == 1 ? "update" : "updates")} waiting</h2><table>{rows}</table>
-                {Page.Button(context, "/admin/system/restart", "Restart", string.Empty)}</div>
-                """);
+        return waiting;
     }
-
-    private Html Row(HttpContext context, string name, string cancel)
-        => Html.Of($"""<tr><td>{name}</td><td class="end">{Page.Button(context, cancel, "Cancel")}</td></tr>""");
 }

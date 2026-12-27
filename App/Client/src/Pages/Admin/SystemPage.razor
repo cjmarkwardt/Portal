@@ -1,0 +1,85 @@
+@page "/admin/system"
+@inherits PortalPage
+
+<h1>System</h1>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    <Waiting Updates="view.Waiting" Cancel="Cancel" />
+    <div class="columns">
+        <div class="card">
+            <h2>Portal</h2>
+            <p>Version @view.Version</p>
+            @if (view.Failure is not null)
+            {
+                <p class="bad">@view.Failure</p>
+            }
+            @if (!view.CanUpdate)
+            {
+                <p class="muted">Updates need an installed release.</p>
+            }
+            else if (view.Update is not null)
+            {
+                <button type="button" disabled="@Busy" @onclick='() => Do("api/admin/system/update")'>Update to @view.Update</button>
+            }
+            else if (view.Queued is not null)
+            {
+                <p class="warn">@view.Queued waiting</p>
+            }
+            else
+            {
+                <p class="muted">@(view.Latest is null ? "No release found." : "Up to date.")</p>
+            }
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/check")'>Check for updates</button>
+            <Restart Text="Restart portal" Class="quiet" />
+        </div>
+        <div class="card">
+            <h2>Local admin</h2>
+            @if (view.LocalAdmin)
+            {
+                <p class="muted">On at @view.LocalUrl, no sign-in.</p>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/off")'>Turn off</button>
+            }
+            else
+            {
+                <p class="muted">Off.</p>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/on")'>Turn on</button>
+            }
+        </div>
+        <div class="card">
+            <h2>GitHub</h2>
+            <form @onsubmit="SaveToken">
+                <label for="token">Access token</label>
+                <input id="token" type="password" autocomplete="new-password" placeholder="@(view.HasToken ? "Unchanged" : "Not set")" @bind="token" />
+                @if (view.HasToken)
+                {
+                    <label class="check"><input type="checkbox" @bind="remove" /> Remove token</label>
+                }
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private SystemView? view;
+    private string token = string.Empty;
+    private bool remove;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Get<SystemView>("api/admin/system");
+        token = string.Empty;
+        remove = false;
+    }
+
+    private Task SaveToken()
+        => Do("api/admin/system/token", new TokenRequest { Token = token, Remove = remove });
+
+    private Task Cancel(WaitingUpdate update)
+        => Do(update.Module is null ? "api/admin/system/cancel" : $"api/admin/modules/{update.Module}/cancel");
+}

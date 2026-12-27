@@ -17,7 +17,7 @@ internal interface IUserStore
     /// <summary>Adds a user.</summary>
     Task Add(User user, CancellationToken cancellation = default);
 
-    /// <summary>Saves the email, password and state of a user.</summary>
+    /// <summary>Saves everything of a user.</summary>
     Task Save(User user, CancellationToken cancellation = default);
 
     /// <summary>Deletes a user with their sessions.</summary>
@@ -31,12 +31,18 @@ internal interface IUserStore
 
     /// <summary>Counts the administrators who can sign in, leaving one user out.</summary>
     Task<long> CountOtherAdmins(string userId, CancellationToken cancellation = default);
+
+    /// <summary>Counts the accounts that wait for approval.</summary>
+    Task<long> CountWaiting(CancellationToken cancellation = default);
+
+    /// <summary>Lists the accounts visitors made before a time and never confirmed.</summary>
+    Task<IReadOnlyList<string>> Abandoned(DateTimeOffset before, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 internal sealed class UserStore(IDatabase database, TimeProvider time) : IUserStore
 {
-    private readonly string columns = "SELECT id, email, password, disabled FROM users";
+    private readonly string columns = "SELECT id, email, password, disabled, name, verified, pending, signup FROM users";
 
     /// <inheritdoc />
     public async Task<User?> Find(string id, CancellationToken cancellation = default)
@@ -53,15 +59,15 @@ internal sealed class UserStore(IDatabase database, TimeProvider time) : IUserSt
     /// <inheritdoc />
     public async Task Add(User user, CancellationToken cancellation = default)
         => await database.Execute(
-            "INSERT INTO users(id, email, password, disabled, created) VALUES($id, $email, $password, $disabled, $created)",
-            [("$id", user.Id), ("$email", user.Email), ("$password", user.PasswordHash), ("$disabled", user.IsDisabled), ("$created", time.GetUtcNow().ToUnixTimeSeconds())],
+            "INSERT INTO users(id, email, password, disabled, name, verified, pending, signup, created) VALUES($id, $email, $password, $disabled, $name, $verified, $pending, $signup, $created)",
+            [.. Values(user), ("$created", time.GetUtcNow().ToUnixTimeSeconds())],
             cancellation);
 
     /// <inheritdoc />
     public async Task Save(User user, CancellationToken cancellation = default)
         => await database.Execute(
-            "UPDATE users SET email = $email, password = $password, disabled = $disabled WHERE id = $id",
-            [("$id", user.Id), ("$email", user.Email), ("$password", user.PasswordHash), ("$disabled", user.IsDisabled)],
+            "UPDATE users SET email = $email, password = $password, disabled = $disabled, name = $name, verified = $verified, pending = $pending, signup = $signup WHERE id = $id",
+            Values(user),
             cancellation);
 
     /// <inheritdoc />
@@ -92,6 +98,30 @@ internal sealed class UserStore(IDatabase database, TimeProvider time) : IUserSt
             [("$admin", Role.AdminId), ("$user", userId)],
             cancellation);
 
+    /// <inheritdoc />
+    public async Task<long> CountWaiting(CancellationToken cancellation = default)
+        => await database.Scalar<long>("SELECT COUNT(*) FROM users WHERE pending = 1 AND password IS NOT NULL", cancellation: cancellation);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> Abandoned(DateTimeOffset before, CancellationToken cancellation = default)
+        => database.Query("SELECT id FROM users WHERE signup = 1 AND password IS NULL AND created < $before", row => row.GetString(0), [("$before", before.ToUnixTimeSeconds())], cancellation);
+
+    private (string, object?)[] Values(User user)
+        => [
+            ("$id", user.Id), ("$email", user.Email), ("$password", user.PasswordHash), ("$disabled", user.IsDisabled),
+            ("$name", user.Name), ("$verified", user.IsVerified), ("$pending", user.IsPending), ("$signup", user.IsUnconfirmed),
+        ];
+
     private User Read(SqliteDataReader row)
-        => new() { Id = row.GetString(0), Email = row.GetString(1), PasswordHash = row.IsDBNull(2) ? null : row.GetString(2), IsDisabled = row.GetBoolean(3) };
+        => new()
+        {
+            Id = row.GetString(0),
+            Email = row.GetString(1),
+            PasswordHash = row.IsDBNull(2) ? null : row.GetString(2),
+            IsDisabled = row.GetBoolean(3),
+            Name = row.GetString(4),
+            IsVerified = row.GetBoolean(5),
+            IsPending = row.GetBoolean(6),
+            IsUnconfirmed = row.GetBoolean(7),
+        };
 }

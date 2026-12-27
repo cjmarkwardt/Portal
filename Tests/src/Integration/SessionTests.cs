@@ -47,9 +47,8 @@ public sealed class SessionTests
         Assert.Contains(home.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("portal_session=", StringComparison.Ordinal) && cookie.Contains("max-age=34560000", StringComparison.Ordinal));
 
         // Code can be put on the machine without the password being asked again.
-        (_, string installed, _) = await admin.Submit($"{portal.Url}/admin/modules", "/admin/modules", ("repository", "owner/sample"), ("subdomain", "sample"));
-        Assert.True(installed.Contains("1.0.0 installed."), installed);
-        Assert.DoesNotContain("type=\"password\" id=\"confirm", installed);
+        Reply installed = await admin.Do($"{portal.Url}/api/admin/modules", new AddModuleRequest { Source = "owner/sample", Subdomain = "sample" });
+        Assert.Contains("1.0.0 installed.", installed.Message);
         await admin.Get($"{app}/");
         string before = admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value;
 
@@ -60,16 +59,16 @@ public sealed class SessionTests
         navigation.Headers.Accept.ParseAdd("text/html");
         (HttpStatusCode status, string body, Uri address) = await admin.Send(navigation);
         Assert.Equal((HttpStatusCode.OK, $"{app}/"), (status, address.ToString()));
-        Assert.Contains("admin@example.test", body);
+        Assert.Contains("blazor.webassembly.js", body);
+        Assert.Contains("admin@example.test", (await admin.Call($"{app}/api/home")).Body);
         Assert.NotEqual(before, admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value);
 
         // A link for another account does not sign this browser out.
         string link = await portal.Services.GetRequiredService<IAccountService>().Invite("sam@example.test", []);
-        await admin.Submit(link, "/password", ("password", portal.Password), ("again", portal.Password));
-        (_, _, Uri still) = await admin.Get($"{portal.Url}/account");
-        Assert.Equal("/account", still.AbsolutePath);
+        await admin.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = link.Split("token=")[1], Password = portal.Password, Again = portal.Password });
+        Assert.Equal("admin@example.test", (await admin.Read<MeView>($"{portal.Url}/api/me")).Email);
 
-        await admin.Submit($"{portal.Url}/logout", "/logout");
+        await admin.Delete($"{portal.Url}/api/session");
         (_, _, Uri after) = await admin.Get($"{app}/");
         Assert.Equal("/login", after.AbsolutePath);
     }

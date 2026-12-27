@@ -1,0 +1,42 @@
+@* What a change altered, with comments on its lines. *@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (files.Count == 0)
+    {
+        <p class="muted">No files altered.</p>
+    }
+    @foreach (ChangedFile file in files)
+    {
+        <Diff @key="file.Path" File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId"
+              CanComment="CanComment" StartOpen="@(files.Count <= 5)" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)" />
+    }
+</Loading>
+
+@code {
+    private IReadOnlyList<ChangedFile> files = [];
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets what turns a comment into a prepared prompt.</summary>
+    [Parameter, EditorRequired]
+    public Func<Comment, Task> OnPrompt { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override string Key => View.Summary.Id;
+
+    private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private bool CanComment => View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate));
+
+    /// <inheritdoc />
+    protected override async Task Load() => files = (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files;
+
+    private async Task Comment(string path, int line, string text, IReadOnlyList<string> attachments)
+        => await Page.Do(new AddComment { ChangeId = View.Summary.Id, Text = text, File = path, Line = line, AttachmentIds = attachments });
+}

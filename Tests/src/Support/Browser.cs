@@ -33,21 +33,54 @@ internal sealed class Browser : IDisposable
         return await Send(request);
     }
 
-    /// <summary>Submits the form of a page that posts to an action, with its hidden fields.</summary>
-    public async Task<(HttpStatusCode Status, string Body, Uri Address)> Submit(string page, string action, params (string Name, string Value)[] fields)
+    /// <summary>Asks the API as the web app does: a change with its header and from its own address.</summary>
+    public async Task<(HttpStatusCode Status, string Body)> Call(string url, object? body = null, HttpMethod? method = null)
     {
-        (HttpStatusCode status, string body, Uri address) = await Get(page);
-        Match form = Regex.Match(body, $"<form method=\"post\" action=\"{Regex.Escape(action)}\"[^>]*>(.*?)</form>", RegexOptions.Singleline);
-        Assert.True(form.Success, $"There is no form for {action} on {page} ({status}):\n{body}");
-        List<KeyValuePair<string, string>> values = [.. Regex.Matches(form.Groups[1].Value, "<input type=\"hidden\" name=\"([^\"]+)\"[^>]*value=\"([^\"]*)\"")
-            .Select(match => KeyValuePair.Create(match.Groups[1].Value, WebUtility.HtmlDecode(match.Groups[2].Value)))
-            .Where(pair => !fields.Any(field => field.Name == pair.Key))];
-        values.AddRange(fields.Select(field => KeyValuePair.Create(field.Name, field.Value)));
-        using HttpRequestMessage request = new(HttpMethod.Post, new Uri(address, action)) { Content = new FormUrlEncodedContent(values) };
-        request.Headers.Accept.ParseAdd("text/html");
-        request.Headers.Referrer = address;
-        request.Headers.Add("Origin", address.GetLeftPart(UriPartial.Authority));
-        return await Send(request);
+        method ??= body is null ? HttpMethod.Get : HttpMethod.Post;
+        using HttpRequestMessage request = new(method, url);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, body.GetType());
+        }
+
+        if (method != HttpMethod.Get)
+        {
+            request.Headers.Add("X-Portal", "1");
+            request.Headers.Add("Origin", new Uri(url).GetLeftPart(UriPartial.Authority));
+        }
+
+        (HttpStatusCode status, string text, _) = await Send(request);
+        return (status, text);
+    }
+
+    /// <summary>Reads something from the API, which must answer.</summary>
+    public async Task<T> Read<T>(string url)
+    {
+        (HttpStatusCode status, string body) = await Call(url);
+        Assert.True(status == HttpStatusCode.OK, $"{url} was answered {status}: {body}");
+        return JsonSerializer.Deserialize<T>(body, JsonSerializerOptions.Web)!;
+    }
+
+    /// <summary>Asks for a change; a refusal comes back as an outcome that is an error.</summary>
+    public async Task<Reply> Post(string url, object? body = null)
+    {
+        (HttpStatusCode status, string text) = await Call(url, body ?? new { }, HttpMethod.Post);
+        return Outcome(url, status, text);
+    }
+
+    /// <summary>Asks for a change, which must be made.</summary>
+    public async Task<Reply> Do(string url, object? body = null)
+    {
+        Reply reply = await Post(url, body);
+        Assert.False(reply.IsError && reply.Url is null, $"{url} was refused: {reply.Message}");
+        return reply;
+    }
+
+    /// <summary>Asks for something to be removed.</summary>
+    public async Task<Reply> Delete(string url)
+    {
+        (HttpStatusCode status, string text) = await Call(url, method: HttpMethod.Delete);
+        return Outcome(url, status, text);
     }
 
     public async Task<(HttpStatusCode Status, string Body, Uri Address)> Send(HttpRequestMessage request)
@@ -58,4 +91,15 @@ internal sealed class Browser : IDisposable
 
     public void Dispose()
         => Http.Dispose();
+
+    private Reply Outcome(string url, HttpStatusCode status, string body)
+    {
+        if (status == HttpStatusCode.OK)
+        {
+            return JsonSerializer.Deserialize<Reply>(body, JsonSerializerOptions.Web)!;
+        }
+
+        Assert.True(body.StartsWith('{'), $"{url} was answered {status}: {body}");
+        return new Reply { Message = JsonSerializer.Deserialize<Failure>(body, JsonSerializerOptions.Web)!.Error, IsError = true };
+    }
 }

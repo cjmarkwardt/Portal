@@ -1,0 +1,69 @@
+@* What releasing a line would make, and releasing it. *@
+@inherits LiveView
+<FormDialog Title="Release" SubmitText="@(preview is null ? "Release" : $"Release {preview.Version}")" OnSubmit="Release" OnClose="OnClose"
+            Disabled="@(preview is null || preview.Blocked is not null)">
+    <Loading Loaded="Loaded" Problem="@Problem">
+        @if (preview is not null)
+        {
+            @if (preview.Blocked is not null)
+            {
+                <p class="bad">@preview.Blocked</p>
+            }
+            @foreach (string warning in preview.Warnings)
+            {
+                <p class="warn">@warning</p>
+            }
+            @foreach (UsedLine used in preview.ReleaseFirst)
+            {
+                <p class="warn">Uses unreleased work of @used.ProductName @used.LineName. <a href="lines/@used.LineId">Release it first</a></p>
+            }
+            <h3>Changes</h3>
+            @if (preview.Changes.Count == 0)
+            {
+                <p class="muted">None.</p>
+            }
+            <ul>
+                @foreach (ReleasedChange change in preview.Changes)
+                {
+                    <li @key="change.ChangeId">#@change.Number @change.Title</li>
+                }
+            </ul>
+            @if (preview.Links.Count > 0)
+            {
+                <p>For @string.Join(", ", preview.Links.Select(link => $"{link.ProductName} {link.Version}"))</p>
+            }
+            @if (preview.OtherLinks.Count > 0)
+            {
+                <details>
+                    <summary>Link other versions</summary>
+                    <LinkChoice Offered="preview.OtherLinks" Chosen="links" />
+                </details>
+            }
+        }
+    </Loading>
+    <label for="release-notes">Notes</label>
+    <textarea id="release-notes" rows="3" @bind="notes"></textarea>
+</FormDialog>
+
+@code {
+    private readonly Dictionary<string, VersionLink> links = [];
+    private ReleasePreview? preview;
+    private string notes = string.Empty;
+
+    /// <summary>Gets or sets the line.</summary>
+    [Parameter, EditorRequired]
+    public string LineId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load() => preview = await Api.Send(new PreviewRelease { LineId = LineId });
+
+    private async Task Release()
+    {
+        IdResult made = await Api.Send(new MakeRelease { LineId = LineId, Notes = notes, Links = [.. links.Values] });
+        Navigation.NavigateTo($"releases/{made.Id}");
+    }
+}

@@ -1,0 +1,227 @@
+@page "/files"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    <Crumbs Items="Above" />
+    <div class="spread">
+        <h1>Files</h1>
+        <form class="search row nowrap" role="search" @onsubmit="Find">
+            <input type="search" aria-label="Search files" placeholder="Search files" @bind="query" @bind:event="oninput" />
+            <label class="check"><input type="checkbox" @bind="contents" @bind:after="Find" /> Contents</label>
+        </form>
+    </div>
+    <div class="files@(File is not null ? " open" : string.Empty)">
+        <div class="card file-list">
+            @if (hits is not null)
+            {
+                <div class="spread">
+                    <strong>@hits.Count found</strong>
+                    <button type="button" class="link" @onclick="() => { hits = null; query = string.Empty; }">Clear</button>
+                </div>
+                <ul class="plain">
+                    @foreach (SearchHit hit in hits)
+                    {
+                        <li>
+                            <a href="@Link(Parent(hit.Path), hit.Path)">@hit.Path@(hit.Line is { } line ? $":{line}" : null)</a>
+                            @if (hit.Text is not null)
+                            {
+                                <code class="small muted">@hit.Text.Trim()</code>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <div class="muted small">/@Folder</div>
+                <ul class="plain">
+                    @if (Folder.Length > 0)
+                    {
+                        <li><a href="@Link(Parent(Folder), null)">.. (up)</a></li>
+                    }
+                    @foreach (FileEntry entry in entries)
+                    {
+                        <li class="spread" @key="entry.Path">
+                            <a class="@(entry.Path == File ? "current" : null)" href="@(entry.IsFolder ? Link(entry.Path, null) : Link(Folder, entry.Path))">@entry.Name@(entry.IsFolder ? "/" : null)</a>
+                            @if (!entry.IsFolder)
+                            {
+                                <span class="muted small">@entry.Size.Size</span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+        @if (File is not null)
+        {
+            <div class="card preview">
+                <div class="spread">
+                    <code>@File</code>
+                    <span>
+                        <span class="muted small">@content?.Size.Size</span>
+                        <a class="button quiet back" href="@Link(Folder, null)">Back</a>
+                    </span>
+                </div>
+                @if (refusal is not null)
+                {
+                    <p class="bad">@refusal</p>
+                }
+                else if (content?.ImageUrl is not null)
+                {
+                    <img class="shot" src="@content.ImageUrl" alt="@content.Path" />
+                }
+                else if (content?.Text is not null)
+                {
+                    @if (IsMarkdown)
+                    {
+                        <label class="check"><input type="checkbox" @bind="source" /> Source</label>
+                    }
+                    @if (IsMarkdown && !source)
+                    {
+                        <Markdown Text="@content.Text" />
+                    }
+                    else
+                    {
+                        <pre class="code">@foreach (string line in content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
+                    }
+                    @if (content.IsTruncated)
+                    {
+                        <p class="muted">Only the start is shown.</p>
+                    }
+                }
+                else if (content is not null)
+                {
+                    <p class="muted">Not text.</p>
+                }
+            </div>
+        }
+    </div>
+</Loading>
+
+@code {
+    private IReadOnlyList<FileEntry> entries = [];
+    private IReadOnlyList<SearchHit>? hits;
+    private FileContent? content;
+    private ProductView? owner;
+    private string? refusal;
+    private string query = string.Empty;
+    private bool contents;
+    private bool source;
+
+    /// <summary>Gets or sets the product.</summary>
+    [SupplyParameterFromQuery(Name = "product")]
+    public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets the line.</summary>
+    [SupplyParameterFromQuery(Name = "line")]
+    public string? LineId { get; set; }
+
+    /// <summary>Gets or sets the release.</summary>
+    [SupplyParameterFromQuery(Name = "release")]
+    public string? ReleaseId { get; set; }
+
+    /// <summary>Gets or sets the change.</summary>
+    [SupplyParameterFromQuery(Name = "change")]
+    public string? ChangeId { get; set; }
+
+    /// <summary>Gets or sets the folder shown.</summary>
+    [SupplyParameterFromQuery]
+    public string? Path { get; set; }
+
+    /// <summary>Gets or sets the file shown.</summary>
+    [SupplyParameterFromQuery]
+    public string? File { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{ProductId} {LineId} {ReleaseId} {ChangeId}";
+
+    private string Folder => Path ?? string.Empty;
+
+    private bool IsMarkdown => File?.EndsWith(".md", StringComparison.OrdinalIgnoreCase) == true;
+
+    private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
+
+    private IReadOnlyList<(string Text, string Url)> Above
+        => [("Suites", "./"), (owner?.Name ?? "Product", $"products/{ProductId}"), LineId is not null
+            ? (owner?.Lines.FirstOrDefault(line => line.Id == LineId)?.Name ?? "Line", $"lines/{LineId}")
+            : ReleaseId is not null
+                ? (owner?.Releases.FirstOrDefault(release => release.Id == ReleaseId)?.Version ?? "Release", $"releases/{ReleaseId}")
+                : ("Change", $"changes/{ChangeId}")];
+
+    // Files are read when the address changes, not with every change on the server.
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        hits = null;
+        query = string.Empty;
+        entries = [];
+        owner = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        string? file = File;
+        if (owner is null)
+        {
+            try
+            {
+                owner = await Api.Send(new GetProduct { ProductId = Target.ProductId });
+            }
+            catch (DevError)
+            {
+                // Whoever may see the files and not the product is shown where they are without names.
+            }
+        }
+
+        entries = (await Api.Send(new ListFiles { Target = Target, Path = Folder })).Files;
+        content = null;
+        refusal = null;
+        if (file is not null)
+        {
+            try
+            {
+                content = await Api.Send(new ReadFile { Target = Target, Path = file });
+            }
+            catch (DevError error)
+            {
+                refusal = error.Message;
+            }
+        }
+    }
+
+    private string Parent(string path) => path.Contains('/', StringComparison.Ordinal) ? path[..path.LastIndexOf('/')] : string.Empty;
+
+    private string Link(string folder, string? file)
+    {
+        string url = LineId is not null ? $"files?product={ProductId}&line={LineId}" : ReleaseId is not null ? $"files?product={ProductId}&release={ReleaseId}" : $"files?product={ProductId}&change={ChangeId}";
+        if (folder.Length > 0)
+        {
+            url += $"&path={Uri.EscapeDataString(folder)}";
+        }
+
+        return file is null ? url : $"{url}&file={Uri.EscapeDataString(file)}";
+    }
+
+    private async Task Find()
+    {
+        if (query.Trim().Length == 0)
+        {
+            hits = null;
+            return;
+        }
+
+        try
+        {
+            hits = (await Api.Send(new SearchFiles { Target = Target, Query = query.Trim(), Contents = contents })).Hits;
+        }
+        catch (DevError)
+        {
+            hits = [];
+        }
+    }
+}

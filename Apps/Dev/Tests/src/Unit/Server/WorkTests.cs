@@ -1,0 +1,176 @@
+namespace Markwardt.Portal.Dev.Tests;
+
+public sealed class WorkTests
+{
+    private static async Task<(string Change, StartJob Job)> Working(Rig rig, string prompt = "Fix it.")
+    {
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = prompt });
+        StartJob job = rig.Job(change);
+        rig.Worker.Emit(job.JobId, WorkerEventKind.Started);
+        await rig.Pump();
+        return (change, job);
+    }
+
+    [Fact]
+    public async Task WorkPausedBeforeTheAiHadItsPromptRunsItAgainWithWhatJoinedIt()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob job) = await Working(rig);
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Also this." });
+        await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Hard });
+        rig.Worker.Emit(job.JobId, WorkerEventKind.Paused, item => item with { IsUnprompted = true });
+        await rig.Pump();
+
+        await rig.Send("developer", new ResumeWork { ChangeId = change });
+
+        Assert.Equal("Fix it.", rig.Job(change).Prompt);
+        Assert.False(rig.Job(change).Continue);
+        ChangeView view = await rig.Change(change);
+        Assert.Equal("Also this.", Assert.Single(view.Queued).Text);
+        Assert.Single(view.Thread, entry => entry.Kind == ThreadEntryKind.Prompt);
+    }
+
+    [Fact]
+    public async Task APromptTheEndedWorkNoLongerTakesRunsNext()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob job) = await Working(rig);
+        rig.Worker.Answers[typeof(SendToJob)] = _ => throw new DevException("The work has ended.");
+
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Also this." });
+        await rig.Complete(change);
+
+        Assert.Equal("Also this.", rig.Job(change).Prompt);
+        Assert.NotEqual(job.JobId, rig.Job(change).JobId);
+        Assert.Equal(ChangeState.Working, (await rig.Change(change)).Summary.State);
+    }
+
+    [Fact]
+    public async Task ASoftPauseHoldsALoopBeforeItsNextRun()
+    {
+        await using Rig rig = await Rig.Create();
+        string change = await rig.Report();
+        await rig.Send("developer", new StartLoop { ChangeId = change, Text = "Again.", MaxRuns = 3 });
+
+        await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Soft });
+        await rig.Complete(change);
+
+        Assert.Equal(ChangeState.Paused, (await rig.Change(change)).Summary.State);
+        await rig.Send("developer", new ResumeWork { ChangeId = change });
+        await rig.Tick();
+        Assert.Equal(2, (await rig.Change(change)).Loop!.Runs);
+    }
+
+    [Fact]
+    public async Task ASwitchOfEffortAppliesToAPromptThatIsRetried()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob job) = await Working(rig);
+        rig.Worker.Emit(job.JobId, WorkerEventKind.Failed, item => item with { Text = "Not signed in.", IsUnprompted = true });
+        await rig.Pump();
+
+        await rig.Send("developer", new SwitchSettings { ChangeId = change, Effort = "high" });
+        await rig.Send("developer", new ResumeWork { ChangeId = change });
+
+        Assert.Equal("high", rig.Job(change).Engine.Effort);
+    }
+
+    [Fact]
+    public async Task AChangeIsNotMergedWhileItMovesAndMergesByItselfOnceMoved()
+    {
+        await using Rig rig = await Rig.Create();
+        string other = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        (string change, _) = await Working(rig);
+        await rig.Complete(change);
+        await rig.Send("developer", new SetComplete { ChangeId = change, Complete = true });
+        await rig.Send("developer", new MoveEngine { ChangeId = change, EngineId = other });
+
+        await rig.Send("developer", new SetAuto { ChangeId = change, AutoComplete = false, AutoMerge = true });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new MergeChange { ChangeId = change }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = other }));
+        await rig.Complete(change, JobKind.Summary);
+
+        Assert.Equal(ChangeState.Merging, (await rig.Change(change)).Summary.State);
+    }
+
+    [Fact]
+    public async Task APromptOfAChangeWhoseEngineWasRemovedWaitsForAnother()
+    {
+        await using Rig rig = await Rig.Create();
+        string other = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, EngineId = other, Text = "Fix it." });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = other }));
+        rig.Worker.Emit(rig.Job(change).JobId, WorkerEventKind.Failed, item => item with { Text = "Broke.", IsUnprompted = true });
+        await rig.Pump();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Then this.", Queue = true });
+        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = other });
+
+        await rig.Send("developer", new DropWork { ChangeId = change });
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal(ChangeState.Paused, view.Summary.State);
+        Assert.Single(view.Queued);
+    }
+
+    [Fact]
+    public async Task DroppingWorkPausedBeforeItBeganAbandonsItsPrompt()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob job) = await Working(rig);
+        await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Soft });
+        rig.Worker.Emit(job.JobId, WorkerEventKind.Paused, item => item with { IsUnprompted = true });
+        await rig.Pump();
+
+        await rig.Send("developer", new DropWork { ChangeId = change });
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal(ChangeState.Ready, view.Summary.State);
+        Assert.Empty(view.Queued);
+    }
+
+    [Fact]
+    public async Task ModelAndEffortComeFromTheChangeThenTheProductThenTheSuiteAsTheEngineAllows()
+    {
+        await using Rig rig = await Rig.Create();
+        EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
+        await rig.Send("owner", new SaveEngine
+        {
+            SuiteId = rig.SuiteId,
+            Engine = engine with { Models = [new() { Name = "big", Efforts = ["low", "high"] }, new() { Name = "small", Efforts = ["low"] }] },
+        });
+        await rig.Send("owner", new SaveSuiteDefaults { SuiteId = rig.SuiteId, Defaults = new() { EngineId = engine.Id, Model = "big", Effort = "low" } });
+        await rig.Send("owner", new SaveProductDefaults { ProductId = rig.ProductId, Defaults = new() { Effort = "high" } });
+
+        (_, StartJob product) = await Working(rig);
+        string other = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = other, Text = "Fix it.", Model = "small" });
+
+        Assert.Equal(("big", "high"), (product.Engine.Model, product.Engine.Effort));
+        Assert.Equal(("small", "low"), (rig.Job(other).Engine.Model, rig.Job(other).Engine.Effort));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = other, Text = "More.", Model = "unknown" }));
+    }
+
+    [Fact]
+    public async Task CancellingALoopAndACycleWhoseMakerLostThePermissionStops()
+    {
+        await using Rig rig = await Rig.Create();
+        string change = await rig.Report();
+        await rig.Send("developer", new StartLoop { ChangeId = change, Text = "Again.", IntervalMinutes = 10 });
+        await rig.Send("developer", new CancelLoop { ChangeId = change });
+        await rig.Complete(change);
+        rig.Time.Pass(TimeSpan.FromMinutes(11));
+        await rig.Tick();
+        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+
+        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy." } });
+        await rig.Send("owner", new SetMemberRoles { SuiteId = rig.SuiteId, UserId = "developer", RoleId = await rig.Role("Reporter") });
+        await rig.Tick();
+
+        CycleInfo cycle = Assert.Single((await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Cycles);
+        Assert.NotNull(cycle.Problem);
+        await rig.Send("owner", new RemoveCycle { ProductId = rig.ProductId, CycleId = cycle.Id });
+        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+    }
+}

@@ -32,35 +32,19 @@ internal sealed class TestPortal : IAsyncDisposable
     {
         TestPortal portal = new();
         await portal.GitHub.Start();
-        int port;
-        int localPort;
-        using (TcpListener probe = new(IPAddress.Loopback, 0))
-        using (TcpListener localProbe = new(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            localProbe.Start();
-            port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            localPort = ((IPEndPoint)localProbe.LocalEndpoint).Port;
-        }
-
-        portal.Config = new PortalConfig
-        {
-            Domain = "portal.test",
-            Scheme = "http",
-            Port = port,
-            PublicPort = port,
-            LocalPort = localPort,
-            DataFolder = portal.folder.File("data"),
-            GitHubApi = portal.GitHub.Url,
-            StartTimeoutSeconds = 60,
-        }.Resolve();
-
         // Nothing outside this machine knows these names, so asking whether they arrive is left out.
         Mock<IReachability> reachability = new();
         reachability.Setup(r => r.Reaches(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        portal.Choose();
         portal.configure = services =>
         {
             services.AddSingleton(reachability.Object);
+
+            // The portal finds its own names on this machine too, as when a module is installed from another one.
+            services.AddSingleton(new HttpClient(Handler(portal.Config.Port)) { Timeout = TimeSpan.FromMinutes(10) });
+
+            // Never systemd's, even when the tests run below a portal that is.
+            services.AddSingleton<IWorkerHost, ProcessWorkerHost>();
             services.AddSingleton(time ?? TimeProvider.System);
             services.AddLogging(logging => logging.ClearProviders());
             if (installed)
@@ -68,8 +52,21 @@ internal sealed class TestPortal : IAsyncDisposable
                 services.AddSingleton(portal.Install());
             }
         };
-        await portal.Run();
-        return portal;
+
+        // Another test can take a port between its being found free and the portal listening on it.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await portal.Run();
+                return portal;
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                await portal.app.DisposeAsync();
+                portal.Choose();
+            }
+        }
     }
 
     /// <summary>Stops the portal and starts it again, as systemd does after <c>Restart</c>.</summary>
@@ -85,8 +82,8 @@ internal sealed class TestPortal : IAsyncDisposable
     {
         TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenRegistration registration = app.Lifetime.ApplicationStopping.Register(stopping.SetResult);
-        (_, string body, _) = await admin.Submit($"{Url}/admin/system", "/admin/system/restart");
-        Assert.True(body.Contains("Restarting..."), body);
+        (HttpStatusCode status, string body) = await admin.Call($"{Url}/api/admin/system/restart", new RestartRequest());
+        Assert.True(status == HttpStatusCode.OK && body.Contains("\"instance\":\""), body);
         await stopping.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(Services.GetRequiredService<IRestart>().IsRequested);
         await Restart();
@@ -112,14 +109,68 @@ internal sealed class TestPortal : IAsyncDisposable
     public async Task<Browser> SignedIn(string email, string? password = null)
     {
         Browser browser = Browser();
-        (HttpStatusCode status, string body, _) = await browser.Submit($"{Url}/login", "/login", ("email", email), ("password", password ?? Password));
-        Assert.True(status == HttpStatusCode.OK && body.Contains("Your modules"), $"Signing in failed ({status}):\n{body}");
+        await browser.Do($"{Url}/api/session", new SignInRequest { Email = email, Password = password ?? Password });
+        Assert.True((await browser.Read<MeView>($"{Url}/api/me")).SignedIn);
         return browser;
     }
+
+    /// <summary>Points the portal's mail at the stand-in server.</summary>
+    public async Task SetUpMail()
+        => await Services.GetRequiredService<IMailService>().SaveSettings(new MailSettings
+        {
+            Host = "127.0.0.1",
+            Port = Smtp.Port,
+            Security = "none",
+            User = string.Empty,
+            FromAddress = "portal@example.test",
+        });
+
+    /// <summary>Publishes a release of the open fixture module.</summary>
+    public async Task ReleaseOpen(string tag)
+        => GitHub.Publish("owner/open", tag, await Published.Open());
 
     /// <summary>Publishes a release of the sample module.</summary>
     public async Task Release(string tag)
         => GitHub.Publish("owner/sample", tag, await Published.Sample());
+
+    private void Choose()
+    {
+        using TcpListener probe = new(IPAddress.Loopback, 0);
+        using TcpListener localProbe = new(IPAddress.Loopback, 0);
+        probe.Start();
+        localProbe.Start();
+        int port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        Config = new PortalConfig
+        {
+            Domain = "portal.test",
+            Scheme = "http",
+            Port = port,
+            PublicPort = port,
+            LocalPort = ((IPEndPoint)localProbe.LocalEndpoint).Port,
+            DataFolder = folder.File("data"),
+            GitHubApi = GitHub.Url,
+            StartTimeoutSeconds = 60,
+        }.Resolve();
+    }
+
+    private static SocketsHttpHandler Handler(int port)
+        => new()
+        {
+            ConnectCallback = async (context, cancellation) =>
+            {
+                Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+                if (context.DnsEndPoint.Host.EndsWith("portal.test", StringComparison.Ordinal))
+                {
+                    await socket.ConnectAsync(IPAddress.Loopback, port, cancellation);
+                }
+                else
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, cancellation);
+                }
+
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        };
 
     private PortalInstallation Install()
     {

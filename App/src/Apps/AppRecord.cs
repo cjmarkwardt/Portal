@@ -11,8 +11,11 @@ internal sealed record AppRecord
     /// <summary>Gets the identifier.</summary>
     public string Id => Manifest.Id;
 
-    /// <summary>Gets the GitHub repository releases come from.</summary>
+    /// <summary>Gets where releases come from: a GitHub repository, or the address of a product in a release API.</summary>
     public required string Repository { get; init; }
+
+    /// <summary>Gets the token the release API asks for.</summary>
+    public string? SourceToken { get; init; }
 
     /// <summary>Gets a value indicating whether it comes with the portal, so that its versions are the portal's.</summary>
     public bool IsBundled { get; init; }

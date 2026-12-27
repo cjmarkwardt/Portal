@@ -1,0 +1,85 @@
+@inherits LiveView
+<div class="filters">
+    <input type="search" placeholder="Title, report or #number" aria-label="Filter by text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
+    <select aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
+        <option value="">All products</option>
+        @foreach (ProductSummary item in Suite.Products)
+        {
+            <option value="@item.Id">@item.Name</option>
+        }
+    </select>
+    <select aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
+        <option value="">All lines</option>
+        @foreach (ProductSummary item in Suite.Products.Where(item => item.Id == product))
+        {
+            @foreach (LineSummary one in item.Lines)
+            {
+                <option value="@one.Id">@one.Name</option>
+            }
+        }
+    </select>
+    <select aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
+        <option value="">Unfinished</option>
+        <option value="all">All states</option>
+        @foreach (ChangeState item in Enum.GetValues<ChangeState>())
+        {
+            <option value="@item.ToString()">@item</option>
+        }
+    </select>
+    <select aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
+        <option value="">All labels</option>
+        @foreach (Label item in Suite.Labels)
+        {
+            <option value="@item.Id">@item.Name</option>
+        }
+    </select>
+</div>
+<Loading Loaded="Loaded" Problem="@Problem">
+    <div class="card">
+        <ChangeList Changes="Shown" Labels="Suite.Labels" />
+    </div>
+</Loading>
+
+@code {
+    private IReadOnlyList<ChangeSummary> changes = [];
+    private string text = string.Empty;
+    private string product = string.Empty;
+    private string line = string.Empty;
+    private string state = string.Empty;
+    private string label = string.Empty;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public SuiteView Suite { get; set; } = default!;
+
+    /// <summary>Gets or sets the product to start filtered to.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{Suite.Id} {ProductId}";
+
+    private IReadOnlyList<ChangeSummary> Shown
+        => state.Length > 0 ? changes : [.. changes.Where(change => change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))];
+
+    /// <inheritdoc />
+    protected override void Reset() => product = ProductId ?? string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => changes = (await Api.Send(new ListChanges
+        {
+            SuiteId = Suite.Id,
+            ProductId = product.Length == 0 ? null : product,
+            LineId = line.Length == 0 ? null : line,
+            State = Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
+            LabelId = label.Length == 0 ? null : label,
+            Text = text.Length == 0 ? null : text,
+        })).Changes;
+
+    private async Task Filter(Action apply)
+    {
+        apply();
+        await Reload();
+    }
+}

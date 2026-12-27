@@ -1,0 +1,27 @@
+@* What a page shows instead of its content while there is none, and what went wrong with loading it again. *@
+@if (Problem is not null)
+{
+    <div class="card flash bad" role="alert">@Problem</div>
+}
+@if (Loaded)
+{
+    @ChildContent
+}
+else if (Problem is null)
+{
+    <div class="loading">Loading...</div>
+}
+
+@code {
+    /// <summary>Gets or sets a value indicating whether there is something to show.</summary>
+    [Parameter]
+    public bool Loaded { get; set; }
+
+    /// <summary>Gets or sets what went wrong.</summary>
+    [Parameter]
+    public string? Problem { get; set; }
+
+    /// <summary>Gets or sets the content.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

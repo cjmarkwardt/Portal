@@ -23,7 +23,19 @@ internal sealed class ModuleChecker(IModuleLoader loader) : IModuleChecker
             try
             {
                 LoadedModule loaded = await loader.Load(module.Id, module.File, cancellation);
-                PortalEnvironment environment = new() { AppId = module.Id, AppName = module.Id, DataFolder = data.FullName, IsHosted = true };
+                string manifest = Path.Combine(loaded.Files, PortalProtocol.ManifestFile);
+                PortalEnvironment environment = new()
+                {
+                    AppId = module.Id,
+                    AppName = module.Id,
+                    DataFolder = data.FullName,
+                    IsHosted = true,
+
+                    // Nothing listens there, but a module with a worker expects to be told where.
+                    WorkerSocket = File.Exists(manifest) && PortalManifest.Parse(await File.ReadAllTextAsync(manifest, cancellation)).Worker is not null
+                        ? Path.Combine(data.FullName, "worker.sock")
+                        : null,
+                };
                 await using WebApplication app = loader.Build(loaded, new ModuleOptions
                 {
                     Name = module.Id,

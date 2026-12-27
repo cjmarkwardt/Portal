@@ -1,0 +1,268 @@
+@inherits LiveView
+<div class="card">
+    <div class="spread">
+        <h2>Actions</h2>
+        @if (CanManage)
+        {
+            <button type="button" @onclick="() => Edit(null)">Add action</button>
+        }
+    </div>
+    @if (Product.Actions.Count == 0)
+    {
+        <p class="muted">None.</p>
+    }
+    else if (Product.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
+    {
+        <label for="run-line">Run on</label>
+        <select id="run-line" @bind="lineId">
+            @foreach (LineSummary line in Product.Lines)
+            {
+                <option value="@line.Id">@line.Name</option>
+            }
+        </select>
+    }
+    <ul class="plain">
+        @foreach (ActionInfo action in Product.Actions)
+        {
+            <li class="spread" @key="action.Id">
+                <span>
+                    <strong>@action.Name</strong>
+                    <span class="badge">@(action.Kind == ActionKind.Custom ? (action.IsRemote ? "server" : "local") : action.Kind.ToString())</span>
+                    <code class="small muted">@action.Script</code>
+                </span>
+                <span>
+                    <RunActions Actions="@([action])" LineId="@lineId" />
+                    @if (CanManage)
+                    {
+                        <button type="button" class="quiet" @onclick="() => Edit(action)">Edit</button>
+                        <Act Text="Remove" Class="quiet" Confirm="@($"Remove the action {action.Name}? The script stays.")"
+                             Run="@(() => Change(new RemoveAction { ProductId = Product.Id, ActionId = action.Id }))" />
+                    }
+                </span>
+            </li>
+        }
+    </ul>
+</div>
+
+@if (Product.Can.May(PermissionKeys.ManageActions))
+{
+    <div class="card">
+        <div class="spread">
+            <h2>Secrets</h2>
+            @if (CanManage)
+            {
+                <button type="button" @onclick="() => EditSecret(null)">Add secret</button>
+            }
+        </div>
+        @if (Product.Secrets.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        <ul class="plain">
+            @foreach (SecretInfo secret in Product.Secrets)
+            {
+                <li class="spread" @key="secret.Id">
+                    <span><code>@secret.Name</code> <span class="muted">@string.Join(", ", secret.ActionIds.Select(ActionName))</span></span>
+                    @if (CanManage)
+                    {
+                        <span>
+                            <button type="button" class="quiet" @onclick="() => EditSecret(secret)">Edit</button>
+                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the secret {secret.Name}?")"
+                                 Run="@(() => Change(new RemoveSecret { ProductId = Product.Id, SecretId = secret.Id }))" />
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+<div class="card">
+    <h2>Runs</h2>
+    <Loading Loaded="Loaded" Problem="@Problem">
+        @if (runs.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        <ul class="list">
+            @foreach (RunInfo run in runs)
+            {
+                <li @key="run.Id">
+                    <a class="item" href="runs/@run.Id">
+                        <span class="item-title">@run.ActionName <span class="badge @run.State.Style">@run.State</span></span>
+                        <span class="item-meta"><span>@run.Target</span><Who Person="run.User" /><span>@run.Time.Shown</span></span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </Loading>
+</div>
+
+@if (editing is not null)
+{
+    <FormDialog Title="@(editing.Id.Length == 0 ? "Add action" : "Action")" OnSubmit="Save" OnClose="() => editing = null">
+        <label for="action-name">Name</label>
+        <input id="action-name" type="text" @bind="name" maxlength="60" required />
+        <label for="action-script">Script (.cs file of the product)</label>
+        <input id="action-script" type="text" list="scripts" @bind="script" required />
+        <datalist id="scripts">
+            @foreach (string path in Product.Scripts)
+            {
+                <option value="@path"></option>
+            }
+        </datalist>
+        <label for="action-kind">Kind</label>
+        <select id="action-kind" @bind="kind">
+            <option value="@ActionKind.Custom">Custom, run by people</option>
+            <option value="@ActionKind.Setup">Setup, prepares environments</option>
+            <option value="@ActionKind.Check">Check, before a release</option>
+            <option value="@ActionKind.Publish">Publish, makes release files</option>
+        </select>
+        @if (kind == ActionKind.Custom)
+        {
+            <label class="check"><input type="checkbox" @bind="isRemote" /> Runs on the server</label>
+            @if (roles.Count > 0)
+            {
+                <label>Who may run it</label>
+                @foreach (RoleInfo role in roles)
+                {
+                    <label class="check" @key="role.Id">
+                        <input type="checkbox" checked="@allowed.Contains(role.Id)" @onchange="args => Toggle(allowed, role.Id, args.Value is true)" />
+                        @role.Name
+                    </label>
+                }
+            }
+        }
+    </FormDialog>
+}
+@if (secretDialog)
+{
+    <FormDialog Title="Secret" OnSubmit="SaveSecretNow" OnClose="() => secretDialog = false">
+        <label for="secret-name">Environment variable</label>
+        <input id="secret-name" type="text" @bind="secretName" readonly="@secretExists" required />
+        <label for="secret-value">Value@(secretExists ? " (empty keeps it)" : null)</label>
+        <textarea id="secret-value" rows="3" @bind="secretValue" autocomplete="off" required="@(!secretExists)"></textarea>
+        <label>Given to</label>
+        @foreach (ActionInfo action in Product.Actions.Where(action => action.IsRemote && action.Kind != ActionKind.Setup))
+        {
+            <label class="check" @key="action.Id">
+                <input type="checkbox" checked="@secretActions.Contains(action.Id)" @onchange="args => Toggle(secretActions, action.Id, args.Value is true)" />
+                @action.Name
+            </label>
+        }
+        else
+        {
+            <p class="muted">No server action yet.</p>
+        }
+    </FormDialog>
+}
+
+@code {
+    private readonly HashSet<string> allowed = [];
+    private readonly HashSet<string> secretActions = [];
+    private IReadOnlyList<RunInfo> runs = [];
+    private IReadOnlyList<RoleInfo> roles = [];
+    private ActionInfo? editing;
+    private string lineId = string.Empty;
+    private string name = string.Empty;
+    private string script = string.Empty;
+    private ActionKind kind = ActionKind.Custom;
+    private bool isRemote = true;
+    private bool secretDialog;
+    private bool secretExists;
+    private string secretName = string.Empty;
+    private string secretValue = string.Empty;
+
+    /// <summary>Gets or sets the product.</summary>
+    [Parameter, EditorRequired]
+    public ProductView Product { get; set; } = default!;
+
+    /// <summary>Gets or sets what reloads the product after a change.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Changed { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override string Key => Product.Id;
+
+    private bool CanManage => Product.Can.May(PermissionKeys.ManageActions) && Product.State == LifeState.Active;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Product.Lines.All(line => line.Id != lineId))
+        {
+            lineId = Product.Lines.Count > 0 ? Product.Lines[0].Id : string.Empty;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load() => runs = (await Api.Send(new ListRuns { ProductId = Product.Id })).Runs;
+
+    private string ActionName(string id) => Product.Actions.FirstOrDefault(action => action.Id == id)?.Name ?? "?";
+
+    private async Task Change<TResponse>(IRequest<TResponse> request)
+    {
+        await Api.Send(request);
+        await Changed();
+    }
+
+    private void Toggle(HashSet<string> set, string id, bool on)
+    {
+        if (on)
+        {
+            set.Add(id);
+        }
+        else
+        {
+            set.Remove(id);
+        }
+    }
+
+    private async Task Edit(ActionInfo? action)
+    {
+        name = action?.Name ?? string.Empty;
+        script = action?.Script ?? string.Empty;
+        kind = action?.Kind ?? ActionKind.Custom;
+        isRemote = action?.IsRemote ?? true;
+        allowed.Clear();
+        allowed.UnionWith(action?.RoleIds ?? []);
+        try
+        {
+            roles = [.. (await Api.Send(new GetTable { SuiteId = Product.SuiteId, ProductId = Product.Id })).Columns.Where(column => column.Kind is RoleKind.Normal or RoleKind.Side)];
+        }
+        catch (DevError)
+        {
+            roles = [];
+        }
+
+        editing = action ?? new ActionInfo { Id = string.Empty, ProductId = Product.Id, Name = string.Empty, Script = string.Empty, Kind = ActionKind.Custom, IsRemote = true };
+    }
+
+    private async Task Save()
+        => await Change(new SaveAction
+        {
+            Action = new()
+            {
+                Id = editing!.Id,
+                ProductId = Product.Id,
+                Name = name,
+                Script = script.Trim(),
+                Kind = kind,
+                IsRemote = kind != ActionKind.Custom || isRemote,
+                RoleIds = kind == ActionKind.Custom ? [.. allowed] : [],
+            },
+        });
+
+    private void EditSecret(SecretInfo? secret)
+    {
+        secretExists = secret is not null;
+        secretName = secret?.Name ?? string.Empty;
+        secretValue = string.Empty;
+        secretActions.Clear();
+        secretActions.UnionWith(secret?.ActionIds ?? []);
+        secretDialog = true;
+    }
+
+    private async Task SaveSecretNow()
+        => await Change(new SaveSecret { ProductId = Product.Id, Name = secretName.Trim(), Value = secretValue, ActionIds = [.. secretActions] });
+}

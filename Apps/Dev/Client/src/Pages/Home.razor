@@ -1,0 +1,114 @@
+@page "/"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (Session.User is null)
+    {
+        <div class="card">
+            <p><a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign in</a></p>
+        </div>
+    }
+    @if (isolation is { IsReady: false })
+    {
+        <div class="card waiting">
+            Isolation is not set up, so no AI work or remote actions can run. <a href="settings">Set up</a>
+        </div>
+    }
+    <div class="spread">
+        <h1>Suites</h1>
+        <div>
+            @if (Session.CanCreateSuites)
+            {
+                <button type="button" @onclick="New">New suite</button>
+                <button type="button" class="quiet" @onclick="() => { location = string.Empty; backup = string.Empty; restoring = true; }">Restore backup</button>
+            }
+        </div>
+    </div>
+    @if (suites.Count == 0)
+    {
+        <p class="muted">No suites.</p>
+    }
+    <div class="tiles">
+        @foreach (SuiteSummary suite in suites)
+        {
+            <a class="card" href="suites/@suite.Id" @key="suite.Id">
+                <h2>@suite.Name</h2>
+                @if (suite.State == LifeState.Retired)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+            </a>
+        }
+    </div>
+</Loading>
+
+@if (creating)
+{
+    <FormDialog Title="New suite" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+        <label for="suite-name">Name</label>
+        <input id="suite-name" type="text" @bind="name" maxlength="80" required />
+        <FolderPicker Label="Folder to store it in" @bind-Value="location" />
+        <FolderPicker Label="Backup folder, preferably on another drive" @bind-Value="backup" />
+    </FormDialog>
+}
+@if (restoring)
+{
+    <FormDialog Title="Restore backup" SubmitText="Restore" OnSubmit="Restore" OnClose="() => restoring = false">
+        <FolderPicker Label="Backup folder" @bind-Value="backup" />
+        <FolderPicker Label="Folder to store the suite in" @bind-Value="location" />
+    </FormDialog>
+}
+
+@code {
+    private IReadOnlyList<SuiteSummary> suites = [];
+    private IsolationSetup? isolation;
+    private bool asked;
+    private bool creating;
+    private bool restoring;
+    private string name = string.Empty;
+    private string location = string.Empty;
+    private string backup = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        suites = (await Api.Send(new ListSuites())).Suites;
+        if (Session.CanManageDev && !asked)
+        {
+            asked = true;
+            _ = CheckIsolation();
+        }
+    }
+
+    // Asking the worker can take a while, which the list does not wait for.
+    private async Task CheckIsolation()
+    {
+        try
+        {
+            isolation = await Api.Send(new GetIsolation());
+            StateHasChanged();
+        }
+        catch (DevError)
+        {
+        }
+    }
+
+    private void New()
+    {
+        name = string.Empty;
+        location = string.Empty;
+        backup = string.Empty;
+        creating = true;
+    }
+
+    private async Task Create()
+    {
+        IdResult made = await Api.Send(new CreateSuite { Name = name, Location = location, BackupLocation = backup });
+        Navigation.NavigateTo($"suites/{made.Id}");
+    }
+
+    private async Task Restore()
+    {
+        IdResult made = await Api.Send(new RestoreBackup { BackupFolder = backup, Location = location });
+        Navigation.NavigateTo($"suites/{made.Id}");
+    }
+}

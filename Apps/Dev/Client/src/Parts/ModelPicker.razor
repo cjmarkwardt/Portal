@@ -1,0 +1,59 @@
+@* A model and an effort among what an engine allows. *@
+<label for="@($"{Prefix}-model")">Model</label>
+<select id="@($"{Prefix}-model")" value="@Model" @onchange="ModelChosen">
+    <option value="">@Empty</option>
+    @foreach (ModelOption option in Models)
+    {
+        <option value="@option.Name">@option.Name</option>
+    }
+</select>
+<label for="@($"{Prefix}-effort")">Effort</label>
+<select id="@($"{Prefix}-effort")" value="@Effort" @onchange="args => EffortChanged.InvokeAsync((string)args.Value!)">
+    <option value="">@Empty</option>
+    @foreach (string effort in Efforts)
+    {
+        <option value="@effort">@effort</option>
+    }
+</select>
+
+@code {
+    /// <summary>Gets or sets what tells the fields of one picker from another's.</summary>
+    [Parameter]
+    public string Prefix { get; set; } = "ai";
+
+    /// <summary>Gets or sets what the engine allows.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ModelOption> Models { get; set; } = [];
+
+    /// <summary>Gets or sets the model, empty for the default.</summary>
+    [Parameter]
+    public string Model { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what takes the model.</summary>
+    [Parameter]
+    public EventCallback<string> ModelChanged { get; set; }
+
+    /// <summary>Gets or sets the effort, empty for the default.</summary>
+    [Parameter]
+    public string Effort { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what takes the effort.</summary>
+    [Parameter]
+    public EventCallback<string> EffortChanged { get; set; }
+
+    /// <summary>Gets or sets what choosing nothing means.</summary>
+    [Parameter]
+    public string Empty { get; set; } = "Default";
+
+    private IEnumerable<string> Efforts => Models.Where(option => Model.Length == 0 || option.Name == Model).SelectMany(option => option.Efforts).Distinct();
+
+    private async Task ModelChosen(ChangeEventArgs args)
+    {
+        Model = (string)args.Value!;
+        await ModelChanged.InvokeAsync(Model);
+        if (Effort.Length > 0 && !Efforts.Contains(Effort))
+        {
+            await EffortChanged.InvokeAsync(string.Empty);
+        }
+    }
+}

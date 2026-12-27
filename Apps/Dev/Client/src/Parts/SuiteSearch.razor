@@ -1,0 +1,41 @@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    <div class="card">
+        @if (results.Count == 0)
+        {
+            <p class="muted">Nothing found.</p>
+        }
+        <ul class="list">
+            @foreach (SearchResult result in results)
+            {
+                <li @key="result.Url">
+                    <a class="item" href="@result.Url">
+                        <span class="item-title"><span class="badge">@result.Kind</span> @result.Title</span>
+                        @if (result.Text is not null)
+                        {
+                            <span class="item-meta">@result.Text</span>
+                        }
+                    </a>
+                </li>
+            }
+        </ul>
+    </div>
+</Loading>
+
+@code {
+    private IReadOnlyList<SearchResult> results = [];
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what is searched for.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override string Key => $"{SuiteId} {Text}";
+
+    /// <inheritdoc />
+    protected override async Task Load() => results = (await Api.Send(new Search { SuiteId = SuiteId, Text = Text })).Results;
+}

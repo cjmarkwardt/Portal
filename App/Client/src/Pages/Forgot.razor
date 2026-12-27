@@ -1,0 +1,23 @@
+@page "/forgot"
+@inherits PortalPage
+
+<h1>Reset password</h1>
+<div class="card">
+    @if (!sent)
+    {
+        <form @onsubmit="Send">
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="username" required @bind="email" />
+            <button disabled="@Busy">Send reset link</button>
+        </form>
+    }
+    <p><a href="login">Sign in</a></p>
+</div>
+
+@code {
+    private string email = string.Empty;
+    private bool sent;
+
+    private async Task Send()
+        => sent = await Do("api/forgot", new EmailRequest { Email = email }) is { IsError: false };
+}

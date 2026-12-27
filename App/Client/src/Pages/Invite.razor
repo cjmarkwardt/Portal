@@ -1,0 +1,86 @@
+@page "/invite"
+@inherits PortalPage
+
+<h1>@(check?.Module is { } module ? $"Join {module}" : "Invitation")</h1>
+<div class="card">
+    @if (Problem is not null)
+    {
+        <p class="bad">@Problem</p>
+        <p><a href="">Your modules</a></p>
+    }
+    else if (check is not null && Me.SignedIn)
+    {
+        @if (check.Module is null)
+        {
+            <p>You already have an account.</p>
+            <p><a href="">Your modules</a></p>
+        }
+        else
+        {
+            <p class="muted">@Me.Email</p>
+            <button type="button" disabled="@Busy" @onclick="Accept">Join</button>
+        }
+    }
+    else if (check is not null)
+    {
+        @if (check.AllowsSignUp && !done)
+        {
+            @if (check.NeedsApproval)
+            {
+                <p class="muted">An administrator approves new accounts.</p>
+            }
+            <form @onsubmit="SignUp">
+                <label for="name">Name</label>
+                <input id="name" type="text" autocomplete="name" maxlength="80" @bind="name" />
+                <label for="email">Email</label>
+                <input id="email" type="email" autocomplete="username" required @bind="email" />
+                @if (check.AsksPassword)
+                {
+                    <label for="password">Password (@Me.MinimumPassword+ characters)</label>
+                    <input id="password" type="password" autocomplete="new-password" required @bind="password" />
+                }
+                <button disabled="@Busy">Create account</button>
+            </form>
+        }
+        <p><a href="login?return=@Uri.EscapeDataString($"/invite?code={Code}")">Sign in instead</a></p>
+    }
+</div>
+
+@code {
+    private InviteCheck? check;
+    private string name = string.Empty;
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private bool done;
+
+    /// <summary>Gets or sets the code of the invite.</summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "code")]
+    public string? Code { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        await Account.Refresh();
+        if (!done)
+        {
+            check = await Api.Get<InviteCheck>($"api/invite?code={Uri.EscapeDataString(Code ?? string.Empty)}");
+        }
+    }
+
+    private Task Accept()
+        => Do("api/invite/accept", new TokenRequest { Token = Code }, leave: true);
+
+    private async Task SignUp()
+    {
+        // The account takes the invite's last use, after which asking about the link would only find it gone.
+        done = true;
+        Reply? reply = await Do("api/invite/signup", new SignUpRequest { Code = Code, Name = name, Email = email, Password = password }, leave: true);
+        if (reply is { IsError: true })
+        {
+            done = false;
+            await Reload();
+            Notices.Show(reply);
+        }
+    }
+}

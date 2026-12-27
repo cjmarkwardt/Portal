@@ -1,7 +1,19 @@
 <Solution>
   <Project Path="App/App.csproj" />
+  <Project Path="App/Client/Client.csproj" />
   <Project Path="Sample/Sample.csproj" />
+  <Project Path="Sample/Client/Sample.Client.csproj" />
   <Project Path="Modules/Modules.csproj" />
   <Project Path="Tests/Fixture/Fixture.csproj" />
+  <Project Path="Tests/OpenFixture/OpenFixture.csproj" />
+  <Project Path="Tests/OpenFixture/Worker/OpenFixture.Worker.csproj" />
   <Project Path="Tests/Tests.csproj" />
+  <Project Path="Modules.Ui/Modules.Ui.csproj" />
+  <Project Path="Apps/Dev/Dev.csproj" />
+  <Project Path="Apps/Dev/Client/Dev.Client.csproj" />
+  <Project Path="Apps/Dev/Shared/Dev.Shared.csproj" />
+  <Project Path="Apps/Dev/Protocol/Dev.Protocol.csproj" />
+  <Project Path="Apps/Dev/Worker/Dev.Worker.csproj" />
+  <Project Path="Apps/Dev/Runner/Dev.Runner.csproj" />
+  <Project Path="Apps/Dev/Tests/Dev.Tests.csproj" />
 </Solution>

@@ -34,7 +34,8 @@ internal sealed class ModuleFile : IModuleFile
                 throw new PortalException($"It is not a module with a {PortalProtocol.ManifestFile}: publish the project, which packs it.");
             }
 
-            if (Encoding.UTF8.GetString(protocol).Trim().TrimStart('\uFEFF') != PortalProtocol.Version.ToString(CultureInfo.InvariantCulture))
+            if (!int.TryParse(Encoding.UTF8.GetString(protocol).Trim().TrimStart('\uFEFF'), CultureInfo.InvariantCulture, out int version)
+                || version < PortalProtocol.MinimumVersion || version > PortalProtocol.Version)
             {
                 throw new PortalException("It was built with a module library this portal cannot run.");
             }
@@ -97,7 +98,7 @@ internal sealed class ModuleFile : IModuleFile
                     relative = $"files/{relative}";
                 }
 
-                if (relative.StartsWith("files/", StringComparison.Ordinal) || relative.StartsWith("lib/", StringComparison.Ordinal))
+                if (relative.StartsWith("files/", StringComparison.Ordinal) || relative.StartsWith("lib/", StringComparison.Ordinal) || relative.StartsWith("worker/", StringComparison.Ordinal))
                 {
                     await Write(working, relative, content, cancellation);
                 }
@@ -148,7 +149,8 @@ internal sealed class ModuleFile : IModuleFile
         long total = 0;
         foreach (ManifestResource resource in metadata.ManifestResources.Select(metadata.GetManifestResource))
         {
-            string name = metadata.GetString(resource.Name);
+            // Names of nested files may carry the separators of the machine that packed them.
+            string name = metadata.GetString(resource.Name).Replace('\\', '/');
             if (!resource.Implementation.IsNil || !name.StartsWith(prefix, StringComparison.Ordinal) || !wanted(name[prefix.Length..]))
             {
                 continue;

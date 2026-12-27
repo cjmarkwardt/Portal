@@ -1,0 +1,76 @@
+@page "/computers"
+@inherits LiveView
+@inject IDevScripts Scripts
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <div class="spread">
+            <h1>Computers</h1>
+            <button type="button" @onclick="Add">Add computer</button>
+        </div>
+        @if (pairingError is not null)
+        {
+            <p class="bad" role="alert">@pairingError</p>
+        }
+        @if (view.Computers.Count == 0)
+        {
+            <p class="muted">None. Add one to run local actions and engines.</p>
+        }
+        @foreach (Computer computer in view.Computers)
+        {
+            <div class="card" @key="computer.Id">
+                <div class="spread">
+                    <h2>
+                        @computer.Name
+                        <span class="badge">@computer.Platform</span>
+                        <span class="badge @(computer.IsOnline ? "good" : null)">@(computer.IsOnline ? "Online" : "Offline")</span>
+                    </h2>
+                    <Act Text="Remove" Class="quiet" Confirm="@($"Sign {computer.Name} out?")" Run="@(() => Do(new RemoveComputer { ComputerId = computer.Id }))" />
+                </div>
+                <p class="muted small">
+                    @(computer.LastSeen is { } seen ? $"Last seen {seen.Shown}. " : "Not seen yet. ")
+                    @(computer.IsIsolationReady ? "Ready for local engines." : computer.IsolationProblem ?? "Not ready for local engines.")
+                </p>
+            </div>
+        }
+    }
+</Loading>
+
+@if (pairing is not null)
+{
+    <Dialog Title="Add computer" Wide="true" OnClose="() => pairing = null">
+        @if (view!.Downloads.Count == 0)
+        {
+            <p class="bad">This build of Dev has no runner to install.</p>
+        }
+        <p>On Linux, run:</p>
+        <code class="link">@pairing.Command</code>
+        <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(pairing.Command))" />
+        <p>On Windows, run in PowerShell:</p>
+        <code class="link">@pairing.WindowsCommand</code>
+        <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(pairing.WindowsCommand))" />
+        <p class="muted">Works for ten minutes.</p>
+    </Dialog>
+}
+
+@code {
+    private ComputersView? view;
+    private PairingCode? pairing;
+    private string? pairingError;
+
+    /// <inheritdoc />
+    protected override async Task Load() => view = await Api.Send(new GetComputers());
+
+    private async Task Add()
+    {
+        pairingError = null;
+        try
+        {
+            pairing = await Api.Send(new CreatePairing());
+        }
+        catch (DevError error)
+        {
+            pairingError = error.Message;
+        }
+    }
+}

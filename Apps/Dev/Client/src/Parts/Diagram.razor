@@ -1,0 +1,44 @@
+@inject IDiagrams Diagrams
+@if (url is not null)
+{
+    <img class="diagram" src="@url" alt="Diagram" />
+}
+else
+{
+    <pre><code>@Source</code></pre>
+    @if (error is not null)
+    {
+        <p class="bad">@error</p>
+    }
+}
+
+@code {
+    private string? url;
+    private string? error;
+    private string? drawn;
+
+    /// <summary>Gets or sets the mermaid source.</summary>
+    [Parameter]
+    public string Source { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (drawn == Source)
+        {
+            return;
+        }
+
+        drawn = Source;
+        url = null;
+        error = null;
+        try
+        {
+            url = await Diagrams.Draw(Source);
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+    }
+}

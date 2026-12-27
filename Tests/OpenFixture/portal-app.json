@@ -1,0 +1,7 @@
+{
+  "id": "open",
+  "name": "Open",
+  "open": true,
+  "worker": "OpenFixture.Worker.dll",
+  "permissions": [{ "id": "manage", "name": "Manage" }]
+}

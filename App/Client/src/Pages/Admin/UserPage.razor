@@ -1,0 +1,96 @@
+@page "/admin/users/{Id}"
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <h1>User</h1>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/users">All users</a></p></div>
+}
+else if (view is not null && view.Id == Id)
+{
+    <h1>@view.Email @if (view.IsVerified) { <Verified /> }</h1>
+    <div class="columns">
+        <div class="card">
+            <p><State Value="@view.State" /></p>
+            @if (view.IsPending)
+            {
+                <button type="button" disabled="@Busy" @onclick='() => Act("approve")'>Approve</button>
+                <button type="button" class="danger" disabled="@Busy" @onclick='() => Act("delete")'>Refuse</button>
+            }
+            else if (view.IsDisabled)
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("enable")'>Enable</button>
+            }
+            else
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("link")'>@(view.HasPassword ? "Send password link" : "Resend invite")</button>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("disable")'>Disable</button>
+            }
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act(view.IsVerified ? "unverify" : "verify")'>@(view.IsVerified ? "Unverify" : "Verify")</button>
+        </div>
+        <div class="card">
+            <form @onsubmit="SaveName">
+                <label for="name">Name</label>
+                <input id="name" type="text" maxlength="80" @bind="name" />
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+        <div class="card">
+            <form @onsubmit="SaveEmail">
+                <label for="email">Email</label>
+                <input id="email" type="email" required @bind="email" />
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Roles</h2>
+            <form @onsubmit="SaveRoles">
+                <RoleBoxes Roles="view.AllRoles" Held="held" />
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+        <div class="card">
+            <form @onsubmit='() => Act("delete")'>
+                <label class="check"><input type="checkbox" required /> Delete for good</label>
+                <button class="danger" disabled="@Busy">Delete</button>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly HashSet<long> held = [];
+
+    private UserView? view;
+    private string name = string.Empty;
+    private string email = string.Empty;
+
+    /// <summary>Gets or sets the user.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    private string Path => $"api/admin/users/{Uri.EscapeDataString(Id)}";
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        UserView loaded = await Api.Get<UserView>(Path);
+        view = loaded;
+        name = loaded.Name;
+        email = loaded.Email;
+        held.Clear();
+        held.UnionWith(loaded.Roles);
+    }
+
+    private Task Act(string action)
+        => Do($"{Path}/{action}");
+
+    private Task SaveName()
+        => Do($"{Path}/name", new NameRequest { Name = name });
+
+    private Task SaveEmail()
+        => Do($"{Path}/email", new EmailRequest { Email = email });
+
+    private Task SaveRoles()
+        => Do($"{Path}/roles", new RolesRequest { Roles = [.. held] });
+}

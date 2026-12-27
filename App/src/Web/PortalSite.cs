@@ -11,18 +11,23 @@ internal interface IPortalSite
 }
 
 /// <inheritdoc />
-internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAccessService access, IAccountService accounts, IAntiforgery antiforgery, IFlash flash, IPortalCookies cookies, PortalConfig config) : IPortalSite
+internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAccessService access, IAccountService accounts, IPortalCookies cookies, IClientFiles files, PortalConfig config) : IPortalSite
 {
-    private readonly string[] open = ["/login", "/logout", "/forgot", "/password"];
+    private readonly string[] openPages = ["/login", "/logout", "/forgot", "/password", "/signup", "/invite"];
+
+    private readonly string[] openApis = ["/api/me", "/api/session", "/api/forgot", "/api/password", "/api/signup", "/api/invite", "/api/invite/signup"];
 
     private readonly string[] localNames = ["localhost", "127.0.0.1", "[::1]"];
 
     private readonly string[] forwarding = ["Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP"];
 
+    /// <summary>Gets the header the web app puts on every change, which no other site can without being allowed to.</summary>
+    public static string ApiHeader { get; } = "X-Portal";
+
     /// <inheritdoc />
     public async Task Invoke(HttpContext context, RequestDelegate next)
     {
-        // The portal's own forms are small, and most can be sent by anyone.
+        // What the portal is sent is small, and much of it can be sent by anyone.
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
             size.MaxRequestBodySize = 64 * 1024;
@@ -30,18 +35,20 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
 
         bool local = context.Connection.LocalPort == config.LocalPort;
         IHeaderDictionary headers = context.Response.Headers;
-        // The values anti-forgery sets itself, which it otherwise warns about overriding.
         headers.CacheControl = "no-cache, no-store";
-        headers.Pragma = "no-cache";
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
-        headers.ContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'";
         if (config.IsSecure && !local)
         {
             headers.StrictTransportSecurity = "max-age=31536000";
         }
 
-        if (!(local ? await AdmitLocal(context) : await AdmitVisitor(context)))
+        HttpRequest request = context.Request;
+        bool isApi = request.Path.StartsWithSegments("/api");
+
+        // The web app's own files hold nothing that is anyone's.
+        bool isFile = !isApi && (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) && request.Path.Value is { Length: > 1 } path && files.GetFileInfo(path).Exists;
+        if (!(local ? await AdmitLocal(context, isFile) : isFile || await AdmitVisitor(context)))
         {
             return;
         }
@@ -52,10 +59,9 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         }
         catch (PortalException exception) when (!context.Response.HasStarted)
         {
-            if (Viewer.Of(context) is not null && Uri.TryCreate(context.Request.Headers.Referer.ToString(), UriKind.Absolute, out Uri? from))
+            if (isApi)
             {
-                flash.Set(context, exception.Message, error: true);
-                context.Response.Redirect(LocalPath.Of(from.PathAndQuery));
+                await Replies.Refused(exception.Message).ExecuteAsync(context);
                 return;
             }
 
@@ -64,7 +70,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
     }
 
     // Lets a browser on this computer administer, and answers any other request itself.
-    private async Task<bool> AdmitLocal(HttpContext context)
+    private async Task<bool> AdmitLocal(HttpContext context, bool isFile)
     {
         HttpRequest request = context.Request;
 
@@ -83,15 +89,20 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
             return false;
         }
 
+        if (isFile)
+        {
+            return true;
+        }
+
         // Accounts sign in and open apps at the portal's public address, not here.
-        if (request.Path != "/" && !request.Path.StartsWithSegments("/admin"))
+        if (request.Path != "/" && !request.Path.StartsWithSegments("/admin") && request.Path != "/api/me" && !request.Path.StartsWithSegments("/api/admin"))
         {
             context.Response.Redirect("/");
             return false;
         }
 
         context.Items[typeof(Viewer)] = new Viewer(null, null, new Access { IsAdmin = true });
-        if (HttpMethods.IsPost(request.Method) && !await IsLocalForm(context))
+        if (IsChange(request) && !IsFromWebApp(request, $"http://{request.Host.Value}"))
         {
             await Refuse(context);
             return false;
@@ -118,10 +129,35 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         }
 
         Viewer? viewer = Viewer.Of(context);
-        bool isOpen = open.Any(path => request.Path.StartsWithSegments(path));
+        bool isAdmin = viewer?.Access.IsAdmin == true;
+        if (request.Path.StartsWithSegments("/api"))
+        {
+            if (IsChange(request) && !IsFromWebApp(request, config.PortalUrl))
+            {
+                await Refuse(context);
+                return false;
+            }
+
+            if (viewer is null && !openApis.Any(path => request.Path == path))
+            {
+                await Replies.Refused("Sign in and try again.", StatusCodes.Status401Unauthorized).ExecuteAsync(context);
+                return false;
+            }
+
+            if (request.Path.StartsWithSegments("/api/admin") && !isAdmin)
+            {
+                await Replies.Refused("Only administrators can do this.", StatusCodes.Status403Forbidden).ExecuteAsync(context);
+                return false;
+            }
+
+            return true;
+        }
+
+        // A module may ask whether this browser is signed in without sending it to do so.
+        bool isOpen = openPages.Any(path => request.Path.StartsWithSegments(path)) || request.Path == "/authorize" && request.Query["silent"] == "1";
         if (viewer is null && !isOpen)
         {
-            if (!HttpMethods.IsGet(request.Method))
+            if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
             {
                 await Page.Message(context, StatusCodes.Status401Unauthorized, "Signed out", "Sign in and try again.", ("/login", "Sign in"));
                 return false;
@@ -131,57 +167,22 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
             return false;
         }
 
-        if (request.Path.StartsWithSegments("/admin") && viewer?.Access.IsAdmin != true)
+        if (request.Path.StartsWithSegments("/admin") && !isAdmin)
         {
             await Page.Message(context, StatusCodes.Status403Forbidden, "No access", "Only administrators can open this.", ("/", "Your modules"));
-            return false;
-        }
-
-        if (HttpMethods.IsPost(request.Method) && !await IsOwnForm(context))
-        {
-            await Refuse(context);
             return false;
         }
 
         return true;
     }
 
+    private bool IsChange(HttpRequest request)
+        => !HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method);
+
+    // A browser names the page every change is sent from, and lets no other site add a header of its own.
+    private bool IsFromWebApp(HttpRequest request, string origin)
+        => request.Headers[ApiHeader] == "1" && string.Equals(request.Headers.Origin.ToString(), origin, StringComparison.OrdinalIgnoreCase);
+
     private Task Refuse(HttpContext context)
-        => Page.Message(context, StatusCodes.Status400BadRequest, "Refused", "Reload the page and try again.", ("/", "Back to the portal"));
-
-    // There is no session to tie a token to here, and a browser names the page every form is sent from.
-    private async Task<bool> IsLocalForm(HttpContext context)
-    {
-        HttpRequest request = context.Request;
-        try
-        {
-            if (!string.Equals(request.Headers.Origin.ToString(), $"http://{request.Host.Value}", StringComparison.OrdinalIgnoreCase) || !request.HasFormContentType)
-            {
-                return false;
-            }
-
-            await request.ReadFormAsync(context.RequestAborted);
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or InvalidOperationException)
-        {
-            return false;
-        }
-    }
-
-    private async Task<bool> IsOwnForm(HttpContext context)
-    {
-        string origin = context.Request.Headers.Origin.ToString();
-        try
-        {
-            return (origin.Length == 0 || string.Equals(origin, config.PortalUrl, StringComparison.OrdinalIgnoreCase))
-                && context.Request.HasFormContentType
-                && await antiforgery.IsRequestValidAsync(context);
-        }
-        catch (Exception exception) when (exception is AntiforgeryValidationException or IOException or InvalidDataException or InvalidOperationException)
-        {
-            // A form that is too large or cut off is not one of the portal's.
-            return false;
-        }
-    }
+        => Replies.Refused("Reload the page and try again.").ExecuteAsync(context);
 }

@@ -11,6 +11,12 @@ public sealed record PortalUser
     /// <summary>Gets the email address, which can change.</summary>
     public required string Email { get; init; }
 
+    /// <summary>Gets the user's name, which is empty when they have given none.</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Gets a value indicating whether a portal administrator confirmed the account is who it says.</summary>
+    public bool IsVerified { get; init; }
+
     /// <summary>Gets the names of the user's roles.</summary>
     public IReadOnlyList<string> Roles { get; init; } = [];
 

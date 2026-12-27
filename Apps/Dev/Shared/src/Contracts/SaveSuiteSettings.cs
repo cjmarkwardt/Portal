@@ -1,0 +1,22 @@
+namespace Markwardt.Portal.Dev.Shared;
+
+/// <summary>
+/// Saves name, status interval and backups.
+/// </summary>
+public sealed record SaveSuiteSettings : IRequest<Done>
+{
+    /// <summary>The suite.</summary>
+    public required string SuiteId { get; init; }
+
+    /// <summary>The name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Minutes between status updates.</summary>
+    public required int StatusMinutes { get; init; }
+
+    /// <summary>Where backups go.</summary>
+    public required string BackupLocation { get; init; }
+
+    /// <summary>Hours between backups.</summary>
+    public required int BackupHours { get; init; }
+}

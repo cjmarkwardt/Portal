@@ -1,0 +1,101 @@
+@page "/account"
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (Loaded)
+{
+    <h1>Account</h1>
+    <div class="columns">
+        <div class="card">
+            <p>
+                @Me.Email @if (Me.IsVerified) { <Verified /> }<br />
+                <span class="muted">Roles: @(Me.Roles.Count == 0 ? "none" : string.Join(", ", Me.Roles))</span>
+            </p>
+        </div>
+        <div class="card">
+            <form @onsubmit="SaveName">
+                <label for="name">Name</label>
+                <input id="name" type="text" autocomplete="name" maxlength="80" @bind="name" />
+                <button disabled="@Busy">Save</button>
+                @if (Me.IsVerified)
+                {
+                    <p class="muted">A new name removes the verification.</p>
+                }
+            </form>
+        </div>
+        <div class="card">
+            <form @onsubmit="ChangeEmail">
+                <label for="email">New email</label>
+                <input id="email" type="email" autocomplete="off" required @bind="email" />
+                <label for="email-password">Password</label>
+                <input id="email-password" type="password" autocomplete="current-password" required @bind="emailPassword" />
+                <button disabled="@Busy">Change email</button>
+            </form>
+        </div>
+        <div class="card">
+            <form @onsubmit="ChangePassword">
+                <input type="hidden" autocomplete="username" value="@Me.Email" />
+                <label for="current">Current password</label>
+                <input id="current" type="password" autocomplete="current-password" required @bind="current" />
+                <label for="password">New password (@Me.MinimumPassword+ characters)</label>
+                <input id="password" type="password" autocomplete="new-password" required @bind="password" />
+                <label for="again">Repeat password</label>
+                <input id="again" type="password" autocomplete="new-password" required @bind="again" />
+                <button disabled="@Busy">Change password</button>
+            </form>
+        </div>
+        <div class="card">
+            <button type="button" class="danger" disabled="@Busy" @onclick="SignOutEverywhere">Sign out everywhere</button>
+        </div>
+        <div class="card">
+            <form @onsubmit="DeleteAccount">
+                <label for="delete-password">Password</label>
+                <input id="delete-password" type="password" autocomplete="current-password" required @bind="deletePassword" />
+                <label class="check"><input type="checkbox" required /> Delete for good</label>
+                <button class="danger" disabled="@Busy">Delete account</button>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private string name = string.Empty;
+    private string email = string.Empty;
+    private string emailPassword = string.Empty;
+    private string current = string.Empty;
+    private string password = string.Empty;
+    private string again = string.Empty;
+    private string deletePassword = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => name = (await Account.Refresh()).Name;
+
+    private Task SaveName()
+        => Do("api/account/name", new NameRequest { Name = name });
+
+    private async Task ChangeEmail()
+    {
+        if (await Do("api/account/email", new ChangeEmailRequest { Email = email, Password = emailPassword }) is { IsError: false })
+        {
+            email = emailPassword = string.Empty;
+        }
+    }
+
+    private async Task ChangePassword()
+    {
+        if (await Do("api/account/password", new NewPasswordRequest { Current = current, Password = password, Again = again }) is { IsError: false })
+        {
+            current = password = again = string.Empty;
+        }
+    }
+
+    private Task SignOutEverywhere()
+        => Do("api/session/everywhere", leave: true);
+
+    private Task DeleteAccount()
+        => Do("api/account/delete", new PasswordRequest { Password = deletePassword }, leave: true);
+}

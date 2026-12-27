@@ -1,0 +1,34 @@
+@if (Releases.Count == 0)
+{
+    <p class="muted">None.</p>
+}
+else
+{
+    <ul class="list">
+        @foreach (ReleaseSummary release in Releases)
+        {
+            <li @key="release.Id">
+                <a class="item" href="releases/@release.Id">
+                    <span class="item-title">
+                        @release.Version
+                        @if (release.State != RunState.Succeeded)
+                        {
+                            <span class="badge @release.State.Style">@release.State</span>
+                        }
+                        @if (release.IsRetired)
+                        {
+                            <span class="badge warn">Retired</span>
+                        }
+                    </span>
+                    <span class="item-meta">@release.Time.Shown</span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Gets or sets the releases.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ReleaseSummary> Releases { get; set; } = [];
+}

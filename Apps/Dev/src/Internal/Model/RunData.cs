@@ -1,0 +1,56 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>A run of an action.</summary>
+internal sealed record RunData
+{
+    /// <summary>The identifier.</summary>
+    public required string Id { get; set; }
+
+    /// <summary>The product.</summary>
+    public string ProductId { get; set; } = "";
+
+    /// <summary>The action.</summary>
+    public string ActionId { get; set; } = "";
+
+    /// <summary>Its name.</summary>
+    public string ActionName { get; set; } = "";
+
+    /// <summary>Who ran it.</summary>
+    public string UserId { get; set; } = "";
+
+    /// <summary>What it ran on.</summary>
+    public string Target { get; set; } = "";
+
+    /// <summary>On the server.</summary>
+    public bool IsRemote { get; set; }
+
+    /// <summary>Run on a release.</summary>
+    public bool IsReleaseRun { get; set; }
+
+    /// <summary>When.</summary>
+    public DateTimeOffset Time { get; set; }
+
+    /// <summary>Where it is.</summary>
+    public RunState State { get; set; }
+
+    /// <summary>What it printed.</summary>
+    public string Output { get; set; } = "";
+
+    /// <summary>Files handed back.</summary>
+    public List<WorkerFile> Files { get; set; } = [];
+
+    /// <summary>The computer.</summary>
+    public string? ComputerId { get; set; }
+
+    /// <summary>When the runner took it.</summary>
+    public DateTimeOffset? Delivered { get; set; }
+
+    /// <summary>Line run on.</summary>
+    public string? LineId { get; set; }
+
+    /// <summary>Release run on.</summary>
+    public string? ReleaseId { get; set; }
+
+    /// <summary>Change run on.</summary>
+    public string? ChangeId { get; set; }
+}

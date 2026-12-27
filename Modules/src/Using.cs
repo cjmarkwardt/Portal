@@ -1,3 +1,4 @@
+global using System.Collections.Concurrent;
 global using System.Reflection;
 global using System.Runtime.CompilerServices;
 global using System.Security.Claims;
@@ -14,8 +15,11 @@ global using Microsoft.AspNetCore.DataProtection;
 global using Microsoft.AspNetCore.DataProtection.KeyManagement;
 global using Microsoft.AspNetCore.DataProtection.XmlEncryption;
 global using Microsoft.AspNetCore.Http;
+global using Microsoft.AspNetCore.ResponseCompression;
+global using Microsoft.AspNetCore.StaticFiles;
 global using Microsoft.Extensions.Configuration;
 global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.FileProviders;
 global using Microsoft.Extensions.Hosting;
 global using Microsoft.Extensions.Logging;
 global using Microsoft.Extensions.Options;

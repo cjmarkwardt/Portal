@@ -14,6 +14,15 @@ public interface IPortal
     /// <summary>Gets the folder for the app's data, which updates never replace.</summary>
     string DataFolder { get; }
 
+    /// <summary>Gets the invite links of this module.</summary>
+    IPortalInvites Invites { get; }
+
+    /// <summary>
+    /// Gets the path of the Unix socket the module's worker listens on, or <see langword="null" /> when the module
+    /// has none.
+    /// </summary>
+    string? WorkerSocket { get; }
+
     /// <summary>
     /// Looks up the app's own name and addresses.
     /// </summary>

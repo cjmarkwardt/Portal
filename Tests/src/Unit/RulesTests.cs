@@ -112,7 +112,7 @@ public sealed class RulesTests
     {
         Access access = new() { IsAdmin = true };
 
-        Assert.True(access.CanOpen("notes"));
+        Assert.True(access.CanOpen(Make.Manifest()));
         Assert.Equal(["edit"], access.Permissions(Make.Manifest("notes", "edit")));
     }
 
@@ -121,8 +121,11 @@ public sealed class RulesTests
     {
         Access access = new() { Grants = [new Grant("notes", Grant.Access), new Grant("other", "edit")] };
 
-        Assert.True(access.CanOpen("notes"));
-        Assert.False(access.CanOpen("other"));
+        Assert.True(access.CanOpen(Make.Manifest()));
+        Assert.False(access.CanOpen(Make.Manifest("other")));
+
+        // An open module is for every account.
+        Assert.True(access.CanOpen(Make.Manifest("third") with { Open = true }));
         Assert.Empty(access.Permissions(Make.Manifest("notes", "edit")));
     }
 

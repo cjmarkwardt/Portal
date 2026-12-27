@@ -1,0 +1,80 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>What runners ask, signed in by their token rather than by the portal.</summary>
+/// <param name="web">The shared handling.</param>
+/// <param name="runners">The runners.</param>
+/// <param name="downloads">The runner packages.</param>
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads) : IEndpoints
+{
+    private readonly long requestLimit = 16L * 1024 * 1024;
+    private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
+
+    /// <inheritdoc />
+    public void Map(WebApplication app)
+    {
+        app.MapPost(DevRoutes.Runner + "{name}", (HttpContext context, string name) => web.Answer(context, () => Request(context, name))).AllowAnonymous();
+        app.MapGet(DevRoutes.RunnerBlob + "{jobId}", (HttpContext context, string jobId, string sha256)
+            => web.Answer(context, async () =>
+            {
+                string computerId = await Require(context);
+                return runners.Blob(computerId, jobId, sha256) is { } path && File.Exists(path)
+                    ? Results.File(path, "application/octet-stream")
+                    : throw DevException.Missing("The file");
+            })).AllowAnonymous();
+        app.MapPost(DevRoutes.RunnerUpload + "{jobId}", (HttpContext context, string jobId, string name)
+            => web.Answer(context, async () =>
+            {
+                string computerId = await Require(context);
+                web.Allow(context, uploadLimit);
+                await runners.Upload(computerId, jobId, name, context.Request.Body, context.RequestAborted);
+                return Results.Json(new Done(), DevJson.Options);
+            })).AllowAnonymous();
+        app.MapGet(DevRoutes.RunnerDownload + "{name}", (string name)
+            => downloads.Script(name) is { } script ? Results.File(script, "text/plain; charset=utf-8")
+                : downloads.Open(name) is { } package ? Results.File(package, "application/zip", $"dev-runner-{name}.zip")
+                : Results.NotFound()).AllowAnonymous();
+    }
+
+    private async Task<string> Require(HttpContext context)
+    {
+        string header = context.Request.Headers.Authorization.ToString();
+        string token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : "";
+        return await runners.Authenticate(token, context.RequestAborted) ?? throw new DevException("This computer is not signed in. Pair it again.", StatusCodes.Status401Unauthorized);
+    }
+
+    private async Task<IResult> Request(HttpContext context, string name)
+    {
+        // Pairing is the one request without a token: the code is what it has to show.
+        string computerId = name == nameof(PairRunner) ? "" : await Require(context);
+        web.Allow(context, requestLimit);
+        CancellationToken cancellation = context.RequestAborted;
+        object response;
+        switch (name)
+        {
+            case nameof(PairRunner):
+                response = await runners.Pair(await Read<PairRunner>(context), cancellation);
+                break;
+            case nameof(PollJobs):
+                response = await runners.Poll(computerId, web.Caller(context).AppUrl, await Read<PollJobs>(context), cancellation);
+                break;
+            case nameof(GetSourceManifest):
+                response = await runners.Manifest(computerId, (await Read<GetSourceManifest>(context)).JobId, cancellation);
+                break;
+            case nameof(ReportJob):
+                await runners.Report(computerId, await Read<ReportJob>(context), cancellation);
+                response = new Done();
+                break;
+            case nameof(FinishJob):
+                await runners.Finish(computerId, await Read<FinishJob>(context), cancellation);
+                response = new Done();
+                break;
+            default:
+                throw DevException.Missing("The request");
+        }
+
+        return Results.Json<object>(response, DevJson.Options);
+    }
+
+    private async Task<T> Read<T>(HttpContext context)
+        => await JsonSerializer.DeserializeAsync<T>(context.Request.Body, DevJson.Options, context.RequestAborted) ?? throw new DevException("The request is empty.");
+}

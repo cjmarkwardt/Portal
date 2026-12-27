@@ -1,0 +1,143 @@
+@* A text with attached files and dictation, and whatever buttons send it. *@
+@implements IAsyncDisposable
+@inject IDevApi Api
+@inject IDevState State
+@inject IDevScripts Scripts
+
+<div class="composer">
+    <textarea value="@Value" @oninput="Input" placeholder="@Placeholder" aria-label="@Placeholder" rows="@Rows"></textarea>
+    <Attached Files="Files" OnRemove="Remove" />
+    <div class="row">
+        <label class="button quiet file">
+            @(uploading ? "Uploading..." : "Attach")
+            <InputFile OnChange="Upload" multiple disabled="@uploading" />
+        </label>
+        @if (State.Session?.DictationAvailable == true)
+        {
+            <button type="button" class="quiet@(recording ? " recording" : string.Empty)" disabled="@transcribing" @onclick="Dictate">
+                @(recording ? "Stop" : transcribing ? "Writing..." : "Dictate")
+            </button>
+        }
+        @ChildContent
+    </div>
+    @if (error is not null)
+    {
+        <p class="bad" role="alert">@error</p>
+    }
+</div>
+
+@code {
+    private readonly long limit = 100L * 1024 * 1024;
+    private bool uploading;
+    private bool recording;
+    private bool transcribing;
+    private string? error;
+
+    /// <summary>Gets or sets the suite, which attached files belong to.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the text.</summary>
+    [Parameter]
+    public string Value { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what takes the typed text.</summary>
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets the attached files, which are added to and removed from.</summary>
+    [Parameter, EditorRequired]
+    public List<Attachment> Files { get; set; } = [];
+
+    /// <summary>Gets or sets the hint.</summary>
+    [Parameter]
+    public string Placeholder { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the height in lines.</summary>
+    [Parameter]
+    public int Rows { get; set; } = 4;
+
+    /// <summary>Gets or sets the buttons.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (recording)
+        {
+            await Scripts.Discard();
+        }
+    }
+
+    private async Task Input(ChangeEventArgs args)
+    {
+        Value = args.Value?.ToString() ?? string.Empty;
+        await ValueChanged.InvokeAsync(Value);
+    }
+
+    private async Task Upload(InputFileChangeEventArgs args)
+    {
+        error = null;
+        uploading = true;
+        try
+        {
+            foreach (IBrowserFile file in args.GetMultipleFiles(20))
+            {
+                if (file.Size > limit)
+                {
+                    throw new DevError($"{file.Name} is over 100 MB.");
+                }
+
+                await using Stream content = file.OpenReadStream(limit);
+                using MemoryStream copy = new();
+                await content.CopyToAsync(copy);
+                copy.Position = 0;
+                Files.Add(await Api.Upload(SuiteId, file.Name, copy));
+            }
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+        finally
+        {
+            uploading = false;
+        }
+    }
+
+    private void Remove(Attachment file) => Files.Remove(file);
+
+    private async Task Dictate()
+    {
+        error = null;
+        try
+        {
+            if (!recording)
+            {
+                await Scripts.Record();
+                recording = true;
+                return;
+            }
+
+            recording = false;
+            transcribing = true;
+            ReadOnlyMemory<byte> audio = await Scripts.Stop();
+            string text = (await Api.Dictate(SuiteId, audio)).Trim();
+            Value = Value.Length == 0 ? text : $"{Value.TrimEnd()} {text}";
+            await ValueChanged.InvokeAsync(Value);
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+        catch (JSException refused)
+        {
+            error = refused.Message.Split('\n')[0];
+        }
+        finally
+        {
+            transcribing = false;
+        }
+    }
+}

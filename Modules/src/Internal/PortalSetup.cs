@@ -32,6 +32,11 @@ internal static class PortalSetup
         builder.Services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
         builder.Services.AddAuthorization();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, "application/wasm", "application/octet-stream"];
+        });
         builder.Services.AddCascadingAuthenticationState();
         module.Add(builder);
         replace?.Invoke(builder.Services);

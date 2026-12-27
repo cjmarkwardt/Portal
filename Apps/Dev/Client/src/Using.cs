@@ -1,0 +1,17 @@
+global using System.Globalization;
+global using System.Net;
+global using System.Net.Http.Headers;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using System.Text.Json;
+global using Markdig;
+global using Markdig.Syntax;
+global using Markdig.Syntax.Inlines;
+global using Markwardt.Portal.Dev.Client;
+global using Markwardt.Portal.Dev.Shared;
+global using Markwardt.Portal.Modules.Ui;
+global using Microsoft.AspNetCore.Components;
+global using Microsoft.AspNetCore.Components.Forms;
+global using Microsoft.AspNetCore.Components.Web;
+global using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+global using Microsoft.JSInterop;

@@ -1,0 +1,33 @@
+@page "/signup"
+@inherits PortalPage
+
+@if (Loaded)
+{
+    <h1>Sign up</h1>
+    <div class="card">
+        @if (!Me.SignUpOpen)
+        {
+            <p>Sign-up is off.</p>
+        }
+        else if (!sent)
+        {
+            <form @onsubmit="Send">
+                <label for="name">Name</label>
+                <input id="name" type="text" autocomplete="name" maxlength="80" @bind="name" />
+                <label for="email">Email</label>
+                <input id="email" type="email" autocomplete="username" required @bind="email" />
+                <button disabled="@Busy">Sign up</button>
+            </form>
+        }
+        <p><a href="login">Sign in</a></p>
+    </div>
+}
+
+@code {
+    private string name = string.Empty;
+    private string email = string.Empty;
+    private bool sent;
+
+    private async Task Send()
+        => sent = await Do("api/signup", new SignUpRequest { Name = name, Email = email }) is { IsError: false };
+}

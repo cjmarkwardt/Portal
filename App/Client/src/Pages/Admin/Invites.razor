@@ -1,0 +1,67 @@
+@page "/admin/invites"
+@inherits PortalPage
+
+<h1>Invites</h1>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (invites is not null)
+{
+    <div class="card">
+        @if (invites.Count == 0)
+        {
+            <p>No invite links.</p>
+        }
+        else
+        {
+            <table class="stack">
+                <thead><tr><th>Link</th><th>From</th><th>Left</th><th>Expires</th><th>Joined</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (InviteRow invite in invites)
+                    {
+                        <tr>
+                            <td>
+                                <code class="link">@invite.Url</code>
+                                @if (invite.NeedsApproval)
+                                {
+                                    <span class="badge warn">Needs approval</span>
+                                }
+                            </td>
+                            <td data-label="From">@(invite.Module ?? "Admin")</td>
+                            <td data-label="Left">@(invite.UsesLeft?.ToString() ?? "Any")</td>
+                            <td data-label="Expires">@(invite.Expires is { } expires ? expires.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "Never")</td>
+                            <td data-label="Joined">@string.Join(", ", invite.Joined)</td>
+                            <td><button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"api/admin/invites/{invite.Id}/revoke")'>Revoke</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+    <div class="card">
+        <h2>New link</h2>
+        <form @onsubmit="Create">
+            <label for="uses">Accounts</label>
+            <input id="uses" type="number" min="1" placeholder="Any number" @bind="uses" />
+            <label for="days">Days it works</label>
+            <input id="days" type="number" min="1" placeholder="No end" @bind="days" />
+            <label class="check"><input type="checkbox" @bind="approval" /> Accounts need approval</label>
+            <button disabled="@Busy">Create</button>
+        </form>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<InviteRow>? invites;
+    private int? uses = 1;
+    private int? days = 7;
+    private bool approval;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => invites = await Api.Get<IReadOnlyList<InviteRow>>("api/admin/invites");
+
+    private Task Create()
+        => Do("api/admin/invites", new NewInviteRequest { Uses = uses, Days = days, NeedsApproval = approval });
+}

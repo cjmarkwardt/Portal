@@ -1,0 +1,140 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>
+/// Finds things for a caller, refusing what they may not see as though it were not there; only within
+/// <see cref="IStore.Run{T}" />.
+/// </summary>
+internal interface IGuard
+{
+    /// <summary>A suite the caller may know of.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    SuiteState Suite(string id, Caller caller);
+
+    /// <summary>A product the caller may know of.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    ProductRef Product(string id, Caller caller);
+
+    /// <summary>A line of a product the caller may know of.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    LineRef Line(string id, Caller caller);
+
+    /// <summary>A change the caller may see.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    ChangeRef Change(string id, Caller caller);
+
+    /// <summary>A release the caller may see the notes of.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    ReleaseRef Release(string id, Caller caller);
+
+    /// <summary>Refuses a caller without a permission.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <param name="key">The permission or key.</param>
+    /// <param name="product">The product.</param>
+    void Require(SuiteState suite, Caller caller, string key, ProductData? product = null);
+
+    /// <summary>Refuses new work on what is retired.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    void Active(SuiteState suite, ProductData? product = null);
+}
+
+/// <inheritdoc />
+/// <param name="store">The state.</param>
+/// <param name="access">The permissions.</param>
+internal sealed class Guard(IStore store, IAccess access) : IGuard
+{
+    /// <inheritdoc />
+    public SuiteState Suite(string id, Caller caller)
+        => store.Suite(id) is { } suite && access.SeesSuite(suite, caller.Id) ? suite : throw DevException.Missing("The suite");
+
+    /// <inheritdoc />
+    public ProductRef Product(string id, Caller caller)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Products.Find(id) is { } product && access.Sees(suite.Data, caller.Id, product))
+            {
+                return new(suite, product);
+            }
+        }
+
+        throw DevException.Missing("The product");
+    }
+
+    /// <inheritdoc />
+    public LineRef Line(string id, Caller caller)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Lines.Find(id) is { } line && suite.Products.Find(line.ProductId) is { } product && access.Sees(suite.Data, caller.Id, product))
+            {
+                return new(suite, product, line);
+            }
+        }
+
+        throw DevException.Missing("The line");
+    }
+
+    /// <inheritdoc />
+    public ChangeRef Change(string id, Caller caller)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Changes.Find(id) is { } change && suite.Products.Find(change.ProductId) is { } product
+                && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
+            {
+                return new(suite, product, change);
+            }
+        }
+
+        throw DevException.Missing("The change");
+    }
+
+    /// <inheritdoc />
+    public ReleaseRef Release(string id, Caller caller)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Releases.Find(id) is { } release && suite.Products.Find(release.ProductId) is { } product && access.Sees(suite.Data, caller.Id, product))
+            {
+                return new(suite, product, release);
+            }
+        }
+
+        throw DevException.Missing("The release");
+    }
+
+    /// <inheritdoc />
+    public void Require(SuiteState suite, Caller caller, string key, ProductData? product = null)
+    {
+        if (!access.Has(suite.Data, caller.Id, key, product))
+        {
+            throw DevException.Forbidden(caller.User is null ? "Sign in first." : "You may not do that.");
+        }
+    }
+
+    /// <inheritdoc />
+    public void Active(SuiteState suite, ProductData? product = null)
+    {
+        if (suite.Data.State == LifeState.Retired)
+        {
+            throw new DevException("The suite is retired.");
+        }
+
+        if (product?.State == LifeState.Retired)
+        {
+            throw new DevException("The product is retired.");
+        }
+    }
+}

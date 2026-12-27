@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// What the portal does by itself: starting the apps when it starts, looking for releases every hour, and stopping the apps when it stops.
 /// </summary>
-internal sealed class PeriodicTasks(IAppManager apps, IModuleHost modules, IPortalUpdater updater, IHostApplicationLifetime lifetime, ILogger<PeriodicTasks> logger) : BackgroundService
+internal sealed class PeriodicTasks(IAppManager apps, IModuleHost modules, IPortalUpdater updater, IJoinService joins, IHostApplicationLifetime lifetime, ILogger<PeriodicTasks> logger) : BackgroundService
 {
     /// <inheritdoc />
     public override async Task StopAsync(CancellationToken cancellationToken)
@@ -27,6 +27,7 @@ internal sealed class PeriodicTasks(IAppManager apps, IModuleHost modules, IPort
         {
             await Try("look for a portal release", () => updater.Check(stoppingToken));
             await Try("look for module releases", () => apps.CheckForUpdates(stoppingToken));
+            await Try("delete unconfirmed accounts", () => joins.Cleanup(stoppingToken));
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }

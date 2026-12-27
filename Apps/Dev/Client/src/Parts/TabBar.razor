@@ -1,0 +1,20 @@
+<nav class="tabbar">
+    @foreach ((string Key, string Text) tab in Tabs)
+    {
+        <a class="@(tab.Key == Active ? "active" : null)" aria-current="@(tab.Key == Active ? "page" : null)" href="@($"{Url}?tab={tab.Key}")">@tab.Text</a>
+    }
+</nav>
+
+@code {
+    /// <summary>Gets or sets the tabs.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<(string Key, string Text)> Tabs { get; set; } = [];
+
+    /// <summary>Gets or sets the one shown.</summary>
+    [Parameter, EditorRequired]
+    public string Active { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the page's address.</summary>
+    [Parameter, EditorRequired]
+    public string Url { get; set; } = string.Empty;
+}

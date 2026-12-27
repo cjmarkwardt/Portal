@@ -25,7 +25,7 @@ internal sealed class ModuleLoader(IModuleFile files) : IModuleLoader
         Assembly assembly = context.LoadFromAssemblyPath(Path.Combine(library, $"{info.AssemblyName}.dll"));
         Type[] found = [.. assembly.GetTypes().Where(type => type is { IsAbstract: false, IsClass: true } && typeof(IPortalModule).IsAssignableFrom(type))];
         return found.Length == 1
-            ? new LoadedModule { Context = context, Assembly = assembly, Type = found[0], Files = Path.Combine(folder, "files") }
+            ? new LoadedModule { Context = context, Assembly = assembly, Type = found[0], Files = Path.Combine(folder, "files"), Worker = Path.Combine(folder, "worker") }
             : throw new PortalException($"A module has exactly one class implementing {nameof(IPortalModule)}; this one has {found.Length}.");
     }
 

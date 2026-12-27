@@ -10,6 +10,13 @@ random `state` also set as a cookie on the app's host. The portal issues a one-t
 and redirects to `/_portal/callback`, which requires the matching cookie before it creates the app session.
 The cookie stops a link from signing someone in as somebody else. Requests that are not page loads get `401`.
 
+## Open modules
+
+Every path is public. A page load with no app session goes to `/authorize?silent=1`, which answers a browser
+the portal does not know without asking it to sign in; a cookie then keeps it from being asked again for a
+minute, and when cookies are refused the address says so instead, so that it cannot loop.
+`/_portal/signin` drops that cookie and signs in.
+
 ## What an app gets
 
 `X-Portal-*`, `X-Forwarded-*` and `Forwarded` from the visitor and the portal's cookies are removed. Who is

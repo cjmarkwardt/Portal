@@ -6,7 +6,9 @@ module's assembly into a running web app. The packing side is the module library
 ## The file
 
 The build targets embed everything under `portal/` resource names: assemblies and Linux native libraries,
-static web files, the manifest and settings files, and the protocol number. The portal reads the manifest and
+static web files, the worker's published files, the manifest and settings files, and the protocol number.
+A referenced WebAssembly project's files are its publish output, not build output; names that carry a content
+hash also get the plain name, and the hashes and import map are taken out of its `index.html`. The portal reads the manifest and
 references from the file's metadata without loading it, and unpacks it into a folder named after the file's
 hash, so that a changed file never meets what was loaded from an older one.
 

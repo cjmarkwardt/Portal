@@ -1,0 +1,78 @@
+@page "/admin/users"
+@inherits PortalPage
+
+<h1>Users</h1>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    <div class="card">
+        <table class="stack">
+            <thead><tr><th>Email</th><th>Name</th><th>Roles</th><th>State</th></tr></thead>
+            <tbody>
+                @foreach (UserRow user in view.Users)
+                {
+                    <tr>
+                        <td><a href="admin/users/@user.Id">@user.Email</a> @if (user.IsVerified) { <Verified /> }</td>
+                        <td data-label="Name">@user.Name</td>
+                        <td data-label="Roles">@user.Roles</td>
+                        <td data-label="State"><State Value="@user.State" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <div class="columns">
+        <div class="card">
+            <h2>Add user</h2>
+            <form @onsubmit="Invite">
+                <label for="email">Email</label>
+                <input id="email" type="email" required @bind="email" />
+                <label for="name">Name</label>
+                <input id="name" type="text" maxlength="80" @bind="name" />
+                <RoleBoxes Roles="view.Roles" Held="held" />
+                <button disabled="@Busy">Invite</button>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Sign-up</h2>
+            <form @onsubmit="SaveSignUp">
+                <label class="check"><input type="checkbox" @bind="open" /> Anyone may sign up</label>
+                <label class="check"><input type="checkbox" @bind="approval" /> New accounts need approval</label>
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+    </div>
+}
+
+@code {
+    private readonly HashSet<long> held = [];
+
+    private UsersView? view;
+    private string email = string.Empty;
+    private string name = string.Empty;
+    private bool open;
+    private bool approval;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Get<UsersView>("api/admin/users");
+        open = view.SignUp.IsOpen;
+        approval = view.SignUp.NeedsApproval;
+    }
+
+    private async Task Invite()
+    {
+        if (await Do("api/admin/users", new UserInviteRequest { Email = email, Name = name, Roles = [.. held] }) is { IsError: false })
+        {
+            email = name = string.Empty;
+            held.Clear();
+        }
+    }
+
+    private Task SaveSignUp()
+        => Do("api/admin/signup", new SignUpView { IsOpen = open, NeedsApproval = approval });
+}

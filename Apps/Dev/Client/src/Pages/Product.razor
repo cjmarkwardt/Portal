@@ -1,0 +1,206 @@
+@page "/products/{Id}"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (product is not null)
+    {
+        <Crumbs Items="@([("Suites", "./"), (suiteName, $"suites/{product.SuiteId}")])" />
+        <div class="spread">
+            <h1>
+                @product.Name
+                <span class="badge">@product.Kind</span>
+                @if (product.State == LifeState.Retired)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+            </h1>
+            <div>
+                @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
+                {
+                    <button type="button" @onclick="() => reporting = true">Report</button>
+                }
+                @if (product.Can.May(PermissionKeys.SeeChanges))
+                {
+                    <a class="button quiet" href="suites/@product.SuiteId?tab=changes&product=@product.Id">Changes</a>
+                }
+                @if (product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
+                {
+                    <a class="button quiet" href="files?product=@product.Id&line=@product.Lines[0].Id">Files</a>
+                }
+            </div>
+        </div>
+        <TabBar Tabs="Tabs" Active="@Active" Url="@($"products/{Id}")" />
+
+        @switch (Active)
+        {
+            case "actions":
+                <ProductActions @key="Id" Product="product" Changed="Reload" />
+                break;
+            case "cycles":
+                <ProductCycles @key="Id" Product="product" Do="@(request => Do(request))" SaveOne="@(request => Do(request))" />
+                break;
+            case "downloads":
+                <ProductDownloads @key="Id" Product="product" Do="@(request => Do(request))" Make="@(request => Do(request))" />
+                break;
+            case "permissions":
+                <PermissionsView SuiteId="@product.SuiteId" ProductId="@product.Id" />
+                break;
+            case "settings":
+                @if (engines is not null)
+                {
+                    <DefaultsEditor @key="Id" Engines="engines.Engines" Defaults="product.Defaults" IsProduct="true"
+                                    CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
+                                    Save="@(defaults => Do(new SaveProductDefaults { ProductId = Id, Defaults = defaults }))" />
+                }
+                <LabelEditor Heading="Product labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
+                             CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
+                @if (product.Can.May(PermissionKeys.RetireProducts) || product.Can.May(PermissionKeys.DeleteProducts))
+                {
+                    <div class="card">
+                        <h2>Product</h2>
+                        @if (product.State == LifeState.Active)
+                        {
+                            @if (product.Can.May(PermissionKeys.RetireProducts))
+                            {
+                                <Act Text="Retire product" Class="danger" Confirm="Retire the product? Nothing new starts, and its releases are retired and their files deleted."
+                                     Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Retired }))" />
+                            }
+                        }
+                        else
+                        {
+                            @if (product.Can.May(PermissionKeys.RetireProducts))
+                            {
+                                <Act Text="Restore product" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
+                            }
+                            @if (product.Can.May(PermissionKeys.DeleteProducts))
+                            {
+                                <Act Text="Delete product" Class="danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")" Run="Delete" />
+                            }
+                        }
+                    </div>
+                }
+                break;
+            default:
+                <div class="card">
+                    <div class="spread">
+                        <h2>Lines</h2>
+                        @if (CanMakeLines)
+                        {
+                            <Act Text="@($"New major line {product.NextMajor}.0")" Class="quiet" Confirm="@($"Start major line {product.NextMajor} from the newest line?")"
+                                 Run="@(() => NewLine(null))" />
+                        }
+                    </div>
+                    <ul class="list">
+                        @foreach (LineSummary line in product.Lines)
+                        {
+                            <li class="spread" @key="line.Id">
+                                <a class="item grow" href="lines/@line.Id">
+                                    <span class="item-title">@line.Name</span>
+                                    <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
+                                </a>
+                                @if (CanMakeLines && line.Id == product.Lines.First(other => other.Major == line.Major).Id)
+                                {
+                                    <Act Text="@($"New {line.Major}.{line.Minor + 1}")" Class="quiet" Confirm="@($"Start line {line.Major}.{line.Minor + 1} from {line.Name}?")"
+                                         Run="@(() => NewLine(line.Major))" />
+                                }
+                            </li>
+                        }
+                    </ul>
+                </div>
+                <div class="card">
+                    <h2>Releases</h2>
+                    <ReleaseList Releases="product.Releases" />
+                </div>
+                break;
+        }
+    }
+</Loading>
+
+@if (reporting && product is not null)
+{
+    <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
+}
+
+@code {
+    private ProductView? product;
+    private EnginesView? engines;
+    private IReadOnlyList<Label> labels = [];
+    private string suiteName = string.Empty;
+    private bool reporting;
+
+    /// <summary>Gets or sets the product.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the tab.</summary>
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    private string Active => Tab ?? "overview";
+
+    private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
+
+    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Kind = product.Kind, State = product.State, Lines = product.Lines };
+
+    private IReadOnlyList<(string Key, string Text)> Tabs
+    {
+        get
+        {
+            List<(string Key, string Text)> tabs = [("overview", "Overview")];
+            if (product!.Actions.Count > 0 || product.Can.May(PermissionKeys.ManageActions) || product.Can.May(PermissionKeys.SeeFiles))
+            {
+                tabs.Add(("actions", "Actions"));
+            }
+
+            if (product.Can.May(PermissionKeys.SeeChanges))
+            {
+                tabs.Add(("cycles", "Cycles"));
+            }
+
+            tabs.Add(("downloads", "Downloads"));
+            if (Session.User is not null)
+            {
+                tabs.Add(("permissions", "Permissions"));
+                tabs.Add(("settings", "Settings"));
+            }
+
+            return tabs;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        product = null;
+        engines = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        ProductView next = await Api.Send(new GetProduct { ProductId = Id });
+        suiteName = (await Api.Send(new ListSuites())).Suites.FirstOrDefault(suite => suite.Id == next.SuiteId)?.Name ?? "Suite";
+        if (Active == "settings")
+        {
+            labels = [.. (await Api.Send(new GetSuite { SuiteId = next.SuiteId })).Labels.Where(label => label.ProductId == Id)];
+            engines = await Api.Send(new GetEngines { SuiteId = next.SuiteId });
+        }
+
+        product = next;
+    }
+
+    private async Task NewLine(int? major)
+    {
+        IdResult made = await Api.Send(new CreateLine { ProductId = Id, Major = major });
+        Navigation.NavigateTo($"lines/{made.Id}");
+    }
+
+    private async Task Delete()
+    {
+        string suiteId = product!.SuiteId;
+        await Api.Send(new DeleteProduct { ProductId = Id });
+        Navigation.NavigateTo($"suites/{suiteId}");
+    }
+}

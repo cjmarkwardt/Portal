@@ -1,0 +1,27 @@
+@page "/logout"
+@inherits PortalPage
+
+@if (Loaded && Me.SignedIn)
+{
+    <h1>Sign out</h1>
+    <div class="card">
+        <button type="button" disabled="@Busy" @onclick="SignOut">Sign out</button>
+    </div>
+}
+
+@code {
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if (!(await Account.Refresh()).SignedIn)
+        {
+            Navigation.NavigateTo("login");
+        }
+    }
+
+    private async Task SignOut()
+    {
+        Reply reply = await Api.Delete("api/session");
+        await Finish(reply, leave: true);
+    }
+}

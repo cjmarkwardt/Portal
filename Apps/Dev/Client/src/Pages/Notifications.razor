@@ -1,0 +1,87 @@
+@page "/notifications"
+@inherits LiveView
+@inject IDevScripts Scripts
+<Loading Loaded="Loaded" Problem="@Problem">
+    <div class="spread">
+        <h1>Notices</h1>
+        <div>
+            @if (subscribed)
+            {
+                <Act Text="Turn off push" Class="quiet" Run="TurnOff" />
+            }
+            else if (Session.PushKey is not null)
+            {
+                <Act Text="Turn on push" Run="TurnOn" />
+            }
+            @if (items.Any(item => !item.IsRead))
+            {
+                <Act Text="Mark all read" Class="quiet" Run="ReadAll" />
+            }
+        </div>
+    </div>
+    <div class="card">
+        @if (items.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        <ul class="list">
+            @foreach (Notification item in items)
+            {
+                <li @key="item.Id">
+                    <a class="item@(item.IsRead ? string.Empty : " unread")" href="@item.Url">
+                        <span class="item-title">@item.Title</span>
+                        <span class="item-meta"><span>@item.Text</span><span>@item.Time.Shown</span></span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </div>
+</Loading>
+
+@code {
+    private IReadOnlyList<Notification> items = [];
+    private bool subscribed;
+    private bool looked;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        items = (await Api.Send(new GetNotifications())).Notifications;
+        if (!looked)
+        {
+            looked = true;
+            try
+            {
+                subscribed = await Scripts.Subscription() is not null;
+            }
+            catch (JSException)
+            {
+                subscribed = false;
+            }
+        }
+    }
+
+    private async Task TurnOn()
+    {
+        await Api.Send(await Scripts.Subscribe(Session.PushKey!));
+        subscribed = true;
+        StateHasChanged();
+    }
+
+    private async Task TurnOff()
+    {
+        if (await Scripts.Unsubscribe() is { } endpoint)
+        {
+            await Api.Send(new Unsubscribe { Endpoint = endpoint });
+        }
+
+        subscribed = false;
+        StateHasChanged();
+    }
+
+    private async Task ReadAll()
+    {
+        await Do(new ReadNotifications());
+        await State.Refresh();
+    }
+}

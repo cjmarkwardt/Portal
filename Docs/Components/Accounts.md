@@ -1,6 +1,7 @@
 # Accounts
 
-`AccountService`, `SessionStore`, `TokenStore`, `LoginThrottle` and `AccessService`.
+`AccountService`, `JoinService`, `InviteService`, `SessionStore`, the token stores, `LoginThrottle` and
+`AccessService`.
 
 ## Sessions
 
@@ -17,9 +18,9 @@ stored.
 ## Local admin
 
 `PortalSite` treats a request on the local port as an administrator with no user and no session, serving only
-the home and admin pages. It refuses a `Host` other than a loopback name, which stops a website whose name
-points at this computer, and any proxy header, which shows that something is forwarding to the port. Forms
-carry no forgery token there; instead the browser's `Origin` must be the page's own.
+the home and admin pages and their API. It refuses a `Host` other than a loopback name, which stops a website
+whose name points at this computer, and any proxy header, which shows that something is forwarding to the
+port.
 
 ## Limiting guesses
 
@@ -30,7 +31,19 @@ count per session.
 
 ## Password links
 
-An invitation works for 7 days and a reset link for one hour. A new link replaces the one before.
+An invitation works for 7 days, a reset link for one hour and a sign-up confirmation or new-address link for a
+day. A new link replaces the one before. A new-address link only works signed in to the account that asked,
+and the old address is told.
+
+## Making accounts
+
+An account made by sign-up or invite is unconfirmed until its mailed link sets a password, and deleted after
+two days if it never does. It may also be pending: confirmed, but unable to sign in until approved. Sign-up
+answers the same whether or not the address has an account, telling the owner by mail instead, and is limited
+like failed sign-ins so that it cannot flood an address.
+
+An invite counts who joined by it, so that following it again after its uses are gone still works for them.
+Administrators' invites only make accounts; a module's invite is also used by someone who already has one.
 
 ## The last administrator
 

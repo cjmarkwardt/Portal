@@ -1,0 +1,65 @@
+@if (Changes.Count == 0)
+{
+    @if (Empty is not null)
+    {
+        <p class="muted">@Empty</p>
+    }
+}
+else
+{
+    <ul class="list">
+        @foreach (ChangeSummary change in Changes)
+        {
+            <li @key="change.Id">
+                <a href="changes/@change.Id" class="item@(change.Unread ? " unread" : string.Empty)">
+                    <span class="item-title">
+                        <span class="muted">#@change.Number</span> @change.Title
+                    </span>
+                    <span class="item-meta">
+                        @if (ShowState)
+                        {
+                            <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
+                        }
+                        @if (ShowProduct)
+                        {
+                            <span>@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
+                        }
+                        <LabelChips Labels="Labels" Ids="change.LabelIds" />
+                        <Who Person="change.Reporter" />
+                        <span>@change.Updated.Shown</span>
+                        @if (change.Comments > 0)
+                        {
+                            <span title="Comments">💬 @change.Comments</span>
+                        }
+                        @if (change.Tracked)
+                        {
+                            <span title="Tracked">★</span>
+                        }
+                    </span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    /// <summary>Gets or sets the changes.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChangeSummary> Changes { get; set; } = [];
+
+    /// <summary>Gets or sets the labels there are.</summary>
+    [Parameter]
+    public IReadOnlyList<Label> Labels { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether the product and line are shown.</summary>
+    [Parameter]
+    public bool ShowProduct { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether the state is shown.</summary>
+    [Parameter]
+    public bool ShowState { get; set; } = true;
+
+    /// <summary>Gets or sets what is said when there are none.</summary>
+    [Parameter]
+    public string? Empty { get; set; } = "None.";
+}

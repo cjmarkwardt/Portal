@@ -1,8 +1,8 @@
 # API
 
-The public API is the `Markwardt.Portal.Modules` package and the `portal-app.json` manifest. An app is a
-module: an ASP.NET Core web app that the portal loads and runs inside itself. It treats the signed-in portal
-user as its own.
+The public API is the `Markwardt.Portal.Modules` and `Markwardt.Portal.Modules.Ui` packages and the
+`portal-app.json` manifest. An app is a module: an ASP.NET Core web app that the portal loads and runs inside
+itself. It treats the signed-in portal user as its own.
 
 ## Shape
 
@@ -12,7 +12,7 @@ its services and `Use` adds its middleware and endpoints. Its `Program` is only
 
 Both get an ordinary `WebApplicationBuilder` and `WebApplication`, with these already set up: authentication
 and authorization, data protection keys, settings, and an `IPortal` service for what only the portal can do
-(user directory, mail, the app's own address, the data folder).
+(user directory, invites, mail, the app's own address, the data folder and the worker's socket).
 
 What concerns the current request comes with the request: the `PortalUser` (also a minimal API parameter,
 and `HttpContext.User`) and the `PortalIdentity`, which adds the addresses and the other apps the user may
@@ -28,6 +28,8 @@ open. What concerns the portal as a whole is asked of `IPortal`.
   "name": "Notes",
   "description": "Shared notes.",
   "publicPaths": ["/shared/*"],
+  "open": false,
+  "worker": null,
   "permissions": [{ "id": "edit", "name": "Edit notes", "description": "" }],
   "settings": [{ "id": "title", "name": "Title", "description": "", "default": "Notes", "secret": false }]
 }
@@ -35,6 +37,7 @@ open. What concerns the portal as a whole is asked of `IPortal`.
 
 - `id` never changes: data, settings and role grants hang on it. Lowercase letters, digits and hyphens.
 - `publicPaths` are exact paths, or prefixes ending in `/*`, that need no sign-in.
+- `open` and `worker` are described below.
 - `permissions` are what roles can grant. Every app also has `access`, without which a user cannot open it.
 - `settings` are filled in by an administrator and read as `Configuration["Settings:title"]`. Saving them
   restarts the app. A `secret` one is never shown again.
@@ -42,12 +45,50 @@ open. What concerns the portal as a whole is asked of `IPortal`.
 ## Packaging
 
 `dotnet publish` makes `app.dll`, the one file of a module: the app's assembly with its packages, their
-native libraries for 64-bit Linux, its static web files, `portal-app.json` and `appsettings.json` packed into
-it. `-p:PortalBundle=true` packs on a plain build too. .NET and ASP.NET Core are the portal's and are not
-packed.
+native libraries for 64-bit Linux, its static web files (also those of a referenced Blazor WebAssembly
+project), its worker, `portal-app.json` and `appsettings.json` packed into it. `-p:PortalBundle=true` packs on
+a plain build too. .NET and ASP.NET Core are the portal's and are not packed.
 
 A module in the portal's repository, under `Apps/`, is released with the portal as `<id>.dll` and has its
 version. One in a repository of its own has releases of its own with `app.dll`.
+
+## Web app
+
+A module's pages can be a Blazor WebAssembly project that the module references. `app.MapPortalClient()`
+serves its files, and its `index.html` for every address nothing else answers, with a content security policy
+that allows only the module's own scripts and WebAssembly. `index.html` loads
+`_framework/blazor.webassembly.js` by that plain name: the policy allows no import map.
+
+`Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, tips and styles the portal itself uses.
+The web app gets who is signed in and the portal's links from endpoints of the module.
+
+## Open modules
+
+`"open": true` is for a module that lets anyone in and decides itself what each may do. Every path reaches it,
+with no user for a visitor. Any account that can sign in is given to it as a user, without a role being
+needed for access; permissions still come from roles. A page opened by someone signed in to the portal
+recognizes them by itself, and `/_portal/signin?return=/path` on the module's host signs a visitor in, which
+is what `PortalHeader` links to.
+
+## Invites
+
+`IPortal.Invites` makes links that bring people to the module: how many may use one, until when, whether
+people without an account may make one (even while the portal's sign-up is off), whether such accounts wait
+for approval, and the path that whoever joins is sent to. `List` says who joined by each, once they can sign
+in. An invite grants no role, so for a module that is not open, an administrator still gives access.
+
+## Worker
+
+A module can bring one program that runs as a process of its own, for what must not live inside the portal,
+such as long jobs that outlast a portal restart. `"worker": "Notes.Worker.dll"` in the manifest names its
+assembly, and `<PortalWorkerProject>Worker/Notes.Worker.csproj</PortalWorkerProject>` in the module's project
+(which excludes that folder from its own files) packs it, published for Linux.
+
+It is started and stopped with the module, and replaced when the module's version changes. It serves HTTP on
+the Unix socket named by `PORTAL_WORKER_SOCKET`, which the module reaches at `IPortal.WorkerSocket`, and
+keeps its files in `PORTAL_WORKER_DATA`, inside the module's data folder. Under systemd it is a unit of its
+own that keeps running while the portal restarts, so the two sides must stay compatible with each other's
+previous version.
 
 ## Inside the portal
 
@@ -79,8 +120,9 @@ forgotten.
 
 ## Users and mail
 
-`IPortal.Users` lists the users who can sign in, or looks one up, with their roles and their permissions in
-this app. Store the `Id`, since the email address can change. `IPortal.Mail` queues a message to any
+`IPortal.Users` lists the users who can sign in, or looks one up, with their name, whether an administrator
+verified them, their roles and their permissions in this app. Store the `Id`, since the email address and name
+can change. `IPortal.Mail` queues a message to any
 address; the portal delivers it, retrying when the mail server is unreachable. The sender is set by the
 portal (the app's name unless an administrator chose otherwise), and a reply-to is optional.
 
@@ -100,12 +142,30 @@ one does not start.
 ## Versions
 
 The portal supplies the module library to every app, so an app built with a newer library than the portal
-needs a newer portal, and one built with an older library keeps working.
+needs a newer portal, and one built with an older library keeps working. A module that is open or has a worker
+says so when packed, and a portal too old for it refuses it.
+
+## Release addresses
+
+Besides GitHub, a portal installs and updates a module from an address
+`https://<host>/api/releases/<suite>/<product>`, which anything can serve. `GET <address>/latest` answers
+`404` while there is no release, and otherwise:
+
+```json
+{
+  "version": "1.2.3",
+  "files": [{ "name": "app.dll", "size": 123, "sha256": "<hex>", "url": "https://..." }]
+}
+```
+
+`version` is dotted numbers. A token entered for the address is sent as `Authorization: Bearer`, also with the
+download when `url` has the same origin. An address on one of the portal's own module subdomains is reached
+directly, without leaving the machine.
 
 ## Running outside the portal
 
 In the Development environment (`dotnet run`, through `Properties/launchSettings.json`), a stand-in user is
 signed in, mail is written to the log, data goes to `.portal-data/` and settings take their defaults.
-Configuration changes the stand-in: `Portal:Dev:Email`, `Portal:Dev:Admin` (default `true`) and
-`Portal:Dev:Permissions`. In any other environment nobody is signed in, so a misplaced deployment grants
+Configuration changes the stand-in: `Portal:Dev:Email`, `Portal:Dev:Admin` (default `true`),
+`Portal:Dev:Permissions` and `Portal:Dev:WorkerSocket`, the socket of a worker started by hand. In any other environment nobody is signed in, so a misplaced deployment grants
 nothing.

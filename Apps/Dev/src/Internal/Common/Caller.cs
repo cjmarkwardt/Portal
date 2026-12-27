@@ -1,0 +1,26 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Who a request is from.</summary>
+internal sealed record Caller
+{
+    /// <summary>The signed-in user, or null for a visitor.</summary>
+    public PortalUser? User { get; init; }
+
+    /// <summary>The module's address.</summary>
+    public required string AppUrl { get; init; }
+
+    /// <summary>The portal's address.</summary>
+    public required string PortalUrl { get; init; }
+
+    /// <summary>The modules for the header.</summary>
+    public IReadOnlyList<PortalAppLink> Apps { get; init; } = [];
+
+    /// <summary>The user's identifier, or null for a visitor.</summary>
+    public string? Id => User?.Id;
+
+    /// <summary>The user, refusing visitors.</summary>
+    /// <returns>The user.</returns>
+    /// <exception cref="DevException">A visitor asked.</exception>
+    public PortalUser Require()
+        => User ?? throw DevException.Forbidden("Sign in first.");
+}

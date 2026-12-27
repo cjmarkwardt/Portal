@@ -1,0 +1,78 @@
+@* The labels of a suite or of a product. *@
+<div class="card">
+    <h2>@Heading</h2>
+    @if (Labels.Count == 0)
+    {
+        <p class="muted">None.</p>
+    }
+    <ul class="plain">
+        @foreach (Label label in Labels)
+        {
+            <li class="spread" @key="label.Id">
+                <span class="label"><span class="dot" style="background:@label.Color"></span>@label.Name</span>
+                @if (CanEdit)
+                {
+                    <span>
+                        <button type="button" class="quiet" @onclick="() => Edit(label)">Edit</button>
+                        <Act Text="Remove" Class="quiet" Confirm="@($"Remove the label {label.Name} from every change?")"
+                             Run="@(() => Page.Do(new RemoveLabel { SuiteId = SuiteId, LabelId = label.Id }))" />
+                    </span>
+                }
+            </li>
+        }
+    </ul>
+    @if (CanEdit)
+    {
+        <button type="button" @onclick="() => Edit(null)">Add label</button>
+    }
+</div>
+@if (editing)
+{
+    <FormDialog Title="Label" OnSubmit="Save" OnClose="() => editing = false">
+        <label for="label-name">Name</label>
+        <input id="label-name" type="text" @bind="name" maxlength="40" required />
+        <label for="label-color">Color</label>
+        <input id="label-color" type="color" @bind="color" />
+    </FormDialog>
+}
+
+@code {
+    private bool editing;
+    private string id = string.Empty;
+    private string name = string.Empty;
+    private string color = "#2563eb";
+
+    /// <summary>Gets or sets the heading.</summary>
+    [Parameter]
+    public string Heading { get; set; } = "Labels";
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product, or null for the suite's labels.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets the labels.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Label> Labels { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether they can be changed.</summary>
+    [Parameter]
+    public bool CanEdit { get; set; }
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private void Edit(Label? label)
+    {
+        id = label?.Id ?? string.Empty;
+        name = label?.Name ?? string.Empty;
+        color = label?.Color ?? "#2563eb";
+        editing = true;
+    }
+
+    private async Task Save() => await Page.Do(new SaveLabel { SuiteId = SuiteId, Label = new() { Id = id, Name = name, Color = color, ProductId = ProductId } });
+}

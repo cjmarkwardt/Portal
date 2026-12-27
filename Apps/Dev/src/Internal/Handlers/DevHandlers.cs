@@ -1,0 +1,185 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Requests about the viewer and what is set for all of Dev.</summary>
+/// <param name="store">The state.</param>
+/// <param name="access">The permissions.</param>
+/// <param name="notifier">The notifications.</param>
+/// <param name="outbox">The requests to the worker.</param>
+/// <param name="worker">The worker.</param>
+internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IOutbox outbox, IWorkerClient worker) : IHandlers
+{
+    // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
+    private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
+
+    private readonly TimeSpan wait = TimeSpan.FromSeconds(25);
+
+    /// <inheritdoc />
+    public void Register(IRpc rpc)
+    {
+        rpc.Run<GetSession, Session>(Session);
+        rpc.Add<WaitChanges, WaitResult>(async (request, _, cancellation) => new() { Version = await store.Wait(request.After, wait, cancellation) });
+        rpc.Run<GetDevSettings, DevSettings>((_, caller) =>
+        {
+            RequireSettings(caller);
+            DevSettings settings = store.Global.Meta.Settings;
+            return settings with { HasImageKey = !string.IsNullOrEmpty(settings.ImageKey), ImageKey = null };
+        });
+        rpc.Do<SaveDevSettings>(Save);
+        rpc.Add<GetIsolation, IsolationSetup>(async (_, caller, cancellation) =>
+        {
+            RequireSettings(caller);
+            return await worker.Send(new CheckIsolation(), cancellation);
+        });
+        rpc.Add<ConfigureIsolation, IsolationSetup>(async (_, caller, cancellation) =>
+        {
+            RequireSettings(caller);
+            return await worker.Send(new SetUpIsolation(), cancellation);
+        });
+        rpc.Run<ListFolders, FolderListing>(Folders);
+        rpc.Add<DrawDiagram, TextResult>((request, _, _) => Task.FromResult(Draw(request.Source)));
+        rpc.Run<GetNotifications, NotificationList>((_, caller) =>
+        {
+            string userId = caller.Require().Id;
+            return new()
+            {
+                Notifications = [.. store.Global.Notifications.Where(item => item.UserId == userId).OrderByDescending(item => item.Time)
+                    .Select(item => new Notification { Id = item.Id, Title = item.Title, Text = item.Text, Url = item.Url, Time = item.Time, IsRead = item.IsRead })],
+            };
+        });
+        rpc.Do<ReadNotifications>((_, caller) =>
+        {
+            string userId = caller.Require().Id;
+            foreach (NotificationData item in store.Global.Notifications.Where(item => item.UserId == userId))
+            {
+                item.IsRead = true;
+            }
+        });
+        rpc.Do<Subscribe>(Subscribe);
+        rpc.Do<Unsubscribe>((request, caller) =>
+        {
+            string userId = caller.Require().Id;
+            foreach (SubscriptionData item in store.Global.Subscriptions.Where(item => item.UserId == userId && item.Endpoint == request.Endpoint).ToList())
+            {
+                store.Global.Subscriptions.Remove(item.Id);
+            }
+        });
+    }
+
+    private Session Session(GetSession request, Caller caller)
+    {
+        PortalUser? user = caller.User;
+        return new()
+        {
+            User = user is null ? null : new()
+            {
+                Id = user.Id,
+                Name = user.Name.Length > 0 ? user.Name : user.Email,
+                Email = user.Email,
+                IsVerified = user.IsVerified,
+                IsPortalAdmin = user.IsAdmin,
+            },
+            PortalUrl = caller.PortalUrl,
+            SignInUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.SignIn}",
+            Apps = [.. caller.Apps.Select(app => new AppLink { Name = app.Name, Url = app.Url })],
+            CanCreateSuites = user?.Can("create-suites") == true,
+            CanManageDev = user?.Can("settings") == true,
+            CanInviteAccounts = user?.Can("invite") == true,
+            PushKey = user is null ? null : notifier.PushKey(),
+            DictationAvailable = user is not null && store.Global.Meta.Settings.DictationEnabled,
+            Unread = user is null ? 0 : store.Global.Notifications.Count(item => item.UserId == user.Id && !item.IsRead),
+        };
+    }
+
+    private void RequireSettings(Caller caller)
+    {
+        if (!caller.Require().Can("settings"))
+        {
+            throw DevException.Forbidden("That takes the portal permission to set up Dev.");
+        }
+    }
+
+    private void Save(SaveDevSettings request, Caller caller)
+    {
+        RequireSettings(caller);
+        DevSettings next = request.Settings;
+        if (next.VmCpus is < 1 or > 256 || next.VmMemoryGb is < 1 or > 4096 || next.VmDiskGb is < 10 or > 10_000 || next.SuiteDiskGb is < 1 or > 100_000
+            || next.MaxConcurrent is < 1 or > 100 || next.ImageService is not ("none" or "openai" or "local"))
+        {
+            throw new DevException("A value is out of range.");
+        }
+
+        DevSettings saved = store.Global.Meta.Settings;
+        store.Global.Meta.Settings = next with
+        {
+            ImageKey = next.ImageKey is null ? saved.ImageKey : next.ImageKey.Length == 0 ? null : next.ImageKey.Trim(),
+            HasImageKey = false,
+        };
+        outbox.Add(store.Global.Meta.Settings.ToWorker());
+    }
+
+    private FolderListing Folders(ListFolders request, Caller caller)
+    {
+        PortalUser user = caller.Require();
+        if (!user.Can("create-suites") && !user.Can("settings") && !store.Suites.Any(suite => access.IsOwner(suite.Data, user.Id)))
+        {
+            throw DevException.Forbidden();
+        }
+
+        string path = string.IsNullOrWhiteSpace(request.Path) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : request.Path;
+        if (!Path.IsPathFullyQualified(path))
+        {
+            path = "/";
+        }
+
+        path = Path.GetFullPath(path);
+        try
+        {
+            return new()
+            {
+                Path = path,
+                Parent = Path.GetDirectoryName(path),
+                Folders = [.. Directory.EnumerateDirectories(path).Select(folder => Path.GetFileName(folder)).Where(name => !name.StartsWith('.')).Order(StringComparer.OrdinalIgnoreCase).Take(1000)],
+                FreeBytes = new DriveInfo(path).AvailableFreeSpace,
+            };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new DevException($"The folder cannot be listed: {exception.Message}");
+        }
+    }
+
+    private TextResult Draw(string source)
+    {
+        if (source.Length > 20_000)
+        {
+            throw new DevException("The diagram is too large to draw.");
+        }
+
+        try
+        {
+            return new() { Text = Mermaider.MermaidRenderer.RenderSvg(flowHeader.Replace(source, "$1\n", 1)) };
+        }
+        catch (Exception exception)
+        {
+            throw new DevException($"The diagram cannot be drawn: {exception.Message}");
+        }
+    }
+
+    private void Subscribe(Subscribe request, Caller caller)
+    {
+        string userId = caller.Require().Id;
+        if (!Uri.TryCreate(request.Endpoint, UriKind.Absolute, out Uri? endpoint) || endpoint.Scheme != Uri.UriSchemeHttps || request.Endpoint.Length > 2000
+            || request.P256dh.Length is < 80 or > 100 || request.Auth.Length is < 16 or > 40)
+        {
+            throw new DevException("That is not a push subscription.");
+        }
+
+        foreach (SubscriptionData old in store.Global.Subscriptions.Where(item => item.Endpoint == request.Endpoint)
+            .Concat(store.Global.Subscriptions.Where(item => item.UserId == userId).Skip(20)).ToList())
+        {
+            store.Global.Subscriptions.Remove(old.Id);
+        }
+
+        store.Global.Subscriptions.Add(new() { Id = Ids.New(), UserId = userId, Endpoint = request.Endpoint, P256dh = request.P256dh, Auth = request.Auth });
+    }
+}

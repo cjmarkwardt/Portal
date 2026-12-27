@@ -28,6 +28,10 @@ internal sealed class FakeGitHub : IAsyncDisposable
         Url = app.Urls.First();
     }
 
+    /// <summary>Publishes a release of the Dev module.</summary>
+    public async Task PublishDev(string tag)
+        => Publish("owner/dev", tag, await Published.Dev());
+
     /// <summary>Makes a release with one file the newest one of a repository.</summary>
     public void Publish(string repository, string tag, byte[] content, string asset = "app.dll")
         => Publish(repository, tag, (asset, content, null));

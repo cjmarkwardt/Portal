@@ -1,0 +1,26 @@
+namespace Markwardt.Portal.Dev.Protocol;
+
+/// <summary>
+/// How the module and the worker find each other: the worker serves HTTP on a Unix socket, answering
+/// <c>POST rpc/{request type name}</c> with JSON, and both are told where by the variables here.
+/// </summary>
+public static class WorkerEnvironment
+{
+    /// <summary>The variable with the path of the Unix socket, set by the portal for the worker.</summary>
+    public static readonly string Socket = "PORTAL_WORKER_SOCKET";
+
+    /// <summary>The variable with the folder the worker may write its own data to, set by the portal.</summary>
+    public static readonly string Data = "PORTAL_WORKER_DATA";
+
+    /// <summary>
+    /// The variable that, set to <c>direct</c>, runs work without isolation on this computer, for tests and
+    /// development only.
+    /// </summary>
+    public static readonly string Sandbox = "DEV_SANDBOX";
+
+    /// <summary>The variable that, set to <c>1</c>, offers the scripted stand-in engine, for tests only.</summary>
+    public static readonly string StandIn = "DEV_STAND_IN";
+
+    /// <summary>The path of requests.</summary>
+    public static readonly string Rpc = "rpc/";
+}

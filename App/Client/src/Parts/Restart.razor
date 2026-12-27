@@ -1,0 +1,101 @@
+@implements IDisposable
+@inject IPortalApi Api
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@if (instance is not null)
+{
+    <p role="status">Restarting...</p>
+}
+else
+{
+    @if (problems.Count > 0)
+    {
+        <ul>
+            @foreach (string problem in problems)
+            {
+                <li class="bad">@problem</li>
+            }
+        </ul>
+        <button type="button" class="danger" @onclick="() => Ask(true)">Restart anyway</button>
+    }
+    else
+    {
+        <button type="button" class="@Class" disabled="@asking" @onclick="() => Ask(false)">@Text</button>
+    }
+    @if (failure is not null)
+    {
+        <p class="bad">@failure</p>
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+
+    private IReadOnlyList<string> problems = [];
+    private string? instance;
+    private string? failure;
+    private bool asking;
+
+    /// <summary>Gets or sets what the button says.</summary>
+    [Parameter]
+    public string Text { get; set; } = "Restart";
+
+    /// <summary>Gets or sets the class of the button.</summary>
+    [Parameter]
+    public string Class { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    private async Task Ask(bool anyway)
+    {
+        asking = true;
+        failure = null;
+        try
+        {
+            RestartReply reply = await Api.Post<RestartReply>("api/admin/system/restart", new RestartRequest { Anyway = anyway });
+            problems = reply.Problems;
+            instance = reply.Instance;
+        }
+        catch (ApiException exception)
+        {
+            failure = exception.Message;
+        }
+        finally
+        {
+            asking = false;
+        }
+
+        if (instance is not null)
+        {
+            await Return(instance, gone.Token);
+        }
+    }
+
+    // Waits for another run of the portal to answer, then loads the page from it.
+    private async Task Return(string ended, CancellationToken cancellation)
+    {
+        while (!cancellation.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+            try
+            {
+                Dictionary<string, string>? ping = await Http.GetFromJsonAsync<Dictionary<string, string>>("_portal/ping", cancellation);
+                if (ping is not null && ping["instance"] != ended)
+                {
+                    Navigation.NavigateTo("admin/system", forceLoad: true);
+                    return;
+                }
+            }
+            catch (HttpRequestException)
+            {
+                // Not back yet.
+            }
+        }
+    }
+}

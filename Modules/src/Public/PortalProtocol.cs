@@ -5,8 +5,14 @@ namespace Markwardt.Portal.Modules;
 /// </summary>
 public static class PortalProtocol
 {
-    /// <summary>Gets the version of how the portal runs modules; the portal refuses modules built for another one.</summary>
-    public static int Version { get; } = 1;
+    /// <summary>
+    /// Gets the newest version of how the portal runs modules. A module asks for it when it is open or has a worker,
+    /// and a portal refuses a module that asks for one it does not know.
+    /// </summary>
+    public static int Version { get; } = 2;
+
+    /// <summary>Gets the oldest version a module may ask for that the portal still runs.</summary>
+    public static int MinimumVersion { get; } = 1;
 
     /// <summary>Gets the start of the paths the portal keeps for itself.</summary>
     public static string ReservedPath { get; } = "/_portal";

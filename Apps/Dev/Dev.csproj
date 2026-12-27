@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Markwardt.Portal.Dev</RootNamespace>
+    <AssemblyName>Markwardt.Portal.Dev</AssemblyName>
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <!-- The other projects of the module have folders of their own here. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**;Shared/**;Protocol/**;Worker/**;Runner/**;Tests/**</DefaultItemExcludes>
+    <!-- The program the portal runs beside the module, packed with it. -->
+    <PortalWorkerProject>$(MSBuildThisFileDirectory)Worker/Dev.Worker.csproj</PortalWorkerProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Modules\Modules.csproj" />
+    <ProjectReference Include="Client\Dev.Client.csproj" />
+    <ProjectReference Include="Shared\Dev.Shared.csproj" />
+    <ProjectReference Include="Protocol\Dev.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mermaider" Version="0.17.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Update="portal-app.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Runner\scripts\install.sh" LogicalName="runner/install.sh" WithCulture="false" />
+    <EmbeddedResource Include="Runner\scripts\install.ps1" LogicalName="runner/install.ps1" WithCulture="false" />
+  </ItemGroup>
+
+  <!-- The runner people download from Dev is built into the packed module: one package for Linux and Windows. -->
+  <Target Name="_DevRunner" Condition="'$(PortalBundle)' == 'true'" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_DevRunnerFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', 'runner'))</_DevRunnerFolder>
+      <_DevRunnerPackage>$(IntermediateOutputPath)runner.zip</_DevRunnerPackage>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_DevRunnerFolder)" />
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; publish &quot;$(MSBuildThisFileDirectory)Runner/Dev.Runner.csproj&quot; --configuration $(Configuration) --output &quot;$(_DevRunnerFolder.TrimEnd('\/'))&quot; --disable-build-servers -p:UseAppHost=false -p:PortalBundle=false -p:RestoreLockedMode=$(RestoreLockedMode) -p:Version=$(Version)" />
+    <ItemGroup>
+      <_DevRunnerForeign Include="$(_DevRunnerFolder)runtimes/**/*" Exclude="$(_DevRunnerFolder)runtimes/linux-x64/**/*;$(_DevRunnerFolder)runtimes/win-x64/**/*;$(_DevRunnerFolder)runtimes/linux/**/*;$(_DevRunnerFolder)runtimes/unix/**/*;$(_DevRunnerFolder)runtimes/win/**/*" />
+    </ItemGroup>
+    <Delete Files="@(_DevRunnerForeign)" />
+    <ZipDirectory SourceDirectory="$(_DevRunnerFolder.TrimEnd('\/'))" DestinationFile="$(_DevRunnerPackage)" Overwrite="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_DevRunnerPackage)" LogicalName="runner/package" WithCulture="false" />
+      <CustomAdditionalCompileInputs Include="$(_DevRunnerPackage)" />
+      <FileWrites Include="$(_DevRunnerPackage)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- A project using the package gets this by itself. -->
+  <Import Project="..\..\Modules\build\Markwardt.Portal.Modules.targets" />
+</Project>

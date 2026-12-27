@@ -1,0 +1,180 @@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <div class="spread">
+            <h2>Instructions</h2>
+            @if (view.CanEdit)
+            {
+                <button type="button" @onclick="() => Edit(null)">Add instruction</button>
+            }
+        </div>
+        @if (view.Items.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        @foreach (Instruction item in view.Items)
+        {
+            <div class="card" @key="item.Id">
+                <div class="spread">
+                    <h3>@item.Name</h3>
+                    @if (view.CanEdit)
+                    {
+                        <span>
+                            <button type="button" class="quiet" @onclick="() => Edit(item)">Edit</button>
+                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the instruction {item.Name}?")" Run="@(() => Do(new RemoveInstruction { SuiteId = SuiteId, InstructionId = item.Id }))" />
+                        </span>
+                    }
+                </div>
+                <Markdown Text="@item.Text" />
+                <p class="muted small">
+                    New lines: @(item.DefaultOn ? "on" : "off")
+                    @foreach (MajorRule rule in item.MajorRules)
+                    {
+                        <span> · @ProductName(rule.ProductId) @(rule.Major).x: @(rule.On ? "on" : "off")</span>
+                    }
+                </p>
+            </div>
+        }
+        @if (view.Items.Count > 0 && view.Lines.Count > 0)
+        {
+            <div class="card perm-card">
+                <h2>On per line</h2>
+                @if (refusal is not null)
+                {
+                    <p class="bad" role="alert">@refusal</p>
+                }
+                <table class="perm">
+                    <thead>
+                        <tr>
+                            <th>Line</th>
+                            @foreach (Instruction item in view.Items)
+                            {
+                                <th @key="item.Id">@item.Name</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (InstructionLine line in view.Lines)
+                        {
+                            <tr @key="line.LineId">
+                                <th scope="row"><a href="lines/@line.LineId">@line.Name</a></th>
+                                @foreach (Instruction item in view.Items)
+                                {
+                                    <td @key="(item.Id, attempt)">
+                                        <input type="checkbox" checked="@(!item.OffLineIds.Contains(line.LineId))" disabled="@(!line.CanSwitch)"
+                                               aria-label="@($"{item.Name} on {line.Name}")" @onchange="args => Switch(item, line, args.Value is true)" />
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</Loading>
+
+@if (editing)
+{
+    <FormDialog Title="Instruction" Wide="true" OnSubmit="Save" OnClose="() => editing = false">
+        <label for="instruction-name">Name</label>
+        <input id="instruction-name" type="text" @bind="name" maxlength="100" required />
+        <label for="instruction-text">What the AI is told</label>
+        <textarea id="instruction-text" rows="10" @bind="text" required></textarea>
+        <label class="check"><input type="checkbox" @bind="defaultOn" /> On for new lines</label>
+        @if (Maintained.Count > 0)
+        {
+            <label>Future minor lines of a major</label>
+            @foreach (Rule rule in rules)
+            {
+                <div class="row nowrap" @key="rule">
+                    <select class="grow" aria-label="Product" @bind="rule.ProductId">
+                        @foreach ((string Id, string Name) product in Maintained)
+                        {
+                            <option value="@product.Id">@product.Name</option>
+                        }
+                    </select>
+                    <input type="number" min="0" aria-label="Major" class="narrow-input" @bind="rule.Major" />
+                    <select aria-label="On or off" @bind="rule.On">
+                        <option value="true">on</option>
+                        <option value="false">off</option>
+                    </select>
+                    <button type="button" class="quiet" aria-label="Remove rule" @onclick="() => rules.Remove(rule)">&times;</button>
+                </div>
+            }
+            <button type="button" class="quiet" @onclick="() => rules.Add(new() { ProductId = Maintained[0].Id })">Add rule</button>
+        }
+    </FormDialog>
+}
+
+@code {
+    private readonly List<Rule> rules = [];
+    private InstructionsView? view;
+    private bool editing;
+    private string? id;
+    private string name = string.Empty;
+    private string text = string.Empty;
+    private bool defaultOn = true;
+    private string? refusal;
+    private int attempt;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    private IReadOnlyList<(string Id, string Name)> Maintained
+        => view is null ? [] : [.. view.Lines.Where(line => line.Major is not null).DistinctBy(line => line.ProductId)
+            .Select(line => (line.ProductId, line.Name[..line.Name.LastIndexOf(' ')]))];
+
+    /// <inheritdoc />
+    protected override async Task Load() => view = await Api.Send(new GetInstructions { SuiteId = SuiteId });
+
+    private string ProductName(string productId) => Maintained.FirstOrDefault(product => product.Id == productId).Name ?? "A product";
+
+    private void Edit(Instruction? item)
+    {
+        id = item?.Id;
+        name = item?.Name ?? string.Empty;
+        text = item?.Text ?? string.Empty;
+        defaultOn = item?.DefaultOn ?? true;
+        rules.Clear();
+        rules.AddRange(item?.MajorRules.Select(rule => new Rule { ProductId = rule.ProductId, Major = rule.Major, On = rule.On }) ?? []);
+        editing = true;
+    }
+
+    private async Task Save()
+        => await Do(new SaveInstruction
+        {
+            SuiteId = SuiteId,
+            InstructionId = id,
+            Name = name,
+            Text = text,
+            DefaultOn = defaultOn,
+            MajorRules = [.. rules.Select(rule => new MajorRule { ProductId = rule.ProductId, Major = rule.Major, On = rule.On })],
+        });
+
+    private async Task Switch(Instruction item, InstructionLine line, bool on)
+    {
+        refusal = null;
+        try
+        {
+            await Do(new SwitchInstruction { SuiteId = SuiteId, InstructionId = item.Id, LineId = line.LineId, On = on });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+            attempt++;
+            await Reload();
+        }
+    }
+
+    private sealed class Rule
+    {
+        public string ProductId { get; set; } = string.Empty;
+
+        public int Major { get; set; }
+
+        public bool On { get; set; } = true;
+    }
+}

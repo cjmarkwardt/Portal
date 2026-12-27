@@ -1,0 +1,111 @@
+@page "/runs/{Id}"
+@inherits LiveView
+@implements IAsyncDisposable
+@inject IDevScripts Scripts
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (run is not null)
+    {
+        <Crumbs Items="@([("Suites", "./")])" />
+        <h1>@run.ActionName <span class="badge @run.State.Style">@run.State</span></h1>
+        <p class="row meta">
+            <span>@run.Target</span>
+            <span class="muted">@(run.IsRemote ? "on the server" : "on a computer"), by <Who Person="run.User" />, @run.Time.Shown</span>
+        </p>
+        @if (run.Files.Count > 0)
+        {
+            <div class="card">
+                <h2>Files</h2>
+                <ul class="plain">
+                    @foreach (RunFile file in run.Files)
+                    {
+                        <li @key="file.Name"><a href="@file.Url" download>@file.Name</a> <span class="muted">@file.Size.Size</span></li>
+                    }
+                </ul>
+            </div>
+        }
+        <div class="card">
+            @if (run.Output.Length > 0)
+            {
+                <pre class="output">@run.Output<span id="output-end"></span></pre>
+            }
+            else
+            {
+                <p class="muted">@(Unfinished ? "Waiting..." : "No output.")</p>
+            }
+        </div>
+    }
+</Loading>
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+    private RunInfo? run;
+    private int shown;
+    private bool polling;
+
+    /// <summary>Gets or sets the run.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    private bool Unfinished => run?.State is RunState.Waiting or RunState.Running;
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await gone.CancelAsync();
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        run = null;
+        shown = 0;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        run = await Api.Send(new GetRun { RunId = Id });
+        if (Unfinished && !polling)
+        {
+            _ = Poll();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // New output is followed while it runs.
+        if (run is not null && run.Output.Length != shown)
+        {
+            bool follow = Unfinished;
+            shown = run.Output.Length;
+            if (follow)
+            {
+                await Scripts.Show("output-end");
+            }
+        }
+    }
+
+    private async Task Poll()
+    {
+        polling = true;
+        try
+        {
+            while (Unfinished)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), gone.Token);
+                await Reload();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            polling = false;
+        }
+    }
+}

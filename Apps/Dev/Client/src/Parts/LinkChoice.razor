@@ -1,0 +1,34 @@
+@* One version of each other product, or none. *@
+@foreach (IGrouping<string, VersionLink> product in Offered.GroupBy(link => link.ProductId))
+{
+    <label for="link-@product.Key">@product.First().ProductName</label>
+    <select id="link-@product.Key" value="@(Chosen.TryGetValue(product.Key, out VersionLink? link) ? link.Version : string.Empty)" @onchange="args => Choose(product, (string)args.Value!)">
+        <option value="">None</option>
+        @foreach (VersionLink offered in product)
+        {
+            <option value="@offered.Version">@offered.Version</option>
+        }
+    </select>
+}
+
+@code {
+    /// <summary>Gets or sets the versions there are.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<VersionLink> Offered { get; set; } = [];
+
+    /// <summary>Gets or sets the chosen ones by product, which choosing changes.</summary>
+    [Parameter, EditorRequired]
+    public Dictionary<string, VersionLink> Chosen { get; set; } = [];
+
+    private void Choose(IGrouping<string, VersionLink> product, string version)
+    {
+        if (product.FirstOrDefault(link => link.Version == version) is { } chosen)
+        {
+            Chosen[product.Key] = chosen;
+        }
+        else
+        {
+            Chosen.Remove(product.Key);
+        }
+    }
+}

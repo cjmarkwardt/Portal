@@ -1,0 +1,28 @@
+@* A panel over the page, closed by its button or a press beside it. *@
+<div class="dialog-back" @onclick="OnClose">
+    <div class="dialog@(Wide ? " wide" : string.Empty)" role="dialog" aria-modal="true" aria-label="@Title" @onclick:stopPropagation="true">
+        <div class="dialog-head">
+            <h2>@Title</h2>
+            <button type="button" class="quiet" @onclick="OnClose">Close</button>
+        </div>
+        @ChildContent
+    </div>
+</div>
+
+@code {
+    /// <summary>Gets or sets the heading.</summary>
+    [Parameter]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether the panel is wide.</summary>
+    [Parameter]
+    public bool Wide { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Gets or sets the content.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

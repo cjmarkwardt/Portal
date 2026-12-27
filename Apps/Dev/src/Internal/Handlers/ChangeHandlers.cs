@@ -1,0 +1,404 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Requests about changes and their discussions.</summary>
+/// <param name="rpcStore">The state.</param>
+/// <param name="guard">Finds things.</param>
+/// <param name="access">The permissions.</param>
+/// <param name="factory">Makes changes.</param>
+/// <param name="machine">The change states.</param>
+/// <param name="jobs">The jobs.</param>
+/// <param name="briefs">What the AI is given.</param>
+/// <param name="views">The views.</param>
+/// <param name="attachments">The attached files.</param>
+/// <param name="worker">The worker.</param>
+/// <param name="notifier">The notifications.</param>
+/// <param name="people">The users.</param>
+/// <param name="time">The clock.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time) : IHandlers
+{
+    /// <inheritdoc />
+    public void Register(IRpc rpc)
+    {
+        rpc.Run<ReportChange, IdResult>(Report);
+        rpc.Run<GetChange, ChangeView>((request, caller) => views.ChangePage(guard.Change(request.ChangeId, caller), caller));
+        rpc.Run<ListChanges, ChangeList>(List);
+        rpc.Do<AddComment>(Comment);
+        rpc.Do<EditComment>(Edit);
+        rpc.Do<DeleteComment>(Delete);
+        rpc.Do<LockDiscussion>((request, caller) =>
+        {
+            ChangeRef item = guard.Change(request.ChangeId, caller);
+            guard.Require(item.Suite, caller, PermissionKeys.Moderate, item.Product);
+            item.Change.DiscussionLocked = request.Locked;
+        });
+        rpc.Do<SetTitle>(Title);
+        rpc.Do<SetLabels>(Labels);
+        rpc.Do<SetLine>(Line);
+        rpc.Do<MarkSeen>((request, caller) =>
+        {
+            ChangeRef item = guard.Change(request.ChangeId, caller);
+            if (caller.Id is { } id)
+            {
+                item.Change.Seen[id] = time.GetUtcNow();
+            }
+        });
+        rpc.Do<SetTracking>((request, caller) =>
+        {
+            ChangeData change = guard.Change(request.ChangeId, caller).Change;
+            string id = caller.Require().Id;
+            if (request.Tracked)
+            {
+                change.TrackerIds.Add(id);
+                change.UntrackerIds.Remove(id);
+            }
+            else
+            {
+                change.UntrackerIds.Add(id);
+            }
+        });
+        rpc.Add<Replicate, IdResult>(Replicate);
+        rpc.Do<CancelChange>(Cancel);
+        rpc.Do<ReopenChange>(Reopen);
+        rpc.Do<DeleteChange>(Remove);
+        rpc.Do<SetComplete>(Complete);
+        rpc.Do<SetAuto>(Auto);
+        rpc.Do<MergeChange>((request, caller) =>
+        {
+            ChangeRef item = guard.Change(request.ChangeId, caller);
+            guard.Require(item.Suite, caller, PermissionKeys.Merge, item.Product);
+            guard.Active(item.Suite, item.Product);
+            machine.Merge(item.Suite, item.Change, caller.Require().Id);
+        });
+    }
+
+    private IdResult Report(ReportChange request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        PortalUser user = caller.Require();
+        guard.Require(suite, caller, PermissionKeys.Report, product);
+        guard.Active(suite, product);
+        if (string.IsNullOrWhiteSpace(request.Text))
+        {
+            throw new DevException("Say what it is about.");
+        }
+
+        if (request.LineId is not null && suite.Lines.Find(request.LineId)?.ProductId != product.Id)
+        {
+            throw DevException.Missing("The line");
+        }
+
+        attachments.Check(suite, user.Id, request.AttachmentIds);
+        string text = request.SeenInVersion is { Length: > 0 } version ? $"{request.Text.Trim()}\n\nSeen in version {version}." : request.Text.Trim();
+        ChangeData change = factory.Create(suite, product, request.LineId, user.Id, text, request.AttachmentIds);
+        machine.Title(suite, change);
+        notifier.Notify(
+            suite.Data.Members.Keys.Where(id => id != user.Id && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
+            $"#{change.Number} {change.Title}",
+            $"Reported in {product.Name} by {people.Person(user.Id).Name}",
+            $"changes/{change.Id}");
+        return new() { Id = change.Id };
+    }
+
+    private ChangeList List(ListChanges request, Caller caller)
+    {
+        SuiteState suite = guard.Suite(request.SuiteId, caller);
+        IEnumerable<ChangeData> changes = suite.Changes
+            .Where(change => access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId))
+                && (request.ProductId is null || change.ProductId == request.ProductId)
+                && (request.LineId is null || change.LineId == request.LineId)
+                && (request.State is null || change.State == request.State)
+                && (request.LabelId is null || change.LabelIds.Contains(request.LabelId))
+                && (string.IsNullOrWhiteSpace(request.Text) || change.Title.Contains(request.Text, StringComparison.OrdinalIgnoreCase)
+                    || change.Report.Contains(request.Text, StringComparison.OrdinalIgnoreCase) || $"#{change.Number}" == request.Text.Trim()));
+        return new() { Changes = [.. changes.OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))] };
+    }
+
+    private void Comment(AddComment request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        PortalUser user = caller.Require();
+        guard.Require(suite, caller, PermissionKeys.Report, product);
+        guard.Active(suite, product);
+        if (change.DiscussionLocked && !access.Has(suite.Data, user.Id, PermissionKeys.Moderate, product))
+        {
+            throw DevException.Forbidden("The discussion is locked.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Text) && request.AttachmentIds.Count == 0)
+        {
+            throw new DevException("The comment is empty.");
+        }
+
+        if (request.File is not null)
+        {
+            guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
+        }
+
+        attachments.Check(suite, user.Id, request.AttachmentIds);
+        change.Comments.Add(new()
+        {
+            Id = Ids.New(),
+            AuthorId = user.Id,
+            Text = request.Text,
+            Time = time.GetUtcNow(),
+            AttachmentIds = [.. request.AttachmentIds],
+            File = request.File,
+            Line = request.Line,
+        });
+        change.TrackerIds.Add(user.Id);
+        change.CreditIds.Add(user.Id);
+        machine.Touch(change, user.Id);
+        machine.Tell(suite, change, $"{people.Person(user.Id).Name} commented", user.Id);
+    }
+
+    private void Edit(EditComment request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        CommentData comment = change.Comments.FirstOrDefault(item => item.Id == request.CommentId) ?? throw DevException.Missing("The comment");
+        guard.Require(suite, caller, PermissionKeys.Report, product);
+        guard.Active(suite, product);
+        if (comment.AuthorId != caller.Id)
+        {
+            throw DevException.Forbidden("Only its author edits a comment.");
+        }
+
+        if (change.DiscussionLocked && !access.Has(suite.Data, caller.Id, PermissionKeys.Moderate, product))
+        {
+            throw DevException.Forbidden("The discussion is locked.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Text) && comment.AttachmentIds.Count == 0)
+        {
+            throw new DevException("The comment is empty.");
+        }
+
+        comment.Text = request.Text;
+        machine.Touch(change, caller.Id);
+    }
+
+    private void Delete(DeleteComment request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        CommentData comment = change.Comments.FirstOrDefault(item => item.Id == request.CommentId) ?? throw DevException.Missing("The comment");
+        if (comment.AuthorId != caller.Id || !access.Has(suite.Data, caller.Id, PermissionKeys.Report, product))
+        {
+            guard.Require(suite, caller, PermissionKeys.Moderate, product);
+        }
+
+        change.Comments.Remove(comment);
+    }
+
+    // What is a person's own stays theirs: the reporter of a change may retitle it while they may report.
+    private void Title(SetTitle request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, change.ReporterId == caller.Id ? PermissionKeys.Report : PermissionKeys.Triage, product);
+        guard.Active(suite, product);
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Length > 200)
+        {
+            throw new DevException("A title has up to 200 characters.");
+        }
+
+        change.Title = request.Title.Trim();
+        change.HasOwnTitle = true;
+        machine.Touch(change, caller.Id);
+    }
+
+    private void Labels(SetLabels request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.Triage, product);
+        guard.Active(suite, product);
+        change.LabelIds = [.. request.LabelIds.Where(id => suite.Data.Labels.Any(label => label.Id == id && (label.ProductId is null || label.ProductId == product.Id)))];
+        machine.Touch(change, caller.Id);
+    }
+
+    private void Line(SetLine request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        if (change.ReporterId != caller.Id || !access.Has(suite.Data, caller.Id, PermissionKeys.Report, product))
+        {
+            guard.Require(suite, caller, PermissionKeys.Triage, product);
+        }
+
+        guard.Active(suite, product);
+        if (change.State != ChangeState.Open || change.WorkedOn)
+        {
+            throw new DevException("The line of a change that was worked on cannot be changed. Replicate it instead.");
+        }
+
+        if (request.LineId is not null && suite.Lines.Find(request.LineId)?.ProductId != product.Id)
+        {
+            throw DevException.Missing("The line");
+        }
+
+        change.LineId = request.LineId;
+        machine.Touch(change, caller.Id);
+    }
+
+    private async Task<IdResult> Replicate(Replicate request, Caller caller, CancellationToken cancellation = default)
+    {
+        (GetPatch? patch, string suiteId) = await rpcStore.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, ChangeData source) = Replicable(request, caller);
+                return (source.HasCopy ? new GetPatch { Suite = suite.Ref, ProductId = product.Id, ChangeId = source.Id, LineId = source.LineId } : null, suite.Id);
+            },
+            cancellation);
+        string changes = patch is null ? "" : (await worker.Send(patch, cancellation)).Text;
+        return await rpcStore.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, ChangeData source) = Replicable(request, caller);
+                PortalUser user = caller.Require();
+                PromptData? first = source.Prepared.FirstOrDefault(prompt => prompt.IsFirst);
+                ChangeData copy = factory.Create(suite, product, request.LineId, user.Id, source.Report.Length > 0 ? source.Report : source.Title,
+                    first?.AttachmentIds ?? source.Thread.FirstOrDefault(entry => entry.Kind == ThreadEntryKind.Prompt)?.AttachmentIds ?? []);
+                copy.Title = source.Title;
+                copy.HasOwnTitle = true;
+                copy.LabelIds = [.. source.LabelIds];
+                copy.OriginalId = source.OriginalId ?? source.Id;
+                string diff = changes.Length <= 200_000 ? changes : changes[..200_000] + "\n[The rest of the changes is left out.]";
+                copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{diff}";
+                source.OriginalId ??= source.Id;
+                machine.Touch(copy, user.Id);
+                return new IdResult { Id = copy.Id };
+            },
+            cancellation);
+    }
+
+    private ChangeRef Replicable(Replicate request, Caller caller)
+    {
+        ChangeRef item = guard.Change(request.ChangeId, caller);
+        guard.Require(item.Suite, caller, PermissionKeys.Replicate, item.Product);
+        guard.Require(item.Suite, caller, PermissionKeys.SeeFiles, item.Product);
+        guard.Active(item.Suite, item.Product);
+        if (item.Suite.Lines.Find(request.LineId)?.ProductId != item.Product.Id || request.LineId == item.Change.LineId)
+        {
+            throw new DevException("Replicate onto another line of the same product.");
+        }
+
+        return item;
+    }
+
+    private void Cancel(CancelChange request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.Cancel, product);
+        if (change.State is not (ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed))
+        {
+            throw new DevException(change.State == ChangeState.Working ? "Pause it first." : "It can no longer be cancelled.");
+        }
+
+        if (request.DuplicateOfId is { } original && !(suite.Changes.Find(original) is { } other && other.Id != change.Id && other.ProductId == change.ProductId && other.DuplicateOf != change.Id))
+        {
+            throw new DevException("A change duplicates another change of the same product.");
+        }
+
+        machine.Stop(suite, change);
+        change.State = ChangeState.Cancelled;
+        change.DuplicateOf = request.DuplicateOfId;
+        change.CancelReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+        change.Queued.Clear();
+        change.Pause = null;
+        change.Retry = null;
+        change.Interrupted = false;
+        change.Loop = null;
+        change.AutoComplete = false;
+        change.AutoMerge = false;
+        machine.Touch(change, caller.Id);
+        machine.Tell(suite, change, "Cancelled", caller.Id);
+    }
+
+    private void Reopen(ReopenChange request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.Cancel, product);
+        guard.Active(suite, product);
+        if (change.State != ChangeState.Cancelled)
+        {
+            throw new DevException("It is not cancelled.");
+        }
+
+        change.State = change.WorkedOn ? ChangeState.Ready : ChangeState.Open;
+        change.CancelReason = null;
+        change.DuplicateOf = null;
+        machine.Touch(change, caller.Id);
+    }
+
+    private void Remove(DeleteChange request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.DeleteChanges, product);
+        if (change.State is ChangeState.Merged or ChangeState.Released)
+        {
+            throw new DevException("A merged change stays, as what it did stays in the code.");
+        }
+
+        if (change.State is ChangeState.Working or ChangeState.Merging)
+        {
+            throw new DevException("Stop its work first.");
+        }
+
+        machine.Stop(suite, change);
+        jobs.Forget(suite, change);
+        suite.Changes.Remove(change.Id);
+        foreach (NotificationData notification in rpcStore.Global.Notifications.Where(item => item.Url == $"changes/{change.Id}").ToList())
+        {
+            rpcStore.Global.Notifications.Remove(notification.Id);
+        }
+    }
+
+    private void Complete(SetComplete request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        guard.Active(suite, product);
+        if (request.Complete)
+        {
+            machine.Complete(suite, change);
+        }
+        else if (change.State is ChangeState.Complete or ChangeState.Failed)
+        {
+            change.State = ChangeState.Ready;
+            change.FailureReason = null;
+
+            // Marked incomplete by hand, so it must not complete itself straight away.
+            change.AutoComplete = false;
+        }
+        else
+        {
+            throw new DevException("It is not complete.");
+        }
+
+        machine.Touch(change, caller.Id);
+    }
+
+    private void Auto(SetAuto request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        PortalUser user = caller.Require();
+        guard.Active(suite, product);
+        if (change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+        {
+            throw new DevException("Nothing more happens to it.");
+        }
+
+        if (request.AutoComplete != change.AutoComplete)
+        {
+            guard.Require(suite, caller, PermissionKeys.RunAi, product);
+            change.AutoComplete = request.AutoComplete;
+            change.AutoCompleteBy = user.Id;
+        }
+
+        if (request.AutoMerge != change.AutoMerge)
+        {
+            guard.Require(suite, caller, request.AutoMerge ? PermissionKeys.Merge : PermissionKeys.RunAi, product);
+            change.AutoMerge = request.AutoMerge;
+            change.AutoMergeBy = user.Id;
+        }
+
+        machine.Touch(change, user.Id);
+        machine.Automate(suite, change);
+    }
+}

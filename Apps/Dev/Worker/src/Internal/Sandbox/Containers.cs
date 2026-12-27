@@ -1,0 +1,116 @@
+namespace Markwardt.Portal.Dev.Worker;
+
+/// <summary>
+/// The images of the rootless containers in the virtual machine: one with the standard tools, and one for each version
+/// of a product's Setup script.
+/// </summary>
+internal interface IContainerImages
+{
+    /// <summary>Gets the image with the standard tools, built when it is not there.</summary>
+    /// <param name="machine">The virtual machine.</param>
+    /// <param name="cancellation">Cancels the build.</param>
+    /// <returns>Its tag.</returns>
+    Task<string> Base(IMachine machine, CancellationToken cancellation = default);
+
+    /// <summary>Gets a product's image, built by its Setup script when the script is new.</summary>
+    /// <param name="run">The product, the folder holding it and the script; nothing secret is given to it.</param>
+    /// <param name="cancellation">Cancels the build.</param>
+    /// <returns>The image, the standard one when there is no script or it failed, and then what it said.</returns>
+    Task<(string Image, string? Problem)> Product(ActionRun run, CancellationToken cancellation = default);
+}
+
+/// <inheritdoc />
+internal sealed class ContainerImages : IContainerImages
+{
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    private readonly string definition = """
+        FROM mcr.microsoft.com/dotnet/sdk:10.0
+        RUN apt-get update && apt-get install -y --no-install-recommends openssh-sftp-server git procps curl && rm -rf /var/lib/apt/lists/*
+        ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+        """;
+
+    /// <inheritdoc />
+    public async Task<string> Base(IMachine machine, CancellationToken cancellation = default)
+    {
+        string tag = $"localhost/dev-base:{Short(definition)}";
+        await gate.WaitAsync(cancellation);
+
+        try
+        {
+            await machine.Shell("podman image exists \"$1\" && exit 0; folder=$(mktemp -d) && printf '%s\\n' \"$2\" > \"$folder/Containerfile\" && podman build -q -t \"$1\" \"$folder\"; code=$?; rm -rf \"$folder\"; exit $code", [tag, definition], cancellation);
+            return tag;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<(string Image, string? Problem)> Product(ActionRun run, CancellationToken cancellation = default)
+    {
+        IMachine machine = run.Space.Machine;
+        string standard = await Base(machine, cancellation);
+
+        if (run.SetupScript is null)
+        {
+            return (standard, null);
+        }
+
+        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{run.Folder}/{run.Name}/{run.SetupScript.AsRelativePath()}"] }, cancellation);
+
+        if (!content.IsSuccess)
+        {
+            return (standard, null);
+        }
+
+        string tag = $"localhost/dev-env:{Short($"{standard}\n{run.ProductId}\n{content.Output}")}";
+        await gate.WaitAsync(cancellation);
+
+        try
+        {
+            if ((await machine.Run(new MachineCommand { Arguments = ["podman", "image", "exists", tag] }, cancellation)).IsSuccess)
+            {
+                return (tag, null);
+            }
+
+            string name = $"devb-{Short(tag)}";
+            string copy = run.Space.Build($"setup-{Short(tag)}");
+
+            try
+            {
+                await machine.Shell("podman rm -f \"$3\" >/dev/null 2>&1; rm -rf \"$2\"; mkdir -p \"$2/.output\" && cp -a --reflink=auto \"$1\"/. \"$2\"/", [run.Folder, copy, name], cancellation);
+                List<string> arguments = ["podman", "run", "--name", name, "-v", $"{copy}:/work"];
+
+                foreach (string used in run.Uses)
+                {
+                    arguments.AddRange(["-v", $"{run.Folder}/{used}:/work/{used}:ro"]);
+                }
+
+                arguments.AddRange(run.Variables("/work", "/work/.output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
+                arguments.AddRange([standard, "sh", "-c", "cd \"/work/$DEV_PRODUCT\" && exec dotnet run --file \"$1\"", "sh", run.SetupScript.AsRelativePath()]);
+                CommandResult result = await machine.Run(new MachineCommand { Arguments = arguments, Written = run.Written }, cancellation);
+
+                if (!result.IsSuccess)
+                {
+                    return (standard, result.Tail);
+                }
+
+                await machine.Must(new MachineCommand { Arguments = ["podman", "commit", "-q", "--change", $"LABEL dev.product={run.ProductId}", name, tag] }, cancellation);
+                return (tag, null);
+            }
+            finally
+            {
+                await machine.Run(new MachineCommand { Arguments = ["sh", "-c", "podman rm -f \"$1\" >/dev/null 2>&1; podman unshare rm -rf \"$2\"", "sh", name, copy] }, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private string Short(string text)
+        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
+}

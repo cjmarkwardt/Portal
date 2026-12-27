@@ -1,0 +1,34 @@
+namespace Markwardt.Portal.Dev.Worker;
+
+/// <summary>
+/// What an engine is opened for.
+/// </summary>
+internal sealed record EngineTask
+{
+    /// <summary>What it does.</summary>
+    public required EngineTaskKind Kind { get; init; }
+
+    /// <summary>What the conversation belongs to: a change, or the job of work outside one.</summary>
+    public required string ChangeId { get; init; }
+
+    /// <summary>The engine.</summary>
+    public required EngineSpec Engine { get; init; }
+
+    /// <summary>Where the AI works, or nothing for work that alters nothing.</summary>
+    public IWorkEnvironment? Environment { get; init; }
+
+    /// <summary>The name of the product edited.</summary>
+    public string Product { get; init; } = "";
+
+    /// <summary>The instructions for the AI.</summary>
+    public string Instructions { get; init; } = "";
+
+    /// <summary>A summary of the earlier conversation, for an engine that has none.</summary>
+    public string? History { get; init; }
+
+    /// <summary>Whether interrupted work goes on.</summary>
+    public bool Continue { get; init; } = false;
+
+    /// <summary>The paths, in the product, of a merge's conflicts.</summary>
+    public IReadOnlyList<string> Conflicts { get; init; } = [];
+}

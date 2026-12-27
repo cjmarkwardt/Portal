@@ -1,0 +1,86 @@
+@* A button that does something: busy while it does, with what went wrong beside it, and asking first where asked to. *@
+<span class="act">
+    <button type="button" class="@Class" disabled="@(busy || Disabled)" title="@Title" aria-pressed="@Pressed" @onclick="Clicked">@Text</button>
+    @if (error is not null)
+    {
+        <span class="bad" role="alert">@error</span>
+    }
+</span>
+@if (asking)
+{
+    <Dialog Title="@Text" OnClose="() => asking = false">
+        <p>@Confirm</p>
+        <div class="row end">
+            <button type="button" class="quiet" @onclick="() => asking = false">Back</button>
+            <button type="button" class="danger" @onclick="Go">@Text</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    private bool busy;
+    private bool asking;
+    private string? error;
+
+    /// <summary>Gets or sets what the button says.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what it does.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Run { get; set; } = default!;
+
+    /// <summary>Gets or sets what is asked before doing it.</summary>
+    [Parameter]
+    public string? Confirm { get; set; }
+
+    /// <summary>Gets or sets the button's style.</summary>
+    [Parameter]
+    public string? Class { get; set; }
+
+    /// <summary>Gets or sets the button's title.</summary>
+    [Parameter]
+    public string? Title { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it cannot be pressed.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Gets or sets whether a toggle is on.</summary>
+    [Parameter]
+    public string? Pressed { get; set; }
+
+    private async Task Clicked()
+    {
+        error = null;
+        if (Confirm is not null)
+        {
+            asking = true;
+            return;
+        }
+
+        await Go();
+    }
+
+    private async Task Go()
+    {
+        asking = false;
+        busy = true;
+        try
+        {
+            await Run();
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+        catch (JSException refused)
+        {
+            error = refused.Message.Split('\n')[0];
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

@@ -1,0 +1,43 @@
+namespace Markwardt.Portal.Dev.Protocol;
+
+/// <summary>
+/// What happened to a job.
+/// </summary>
+public enum WorkerEventKind
+{
+    /// <summary>It waits for a slot; Number is its place.</summary>
+    Queued,
+
+    /// <summary>It began.</summary>
+    Started,
+
+    /// <summary>A status update of the AI, in Text.</summary>
+    Status,
+
+    /// <summary>More output of a script, in Text.</summary>
+    Output,
+
+    /// <summary>It ended well. Text is the final summary, title or conversation summary. Commit is the checkpoint or, for a merge, the merged commit. HasChanges says whether files differ.</summary>
+    Completed,
+
+    /// <summary>It stopped because it was asked to pause.</summary>
+    Paused,
+
+    /// <summary>It failed; Text says why. For a merge nothing has landed.</summary>
+    Failed,
+
+    /// <summary>The engine's provider limit was reached; ResetsAt says when there is room.</summary>
+    LimitReached,
+
+    /// <summary>Tokens used and usage windows of the engine.</summary>
+    Usage,
+
+    /// <summary>The AI fixed something before a release; Commit is on the line and Text says what.</summary>
+    Fixed,
+
+    /// <summary>The bulleted summary of a release, in Text.</summary>
+    Highlights,
+
+    /// <summary>A run or release build ended; Success says how, Files what it made, Commit what was built.</summary>
+    Finished
+}

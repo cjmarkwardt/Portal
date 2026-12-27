@@ -1,0 +1,437 @@
+@* A change's properties and what is done with it rarely. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+
+<div class="card props">
+    <dl>
+        <dt>Line</dt>
+        <dd>
+            @if (CanSetLine)
+            {
+                <select aria-label="Line" value="@(Summary.LineId ?? string.Empty)" @onchange="SetLine">
+                    <option value="">Decide later</option>
+                    @foreach (LineSummary line in Product.Lines)
+                    {
+                        <option value="@line.Id">@line.Name</option>
+                    }
+                </select>
+            }
+            else if (Summary.LineId is not null)
+            {
+                <a href="lines/@Summary.LineId">@Summary.LineName</a>
+            }
+            else
+            {
+                <span class="muted">None yet</span>
+            }
+        </dd>
+        <dt>Labels</dt>
+        <dd>
+            <LabelChips Labels="Labels" Ids="Summary.LabelIds" />
+            @if (Can(PermissionKeys.Triage) && Active && Offered.Count > 0)
+            {
+                <button type="button" class="link" @onclick="Labelling">Edit</button>
+            }
+        </dd>
+        @if (View.EngineId is not null)
+        {
+            <dt>Engine</dt>
+            <dd>
+                @(EngineName ?? "Not one of yours")
+                <span class="muted">@string.Join(" · ", new[] { View.Model, View.Effort }.Where(part => part is { Length: > 0 }))</span>
+                @if (View.IsMoving)
+                {
+                    <span class="badge warn">Moving</span>
+                }
+                else if (Can(PermissionKeys.RunAi) && Active && !Finished)
+                {
+                    <div>
+                        @if (View.Engines.Any(engine => engine.Id == View.EngineId))
+                        {
+                            <button type="button" class="link" @onclick="Switching">Change model</button>
+                        }
+                        @if (View.Engines.Any(engine => engine.Id != View.EngineId) && Summary.State != ChangeState.Working)
+                        {
+                            <button type="button" class="link" @onclick="Moving">Move engine</button>
+                        }
+                    </div>
+                }
+            </dd>
+        }
+        @if (View.CheckpointTime is { } time)
+        {
+            <dt>Checkpoint</dt>
+            <dd>@time.Shown@(View.CheckpointBehind ? " (behind the work)" : null)</dd>
+        }
+        <dt>Credits</dt>
+        <dd>
+            @foreach (Person person in View.Credits)
+            {
+                <span class="chip"><Who Person="person" /></span>
+            }
+        </dd>
+    </dl>
+
+    @if (Session?.User is not null)
+    {
+        <Act Text="@(Summary.Tracked ? "★ Tracking" : "☆ Track")" Class="quiet" Pressed="@(Summary.Tracked ? "true" : "false")"
+             Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+    }
+
+    @if (!Finished && Active)
+    {
+        @if (Can(PermissionKeys.RunAi) || View.AutoComplete)
+        {
+            <label class="check" @key="(1, attempt)">
+                <input type="checkbox" checked="@View.AutoComplete" disabled="@(!Can(PermissionKeys.RunAi))" @onchange="args => Auto(args.Value is true, View.AutoMerge)" />
+                Auto complete
+            </label>
+        }
+        @if (Can(PermissionKeys.Merge) || View.AutoMerge)
+        {
+            <label class="check" @key="(2, attempt)">
+                <input type="checkbox" checked="@View.AutoMerge" disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
+                       @onchange="args => Auto(View.AutoComplete, args.Value is true)" />
+                Auto merge
+            </label>
+        }
+        @if (refusal is not null)
+        {
+            <p class="bad" role="alert">@refusal</p>
+        }
+    }
+
+    @if (View.Loop is { } loop)
+    {
+        <h3>Loop</h3>
+        <p class="small">
+            @loop.Runs@(loop.MaxRuns is { } most ? $" of {most}" : null) runs
+            @(loop.IntervalMinutes > 0 ? $", every {loop.IntervalMinutes} min" : null)
+            @(loop.Until is { } until ? $", until {until.Shown}" : null)
+        </p>
+        <div class="quote">@loop.Text</div>
+        @if (Can(PermissionKeys.RunAi))
+        {
+            <Act Text="End loop" Class="quiet" Run="@(() => Page.Do(new CancelLoop { ChangeId = Summary.Id }))" />
+        }
+    }
+</div>
+
+@if (View.Actions.Any(action => action.CanRun) || (Can(PermissionKeys.SeeFiles) && Summary.LineId is not null))
+{
+    <div class="card">
+        <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
+        @if (Can(PermissionKeys.SeeFiles) && Summary.LineId is not null)
+        {
+            <a class="button quiet" href="files?product=@Summary.ProductId&change=@Summary.Id">Files</a>
+            <a class="button quiet" href="@($"{DevRoutes.Zip}?product={Summary.ProductId}&change={Summary.Id}")" download>Zip</a>
+        }
+    </div>
+}
+
+@if (View.Related.Count > 0 || CanReplicate)
+{
+    <div class="card">
+        <h3>Other lines</h3>
+        <ul class="plain">
+            @foreach (ReplicatedChange other in View.Related)
+            {
+                <li @key="other.ChangeId"><a href="changes/@other.ChangeId">#@other.Number on @other.LineName</a> <StateBadge State="other.State" /></li>
+            }
+        </ul>
+        @if (CanReplicate)
+        {
+            <button type="button" class="quiet" @onclick="Replicating">Replicate</button>
+        }
+    </div>
+}
+
+@if (Can(PermissionKeys.Moderate) || CanLetEdit || CanCancel || CanDelete)
+{
+    <div class="card">
+        @if (CanLetEdit)
+        {
+            <button type="button" class="quiet" @onclick="Letting">Prompt editors</button>
+        }
+        @if (Can(PermissionKeys.Moderate))
+        {
+            <Act Text="@(View.DiscussionLocked ? "Unlock discussion" : "Lock discussion")" Class="quiet"
+                 Run="@(() => Page.Do(new LockDiscussion { ChangeId = Summary.Id, Locked = !View.DiscussionLocked }))" />
+        }
+        @if (CanCancel)
+        {
+            <button type="button" class="quiet" @onclick="AskCancel">Cancel change</button>
+        }
+        @if (CanDelete)
+        {
+            <Act Text="Delete" Class="danger" Confirm="Delete the change, its discussion and its work for good?" Run="Delete" />
+        }
+    </div>
+}
+
+@if (labelling)
+{
+    <FormDialog Title="Labels" OnSubmit="SaveLabels" OnClose="() => labelling = false">
+        @foreach (Label label in Offered)
+        {
+            <label class="check" @key="label.Id">
+                <input type="checkbox" checked="@chosen.Contains(label.Id)" @onchange="args => Toggle(label.Id, args.Value is true)" />
+                <span class="dot" style="background:@label.Color"></span>@label.Name
+            </label>
+        }
+    </FormDialog>
+}
+@if (switching)
+{
+    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working ? "Pause and switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
+        <ModelPicker Prefix="switch" Models="@(View.Engines.FirstOrDefault(engine => engine.Id == View.EngineId)?.Models ?? [])" @bind-Model="model" @bind-Effort="effort" />
+    </FormDialog>
+}
+@if (moving)
+{
+    <FormDialog Title="Move engine" SubmitText="Move" OnSubmit="Move" OnClose="() => moving = false">
+        <label for="move-engine">To</label>
+        <select id="move-engine" @bind="engineId">
+            @foreach (EngineChoice engine in View.Engines.Where(engine => engine.Id != View.EngineId))
+            {
+                <option value="@engine.Id">@engine.Name</option>
+            }
+        </select>
+        <p class="muted">The files and a summary of the conversation go along.</p>
+    </FormDialog>
+}
+@if (replicating)
+{
+    <FormDialog Title="Replicate" SubmitText="Replicate" OnSubmit="Replicate" OnClose="() => replicating = false">
+        <label for="replicate-line">Onto line</label>
+        <select id="replicate-line" @bind="lineId">
+            @foreach (LineSummary line in OtherLines)
+            {
+                <option value="@line.Id">@line.Name</option>
+            }
+        </select>
+    </FormDialog>
+}
+@if (letting)
+{
+    <Dialog Title="Prompt editors" OnClose="() => letting = false">
+        <label for="editor-user">Person</label>
+        <select id="editor-user" @bind="editorId">
+            @foreach (Person person in Others)
+            {
+                <option value="@person.Id">@person.Name</option>
+            }
+        </select>
+        <label for="editor-prompt">Prompts</label>
+        <select id="editor-prompt" @bind="promptId">
+            <option value="">All of this change</option>
+            @foreach (Prompt prompt in View.Prepared)
+            {
+                <option value="@prompt.Id">@(prompt.Text.Length > 50 ? $"{prompt.Text[..50]}..." : prompt.Text)</option>
+            }
+        </select>
+        <div class="row end">
+            <Act Text="Stop allowing" Class="quiet" Run="@(() => Let(false))" />
+            <Act Text="Allow" Run="@(() => Let(true))" />
+        </div>
+    </Dialog>
+}
+@if (cancelling)
+{
+    <FormDialog Title="Cancel change" SubmitText="Cancel change" Danger="true" OnSubmit="Cancel" OnClose="() => cancelling = false">
+        <label for="cancel-reason">Reason (optional)</label>
+        <textarea id="cancel-reason" rows="3" @bind="reason"></textarea>
+        @if (others.Count > 0)
+        {
+            <label for="cancel-duplicate">Duplicate of (optional)</label>
+            <select id="cancel-duplicate" @bind="duplicate">
+                <option value="">Not a duplicate</option>
+                @foreach (ChangeSummary other in others)
+                {
+                    <option value="@other.Id">#@other.Number @other.Title</option>
+                }
+            </select>
+        }
+    </FormDialog>
+}
+
+@code {
+    private readonly HashSet<string> chosen = [];
+    private bool labelling;
+    private bool switching;
+    private bool moving;
+    private bool replicating;
+    private bool letting;
+    private bool cancelling;
+    private IReadOnlyList<ChangeSummary> others = [];
+    private string duplicate = string.Empty;
+    private string model = string.Empty;
+    private string effort = string.Empty;
+    private string engineId = string.Empty;
+    private string lineId = string.Empty;
+    private string editorId = string.Empty;
+    private string promptId = string.Empty;
+    private string reason = string.Empty;
+    private string? refusal;
+    private int attempt;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets its product.</summary>
+    [Parameter, EditorRequired]
+    public ProductView Product { get; set; } = default!;
+
+    /// <summary>Gets or sets the suite's labels.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Label> Labels { get; set; } = [];
+
+    /// <summary>Gets or sets who is looking.</summary>
+    [Parameter, EditorRequired]
+    public Session Session { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private ChangeSummary Summary => View.Summary;
+
+    private bool Active => Product.State == LifeState.Active;
+
+    private bool Finished => Summary.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private bool CanSetLine
+        => Active && Summary.State == ChangeState.Open && View.EngineId is null
+            && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
+
+    private IReadOnlyList<Label> Offered => [.. Labels.Where(label => label.ProductId is null || label.ProductId == Summary.ProductId)];
+
+    private string? EngineName => View.Engines.FirstOrDefault(engine => engine.Id == View.EngineId)?.Name;
+
+    private IEnumerable<LineSummary> OtherLines => Product.Lines.Where(line => line.Id != Summary.LineId);
+
+    private bool CanReplicate => Active && Can(PermissionKeys.Replicate) && Can(PermissionKeys.SeeFiles) && OtherLines.Any();
+
+    private IEnumerable<Person> Others => new[] { Summary.Reporter }.Concat(View.Comments.Select(comment => comment.Author)).DistinctBy(person => person.Id);
+
+    private bool CanLetEdit => Can(PermissionKeys.EditPrompts) && !Finished;
+
+    private bool CanCancel => Can(PermissionKeys.Cancel) && Summary.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed;
+
+    private bool CanDelete
+        => Can(PermissionKeys.DeleteChanges) && Summary.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Working or ChangeState.Merging);
+
+    private bool Can(string key) => View.Can.May(key);
+
+    private async Task SetLine(ChangeEventArgs args)
+    {
+        string value = (string)args.Value!;
+        try
+        {
+            refusal = null;
+            await Page.Do(new SetLine { ChangeId = Summary.Id, LineId = value.Length == 0 ? null : value });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+    }
+
+    private async Task Auto(bool complete, bool merge)
+    {
+        refusal = null;
+        try
+        {
+            await Page.Do(new SetAuto { ChangeId = Summary.Id, AutoComplete = complete, AutoMerge = merge });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+            attempt++;
+        }
+    }
+
+    private void Labelling()
+    {
+        chosen.Clear();
+        chosen.UnionWith(Summary.LabelIds);
+        labelling = true;
+    }
+
+    private void Toggle(string id, bool on)
+    {
+        if (on)
+        {
+            chosen.Add(id);
+        }
+        else
+        {
+            chosen.Remove(id);
+        }
+    }
+
+    private async Task SaveLabels() => await Page.Do(new SetLabels { ChangeId = Summary.Id, LabelIds = [.. chosen] });
+
+    private void Switching()
+    {
+        model = View.Model ?? string.Empty;
+        effort = View.Effort ?? string.Empty;
+        switching = true;
+    }
+
+    private async Task Switch()
+        => await Page.Do(new SwitchSettings { ChangeId = Summary.Id, Model = model.Length > 0 ? model : null, Effort = effort.Length > 0 ? effort : null });
+
+    private void Moving()
+    {
+        engineId = View.Engines.First(engine => engine.Id != View.EngineId).Id;
+        moving = true;
+    }
+
+    private async Task Move() => await Page.Do(new MoveEngine { ChangeId = Summary.Id, EngineId = engineId });
+
+    private void Replicating()
+    {
+        lineId = OtherLines.First().Id;
+        replicating = true;
+    }
+
+    private async Task Replicate()
+    {
+        IdResult made = await Api.Send(new Replicate { ChangeId = Summary.Id, LineId = lineId });
+        Navigation.NavigateTo($"changes/{made.Id}");
+    }
+
+    private void Letting()
+    {
+        editorId = Summary.Reporter.Id;
+        promptId = string.Empty;
+        letting = true;
+    }
+
+    private async Task Let(bool allowed)
+    {
+        await Page.Do(new AllowPromptEditor { ChangeId = Summary.Id, UserId = editorId, PromptId = promptId.Length > 0 ? promptId : null, Allowed = allowed });
+        letting = false;
+        StateHasChanged();
+    }
+
+    private async Task AskCancel()
+    {
+        (reason, duplicate) = (string.Empty, string.Empty);
+        others = [.. (await Api.Send(new ListChanges { SuiteId = Summary.SuiteId, ProductId = Summary.ProductId })).Changes
+            .Where(other => other.Id != Summary.Id).OrderByDescending(other => other.Number)];
+        cancelling = true;
+    }
+
+    private async Task Cancel()
+        => await Page.Do(new CancelChange { ChangeId = Summary.Id, Reason = reason.Trim().Length > 0 ? reason : null, DuplicateOfId = duplicate.Length > 0 ? duplicate : null });
+
+    private async Task Delete()
+    {
+        string target = Summary.LineId is { } line ? $"lines/{line}" : $"suites/{Summary.SuiteId}";
+        await Api.Send(new DeleteChange { ChangeId = Summary.Id });
+        Navigation.NavigateTo(target);
+    }
+}

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Markwardt.Portal.Modules.Ui</RootNamespace>
+    <AssemblyName>Markwardt.Portal.Modules.Ui</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The portal is published for this runtime, which restores this project for it too. -->
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
+    <PackageId>Markwardt.Portal.Modules.Ui</PackageId>
+    <Description>The Blazor WebAssembly components and styles that Markwardt Portal and its modules share.</Description>
+    <PackageTags>portal;blazor;webassembly;components</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
+  </ItemGroup>
+</Project>
