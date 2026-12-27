@@ -30,6 +30,9 @@ public sealed class ClientTests
                 Assert.True(file.StatusCode == HttpStatusCode.OK, $"{origin}/{path}: {file.StatusCode}");
                 Assert.Equal(type, file.Content.Headers.ContentType?.MediaType);
 
+                // Kept by the browser only, and asked about each time, so that an update shows on the next load.
+                Assert.True(file.Headers.CacheControl is { Private: true, NoCache: true }, $"{origin}/{path}: {file.Headers.CacheControl}");
+
                 // Asked again with what it was given, it says nothing changed, without failing.
                 using HttpRequestMessage again = new(HttpMethod.Get, $"{origin}/{path}");
                 again.Headers.IfModifiedSince = file.Content.Headers.LastModified;

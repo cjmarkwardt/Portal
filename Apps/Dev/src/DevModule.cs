@@ -33,6 +33,8 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IReleases, Releases>();
         services.AddSingleton<IActions, Actions>();
         services.AddSingleton<IViews, Views>();
+        services.AddSingleton<IFolderAccess, FolderAccess>();
+        services.AddSingleton<IFolderBrowser, FolderBrowser>();
         services.AddSingleton<ISuiteFolders, SuiteFolders>();
         services.AddSingleton<IBackups, Backups>();
         services.AddSingleton<IBrowser, Browser>();

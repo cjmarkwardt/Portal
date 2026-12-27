@@ -8,6 +8,7 @@ global using System.Reflection;
 global using System.Reflection.Metadata;
 global using System.Reflection.PortableExecutable;
 global using System.Runtime.CompilerServices;
+global using System.Runtime.InteropServices;
 global using System.Security.Cryptography;
 global using System.Text;
 global using System.Text.Json;

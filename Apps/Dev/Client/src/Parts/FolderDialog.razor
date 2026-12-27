@@ -1,0 +1,393 @@
+@* Chooses a folder of the server's computer, the way a file dialog does. *@
+@inject IDevApi Api
+@inject IDevScripts Scripts
+<div @ref="panel" @onkeydown="Escape">
+    <Dialog Title="Select folder" Wide="true" OnClose="OnClose">
+        <div class="browse">
+            <div class="browse-bar">
+                <button type="button" class="quiet" title="Back" aria-label="Back" disabled="@(past.Count == 0)" @onclick="Back">&#8592;</button>
+                <button type="button" class="quiet" title="Forward" aria-label="Forward" disabled="@(ahead.Count == 0)" @onclick="Forward">&#8594;</button>
+                <button type="button" class="quiet" title="Up" aria-label="Up" disabled="@(listing?.Parent is null)" @onclick="Up">&#8593;</button>
+                @if (typing)
+                {
+                    <input type="text" class="grow browse-address" aria-label="Folder path" @bind="typed" @bind:event="oninput" @onkeydown="Address" />
+                }
+                else
+                {
+                    <nav class="grow browse-path" aria-label="Current folder">
+                        @foreach ((string name, string path) in Crumbs)
+                        {
+                            <button type="button" class="link" @key="path" @onclick="() => Open(path)">@name</button>
+                        }
+                    </nav>
+                }
+                <button type="button" class="quiet" title="Type a path" aria-label="Type a path" @onclick="Type">&#9998;</button>
+                <button type="button" class="quiet" disabled="@(listing is not { CanList: true })" @onclick="() => made = string.Empty">New folder</button>
+            </div>
+            @if (error is not null)
+            {
+                <p class="bad" role="alert">@error</p>
+            }
+            <div class="browse-body">
+                <nav class="browse-places" aria-label="Places">
+                    @foreach (FolderPlace place in listing?.Places ?? [])
+                    {
+                        <button type="button" class="@(place.Path == listing!.Path ? "current" : null)" @key="place.Path" @onclick="() => Open(place.Path)">@place.Name</button>
+                    }
+                </nav>
+                <div class="browse-list" @ref="list" tabindex="0" role="listbox" aria-label="Folders" @onkeydown="Keys">
+                    <div class="browse-row browse-head">
+                        <button type="button" class="link" @onclick="() => Sort(false)">Name @Arrow(false)</button>
+                        <button type="button" class="link browse-date" @onclick="() => Sort(true)">Modified @Arrow(true)</button>
+                        <span></span>
+                    </div>
+                    @if (made is not null)
+                    {
+                        <div class="browse-new">
+                            <input type="text" class="grow" aria-label="New folder's name" placeholder="New folder's name" maxlength="200"
+                                   @bind="made" @bind:event="oninput" @onkeydown="Naming" @onkeydown:stopPropagation="true" />
+                            <button type="button" @onclick="Make">Create</button>
+                            <button type="button" class="quiet" @onclick="() => made = null">Cancel</button>
+                        </div>
+                    }
+                    @foreach ((FolderEntry entry, int index) in Entries.Select((entry, index) => (entry, index)))
+                    {
+                        <div class="browse-row@(selected == entry.Name ? " chosen" : string.Empty)" id="@Row(index)" role="option" aria-selected="@(selected == entry.Name ? "true" : "false")"
+                             @key="entry.Name" @onclick="() => selected = entry.Name" @ondblclick="() => Open(Child(entry.Name))">
+                            <span class="browse-name">
+                                <svg class="browse-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3.5C1 2.7 1.7 2 2.5 2h3l1.5 2h6.5c.8 0 1.5.7 1.5 1.5v7c0 .8-.7 1.5-1.5 1.5h-11C1.7 14 1 13.3 1 12.5z" /></svg>
+                                <span>@entry.Name</span>
+                                @if (entry.IsLocked)
+                                {
+                                    <span class="badge warn">No access</span>
+                                }
+                            </span>
+                            <span class="browse-date muted">@entry.Modified.Shown</span>
+                            <button type="button" class="link" tabindex="-1" title="Open" aria-label="@($"Open {entry.Name}")"
+                                    @onclick="() => Open(Child(entry.Name))" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">&#8250;</button>
+                        </div>
+                    }
+                    @if (listing is { CanList: false })
+                    {
+                        <p class="muted pad">Dev may not see what is in this folder.</p>
+                    }
+                    else if (listing is { Folders.Count: 0 })
+                    {
+                        <p class="muted pad">No folders.</p>
+                    }
+                </div>
+            </div>
+            <div class="spread">
+                <label class="check"><input type="checkbox" checked="@hidden" @onchange="ShowHidden" /> Show hidden folders</label>
+                @if (listing is { CanList: true })
+                {
+                    <span class="muted">@listing.FreeBytes.Size free</span>
+                }
+            </div>
+            @if (listing is not null)
+            {
+                <p class="browse-chosen">Folder: <code>@Chosen</code></p>
+                <FolderNote Path="@Chosen" Writes="Writes" Blocked="Kept" />
+            }
+            <div class="row end">
+                <button type="button" class="quiet" @onclick="OnClose">Cancel</button>
+                <button type="button" disabled="@(listing is null || blocked)" @onclick="Choose">Select</button>
+            </div>
+        </div>
+    </Dialog>
+</div>
+
+@code {
+    private readonly string id = $"browse-{Guid.NewGuid():N}";
+    private readonly Stack<string> past = new();
+    private readonly Stack<string> ahead = new();
+    private ElementReference panel;
+    private ElementReference list;
+    private FolderListing? listing;
+    private string? selected;
+    private string? made;
+    private string? error;
+    private string typed = string.Empty;
+    private bool typing;
+    private bool hidden;
+    private bool byDate;
+    private bool descending;
+    private bool blocked;
+
+    /// <summary>Gets or sets the folder to start at.</summary>
+    [Parameter]
+    public string Start { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether things are to be stored in the folder.</summary>
+    [Parameter]
+    public bool Writes { get; set; } = true;
+
+    /// <summary>Gets or sets what takes the chosen folder.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<string> OnChoose { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback OnClose { get; set; }
+
+    private string Chosen => selected is null ? listing!.Path : Child(selected);
+
+    private IEnumerable<FolderEntry> Entries
+    {
+        get
+        {
+            IEnumerable<FolderEntry> folders = listing?.Folders ?? [];
+            if (byDate)
+            {
+                return descending ? folders.OrderByDescending(folder => folder.Modified) : folders.OrderBy(folder => folder.Modified);
+            }
+
+            return descending ? folders.Reverse() : folders;
+        }
+    }
+
+    private IEnumerable<(string Name, string Path)> Crumbs
+    {
+        get
+        {
+            yield return ("/", "/");
+            string path = string.Empty;
+            foreach (string name in (listing?.Path ?? "/").Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                path = $"{path}/{name}";
+                yield return (name, path);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        string start = Start.TrimEnd('/');
+        int slash = start.LastIndexOf('/');
+
+        // A folder yet to be made is chosen from the one it would be in.
+        if (start.Length == 0 || (!await Load(start) && (slash < 1 || !await Load(start[..slash]))))
+        {
+            await Load(null);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Scripts.HoldKeys(panel);
+            await list.FocusAsync();
+        }
+    }
+
+    private string Child(string name) => $"{listing!.Path.TrimEnd('/')}/{name}";
+
+    private string Row(int index) => $"{id}-{index}";
+
+    private string Arrow(bool date) => byDate != date ? string.Empty : descending ? "\u25be" : "\u25b4";
+
+    private void Sort(bool date)
+    {
+        descending = byDate == date && !descending;
+        byDate = date;
+    }
+
+    private async Task<bool> Load(string? path)
+    {
+        try
+        {
+            listing = await Api.Send(new ListFolders { Path = path, ShowHidden = hidden });
+            selected = null;
+            made = null;
+            typing = false;
+            error = null;
+            return true;
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+            return false;
+        }
+    }
+
+    private async Task Open(string path)
+    {
+        string? from = listing?.Path;
+        if (await Load(path) && from is not null && from != listing!.Path)
+        {
+            past.Push(from);
+            ahead.Clear();
+        }
+
+        await list.FocusAsync();
+    }
+
+    private async Task Back() => await Step(past, ahead);
+
+    private async Task Forward() => await Step(ahead, past);
+
+    private async Task Step(Stack<string> from, Stack<string> to)
+    {
+        if (listing is null || !from.TryPop(out string? path))
+        {
+            return;
+        }
+
+        string current = listing.Path;
+        if (await Load(path))
+        {
+            to.Push(current);
+        }
+
+        await list.FocusAsync();
+    }
+
+    private async Task Up()
+    {
+        if (listing?.Parent is { } parent)
+        {
+            string name = listing.Path[(listing.Path.LastIndexOf('/') + 1)..];
+            await Open(parent);
+
+            // Where one came from stays chosen.
+            selected = listing.Folders.Any(folder => folder.Name == name) ? name : null;
+        }
+    }
+
+    private async Task ShowHidden(ChangeEventArgs args)
+    {
+        hidden = args.Value is true;
+        await Load(listing?.Path);
+    }
+
+    private void Type()
+    {
+        typed = listing?.Path ?? "/";
+        typing = !typing;
+    }
+
+    private async Task Address(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && typed.Length > 0)
+        {
+            await Open(typed);
+        }
+    }
+
+    private async Task Naming(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter")
+        {
+            await Make();
+        }
+        else if (args.Key == "Escape")
+        {
+            made = null;
+        }
+    }
+
+    private async Task Make()
+    {
+        try
+        {
+            string path = (await Api.Send(new CreateFolder { Parent = listing!.Path, Name = made! })).Text;
+            string name = path[(path.LastIndexOf('/') + 1)..];
+            hidden = hidden || name.StartsWith('.');
+            await Load(listing.Path);
+            selected = name;
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+    }
+
+    private async Task Keys(KeyboardEventArgs args)
+    {
+        List<FolderEntry> entries = [.. Entries];
+        int at = entries.FindIndex(folder => folder.Name == selected);
+        switch (args.Key)
+        {
+            case "ArrowDown":
+                await Pick(entries, at + 1);
+                break;
+            case "ArrowUp":
+                await Pick(entries, at < 0 ? entries.Count - 1 : at - 1);
+                break;
+            case "Home":
+                await Pick(entries, 0);
+                break;
+            case "End":
+                await Pick(entries, entries.Count - 1);
+                break;
+            case "Enter" when at >= 0:
+                await Open(Child(selected!));
+                break;
+            case "Enter" when listing is not null && !blocked:
+                await Choose();
+                break;
+            case "Backspace":
+                await Up();
+                break;
+            case { Length: 1 } letter when !args.CtrlKey && !args.MetaKey && !args.AltKey:
+                // The next folder starting with the letter, going round.
+                for (int step = 1; step <= entries.Count; step++)
+                {
+                    int next = (at + step) % entries.Count;
+                    if (entries[next].Name.StartsWith(letter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await Pick(entries, next);
+                        break;
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private async Task Pick(List<FolderEntry> entries, int index)
+    {
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
+        int within = Math.Clamp(index, 0, entries.Count - 1);
+        selected = entries[within].Name;
+        await Scripts.Show(Row(within));
+    }
+
+    private async Task Escape(KeyboardEventArgs args)
+    {
+        if (args.Key != "Escape")
+        {
+            return;
+        }
+
+        if (typing)
+        {
+            typing = false;
+        }
+        else
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+
+    private async Task Kept(bool now)
+    {
+        bool was = blocked;
+        blocked = now;
+
+        // Once let in, the folder's contents can be seen.
+        if (was && !now && listing is { CanList: false })
+        {
+            await Load(listing.Path);
+        }
+    }
+
+    private async Task Choose() => await OnChoose.InvokeAsync(Chosen);
+}

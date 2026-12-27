@@ -47,13 +47,13 @@
         <label for="suite-name">Name</label>
         <input id="suite-name" type="text" @bind="name" maxlength="80" required />
         <FolderPicker Label="Folder to store it in" @bind-Value="location" />
-        <FolderPicker Label="Backup folder, preferably on another drive" @bind-Value="backup" />
+        <FolderPicker Label="Backup folder (optional)" @bind-Value="backup" Required="false" />
     </FormDialog>
 }
 @if (restoring)
 {
     <FormDialog Title="Restore backup" SubmitText="Restore" OnSubmit="Restore" OnClose="() => restoring = false">
-        <FolderPicker Label="Backup folder" @bind-Value="backup" />
+        <FolderPicker Label="Backup folder" @bind-Value="backup" Writes="false" />
         <FolderPicker Label="Folder to store the suite in" @bind-Value="location" />
     </FormDialog>
 }

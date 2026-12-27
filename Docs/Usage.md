@@ -154,6 +154,11 @@ that does not start goes back too, and module updates that need it are dropped.
 virtualization, and Incus, `sshfs` and `git`, which it sets up itself under its **Settings** with passwordless
 `sudo`, or shows the command for. Its AI engines use the programs signed in for the portal's account.
 
+A suite is stored in a folder you choose, and a backup folder is optional. Both are folders of the server, chosen
+in a dialog. Dev uses them as the portal's account, which is normally kept out of other accounts' home folders:
+for a folder it may not use, the page shows commands to run on the server, which let the account in with access
+lists (package `acl`, on a drive that supports them).
+
 People install its runner from **Computers**, which shows the command for Linux and for Windows.
 
 Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names

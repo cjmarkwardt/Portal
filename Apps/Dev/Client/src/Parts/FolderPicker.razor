@@ -1,39 +1,19 @@
 @* A folder of the server's computer, typed or chosen. *@
-@inject IDevApi Api
 <label for="@id">@Label</label>
 <div class="row">
-    <input id="@id" type="text" class="grow" value="@Value" @onchange="Typed" required />
-    <button type="button" class="quiet" @onclick="Toggle">@(listing is null ? "Browse" : "Hide")</button>
+    <input id="@id" type="text" class="grow" value="@Value" @onchange="Typed" required="@Required" />
+    <button type="button" class="quiet" @onclick="() => browsing = true">Browse</button>
 </div>
-@if (error is not null)
+<FolderNote @key="chosen" Path="@Value" Writes="Writes" />
+@if (browsing)
 {
-    <p class="bad">@error</p>
-}
-@if (listing is not null)
-{
-    <div class="folders">
-        <div class="spread">
-            <code>@listing.Path</code>
-            <span class="muted">@listing.FreeBytes.Size free</span>
-        </div>
-        <ul>
-            @if (listing.Parent is not null)
-            {
-                <li><button type="button" class="link" @onclick="() => Open(listing.Parent)">.. (up)</button></li>
-            }
-            @foreach (string folder in listing.Folders)
-            {
-                <li @key="folder"><button type="button" class="link" @onclick="() => Child(folder)">@folder/</button></li>
-            }
-        </ul>
-        <button type="button" @onclick="Use">Use this folder</button>
-    </div>
+    <FolderDialog Start="@Value" Writes="Writes" OnChoose="Use" OnClose="Close" />
 }
 
 @code {
     private readonly string id = $"folder-{Guid.NewGuid():N}";
-    private FolderListing? listing;
-    private string? error;
+    private bool browsing;
+    private int chosen;
 
     /// <summary>Gets or sets the label.</summary>
     [Parameter, EditorRequired]
@@ -47,41 +27,26 @@
     [Parameter]
     public EventCallback<string> ValueChanged { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a folder has to be given.</summary>
+    [Parameter]
+    public bool Required { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether things are to be stored in the folder.</summary>
+    [Parameter]
+    public bool Writes { get; set; } = true;
+
     private async Task Typed(ChangeEventArgs args) => await ValueChanged.InvokeAsync(args.Value?.ToString() ?? string.Empty);
 
-    private async Task Toggle()
+    private async Task Use(string folder)
     {
-        if (listing is not null)
-        {
-            listing = null;
-            return;
-        }
-
-        await Open(Value.Length == 0 ? null : Value);
-        if (listing is null)
-        {
-            await Open(null);
-        }
+        Close();
+        await ValueChanged.InvokeAsync(folder);
     }
 
-    private async Task Open(string? path)
+    // What the folder allows may have been changed while looking.
+    private void Close()
     {
-        try
-        {
-            listing = await Api.Send(new ListFolders { Path = path });
-            error = null;
-        }
-        catch (DevError refused)
-        {
-            error = refused.Message;
-        }
-    }
-
-    private async Task Child(string folder) => await Open($"{listing!.Path.TrimEnd('/')}/{folder}");
-
-    private async Task Use()
-    {
-        await ValueChanged.InvokeAsync(listing!.Path);
-        listing = null;
+        browsing = false;
+        chosen++;
     }
 }

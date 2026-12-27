@@ -24,7 +24,8 @@ internal interface ISuiteFolders
 /// <inheritdoc />
 /// <param name="store">The state.</param>
 /// <param name="portal">The portal.</param>
-internal sealed class SuiteFolders(IStore store, IPortal portal) : ISuiteFolders
+/// <param name="access">What Dev's account may do.</param>
+internal sealed class SuiteFolders(IStore store, IPortal portal, IFolderAccess access) : ISuiteFolders
 {
     /// <inheritdoc />
     public string Prepare(string location, string name, string? replaced = null)
@@ -52,7 +53,11 @@ internal sealed class SuiteFolders(IStore store, IPortal portal) : ISuiteFolders
 
             Directory.CreateDirectory(full);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
+        {
+            throw access.Refused(full);
+        }
+        catch (IOException exception)
         {
             throw new DevException($"The folder cannot be used: {exception.Message}");
         }
@@ -63,6 +68,11 @@ internal sealed class SuiteFolders(IStore store, IPortal portal) : ISuiteFolders
     /// <inheritdoc />
     public string Backup(string backup, string suite)
     {
+        if (string.IsNullOrWhiteSpace(backup))
+        {
+            return "";
+        }
+
         string full = Full(backup);
         if (Paths.IsWithin(full, suite) || Paths.IsWithin(suite, full))
         {
@@ -73,7 +83,11 @@ internal sealed class SuiteFolders(IStore store, IPortal portal) : ISuiteFolders
         {
             Directory.CreateDirectory(full);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
+        {
+            throw access.Refused(full);
+        }
+        catch (IOException exception)
         {
             throw new DevException($"The backup folder cannot be used: {exception.Message}");
         }

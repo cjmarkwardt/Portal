@@ -1,0 +1,67 @@
+@* Says when permissions keep Dev out of a folder, and how to let it in. *@
+@inject IDevApi Api
+@inject IDevScripts Scripts
+@if (check?.Command is { } command)
+{
+    <div class="folder-note" role="alert">
+        <p class="bad">Dev's account, @check.Account, may not use @Path.</p>
+        <details>
+            <summary>How to allow it</summary>
+            <p class="small">Run on the server's computer:</p>
+            <code class="link commands">@command</code>
+            <button type="button" class="quiet" @onclick="() => Scripts.Copy(command)">Copy</button>
+            <button type="button" class="quiet" @onclick="Ask">Check again</button>
+        </details>
+    </div>
+}
+
+@code {
+    private FolderCheck? check;
+    private (string Path, bool Writes)? asked;
+
+    /// <summary>Gets or sets the folder.</summary>
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether things are to be stored in it.</summary>
+    [Parameter]
+    public bool Writes { get; set; } = true;
+
+    /// <summary>Gets or sets what is told whether Dev is kept out.</summary>
+    [Parameter]
+    public EventCallback<bool> Blocked { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (asked != (Path, Writes))
+        {
+            await Ask();
+        }
+    }
+
+    private async Task Ask()
+    {
+        (string Path, bool Writes) wanted = (Path, Writes);
+        asked = wanted;
+        FolderCheck? answer = null;
+        if (wanted.Path.Length > 0)
+        {
+            try
+            {
+                answer = await Api.Send(new CheckFolder { Path = wanted.Path, Writes = wanted.Writes });
+            }
+            catch (DevError)
+            {
+                // Someone who may not look at folders is told by whatever uses the folder.
+            }
+        }
+
+        // An answer that took long is of no use once another folder is asked about.
+        if (asked == wanted)
+        {
+            check = answer;
+            await Blocked.InvokeAsync(answer?.Command is not null);
+        }
+    }
+}

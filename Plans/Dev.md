@@ -21,7 +21,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Setting up isolation is built in: in Dev for the server, and in the runner for its computer.
 - A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
 - Acceptance tests cover the core journeys, and stay quick: running them takes no longer than the user trying it and giving feedback.
-- Creating a suite asks for a backup location, preferably on another drive. Backups then run by themselves, and a failing one is clearly warned about.
+- A suite can be given a backup location, preferably on another drive, when it is created or later. Backups then run by themselves, and a failing one is clearly warned about. Without one, nothing is backed up.
 - On the server, AI work and remote actions are isolated in containers.
 - Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
 - Dev and the runner show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.

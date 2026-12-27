@@ -57,7 +57,9 @@ version. One in a repository of its own has releases of its own with `app.dll`.
 A module's pages can be a Blazor WebAssembly project that the module references. `app.MapPortalClient()`
 serves its files, and its `index.html` for every address nothing else answers, with a content security policy
 that allows only the module's own scripts and WebAssembly. `index.html` loads
-`_framework/blazor.webassembly.js` by that plain name: the policy allows no import map.
+`_framework/blazor.webassembly.js` by that plain name: the policy allows no import map. Since the names stay
+the same across versions, the files are sent as `private, no-cache`: the browser asks about them on every load,
+and a proxy such as Cloudflare does not stretch that into hours.
 
 `Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, tips and styles the portal itself uses.
 The web app gets who is signed in and the portal's links from endpoints of the module.

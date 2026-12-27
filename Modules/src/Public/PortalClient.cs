@@ -8,7 +8,7 @@ public static class PortalClientExtensions
     extension(WebApplication app)
     {
         /// <summary>
-        /// Serves the web app in the web root: its files, compressed and revalidated on every use, and
+        /// Serves the web app in the web root: its files, compressed and revalidated by the browser on every use, and
         /// <c>index.html</c> for every page address nothing else answers. Every response gets a content security
         /// policy that allows only the module's own script and WebAssembly, unless it sets one itself. Call it in
         /// <see cref="IPortalModule.Use" />; endpoints mapped before or after it answer as usual.
@@ -27,7 +27,8 @@ public static class PortalClientExtensions
                 ContentTypeProvider = types,
                 ServeUnknownFileTypes = true,
                 DefaultContentType = "application/octet-stream",
-                OnPrepareResponse = served => served.Context.Response.Headers.CacheControl = "no-cache",
+                // "private" keeps a proxy from replacing this: Cloudflare otherwise lets browsers keep scripts for hours.
+                OnPrepareResponse = served => served.Context.Response.Headers.CacheControl = "private, no-cache",
             };
 
             app.Use((context, next) =>

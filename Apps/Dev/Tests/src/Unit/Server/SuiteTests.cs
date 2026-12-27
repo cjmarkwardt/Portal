@@ -210,6 +210,50 @@ public sealed class SuiteTests
     }
 
     [Fact]
+    public async Task ASuiteNeedsNoBackupFolder()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = (await rig.Send("owner", new CreateSuite { Name = "Plain", Location = Path.Combine(rig.Folder, "plain") })).Id;
+
+        await rig.Tick();
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new BackupNow { SuiteId = id }));
+        SuiteSettings settings = await rig.Send("owner", new GetSuiteSettings { SuiteId = id });
+        Assert.Equal(("", 0), (settings.BackupLocation, settings.Backups.Count));
+        Assert.DoesNotContain(rig.Worker.Of<BackUpSuite>(), request => request.Suite.Id == id);
+
+        SaveSuiteSettings save = new() { SuiteId = id, Name = "Plain", StatusMinutes = 5, BackupHours = 24, BackupLocation = Path.Combine(rig.Folder, "later") };
+        await rig.Send("owner", save);
+        await rig.Send("owner", new BackupNow { SuiteId = id });
+        await rig.Send("owner", save with { BackupLocation = "" });
+        Assert.Equal("", (await rig.Send("owner", new GetSuiteSettings { SuiteId = id })).BackupLocation);
+    }
+
+    [Fact]
+    public async Task AFolderDevMayNotUseIsRefusedNamingItsAccount()
+    {
+        // Folder modes are how this is made to happen, and Dev's server only runs on Linux.
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        await using Rig rig = await Rig.Create();
+        string closed = Directory.CreateDirectory(Path.Combine(rig.Folder, "closed")).FullName;
+        File.SetUnixFileMode(closed, UnixFileMode.None);
+
+        try
+        {
+            DevException refused = await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Shut", Location = Path.Combine(closed, "suite") }));
+
+            Assert.Contains($"the account {Environment.UserName}", refused.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public async Task ARemovedMemberLosesTheirRolesAndWhatTheySetToHappen()
     {
         await using Rig rig = await Rig.Create();

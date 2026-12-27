@@ -47,7 +47,15 @@ bearer token or `?token=`; only its hash is kept. A portal installs modules thro
 
 A backup is a folder holding the suite's repositories as ordinary bare git repositories, its large files as plain
 files, its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
-last, so a folder that has them is whole. The newest seven are kept.
+last, so a folder that has them is whole. The newest seven are kept. A suite without a backup folder has none.
+
+## Choosing folders
+
+Browsers give a page neither the server's folders nor the path of anything picked in their own dialog, so the
+web app has a dialog of its own, listing folders over the API. Dev runs as the portal's account and cannot give
+itself access to another's files, so instead of failing when something is created it asks the kernel up front
+(which counts access lists) and shows the commands an administrator of the computer runs. Those open as little
+as they can: folders on the way only for passing through, and nothing recursive where Dev is to write.
 
 ## Web app
 

@@ -14,8 +14,8 @@ public sealed record SaveSuiteSettings : IRequest<Done>
     /// <summary>Minutes between status updates.</summary>
     public required int StatusMinutes { get; init; }
 
-    /// <summary>Where backups go.</summary>
-    public required string BackupLocation { get; init; }
+    /// <summary>The folder backups go to, or empty for none.</summary>
+    public string BackupLocation { get; init; } = "";
 
     /// <summary>Hours between backups.</summary>
     public required int BackupHours { get; init; }

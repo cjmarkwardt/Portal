@@ -119,3 +119,15 @@ export async function copy(text) {
 export function show(id) {
     document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
+
+export function holdKeys(panel) {
+    // A file dialog opened from a form: Enter in it must not send the form, and the arrows choose instead of scroll.
+    panel.addEventListener("keydown", event => {
+        const target = event.target;
+        const entering = event.key === "Enter" && target.tagName === "INPUT";
+        const moving = target.classList.contains("browse-list") && ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key);
+        if (entering || moving) {
+            event.preventDefault();
+        }
+    });
+}

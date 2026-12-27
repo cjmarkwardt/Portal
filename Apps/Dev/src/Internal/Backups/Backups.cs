@@ -37,12 +37,13 @@ internal interface IBackups
 /// <param name="worker">The worker.</param>
 /// <param name="folders">The suite folders.</param>
 /// <param name="access">The permissions.</param>
+/// <param name="disk">What Dev's account may do.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="actions">The actions.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger) : IBackups
+internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly int kept = 7;
@@ -51,6 +52,11 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     /// <inheritdoc />
     public IReadOnlyList<string> List(string backupLocation, string suiteId)
     {
+        if (backupLocation.Length == 0)
+        {
+            return [];
+        }
+
         string folder = Path.Combine(backupLocation, suiteId);
         try
         {
@@ -73,7 +79,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
             (SuiteRef Suite, string Destination)? target = await store.Run(
                 () =>
                 {
-                    if (store.Suite(suiteId) is not { } suite)
+                    if (store.Suite(suiteId) is not { } suite || suite.Data.BackupLocation.Length == 0)
                     {
                         return ((SuiteRef, string)?)null;
                     }
@@ -195,6 +201,11 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         PortalUser user = caller.Require();
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         string suiteId = Path.GetFileName(Path.GetDirectoryName(folder)) ?? "";
+        if (disk.IsBlocked(folder, false))
+        {
+            throw disk.Refused(folder);
+        }
+
         if (!File.Exists(Path.Combine(folder, "suite.db")))
         {
             throw new DevException("That folder holds no backup. Choose the folder of one backup, named by its time.");

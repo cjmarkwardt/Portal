@@ -41,7 +41,15 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         });
         rpc.Add<BackupNow, Done>(async (request, caller, cancellation) =>
         {
-            await store.Run(() => Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings), cancellation);
+            await store.Run(
+                () =>
+                {
+                    if (Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings).Data.BackupLocation.Length == 0)
+                    {
+                        throw new DevException("Set a backup folder first.");
+                    }
+                },
+                cancellation);
             await backups.Make(request.SuiteId, cancellation);
             string? error = await store.Run(() => store.Suite(request.SuiteId)?.Data.BackupError, cancellation);
             return error is null ? new Done() : throw new DevException($"The backup failed: {error}");
@@ -281,6 +289,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             data.BackupLocation = backup;
             data.LastBackup = null;
             data.LastBackupTry = null;
+            data.BackupError = null;
         }
     }
 

@@ -11,7 +11,7 @@
                 <code class="link">@settings.Location</code>
                 <label for="settings-status">Minutes between status updates</label>
                 <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
-                <FolderPicker Label="Backup folder" Value="@backupLocation" ValueChanged="Moved" />
+                <FolderPicker Label="Backup folder (optional)" Value="@backupLocation" ValueChanged="Moved" Required="false" />
                 <label for="settings-hours">Hours between backups</label>
                 <input id="settings-hours" type="number" min="1" max="720" @bind="hours" @bind:after="Edited" />
                 <p>
@@ -29,8 +29,15 @@
             {
                 <p class="bad">Last backup failed: @settings.BackupError</p>
             }
-            <p>Last good backup: @(settings.LastBackup?.Shown ?? "none yet")</p>
-            <Act Text="Back up now" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" />
+            @if (settings.BackupLocation.Length == 0)
+            {
+                <p class="muted">No backup folder.</p>
+            }
+            else
+            {
+                <p>Last good backup: @(settings.LastBackup?.Shown ?? "none yet")</p>
+                <Act Text="Back up now" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" />
+            }
             @if (settings.Backups.Count > 0)
             {
                 <ul class="plain">

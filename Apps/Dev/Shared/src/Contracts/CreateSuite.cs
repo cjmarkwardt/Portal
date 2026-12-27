@@ -11,6 +11,6 @@ public sealed record CreateSuite : IRequest<IdResult>
     /// <summary>The folder to store it in.</summary>
     public required string Location { get; init; }
 
-    /// <summary>Where backups go.</summary>
-    public required string BackupLocation { get; init; }
+    /// <summary>The folder backups go to, or empty for none.</summary>
+    public string BackupLocation { get; init; } = "";
 }

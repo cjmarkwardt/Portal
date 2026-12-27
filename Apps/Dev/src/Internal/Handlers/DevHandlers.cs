@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="notifier">The notifications.</param>
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IOutbox outbox, IWorkerClient worker) : IHandlers
+/// <param name="folders">The folders of the computer.</param>
+internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IOutbox outbox, IWorkerClient worker, IFolderBrowser folders) : IHandlers
 {
     // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
     private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
@@ -35,7 +36,21 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             RequireSettings(caller);
             return await worker.Send(new SetUpIsolation(), cancellation);
         });
-        rpc.Run<ListFolders, FolderListing>(Folders);
+        rpc.Run<ListFolders, FolderListing>((request, caller) =>
+        {
+            RequireFolders(caller);
+            return folders.List(request.Path, request.ShowHidden);
+        });
+        rpc.Run<CheckFolder, FolderCheck>((request, caller) =>
+        {
+            RequireFolders(caller);
+            return folders.Check(request.Path, request.Writes);
+        });
+        rpc.Run<CreateFolder, TextResult>((request, caller) =>
+        {
+            RequireFolders(caller);
+            return new() { Text = folders.Create(request.Parent, request.Name) };
+        });
         rpc.Add<DrawDiagram, TextResult>((request, _, _) => Task.FromResult(Draw(request.Source)));
         rpc.Run<GetNotifications, NotificationList>((_, caller) =>
         {
@@ -117,34 +132,13 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         outbox.Add(store.Global.Meta.Settings.ToWorker());
     }
 
-    private FolderListing Folders(ListFolders request, Caller caller)
+    // Choosing where suites and backups go is what lets someone see the computer's folders.
+    private void RequireFolders(Caller caller)
     {
         PortalUser user = caller.Require();
         if (!user.Can("create-suites") && !user.Can("settings") && !store.Suites.Any(suite => access.IsOwner(suite.Data, user.Id)))
         {
             throw DevException.Forbidden();
-        }
-
-        string path = string.IsNullOrWhiteSpace(request.Path) ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) : request.Path;
-        if (!Path.IsPathFullyQualified(path))
-        {
-            path = "/";
-        }
-
-        path = Path.GetFullPath(path);
-        try
-        {
-            return new()
-            {
-                Path = path,
-                Parent = Path.GetDirectoryName(path),
-                Folders = [.. Directory.EnumerateDirectories(path).Select(folder => Path.GetFileName(folder)).Where(name => !name.StartsWith('.')).Order(StringComparer.OrdinalIgnoreCase).Take(1000)],
-                FreeBytes = new DriveInfo(path).AvailableFreeSpace,
-            };
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            throw new DevException($"The folder cannot be listed: {exception.Message}");
         }
     }
 
