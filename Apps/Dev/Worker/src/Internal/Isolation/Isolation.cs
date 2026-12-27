@@ -91,12 +91,6 @@ internal sealed class Isolation(WorkerOptions options, IMachine host, IIncus inc
         }
 
         CommandResult result = await host.Run(new MachineCommand { Arguments = isRoot ? ["sh", file] : ["sudo", "-n", "sh", file] }, cancellation);
-
-        if (result.IsSuccess && firewall.Length > 0)
-        {
-            await File.WriteAllTextAsync(Marker, firewall, cancellation);
-        }
-
         IsolationSetup after = await Check(cancellation);
 
         if (!result.IsSuccess)
@@ -193,6 +187,14 @@ internal sealed class Isolation(WorkerOptions options, IMachine host, IIncus inc
             script.AppendLine($"firewall-cmd --permanent --policy={bridge} --add-egress-zone=ANY");
             script.AppendLine($"firewall-cmd --permanent --policy={bridge} --set-target=ACCEPT");
             script.AppendLine("firewall-cmd --reload");
+        }
+
+        // The script records that it opened the firewall, so that it counts when run by hand too.
+        if (firewall.Length > 0)
+        {
+            script.AppendLine($"rm -f {Marker.Quoted()}");
+            script.AppendLine($"printf %s {firewall.Quoted()} > {Marker.Quoted()}");
+            script.AppendLine($"chown {Environment.UserName.Quoted()} {Marker.Quoted()}");
         }
 
         script.AppendLine("echo 'Isolation is configured.'");
