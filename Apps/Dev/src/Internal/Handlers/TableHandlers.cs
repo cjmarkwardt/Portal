@@ -5,7 +5,11 @@ namespace Markwardt.Portal.Dev;
 /// <param name="access">The permissions.</param>
 /// <param name="editor">Changes the tables.</param>
 /// <param name="lines">What a change of permissions must not break.</param>
-internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor editor, ILineRules lines) : IHandlers
+/// <param name="store">The state.</param>
+/// <param name="invites">The invite links.</param>
+/// <param name="portal">Revokes invite links.</param>
+/// <param name="time">Says which links have run out.</param>
+internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor editor, ILineRules lines, IStore store, IInvites invites, IPortal portal, TimeProvider time) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -14,7 +18,8 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
         rpc.Do<SetCell>(Set);
         rpc.Run<SaveRole, IdResult>(Save);
         rpc.Run<SaveSideRole, IdResult>(SaveSide);
-        rpc.Do<RemoveRole>(Remove);
+        rpc.Add<PreviewRemoveRole, RoleRemoval>(Preview);
+        rpc.Add<RemoveRole, Done>(Remove);
         rpc.Run<GetPersonalTable, PermissionTable>(Personal);
         rpc.Do<SetPersonalCell>(SetPersonal);
     }
@@ -195,10 +200,61 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
         return new() { Id = role.Id };
     }
 
-    private void Remove(RemoveRole request, Caller caller)
+    private async Task<RoleRemoval> Preview(PreviewRemoveRole request, Caller caller, CancellationToken cancellation = default)
     {
-        SuiteState suite = guard.Suite(request.SuiteId, caller);
-        RoleData role = suite.Data.Roles.FirstOrDefault(item => item.Id == request.RoleId) ?? throw DevException.Missing("The role");
+        DateTimeOffset taken = time.GetUtcNow();
+        IReadOnlyList<PortalInvite> links = await invites.Sync(cancellation);
+        return await store.Run(
+            () =>
+            {
+                (SuiteState suite, RoleData role) = Removing(request.SuiteId, request.RoleId, caller);
+                (List<InviteData> moved, List<InviteData> revoked, _) = Naming(suite.Data, role.Id, caller.Require(), links, taken);
+                return new RoleRemoval
+                {
+                    Members = suite.Data.Members.Values.Count(member => member.RoleId == role.Id),
+                    InviteLinks = moved.Count,
+                    RevokedLinks = revoked.Count,
+                    SideRoles = [.. suite.Data.Roles.Where(side => side.BaseRoleId == role.Id).Select(side => new RemovedSideRole
+                    {
+                        Name = side.Name,
+                        ProductName = side.ProductId is null ? null : suite.Products.Find(side.ProductId)?.Name,
+                        Holders = suite.Data.Members.Values.Count(member => member.SideRoleIds.Contains(side.Id)),
+                    })],
+                };
+            },
+            cancellation);
+    }
+
+    private async Task<Done> Remove(RemoveRole request, Caller caller, CancellationToken cancellation = default)
+    {
+        DateTimeOffset taken = time.GetUtcNow();
+        IReadOnlyList<PortalInvite> links = await invites.Sync(cancellation);
+        await store.Run(
+            () =>
+            {
+                (SuiteState suite, RoleData role) = Removing(request.SuiteId, request.RoleId, caller);
+                PortalUser user = caller.Require();
+                (List<InviteData> moved, List<InviteData> revoked, List<InviteData> spent) = Naming(suite.Data, role.Id, user, links, taken);
+                editor.RemoveRole(suite, role.Id, request.ReplacementRoleId, request.InviteRoleId, moved);
+
+                // A moved link gives its role on the say of whoever chose it, since its maker may not be able to give that.
+                moved.ForEach(invite => invite.MakerId = user.Id);
+                foreach (InviteData invite in revoked.Concat(spent))
+                {
+                    suite.Data.Invites.Remove(invite);
+                    store.Defer(token => portal.Invites.Revoke(invite.Id, token));
+                }
+
+                lines.Check(suite);
+            },
+            cancellation);
+        return new();
+    }
+
+    private (SuiteState Suite, RoleData Role) Removing(string suiteId, string roleId, Caller caller)
+    {
+        SuiteState suite = guard.Suite(suiteId, caller);
+        RoleData role = suite.Data.Roles.FirstOrDefault(item => item.Id == roleId) ?? throw DevException.Missing("The role");
         if (role.IsSide)
         {
             RequireSide(suite, caller, role.ProductId, role.BaseRoleId!);
@@ -208,8 +264,17 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
             guard.Require(suite, caller, PermissionKeys.EditRoles);
         }
 
-        editor.RemoveRole(suite, request.RoleId, request.ReplacementRoleId);
-        lines.Check(suite);
+        return (suite, role);
+    }
+
+    // The invites naming a role: those the remover can stand behind, those they cannot, and those nobody can use any more.
+    private (List<InviteData> Moved, List<InviteData> Revoked, List<InviteData> Spent) Naming(SuiteData suite, string roleId, PortalUser remover, IReadOnlyList<PortalInvite> links, DateTimeOffset taken)
+    {
+        Dictionary<string, PortalInvite> usable = links.Where(link => link.UsesLeft is not <= 0 && !(link.Expires <= taken)).ToDictionary(link => link.Id);
+        List<InviteData> naming = [.. suite.Invites.Where(invite => invite.RoleId == roleId)];
+        List<InviteData> open = [.. naming.Where(invite => usable.ContainsKey(invite.Id))];
+        List<InviteData> moved = [.. open.Where(invite => !usable[invite.Id].AllowsSignUp || remover.Can("invite"))];
+        return (moved, [.. open.Except(moved)], [.. naming.Except(open)]);
     }
 
     private IReadOnlyList<string> PersonalColumns(SuiteData suite)

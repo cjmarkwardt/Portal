@@ -5,7 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- No lock file: the packages the WebAssembly SDK adds by itself have the version of whichever SDK builds.
+         Hot reload is one, which the server projects' lock files would otherwise record. -->
+    <WasmEnableHotReload>false</WasmEnableHotReload>
     <IsPackable>false</IsPackable>
     <RootNamespace>Markwardt.Portal.Dev.Client</RootNamespace>
     <AssemblyName>Markwardt.Portal.Dev.Client</AssemblyName>

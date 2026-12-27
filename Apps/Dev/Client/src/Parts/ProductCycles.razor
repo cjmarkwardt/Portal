@@ -26,7 +26,7 @@
                     @if (CanEdit)
                     {
                         <span>
-                            <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Class="quiet" Run="@(() => Change(new SaveCycle { Cycle = cycle with { IsPaused = !cycle.IsPaused } }))" />
+                            <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Class="quiet" Run="@(() => Change(new PauseCycle { ProductId = Product.Id, CycleId = cycle.Id, IsPaused = !cycle.IsPaused }))" />
                             <button type="button" class="quiet" @onclick="() => Edit(cycle)">Edit</button>
                             <Act Text="Remove" Class="quiet" Confirm="@($"Remove the cycle {cycle.Name}? Its changes stay.")"
                                  Run="@(() => Change(new RemoveCycle { ProductId = Product.Id, CycleId = cycle.Id }))" />
@@ -106,9 +106,7 @@
 
     private bool CanEdit => Product.Can.May(PermissionKeys.RunAi) && Product.State == LifeState.Active;
 
-    private async Task Change(SaveCycle request) => await SaveOne(request);
-
-    private async Task Change(RemoveCycle request) => await Do(request);
+    private async Task Change(IRequest<Done> request) => await Do(request);
 
     private string Every(int minutes)
         => minutes % 1440 == 0 ? Count(minutes / 1440, "day") : minutes % 60 == 0 ? Count(minutes / 60, "hour") : Count(minutes, "minute");

@@ -20,7 +20,11 @@ internal sealed class DirectEnvironment(string path, string? problem) : IWorkEnv
     public Process Start(string workingFolder, string command)
     {
         ProcessStartInfo start = new("/bin/sh") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetFullPath(workingFolder, path) };
+
+        // The shell in between keeps the worker from being the command's parent, and setsid gives the command a group of its own, so that it cannot signal the worker.
         start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("setsid /bin/sh -c \"$1\"; exit $?");
+        start.ArgumentList.Add("sh");
         start.ArgumentList.Add(command);
         return Process.Start(start) ?? throw new InvalidOperationException("The command could not be started.");
     }

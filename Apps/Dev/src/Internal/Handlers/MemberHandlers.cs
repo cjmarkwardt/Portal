@@ -236,7 +236,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
                 InviteData invite = suite.Data.Invites.FirstOrDefault(item => item.Id == request.InviteId) ?? throw DevException.Missing("The invite");
 
-                // Revoking is also allowed for a role no invite could be made for now, as after its role was removed.
+                // Revoking is also allowed for a link no new one could be made like, as one that gives no role.
                 guard.Require(suite, caller, PermissionKeys.ManageMembers);
                 if (!roles.MayGive(suite, caller.Require().Id, invite.RoleId))
                 {

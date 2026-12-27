@@ -187,20 +187,49 @@
         </select>
     </FormDialog>
 }
-@if (removing is not null)
+@if (removing is not null && removal is not null)
 {
-    <FormDialog Title="@($"Remove {removing.Name}")" SubmitText="Remove" Danger="true" OnSubmit="Remove" OnClose="() => removing = null">
-        <label for="role-replacement">Its members become</label>
-        <select id="role-replacement" @bind="replacementId">
-            @foreach (RoleInfo role in Added.Where(role => role.Id != removing.Id).Reverse())
-            {
-                <option value="@role.Id">@role.Name</option>
-            }
-            @foreach (RoleInfo role in table!.Columns.Where(role => role.Kind == RoleKind.SignedIn))
-            {
-                <option value="@role.Id">@role.Name</option>
-            }
-        </select>
+    <FormDialog Title="@($"Remove {removing.Name}")" SubmitText="Remove" Danger="true" OnSubmit="Remove" OnClose="() => removing = null"
+                Disabled="@((removal.Members > 0 && memberRoleId.Length == 0) || (removal.InviteLinks > 0 && inviteRoleId.Length == 0))">
+        @if (removal.Members > 0)
+        {
+            <label for="role-members">@(removal.Members == 1 ? "Move its member to" : $"Move its {removal.Members} members to")</label>
+            <select id="role-members" @bind="memberRoleId">
+                <option value="" disabled>Choose a role</option>
+                @foreach ((string id, string name) in Targets)
+                {
+                    <option value="@id">@name</option>
+                }
+            </select>
+        }
+        @if (removal.InviteLinks > 0)
+        {
+            <label for="role-invites">@(removal.InviteLinks == 1 ? "Move its invite link to" : $"Move its {removal.InviteLinks} invite links to")</label>
+            <select id="role-invites" @bind="inviteRoleId">
+                <option value="" disabled>Choose a role</option>
+                @foreach ((string id, string name) in Targets)
+                {
+                    <option value="@id">@name</option>
+                }
+            </select>
+        }
+        @if (removal.RevokedLinks > 0)
+        {
+            <p>You may not invite new accounts, so @(removal.RevokedLinks == 1 ? "1 invite link" : $"{removal.RevokedLinks} invite links") that can will be revoked.</p>
+        }
+        @if (removal.SideRoles.Count > 0)
+        {
+            <p>Deleted with it:</p>
+            <ul class="plain">
+                @foreach (RemovedSideRole side in removal.SideRoles)
+                {
+                    <li class="spread">
+                        <span>@side.Name@(side.ProductName is null ? null : $" ({side.ProductName} only)")</span>
+                        <span class="muted">@(side.Holders == 1 ? "1 person" : $"{side.Holders} people")</span>
+                    </li>
+                }
+            </ul>
+        }
     </FormDialog>
 }
 @if (giving is not null)
@@ -228,9 +257,11 @@
     private string? roleId;
     private string roleName = string.Empty;
     private string baseRoleId = string.Empty;
-    private string replacementId = string.Empty;
+    private string memberRoleId = string.Empty;
+    private string inviteRoleId = string.Empty;
     private int rolePosition;
     private RoleInfo? removing;
+    private RoleRemoval? removal;
     private Member? giving;
 
     /// <summary>Gets or sets the suite.</summary>
@@ -251,6 +282,11 @@
     private IEnumerable<RoleInfo> ProductSides => Sides.Where(column => column.ProductId == ProductId);
 
     private IEnumerable<RoleInfo> Bases => table?.Columns.Where(column => column.Kind is RoleKind.Normal or RoleKind.SignedIn) ?? [];
+
+    // Where members and links can move, as the role to remove is not among them.
+    private IEnumerable<(string Id, string Name)> Targets
+        => Added.Where(role => role.Id != removing?.Id).Reverse().Select(role => (role.Id, role.Name))
+            .Concat(table?.Columns.Where(column => column.Kind == RoleKind.SignedIn).Select(column => (column.Id, "No role")) ?? []);
 
     /// <inheritdoc />
     protected override void Reset()
@@ -319,13 +355,32 @@
 
     private async Task SaveSide() => await Do(new SaveSideRole { SuiteId = SuiteId, RoleId = roleId, Name = roleName, BaseRoleId = baseRoleId, ProductId = ProductId });
 
-    private void Removing(RoleInfo role)
+    private async Task Removing(RoleInfo role)
     {
+        refusal = null;
+        try
+        {
+            removal = await Api.Send(new PreviewRemoveRole { SuiteId = SuiteId, RoleId = role.Id });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+            return;
+        }
+
         removing = role;
-        replacementId = Added.LastOrDefault(other => other.Id != role.Id)?.Id ?? table!.Columns.First(other => other.Kind == RoleKind.SignedIn).Id;
+        memberRoleId = string.Empty;
+        inviteRoleId = string.Empty;
     }
 
-    private async Task Remove() => await Do(new RemoveRole { SuiteId = SuiteId, RoleId = removing!.Id, ReplacementRoleId = replacementId });
+    private async Task Remove()
+        => await Do(new RemoveRole
+        {
+            SuiteId = SuiteId,
+            RoleId = removing!.Id,
+            ReplacementRoleId = memberRoleId.Length == 0 ? null : memberRoleId,
+            InviteRoleId = inviteRoleId.Length == 0 ? null : inviteRoleId,
+        });
 
     private void Give(Member member)
     {

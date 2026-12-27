@@ -118,20 +118,93 @@ public sealed class SuiteTests
         await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = tester, ReplacementRoleId = developer });
         Member member = (await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "reporter");
         Assert.Equal(developer, member.RoleId);
-        Assert.Equal(await rig.Role("Reporter"), (await rig.Send("owner", new GetTable { SuiteId = rig.SuiteId })).Columns.Single(column => column.Id == side).BaseRoleId);
-        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = side });
+        Assert.Empty(member.SideRoleIds);
+        Assert.DoesNotContain((await rig.Send("owner", new GetTable { SuiteId = rig.SuiteId })).Columns, column => column.Id == side);
+
+        string other = (await rig.Send("owner", new SaveSideRole { SuiteId = rig.SuiteId, Name = "Helper", BaseRoleId = developer })).Id;
+        await rig.Send("owner", new SetMemberRoles { SuiteId = rig.SuiteId, UserId = "reporter", RoleId = developer, SideRoleIds = [other] });
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = other });
         Assert.Empty((await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "reporter").SideRoleIds);
     }
 
     [Fact]
-    public async Task AnInviteOfARemovedLowestRoleCanStillBeRevoked()
+    public async Task RemovingARoleMembersHaveTakesAChoiceOfWhereTheyMove()
+    {
+        await using Rig rig = await Rig.Create();
+        string developer = await rig.Role("Developer");
+        string unused = (await rig.Send("owner", new SaveRole { SuiteId = rig.SuiteId, Name = "Tester", Position = 0 })).Id;
+        Assert.Equal(1, (await rig.Send("owner", new PreviewRemoveRole { SuiteId = rig.SuiteId, RoleId = developer })).Members);
+
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = unused });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = developer }));
+        Assert.Equal(developer, await rig.Role("Developer"));
+
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = developer, ReplacementRoleId = Roles.SignedIn });
+        Assert.Equal(Roles.SignedIn, (await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "developer").RoleId);
+        Assert.Null((await rig.Send("developer", new GetSuite { SuiteId = rig.SuiteId })).RoleName);
+    }
+
+    [Fact]
+    public async Task SideRolesAreDeletedWithTheRoleTheyBranchOff()
+    {
+        await using Rig rig = await Rig.Create();
+        string developer = await rig.Role("Developer");
+        string manager = await rig.Role("Manager");
+        string side = (await rig.Send("owner", new SaveSideRole { SuiteId = rig.SuiteId, Name = "Releaser", BaseRoleId = developer, ProductId = rig.ProductId })).Id;
+        await rig.Send("owner", new SetCell { SuiteId = rig.SuiteId, ProductId = rig.ProductId, RoleId = side, Key = PermissionKeys.ManageReleases, State = CellState.Enabled });
+        await rig.Send("owner", new SetMemberRoles { SuiteId = rig.SuiteId, UserId = "reporter", RoleId = await rig.Role("Reporter"), SideRoleIds = [side] });
+
+        RoleRemoval removal = await rig.Send("owner", new PreviewRemoveRole { SuiteId = rig.SuiteId, RoleId = developer });
+        Assert.Equal(("Releaser", "App", 1), Assert.Single(removal.SideRoles.Select(item => (item.Name, item.ProductName, item.Holders))));
+
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = developer, ReplacementRoleId = manager });
+        SuiteState suite = await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!);
+        Assert.DoesNotContain(suite.Data.Roles, role => role.Id == side);
+        Assert.Empty(suite.Data.Members["reporter"].SideRoleIds);
+        Assert.DoesNotContain(suite.Products.Single().Cells.Keys, cell => cell.StartsWith(side, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RemovingARoleTakesAChoiceForTheLinksThatCanStillBeUsed()
     {
         await using Rig rig = await Rig.Create();
         string reporter = await rig.Role("Reporter");
-        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites.Add(new() { Id = "link", RoleId = reporter, MakerId = "owner" }));
-        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = reporter });
+        string manager = await rig.Role("Manager");
+        rig.Invites.Add(new() { Id = "open", Url = "https://portal.test/open" });
+        rig.Invites.Add(new() { Id = "spent", Url = "https://portal.test/spent", UsesLeft = 0, Joined = ["outsider"] });
+        await rig.Store.Run(() =>
+        {
+            List<InviteData> invites = rig.Store.Suite(rig.SuiteId)!.Data.Invites;
+            invites.Add(new() { Id = "open", RoleId = reporter, MakerId = "manager" });
+            invites.Add(new() { Id = "spent", RoleId = reporter, MakerId = "manager" });
+        });
 
-        await rig.Send("owner", new RevokeInvite { SuiteId = rig.SuiteId, InviteId = "link" });
+        // Whoever joined by a link counts among the members before it goes.
+        RoleRemoval removal = await rig.Send("owner", new PreviewRemoveRole { SuiteId = rig.SuiteId, RoleId = reporter });
+        Assert.Equal((2, 1, 0), (removal.Members, removal.InviteLinks, removal.RevokedLinks));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = reporter, ReplacementRoleId = Roles.SignedIn }));
+
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = reporter, ReplacementRoleId = Roles.SignedIn, InviteRoleId = manager });
+
+        // A manager may not give their own role, so the link stands on the owner who chose it and is not revoked.
+        await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId });
+        InviteData kept = Assert.Single(await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites));
+        Assert.Equal(("open", manager, "owner"), (kept.Id, kept.RoleId, kept.MakerId));
+    }
+
+    [Fact]
+    public async Task ALinkForNewAccountsIsRevokedWhenWhoeverRemovesItsRoleMayNotInviteThem()
+    {
+        await using Rig rig = await Rig.Create();
+        string reporter = await rig.Role("Reporter");
+        rig.AddUser("owner", "create-suites");
+        rig.Invites.Add(new() { Id = "link", Url = "https://portal.test/link", AllowsSignUp = true });
+        rig.AddUser("manager", "invite");
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites.Add(new() { Id = "link", RoleId = reporter, MakerId = "manager" }));
+
+        RoleRemoval removal = await rig.Send("owner", new PreviewRemoveRole { SuiteId = rig.SuiteId, RoleId = reporter });
+        Assert.Equal((0, 1), (removal.InviteLinks, removal.RevokedLinks));
+        await rig.Send("owner", new RemoveRole { SuiteId = rig.SuiteId, RoleId = reporter, ReplacementRoleId = Roles.SignedIn });
 
         Assert.Empty(await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites));
     }

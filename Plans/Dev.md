@@ -107,7 +107,7 @@ Library (Maintained)          App (Rolling)
 - Users are credited on the changes they work on, backed by the crediting in git history.
 - A change's AI thread shows only what was sent to the AI, its status updates and its final summaries, as in Auto Remote.
 - A developer marks a change complete. Starting AI work on a complete change marks it incomplete.
-- Change cycles start a new change from the same prompt time after time, as in Auto Remote.
+- Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes the engine, and the permission to merge if it merges by itself.
 - The AI writes a change's title.
 - A discussion can be locked, after which only those who may moderate comment, and a change can be deleted.
 - Files can be attached to reports, comments and prompts, with a preview of images.
@@ -249,6 +249,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Everything anyone may do in a suite is a permission in a table of roles and side roles: the suite's table, and each product's.
 - A suite has an ordered list of roles. A role has every permission of the roles below it.
 - Anyone (without an account) and Signed in are built in at the bottom, and Owner, who may do everything but use others' local engines unticked and cannot be changed, at the top. The roles between are added, named, ordered and removed by owners. A suite starts with Reporter, Developer and Manager.
+- Removing a role deletes the side roles that branch off it, product ones included. Nothing is moved down by itself: where its members move, and where the invite links naming it move, are each chosen, another role or no role. A moved link then stands on whoever removed the role, and one that makes new accounts is revoked if they may not invite those.
 - A side role branches off a role of that ladder other than Anyone. It has everything that role has and its own ticks, and nothing inherits from it, the roles above that one included. It cannot have side roles of its own. A side role can also belong to one product, and then appears only in its table.
 - A user has one normal role in a suite, and any number of side roles, and may do what any of them may.
 - The suite's table holds each permission once, engines included, and nothing about actions.
@@ -370,8 +371,7 @@ They use a stand-in engine, so no subscription, and real git, and finish within 
 
 ## Open questions
 
-- Removing the lowest role between Signed in and Owner leaves its members with no normal role. Should they move elsewhere, or the removal be refused?
-- A change cycle starts its next change even while the previous one is paused or failed. Should it wait?
+None at present.
 
 ## Work
 

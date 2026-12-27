@@ -44,11 +44,6 @@
           "SQLitePCLRaw.core": "2.1.14"
         }
       },
-      "Microsoft.DotNet.HotReload.WebAssembly.Browser": {
-        "type": "Transitive",
-        "resolved": "10.0.116",
-        "contentHash": "TtmdVsOkSnEKdjxy7/tJ835A0v4bDOcMCDZhWVtbhQl/XojkwotjB/8zi9Pvd0uoouM1nUejduieYp2H3f/qnw=="
-      },
       "Microsoft.Extensions.ObjectPool": {
         "type": "Transitive",
         "resolved": "11.0.0",
@@ -97,8 +92,7 @@
           "Markdig": "[0.44.0, )",
           "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
           "Markwardt.Portal.Modules.Ui": "[1.0.0, )",
-          "Microsoft.AspNetCore.Components.WebAssembly": "[10.0.16, )",
-          "Microsoft.DotNet.HotReload.WebAssembly.Browser": "[10.0.116, )"
+          "Microsoft.AspNetCore.Components.WebAssembly": "[10.0.16, )"
         }
       },
       "Markwardt.Portal.Dev.Protocol": {

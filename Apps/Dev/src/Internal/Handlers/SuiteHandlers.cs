@@ -115,7 +115,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Labels = [.. data.Labels.Where(label => label.ProductId is null || seen.Any(product => product.Id == label.ProductId))
                 .Select(label => new Label { Id = label.Id, Name = label.Name, Color = label.Color, ProductId = label.ProductId })],
             BackupWarning = data.BackupError is { } error && access.Has(data, viewer, PermissionKeys.SuiteSettings) ? $"Backups are failing: {error}" : null,
-            RoleName = isMember ? access.RoleName(data, data.Members[viewer!].RoleId) : null,
+            RoleName = isMember && data.Members[viewer!].RoleId != Roles.SignedIn ? access.RoleName(data, data.Members[viewer!].RoleId) : null,
             IsMember = isMember,
             CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer),
         };

@@ -50,11 +50,13 @@ internal interface ITableEditor
     /// <returns>The role.</returns>
     string SaveRole(SuiteState suite, string? roleId, string name, int position);
 
-    /// <summary>Removes a role or side role.</summary>
+    /// <summary>Removes a role or side role, with the side roles that branch off it. Nothing changes when a choice is missing.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="roleId">The role.</param>
-    /// <param name="replacementId">The role its members move to.</param>
-    void RemoveRole(SuiteState suite, string roleId, string? replacementId);
+    /// <param name="memberRoleId">The role its members move to, or signed-in for none; required when any member has the role.</param>
+    /// <param name="inviteRoleId">The role the invites given move to, or signed-in for none; required when any are given.</param>
+    /// <param name="invites">The invites that stay, all naming the role.</param>
+    void RemoveRole(SuiteState suite, string roleId, string? memberRoleId, string? inviteRoleId, IReadOnlyList<InviteData> invites);
 }
 
 /// <inheritdoc />
@@ -242,45 +244,33 @@ internal sealed class TableEditor(IAccess access) : ITableEditor
     }
 
     /// <inheritdoc />
-    public void RemoveRole(SuiteState suite, string roleId, string? replacementId)
+    public void RemoveRole(SuiteState suite, string roleId, string? memberRoleId, string? inviteRoleId, IReadOnlyList<InviteData> invites)
     {
         SuiteData data = suite.Data;
         RoleData role = data.Roles.FirstOrDefault(item => item.Id == roleId) ?? throw DevException.Missing("The role");
+        HashSet<string> removed = [role.Id, .. data.Roles.Where(item => item.BaseRoleId == roleId).Select(item => item.Id)];
         if (!role.IsSide)
         {
-            string below = access.Ladder(data)[access.Rank(data, roleId) - 1];
-            string replacement = replacementId ?? below;
-            if (replacement == roleId || replacement == Roles.Anyone || !access.Ladder(data).Contains(replacement))
+            List<MemberData> members = [.. data.Members.Values.Where(member => member.RoleId == roleId)];
+            string? memberRole = Replacement(data, roleId, memberRoleId, members.Count > 0);
+            string? inviteRole = Replacement(data, roleId, inviteRoleId, invites.Count > 0);
+            members.ForEach(member => member.RoleId = memberRole!);
+            foreach (InviteData invite in invites)
             {
-                throw new DevException("Choose a role its members move to.");
-            }
-
-            foreach (MemberData member in data.Members.Values.Where(member => member.RoleId == roleId))
-            {
-                member.RoleId = replacement;
-            }
-
-            foreach (RoleData side in data.Roles.Where(item => item.BaseRoleId == roleId))
-            {
-                side.BaseRoleId = below;
-            }
-
-            foreach (InviteData invite in data.Invites.Where(invite => invite.RoleId == roleId))
-            {
-                invite.RoleId = below;
+                invite.RoleId = inviteRole!;
             }
         }
 
-        data.Roles.Remove(role);
+        data.Roles.RemoveAll(item => removed.Contains(item.Id));
         foreach (MemberData member in data.Members.Values)
         {
-            member.SideRoleIds.Remove(roleId);
+            member.SideRoleIds.RemoveAll(removed.Contains);
         }
 
-        data.Ticks.RemoveWhere(cell => cell.StartsWith(roleId + "|", StringComparison.Ordinal));
+        data.Ticks.RemoveWhere(cell => removed.Any(id => cell.StartsWith(id + "|", StringComparison.Ordinal)));
         foreach (ProductData product in suite.Products)
         {
-            foreach (string cell in product.Cells.Keys.Where(cell => cell.StartsWith(roleId + "|", StringComparison.Ordinal)).ToList())
+            foreach (string cell in product.Cells.Keys.Where(cell => removed.Any(id => cell.StartsWith(id + "|", StringComparison.Ordinal))).ToList())
             {
                 product.Cells.Remove(cell);
             }
@@ -288,8 +278,23 @@ internal sealed class TableEditor(IAccess access) : ITableEditor
 
         foreach (EngineData engine in data.Engines)
         {
-            engine.RoleIds.Remove(roleId);
+            engine.RoleIds.ExceptWith(removed);
         }
+    }
+
+    private string? Replacement(SuiteData suite, string removedId, string? chosenId, bool isNeeded)
+    {
+        if (chosenId is null)
+        {
+            return isNeeded ? throw new DevException("Choose a role to move to, or no role.") : null;
+        }
+
+        if (chosenId == removedId || chosenId == Roles.Anyone || !access.Ladder(suite).Contains(chosenId))
+        {
+            throw new DevException("Choose another role, or no role.");
+        }
+
+        return chosenId;
     }
 
     private IEnumerable<string> ProductKeys(ProductData product)

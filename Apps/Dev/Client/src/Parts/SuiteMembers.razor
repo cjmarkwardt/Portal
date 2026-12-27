@@ -133,6 +133,10 @@
             {
                 <option value="@role.Id">@role.Name</option>
             }
+            @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.SignedIn && role.Id == changing.RoleId))
+            {
+                <option value="@role.Id">No role</option>
+            }
         </select>
         @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.Side))
         {
@@ -170,7 +174,8 @@
     /// <inheritdoc />
     protected override async Task Load() => view = await Api.Send(new GetMembers { SuiteId = SuiteId });
 
-    private string RoleName(string id) => view?.Roles.FirstOrDefault(role => role.Id == id)?.Name ?? id;
+    private string RoleName(string id)
+        => view?.Roles.FirstOrDefault(role => role.Id == id) is not { } role ? id : role.Kind == RoleKind.SignedIn ? "No role" : role.Name;
 
     private void Adding()
     {

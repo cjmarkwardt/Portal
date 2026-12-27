@@ -196,6 +196,39 @@ public sealed class ChangeTests
     }
 
     [Fact]
+    public async Task APausedCycleStartsNothingUntilResumedAndStaysItsMakers()
+    {
+        await using Rig rig = await Rig.Create();
+        CycleInfo info = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60 };
+        info = info with { Id = (await rig.Send("developer", new SaveCycle { Cycle = info })).Id };
+        PauseCycle pause = new() { ProductId = rig.ProductId, CycleId = info.Id, IsPaused = true };
+
+        await rig.Send("owner", pause);
+        await rig.Send("developer", new SaveCycle { Cycle = info with { Text = "Tidy more." } });
+        await rig.Tick();
+        Assert.Empty(rig.Worker.Of<StartJob>());
+
+        await rig.Send("owner", pause with { IsPaused = false });
+        await rig.Tick();
+        StartJob job = Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        Assert.Equal("developer", Assert.Single((await rig.Change(job.ChangeId)).Credits).Id);
+    }
+
+    [Fact]
+    public async Task ResumingACycleThatMergesByItselfTakesMayingMerge()
+    {
+        await using Rig rig = await Rig.Create();
+        CycleInfo info = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60, AutoMerge = true };
+        string id = (await rig.Send("developer", new SaveCycle { Cycle = info })).Id;
+        await rig.Send("owner", new SetCell { SuiteId = rig.SuiteId, RoleId = await rig.Role("Developer"), Key = PermissionKeys.Merge, State = CellState.Disabled });
+        PauseCycle pause = new() { ProductId = rig.ProductId, CycleId = id, IsPaused = true };
+
+        await rig.Send("developer", pause);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", pause with { IsPaused = false }));
+        await rig.Send("owner", pause with { IsPaused = false });
+    }
+
+    [Fact]
     public async Task EditingACycleWithoutMayingMergeTurnsAutoMergeOffAndCannotTurnItOn()
     {
         await using Rig rig = await Rig.Create();

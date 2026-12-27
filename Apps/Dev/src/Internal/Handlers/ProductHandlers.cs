@@ -29,6 +29,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Do<SetLineUses>(Uses);
         rpc.Run<SuggestLines, LineList>(Suggest);
         rpc.Run<SaveCycle, IdResult>(SaveCycle);
+        rpc.Do<PauseCycle>(Pause);
         rpc.Do<RemoveCycle>((request, caller) =>
         {
             (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
@@ -521,9 +522,33 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         cycle.MaxRuns = info.MaxRuns;
         cycle.AutoComplete = info.AutoComplete || info.AutoMerge;
         cycle.AutoMerge = info.AutoMerge && access.Has(suite.Data, user.Id, PermissionKeys.Merge, product);
-        cycle.IsPaused = info.IsPaused;
         cycle.Problem = null;
         cycle.UserId = user.Id;
         return new() { Id = cycle.Id };
+    }
+
+    // Pausing is apart from editing, so that it leaves alone whose cycle it is and what it does.
+    private void Pause(PauseCycle request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        CycleData cycle = product.Cycles.FirstOrDefault(item => item.Id == request.CycleId) ?? throw DevException.Missing("The cycle");
+
+        // Resuming sets off what the cycle does, which takes what setting that up takes.
+        if (!request.IsPaused)
+        {
+            guard.Active(suite, product);
+            if (briefs.DefaultEngine(suite, product) is not { } engine || !access.MayUse(suite.Data, caller.Require().Id, engine, product))
+            {
+                throw DevException.Forbidden("A cycle runs on the default engine, which you may not use.");
+            }
+
+            if (cycle.AutoMerge)
+            {
+                guard.Require(suite, caller, PermissionKeys.Merge, product);
+            }
+        }
+
+        cycle.IsPaused = request.IsPaused;
     }
 }

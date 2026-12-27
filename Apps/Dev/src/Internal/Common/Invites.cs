@@ -6,7 +6,7 @@ internal interface IInvites
     /// <summary>Adds new joiners, and revokes links whose maker may no longer invite.</summary>
     /// <param name="cancellation">Cancels the operation.</param>
     /// <returns>A task.</returns>
-    Task Sync(CancellationToken cancellation = default);
+    Task<IReadOnlyList<PortalInvite>> Sync(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -18,11 +18,11 @@ internal interface IInvites
 internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, IAccess access, IPeople people) : IInvites
 {
     /// <inheritdoc />
-    public async Task Sync(CancellationToken cancellation = default)
+    public async Task<IReadOnlyList<PortalInvite>> Sync(CancellationToken cancellation = default)
     {
         if (!await store.Run(() => store.Suites.Any(suite => suite.Data.Invites.Count > 0), cancellation))
         {
-            return;
+            return [];
         }
 
         Dictionary<string, PortalInvite> links = (await portal.Invites.List(cancellation)).ToDictionary(invite => invite.Id);
@@ -55,5 +55,6 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
                 }
             },
             cancellation);
+        return [.. links.Values];
     }
 }
