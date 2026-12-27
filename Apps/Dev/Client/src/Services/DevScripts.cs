@@ -53,6 +53,9 @@ internal interface IDevScripts
 /// <inheritdoc />
 internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposable
 {
+    // The file keeps its name from version to version, so a copy a browser still holds would miss what is new in it.
+    private readonly string address = $"./js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}";
+
     private IJSObjectReference? loaded;
 
     /// <inheritdoc />
@@ -104,5 +107,5 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
         => await (await Module(cancellation)).InvokeVoidAsync(name, cancellation, arguments);
 
     private async Task<IJSObjectReference> Module(CancellationToken cancellation = default)
-        => loaded ??= await script.InvokeAsync<IJSObjectReference>("import", cancellation, "./js/dev.js");
+        => loaded ??= await script.InvokeAsync<IJSObjectReference>("import", cancellation, address);
 }

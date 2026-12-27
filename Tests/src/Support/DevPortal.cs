@@ -33,6 +33,9 @@ internal sealed class DevPortal : IAsyncDisposable
         Browser admin = dev.Keep(await dev.Portal.Admin());
         await dev.Portal.Services.GetRequiredService<IAppManager>().Add("owner/dev", "dev");
         dev.Admin = await dev.Enter(admin);
+
+        // The worker is started without waiting for it to listen, which a busy computer is slow to do.
+        await dev.Admin.Until(async () => (await dev.Admin.Call(new GetIsolation())).Status == HttpStatusCode.OK, () => "Dev's worker");
         return dev;
     }
 
