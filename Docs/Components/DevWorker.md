@@ -32,6 +32,11 @@ message of a run but the last is a status update, and the last is its summary. A
 means the work failed. A conversation belongs to one change and engine; moving a change to another engine passes
 a summary on.
 
+The models of a Claude or Codex engine are picked from what the provider lists, a family at its newest version or
+kept at one version, and so are their efforts. The module refuses a new one the provider does not list, while what
+was saved stays when the provider retires it. A local engine's are listed with the server's sign-in, since a
+person's computer is not asked. Models of a local server are written by hand.
+
 Secrets are masked in everything a script prints, including one split between two pieces of output.
 
 ## Development and tests

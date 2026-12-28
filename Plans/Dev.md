@@ -211,7 +211,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### AI settings
 
-- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
+- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex these are picked from what the provider lists, never typed, and a model runs its newest version unless one is chosen. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
 - A local engine is managed only by whoever added it, and starts as theirs alone.
 - Adding a local engine requires setting up isolation on that computer.
 - A local engine works only on changes of products whose files its adder can see, since its work puts them on their computer.

@@ -121,7 +121,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         foreach (PromptModelChoice choice in choices)
         {
             models.Add(new ModelOption { Name = choice.Id, Efforts = choice.Latest.Efforts });
-            models.AddRange(choice.Versions.Where(version => version.Number is not null && version.ModelId != choice.Latest.ModelId).Select(version => new ModelOption { Name = $"{choice.Id} {version.Number}", Efforts = version.Efforts }));
+            // The newest is listed here too, so that a model can be kept at it when a newer one comes.
+            models.AddRange(choice.Versions.Where(version => version.Number is not null).Select(version => new ModelOption { Name = $"{choice.Id} {version.Number}", Efforts = version.Efforts }));
         }
 
         return new ModelList { Models = models };
@@ -234,9 +235,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
         if (task.Engine.Model is { Length: > 0 } model && task.Engine.Provider != ProviderKind.Local)
         {
-            // A model with a version is written as both, such as "opus 4.5".
-            int space = model.LastIndexOf(' ');
-            configuration.Model = space > 0 && char.IsAsciiDigit(model[space + 1]) ? PromptModelTarget.Named(model[..space], model[(space + 1)..]) : PromptModelTarget.Named(model);
+            ModelOption named = new() { Name = model };
+            configuration.Model = PromptModelTarget.Named(named.Family, named.Version);
         }
 
         if (task.Engine.Effort is { Length: > 0 } effort)

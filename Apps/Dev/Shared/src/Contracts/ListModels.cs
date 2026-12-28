@@ -13,4 +13,10 @@ public sealed record ListModels : IRequest<ModelList>
 
     /// <summary>The model server of local models.</summary>
     public string? Server { get; init; }
+
+    /// <summary>The engine being edited, whose saved API key is used.</summary>
+    public string? EngineId { get; init; }
+
+    /// <summary>A key to use instead of the saved one; empty for the subscription, null for what the engine has.</summary>
+    public string? ApiKey { get; init; }
 }

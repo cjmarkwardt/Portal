@@ -154,6 +154,7 @@ public sealed class WorkTests
     {
         await using Rig rig = await Rig.Create();
         EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
+        rig.Worker.Answers[typeof(ListProviderModels)] = _ => new ModelList { Models = [new() { Name = "big", Efforts = ["low", "high"] }, new() { Name = "small", Efforts = ["low"] }] };
         await rig.Send("owner", new SaveEngine
         {
             SuiteId = rig.SuiteId,

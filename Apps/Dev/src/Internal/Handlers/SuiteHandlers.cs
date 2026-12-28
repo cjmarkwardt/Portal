@@ -218,7 +218,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             ModelList list = await worker.Send(new ListProviderModels { Provider = ProviderKind.Claude }, limit.Token);
             if (list.Models.Count > 0)
             {
-                return list.Models;
+                return [.. list.Models.Where(model => model.Version is null)];
             }
         }
         catch (Exception exception) when (exception is DevException or OperationCanceledException)

@@ -21,7 +21,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
     public void Register(IRpc rpc)
     {
         rpc.Add<GetEngines, EnginesView>(Engines);
-        rpc.Run<SaveEngine, IdResult>(Save);
+        rpc.Add<SaveEngine, IdResult>(Save);
         rpc.Do<RemoveEngine>(Remove);
         rpc.Do<SaveSuiteDefaults>((request, caller) =>
         {
@@ -36,22 +36,32 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             suite.Data.DefaultModel = request.Defaults.Model;
             suite.Data.DefaultEffort = request.Defaults.Effort;
         });
-        rpc.Add<ListModels, ModelList>(async (request, caller, cancellation) =>
-        {
-            await store.Run(
-                () =>
-                {
-                    SuiteState suite = guard.Suite(request.SuiteId, caller);
+        rpc.Add<ListModels, ModelList>(Models);
+    }
 
-                    // An address is one the server will call, so only those who manage its engines name one.
-                    if (request.Server is not null || !access.Has(suite.Data, caller.Id, PermissionKeys.AddEngines))
-                    {
-                        guard.Require(suite, caller, PermissionKeys.ManageEngines);
-                    }
-                },
-                cancellation);
-            return await worker.Send(new ListProviderModels { Provider = request.Provider, Server = request.Server }, cancellation);
-        });
+    private async Task<ModelList> Models(ListModels request, Caller caller, CancellationToken cancellation = default)
+    {
+        string? apiKey = await store.Run(
+            () =>
+            {
+                SuiteState suite = guard.Suite(request.SuiteId, caller);
+
+                // An address is one the server will call, so only those who manage its engines name one.
+                if (request.Server is not null || !access.Has(suite.Data, caller.Id, PermissionKeys.AddEngines))
+                {
+                    guard.Require(suite, caller, PermissionKeys.ManageEngines);
+                }
+
+                EngineData? engine = suite.Data.Engines.FirstOrDefault(item => item.Id == request.EngineId);
+                if (engine is not null)
+                {
+                    RequireManaged(suite, caller, engine);
+                }
+
+                return Key(engine?.Provider == request.Provider ? engine : null, request.ApiKey);
+            },
+            cancellation);
+        return await worker.Send(new ListProviderModels { Provider = request.Provider, ApiKey = apiKey, Server = request.Server }, cancellation);
     }
 
     private async Task<EnginesView> Engines(GetEngines request, Caller caller, CancellationToken cancellation = default)
@@ -141,39 +151,95 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         };
     }
 
-    private IdResult Save(SaveEngine request, Caller caller)
+    private async Task<IdResult> Save(SaveEngine request, Caller caller, CancellationToken cancellation = default)
+    {
+        ListProviderModels? ask = await store.Run(() => Unchecked(request, caller), cancellation);
+        IReadOnlyList<ModelOption> offered = ask is null ? [] : (await worker.Send(ask, cancellation)).Models;
+        return await store.Run(() => Save(request, caller, offered), cancellation);
+    }
+
+    // What to ask the provider before an engine is saved: nothing unless a model of Claude or Codex, or one of its efforts, is new.
+    private ListProviderModels? Unchecked(SaveEngine request, Caller caller)
+    {
+        (_, EngineData? engine) = Saving(request, caller);
+        ProviderKind provider = engine?.Provider ?? request.Engine.Provider;
+        return IsListed(provider) && request.Engine.Models.Any(model => Saved(engine, model) is null)
+            ? new() { Provider = provider, ApiKey = Key(engine, request.Engine.ApiKey) }
+            : null;
+    }
+
+    private (SuiteState Suite, EngineData? Engine) Saving(SaveEngine request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
-        SuiteData data = suite.Data;
-        PortalUser user = caller.Require();
         EngineInfo info = request.Engine;
-        EngineData? engine = data.Engines.FirstOrDefault(item => item.Id == info.Id);
+        EngineData? engine = suite.Data.Engines.FirstOrDefault(item => item.Id == info.Id);
         if (info.Id.Length > 0 && engine is null)
         {
             throw DevException.Missing("The engine");
         }
 
-        bool isLocal = engine?.IsLocal ?? info.IsLocal;
-        if (isLocal && engine is not null && engine.OwnerId != user.Id)
+        if (engine is not null)
         {
-            throw DevException.Forbidden("A local engine is managed only by whoever added it.");
+            RequireManaged(suite, caller, engine);
+        }
+        else
+        {
+            guard.Require(suite, caller, info.IsLocal ? PermissionKeys.AddEngines : PermissionKeys.ManageEngines);
         }
 
-        if (isLocal && engine is null)
-        {
-            guard.Require(suite, caller, PermissionKeys.AddEngines);
-        }
-        else if (!isLocal)
+        return (suite, engine);
+    }
+
+    private void RequireManaged(SuiteState suite, Caller caller, EngineData engine)
+    {
+        if (!engine.IsLocal)
         {
             guard.Require(suite, caller, PermissionKeys.ManageEngines);
         }
+        else if (engine.OwnerId != caller.Id)
+        {
+            throw DevException.Forbidden("A local engine is managed only by whoever added it.");
+        }
+    }
+
+    // Claude and Codex say which models they have; those of a local server are written by hand.
+    private bool IsListed(ProviderKind provider)
+        => provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    // A given key replaces the saved one, an empty one removes it, and none keeps it.
+    private string? Key(EngineData? engine, string? given)
+        => given is null ? engine?.ApiKey : given.Trim().Length == 0 ? null : given.Trim();
+
+    // What was saved stays as it is, even when the provider no longer offers it.
+    private ModelOption? Saved(EngineData? engine, ModelOption model)
+        => engine?.Models.FirstOrDefault(item => item.Name == model.Name && item.Efforts.Count == model.Efforts.Count && !item.Efforts.Except(model.Efforts).Any());
+
+    private ModelOption Offered(ProviderKind provider, ModelOption model, IReadOnlyList<ModelOption> offered)
+    {
+        ModelOption found = offered.FirstOrDefault(item => item.Name == model.Name)
+            ?? throw new DevException(offered.Count == 0 ? $"The models of {provider} could not be read." : $"{provider} does not offer the model {model.Name}.");
+        if (model.Efforts.Except(found.Efforts).FirstOrDefault() is { } effort)
+        {
+            throw new DevException($"The model {model.Name} does not offer the effort {effort}.");
+        }
+
+        return model.Efforts.Count == 0 ? found : found with { Efforts = [.. found.Efforts.Where(model.Efforts.Contains)] };
+    }
+
+    private IdResult Save(SaveEngine request, Caller caller, IReadOnlyList<ModelOption> offered)
+    {
+        (SuiteState suite, EngineData? engine) = Saving(request, caller);
+        SuiteData data = suite.Data;
+        PortalUser user = caller.Require();
+        EngineInfo info = request.Engine;
+        bool isLocal = engine?.IsLocal ?? info.IsLocal;
 
         guard.Active(suite);
         string name = info.Name.Trim();
         if (name.Length is 0 or > 40 || info.LimitPercent is <= 0 or > 100 || info.LimitTokens <= 0 || info.LimitPeriodHours is < 0 or > 24 * 31
-            || info.Models.Any(model => string.IsNullOrWhiteSpace(model.Name)))
+            || info.Models.Any(model => string.IsNullOrWhiteSpace(model.Name)) || info.Models.DistinctBy(model => model.Name).Count() < info.Models.Count)
         {
-            throw new DevException("An engine needs a name of up to 40 characters, named models, and limits above zero.");
+            throw new DevException("An engine needs a name of up to 40 characters, models named once each, and limits above zero.");
         }
 
         if (isLocal && engine?.ComputerId != info.ComputerId)
@@ -195,11 +261,14 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             throw new DevException("The provider of an engine cannot be changed. Add another engine.");
         }
 
+        IReadOnlyList<ModelOption> models = IsListed(engine.Provider)
+            ? [.. info.Models.Select(model => Saved(engine, model) ?? Offered(engine.Provider, model, offered))]
+            : info.Models;
         engine.Name = name;
         engine.ComputerId = isLocal ? info.ComputerId : null;
-        engine.ApiKey = info.ApiKey is null ? engine.ApiKey : info.ApiKey.Length == 0 ? null : info.ApiKey.Trim();
+        engine.ApiKey = Key(engine, info.ApiKey);
         engine.Server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();
-        engine.Models = [.. info.Models];
+        engine.Models = [.. models];
         engine.LimitPercent = info.LimitPercent;
         engine.LimitTokens = info.LimitTokens;
         engine.LimitPeriodHours = info.LimitPeriodHours > 0 ? info.LimitPeriodHours : 24;

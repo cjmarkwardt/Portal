@@ -151,7 +151,7 @@
             }
         }
         <label for="engine-provider">Provider</label>
-        <select id="engine-provider" @bind="provider" disabled="@(editing.Id.Length > 0)">
+        <select id="engine-provider" @bind="provider" @bind:after="ProviderChanged" disabled="@(editing.Id.Length > 0)">
             <option value="@ProviderKind.Claude">Claude</option>
             <option value="@ProviderKind.Codex">Codex</option>
             <option value="@ProviderKind.Local">Local models</option>
@@ -164,25 +164,41 @@
         else
         {
             <label for="engine-key">API key (empty for a subscription)</label>
-            <input id="engine-key" type="password" @bind="apiKey" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
+            <input id="engine-key" type="password" @bind="apiKey" @bind:after="Read" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
             @if (editing.UsesApiKey)
             {
-                <label class="check"><input type="checkbox" @bind="removeKey" /> Remove the saved key</label>
+                <label class="check"><input type="checkbox" @bind="removeKey" @bind:after="Read" /> Remove the saved key</label>
             }
         }
         <label>Models</label>
-        @foreach (ModelRow row in models)
+        @if (IsListed)
         {
-            <div class="row nowrap" @key="row">
-                <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
-                <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, comma separated" @bind="row.Efforts" />
-                <button type="button" class="ghost" aria-label="Remove model" title="Remove" @onclick="() => models.Remove(row)"><Icon Name="close" /></button>
-            </div>
+            <ModelChoices Offered="offered" Chosen="chosen" />
+            @if (isReading)
+            {
+                <p class="muted">Loading models...</p>
+            }
+            else if (unread is not null)
+            {
+                <p class="bad" role="alert">@unread</p>
+                <button type="button" class="quiet" @onclick="Read">Retry</button>
+            }
         }
-        <button type="button" class="quiet" @onclick="() => models.Add(new())">Add model</button>
-        @if (!isLocal)
+        else
         {
-            <Act Text="Fetch models" Class="quiet" Run="Fetch" />
+            @foreach (ModelRow row in models)
+            {
+                <div class="row nowrap" @key="row">
+                    <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
+                    <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, comma separated" @bind="row.Efforts" />
+                    <button type="button" class="ghost" aria-label="Remove model" title="Remove" @onclick="() => models.Remove(row)"><Icon Name="close" /></button>
+                </div>
+            }
+            <button type="button" class="quiet" @onclick="() => models.Add(new())">Add model</button>
+            @if (!isLocal)
+            {
+                <Act Text="Fetch models" Class="quiet" Run="Fetch" />
+            }
         }
         @if (UsesKey)
         {
@@ -201,6 +217,13 @@
 
 @code {
     private readonly List<ModelRow> models = [];
+    private readonly List<ModelOption> chosen = [];
+    private IReadOnlyList<ModelOption> offered = [];
+    private Task reading = Task.CompletedTask;
+    private string? unread;
+    private bool isReading;
+    private bool isNew;
+    private int asked;
     private EnginesView? view;
     private PermissionTable? personal;
     private EngineInfo? editing;
@@ -222,6 +245,11 @@
 
     private bool UsesKey => provider == ProviderKind.Local || apiKey.Length > 0 || (editing?.UsesApiKey == true && !removeKey);
 
+    // Claude and Codex say which models they have; those of a local server are written by hand.
+    private bool IsListed => provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    private string? GivenKey => apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null;
+
     /// <inheritdoc />
     protected override async Task Load()
     {
@@ -238,7 +266,7 @@
         view = next;
     }
 
-    private void Edit(EngineInfo? engine)
+    private async Task Edit(EngineInfo? engine)
     {
         editing = engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude, IsLocal = !view!.CanManage };
         name = editing.Name;
@@ -252,7 +280,75 @@
         limitTokens = editing.LimitTokens;
         period = editing.LimitPeriodHours;
         models.Clear();
-        models.AddRange(editing.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
+        chosen.Clear();
+        isNew = engine is null;
+        if (IsListed)
+        {
+            chosen.AddRange(editing.Models);
+        }
+        else
+        {
+            models.AddRange(editing.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
+        }
+
+        await Read();
+    }
+
+    private async Task ProviderChanged()
+    {
+        models.Clear();
+        chosen.Clear();
+        isNew = true;
+        await Read();
+    }
+
+    private Task Read()
+        => reading = ReadModels();
+
+    private async Task ReadModels()
+    {
+        int mine = ++asked;
+        offered = [];
+        unread = null;
+        isReading = IsListed;
+        if (!IsListed || editing is null)
+        {
+            return;
+        }
+
+        try
+        {
+            ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, EngineId = editing.Id.Length > 0 ? editing.Id : null, ApiKey = GivenKey });
+            if (mine != asked)
+            {
+                return;
+            }
+
+            offered = list.Models;
+            if (offered.Count == 0)
+            {
+                unread = "The provider lists no models.";
+            }
+            else if (isNew)
+            {
+                // A new engine starts with every family at its newest; later readings leave the choice alone.
+                chosen.Clear();
+                chosen.AddRange(offered.Newest());
+                isNew = false;
+            }
+        }
+        catch (DevError error)
+        {
+            if (mine != asked)
+            {
+                return;
+            }
+
+            unread = error.Message;
+        }
+
+        isReading = false;
+        StateHasChanged();
     }
 
     private void Placed()
@@ -272,7 +368,14 @@
     }
 
     private async Task Save()
-        => await Do(new SaveEngine
+    {
+        await reading;
+        if (IsListed && chosen.FirstOrDefault(model => model.Efforts.Count == 0 && offered.Any(option => option.Name == model.Name && option.Efforts.Count > 0)) is { } bare)
+        {
+            throw new DevError($"Choose an effort for {bare.Name}.");
+        }
+
+        await Do(new SaveEngine
         {
             SuiteId = SuiteId,
             Engine = new()
@@ -284,13 +387,14 @@
                 ComputerId = isLocal ? computerId : null,
                 ApiKey = provider == ProviderKind.Local ? null : apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null,
                 Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
-                Models = [.. models.Where(row => row.Name.Trim().Length > 0)
+                Models = IsListed ? [.. chosen] : [.. models.Where(row => row.Name.Trim().Length > 0)
                     .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })],
                 LimitPercent = UsesKey ? null : limitPercent,
                 LimitTokens = UsesKey ? limitTokens : null,
                 LimitPeriodHours = period,
             },
         });
+    }
 
     private async Task Tick(TableRow row, RoleInfo column, bool ticked)
     {

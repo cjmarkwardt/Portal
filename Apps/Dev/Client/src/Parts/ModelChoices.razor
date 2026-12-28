@@ -1,0 +1,89 @@
+@* The models and efforts of a Claude or Codex engine, picked from those the provider offers. *@
+@foreach (ModelOption model in Chosen.ToList())
+{
+    ModelOption? found = Offered.FirstOrDefault(option => option.Name == model.Name);
+    <div class="model-choice" @key="model.Name">
+        <div class="row nowrap">
+            <select class="grow" aria-label="Model" value="@model.Family" @onchange="args => ChangeFamily(model, (string)args.Value!)">
+                @foreach (string family in Offered.Select(option => option.Family).Prepend(model.Family).Distinct().OrderBy(family => Offered.TakeWhile(option => option.Family != family).Count()))
+                {
+                    <option value="@family" disabled="@(family != model.Family && Offered.Next(Chosen, family) is null)">@family</option>
+                }
+            </select>
+            <select class="grow" aria-label="Version" value="@(model.Version ?? string.Empty)" @onchange="args => ChangeVersion(model, (string)args.Value!)">
+                @foreach (ModelOption option in Versions(model))
+                {
+                    <option value="@(option.Version ?? string.Empty)" disabled="@(option.Name != model.Name && Chosen.Any(other => other.Name == option.Name))">@(option.Version ?? "Newest")</option>
+                }
+            </select>
+            <button type="button" class="ghost" aria-label="Remove model" title="Remove" @onclick="() => Chosen.Remove(model)"><Icon Name="close" /></button>
+        </div>
+        <div class="row efforts">
+            @foreach (string effort in found?.Efforts ?? model.Efforts)
+            {
+                <label class="check" @key="effort">
+                    <input type="checkbox" checked="@model.Efforts.Contains(effort)" disabled="@(found is null)" @onchange="args => Replace(model, Offered.Allow(model, effort, args.Value is true))" />
+                    @effort
+                </label>
+            }
+        </div>
+        @if (found is null && Offered.Count > 0)
+        {
+            <p class="muted small">No longer offered</p>
+        }
+    </div>
+}
+@if (Offered.Count > 0)
+{
+    <button type="button" class="quiet" disabled="@(Offered.Next(Chosen) is null)" @onclick="Add">Add model</button>
+}
+
+@code {
+    /// <summary>Gets or sets what the provider offers, empty while not read.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ModelOption> Offered { get; set; } = [];
+
+    /// <summary>Gets or sets the engine's models, which choosing here changes.</summary>
+    [Parameter, EditorRequired]
+    public List<ModelOption> Chosen { get; set; } = [];
+
+    // What is chosen stays listed when the provider no longer has it.
+    private IEnumerable<ModelOption> Versions(ModelOption model)
+    {
+        List<ModelOption> versions = [.. Offered.Where(option => option.Family == model.Family)];
+        return versions.Any(option => option.Name == model.Name) ? versions : versions.Prepend(model);
+    }
+
+    private void Add()
+    {
+        if (Offered.Next(Chosen) is { } next)
+        {
+            Chosen.Add(next);
+        }
+    }
+
+    private void ChangeFamily(ModelOption model, string family)
+    {
+        if (Offered.Next(Chosen, family) is { } next)
+        {
+            Replace(model, Offered.Switch(model, next));
+        }
+    }
+
+    private void ChangeVersion(ModelOption model, string version)
+    {
+        if (Offered.FirstOrDefault(option => option.Family == model.Family && (option.Version ?? string.Empty) == version) is { } next)
+        {
+            Replace(model, Offered.Switch(model, next));
+        }
+    }
+
+    private void Replace(ModelOption model, ModelOption next)
+    {
+        int at = Chosen.IndexOf(model);
+        if (at >= 0)
+        {
+            Chosen[at] = next;
+        }
+    }
+}
