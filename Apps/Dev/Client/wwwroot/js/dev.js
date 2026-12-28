@@ -1,3 +1,9 @@
+// Kept until the browser closes.
+export function assume(name, value) {
+    const kept = value ? `${name}=${encodeURIComponent(value)}` : `${name}=; max-age=0`;
+    document.cookie = `${kept}; path=/; samesite=lax`;
+}
+
 let recording = null;
 
 export async function record() {

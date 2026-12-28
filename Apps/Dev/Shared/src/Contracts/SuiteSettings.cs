@@ -8,6 +8,12 @@ public sealed record SuiteSettings
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>The lowest role that gets the source of products.</summary>
+    public Role SourceRole { get; init; } = Role.Developer;
+
+    /// <summary>Whether everyone gets the releases of products.</summary>
+    public bool IsPublic { get; init; } = false;
+
     /// <summary>How often the AI reports status.</summary>
     public int StatusMinutes { get; init; } = 5;
 

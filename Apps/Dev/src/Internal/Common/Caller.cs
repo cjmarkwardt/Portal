@@ -15,6 +15,9 @@ internal sealed record Caller
     /// <summary>The modules for the header.</summary>
     public IReadOnlyList<PortalAppLink> Apps { get; init; } = [];
 
+    /// <summary>The lower role the browser says the user has taken on.</summary>
+    public Assumption? Assumption { get; init; }
+
     /// <summary>The user's identifier, or null for a visitor.</summary>
     public string? Id => User?.Id;
 

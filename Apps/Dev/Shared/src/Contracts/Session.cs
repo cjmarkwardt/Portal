@@ -34,4 +34,7 @@ public sealed record Session
 
     /// <summary>How many notifications are unread.</summary>
     public int Unread { get; init; } = 0;
+
+    /// <summary>Gets the lower role the user has taken on, if any.</summary>
+    public AssumedRole? Assumed { get; init; }
 }

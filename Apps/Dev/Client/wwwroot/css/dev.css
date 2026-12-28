@@ -411,15 +411,7 @@ table.perm{width:auto;min-width:100%}
 .perm thead th:first-child,.perm tbody th{position:sticky;left:0;z-index:2;background:var(--card);text-align:left;font-weight:400;white-space:normal;min-width:11rem;max-width:18rem}
 .perm thead th:first-child{font-weight:600}
 .perm thead th .small{display:block;font-weight:400}
-.perm tbody th:has(.tip:hover),.perm tbody th:has(.tip.open){z-index:5}
-.perm .tip-text{left:100%;top:-.4rem;margin-left:.25rem}
-.perm tbody tr:nth-last-child(-n+3) .tip-text{top:auto;bottom:-.4rem}
-.perm input[type=checkbox]{width:1.15rem;height:1.15rem}
-.perm-cell{display:inline-flex;gap:.25rem;align-items:center}
-select.perm-select{width:auto;padding:.25rem 1.8rem .25rem .5rem;font-size:.85rem}
-select.perm-select.yes{color:var(--good)}
-select.perm-select.no{color:var(--bad)}
-.inherited{opacity:.6}
+select.role-select{width:auto;padding:.3rem 1.9rem .3rem .55rem;font-size:.86rem}
 .dialog:has(.browse){max-width:48rem}
 .browse-bar{display:flex;gap:.35rem;align-items:center;margin:0 0 .6rem}
 .browse-bar>*{margin:0;flex:none}
@@ -517,10 +509,7 @@ button.small,.button.small{min-height:2.2rem!important}
 .attachment img{max-width:10rem}
 .tiles.wide{grid-template-columns:minmax(0,1fr)}
 .perm thead th:first-child,.perm tbody th{min-width:8.5rem;max-width:9.5rem;font-size:.86rem}
-.perm .tip-text{left:.75rem;margin:0;top:auto;bottom:5rem}
-.perm tbody tr:nth-last-child(-n+3) .tip-text{bottom:5rem}
-select.perm-select{min-height:2.5rem}
-.perm input[type=checkbox]{width:1.5rem;height:1.5rem}
+select.role-select{min-height:2.5rem}
 .browse-bar{flex-wrap:wrap}
 .browse-bar>.grow{order:-1;flex-basis:100%}
 .browse-body{grid-template-columns:minmax(0,1fr)}

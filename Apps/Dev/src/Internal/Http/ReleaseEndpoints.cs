@@ -36,7 +36,7 @@ internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, I
     {
         SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The product");
         ProductData product = suite.Products.Find(productId) ?? throw DevException.Missing("The product");
-        if (access.Has(suite.Data, null, PermissionKeys.Download, product) || access.Has(suite.Data, caller.Id, PermissionKeys.Download, product))
+        if (access.Has(suite.Data, caller.Id, PermissionKeys.Download, product))
         {
             return suite;
         }
@@ -65,7 +65,7 @@ internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, I
                     Notes = release.Notes,
                     Summary = release.Highlights,
                     Files = release.IsRetired ? [] : [.. release.Files.Select(file => new PublishedFile { Name = file.Name, Size = file.Size, Sha256 = file.Sha256, Url = url + Uri.EscapeDataString(file.Name) + suffix })],
-                    Links = [.. release.Links.Where(link => suite.Products.Find(link.ProductId) is { } linked && (linked.Id == productId || access.Sees(suite.Data, caller.Id, linked) || access.Has(suite.Data, null, PermissionKeys.Download, linked)))],
+                    Links = [.. release.Links.Where(link => suite.Products.Find(link.ProductId) is { } linked && (linked.Id == productId || access.SeesReleases(suite.Data, caller.Id, linked)))],
                 };
             },
             context.RequestAborted);

@@ -5,6 +5,12 @@ namespace Markwardt.Portal.Dev.Client;
 /// </summary>
 internal interface IDevScripts
 {
+    /// <summary>Keeps the lower role taken on, which the server goes by for this browser.</summary>
+    /// <param name="assumption">The role, or null to go back to one's own.</param>
+    /// <param name="cancellation">Cancels the call.</param>
+    /// <returns>A task.</returns>
+    Task Assume(Assumption? assumption, CancellationToken cancellation = default);
+
     /// <summary>Starts recording from the microphone.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     Task Record(CancellationToken cancellation = default);
@@ -80,6 +86,10 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     private readonly string address = $"./js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}";
 
     private IJSObjectReference? loaded;
+
+    /// <inheritdoc />
+    public async Task Assume(Assumption? assumption, CancellationToken cancellation = default)
+        => await Call("assume", cancellation, DevRoutes.AssumptionCookie, assumption?.Write());
 
     /// <inheritdoc />
     public async Task Record(CancellationToken cancellation = default)

@@ -354,7 +354,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         }
 
         notifier.Notify(
-            trackers.Where(id => access.Has(suite.Data, id, PermissionKeys.SeeChanges, product)),
+            access.Actual<IReadOnlyList<string>>(() => [.. trackers.Where(id => access.Has(suite.Data, id, PermissionKeys.SeeChanges, product))]),
             $"{product.Name} {release.Version}",
             "Released",
             $"releases/{release.Id}");

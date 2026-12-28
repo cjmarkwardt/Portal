@@ -23,7 +23,7 @@ public sealed record SuiteView
     /// <summary>The products the viewer may see.</summary>
     public IReadOnlyList<ProductSummary> Products { get; init; } = [];
 
-    /// <summary>The viewer's suite permissions.</summary>
+    /// <summary>What the viewer may do in the suite.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 
     /// <summary>Reports with no line yet.</summary>
@@ -38,7 +38,7 @@ public sealed record SuiteView
     /// <summary>What is wrong with backups, shown to those who can fix it.</summary>
     public string? BackupWarning { get; init; }
 
-    /// <summary>The viewer's normal role.</summary>
+    /// <summary>The viewer's role in the suite, when they have one.</summary>
     public string? RoleName { get; init; }
 
     /// <summary>Whether the viewer is a member.</summary>
@@ -46,4 +46,7 @@ public sealed record SuiteView
 
     /// <summary>Whether a portal admin may make themselves an owner.</summary>
     public bool CanTakeOwnership { get; init; } = false;
+
+    /// <summary>Gets the roles the user may take on for a while, highest first.</summary>
+    public IReadOnlyList<Role> Assumable { get; init; } = [];
 }

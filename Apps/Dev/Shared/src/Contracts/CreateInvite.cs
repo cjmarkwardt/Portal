@@ -9,7 +9,7 @@ public sealed record CreateInvite : IRequest<TextResult>
     public required string SuiteId { get; init; }
 
     /// <summary>The role those joining get.</summary>
-    public required string RoleId { get; init; }
+    public required Role Role { get; init; }
 
     /// <summary>How many may join, or null for any number.</summary>
     public int? Uses { get; init; }

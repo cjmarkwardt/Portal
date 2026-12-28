@@ -107,8 +107,14 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             PushKey = user is null ? null : notifier.PushKey(),
             DictationAvailable = user is not null && store.Global.Meta.Settings.DictationEnabled,
             Unread = user is null ? 0 : store.Global.Notifications.Count(item => item.UserId == user.Id && !item.IsRead),
+            Assumed = Assumed(caller),
         };
     }
+
+    private AssumedRole? Assumed(Caller caller)
+        => caller.Assumption is { } taken && store.Suite(taken.SuiteId) is { } suite && access.Assumed(suite.Data, caller.Id) is { } role
+            ? new() { SuiteId = suite.Id, SuiteName = suite.Data.Name, Role = role, Lower = access.Lower(suite.Data, caller.Id) }
+            : null;
 
     private void RequireSettings(Caller caller)
     {

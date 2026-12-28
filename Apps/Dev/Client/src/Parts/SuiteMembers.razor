@@ -4,7 +4,7 @@
     {
         <div class="section-head">
             <h2>Members <span class="count">@view.Members.Count</span></h2>
-            @if (view.CanManage)
+            @if (ProductId is null && view.CanManage)
             {
                 <div class="actions">
                     <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite Link</button>
@@ -12,6 +12,14 @@
                 </div>
             }
         </div>
+        @if (ProductId is not null)
+        {
+            <p class="muted">A role set here replaces the suite role on this product.</p>
+        }
+        @if (refusal is not null)
+        {
+            <p class="bad" role="alert">@refusal</p>
+        }
         <div class="card flush">
             <ul class="list big">
                 @foreach (Member member in view.Members)
@@ -23,27 +31,50 @@
                                 <span class="item-title"><Who Person="member.User" />@if (member.User.Id == Session.User?.Id) {<span class="muted small"> you</span>}</span>
                                 <span class="item-meta">@member.Email</span>
                             </span>
-                            <span class="item-end">
-                                @foreach (string side in member.SideRoleIds)
-                                {
-                                    <span class="badge" @key="side">@RoleName(side)</span>
-                                }
-                                <span>@RoleName(member.RoleId)</span>
-                            </span>
+                            @if (member.Overrides.Count > 0)
+                            {
+                                <span class="item-end">
+                                    @foreach (MemberOverride item in member.Overrides)
+                                    {
+                                        <span class="badge" @key="item.ProductName">@item.ProductName: @item.Role.Shown</span>
+                                    }
+                                </span>
+                            }
                         </div>
                         <span class="links menu-space">
-                            @if (member.CanManage || member.User.Id == Session.User?.Id)
+                            @if (member.Roles.Count == 0)
+                            {
+                                <span class="muted small">@((member.ProductRole ?? member.Role).Shown)</span>
+                            }
+                            else if (ProductId is null)
+                            {
+                                <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@member.Role" @key="(member.Role, attempt)"
+                                        @onchange="args => SetRole(member, (string)args.Value!)">
+                                    @foreach (Role role in member.Roles)
+                                    {
+                                        <option value="@role">@role.Shown</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@(member.ProductRole?.ToString() ?? string.Empty)" @key="(member.ProductRole, attempt)"
+                                        @onchange="args => SetRole(member, (string)args.Value!)">
+                                    <option value="">Suite Role (@member.Role.Shown)</option>
+                                    @foreach (Role role in member.Roles)
+                                    {
+                                        <option value="@role">@role.Shown</option>
+                                    }
+                                </select>
+                            }
+                            @if (ProductId is null && (member.CanRemove || member.User.Id == Session.User?.Id))
                             {
                                 <More Small="true" Label="@($"{member.User.Name}")">
-                                    @if (member.CanManage)
-                                    {
-                                        <button type="button" @onclick="() => Change(member)"><Icon Name="shield" />Roles</button>
-                                    }
                                     @if (member.User.Id == Session.User?.Id)
                                     {
                                         <Act Text="Leave" Icon="exit" Class="danger" Confirm="Leave this suite?" Run="@(() => Leave(member))" />
                                     }
-                                    else if (view.CanManage && member.CanManage)
+                                    else
                                     {
                                         <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
                                              Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
@@ -56,7 +87,7 @@
             </ul>
         </div>
 
-        @if (view.CanManage && view.Invites.Count > 0)
+        @if (ProductId is null && view.CanManage && view.Invites.Count > 0)
         {
             <h2>Invite Links <span class="count">@view.Invites.Count</span></h2>
             <div class="card flush">
@@ -68,7 +99,7 @@
                                 <span class="item-text">
                                     <CopyText Text="@invite.Url" />
                                     <span class="item-meta">
-                                        @RoleName(invite.RoleId) · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
+                                        @invite.Role.Shown · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
                                         @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
                                         @(invite.NeedsApproval ? " · needs approval" : null)
                                         @(invite.AllowsNewAccounts ? " · new accounts" : null)
@@ -99,10 +130,10 @@
             }
         </select>
         <label for="member-role">Role</label>
-        <select id="member-role" @bind="roleId">
-            @foreach (RoleInfo role in Normal)
+        <select id="member-role" @bind="chosen">
+            @foreach (Role role in view!.Roles)
             {
-                <option value="@role.Id">@role.Name</option>
+                <option value="@role">@role.Shown</option>
             }
         </select>
     </FormDialog>
@@ -111,10 +142,10 @@
 {
     <FormDialog Title="Invite Link" SubmitText="Make Link" OnSubmit="Invite" OnClose="() => inviting = false">
         <label for="invite-role">Role</label>
-        <select id="invite-role" @bind="roleId">
-            @foreach (RoleInfo role in Normal)
+        <select id="invite-role" @bind="chosen">
+            @foreach (Role role in view!.Roles)
             {
-                <option value="@role.Id">@role.Name</option>
+                <option value="@role">@role.Shown</option>
             }
         </select>
         <label for="invite-uses">Max Accounts (Empty For No Limit)</label>
@@ -134,68 +165,59 @@
         <CopyText Text="@link" />
     </Dialog>
 }
-@if (changing is not null)
-{
-    <FormDialog Title="@($"Roles of {changing.User.Name}")" OnSubmit="SaveRoles" OnClose="() => changing = null">
-        <label for="member-roles">Role</label>
-        <select id="member-roles" @bind="roleId">
-            @foreach (RoleInfo role in view!.Roles.Where(role => role.Kind is RoleKind.Normal or RoleKind.Owner && (role.CanAssign || role.Id == changing.RoleId)))
-            {
-                <option value="@role.Id">@role.Name</option>
-            }
-            @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.SignedIn && role.Id == changing.RoleId))
-            {
-                <option value="@role.Id">No Role</option>
-            }
-        </select>
-        @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.Side))
-        {
-            <label class="check" @key="role.Id">
-                <input type="checkbox" checked="@sides.Contains(role.Id)" disabled="@(!role.CanAssign)" @onchange="args => Toggle(role.Id, args.Value is true)" />
-                @role.Name@(role.ProductId is not null ? " (Product)" : null)
-            </label>
-        }
-    </FormDialog>
-}
-
 @code {
-    private readonly HashSet<string> sides = [];
     private MembersView? view;
-    private Member? changing;
     private bool adding;
     private bool inviting;
     private bool approval;
     private string userId = string.Empty;
-    private string roleId = string.Empty;
+    private Role chosen;
     private int? uses = 1;
     private int? days = 7;
     private string? link;
+    private string? refusal;
+    private int attempt;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
 
-    // Everyone has Anyone and Signed in already, so neither is a role to give.
-    private IEnumerable<RoleInfo> Normal => view?.Roles.Where(role => role.Kind is RoleKind.Normal or RoleKind.Owner && role.CanAssign) ?? [];
+    /// <summary>Gets or sets the product whose roles are shown, or null for the suite's.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    private Role Usual => view?.Roles.Contains(Role.Reporter) == true ? Role.Reporter : Role.None;
 
     /// <inheritdoc />
-    protected override async Task Load() => view = await Api.Send(new GetMembers { SuiteId = SuiteId });
+    protected override async Task Load() => view = await Api.Send(new GetMembers { SuiteId = SuiteId, ProductId = ProductId });
 
-    private string RoleName(string id)
-        => view?.Roles.FirstOrDefault(role => role.Id == id) is not { } role ? id : role.Kind == RoleKind.SignedIn ? "No Role" : role.Name;
+    private async Task SetRole(Member member, string value)
+    {
+        refusal = null;
+        try
+        {
+            await Do(new SetMemberRole { SuiteId = SuiteId, UserId = member.User.Id, ProductId = ProductId, Role = value.Length == 0 ? null : Enum.Parse<Role>(value) });
+        }
+        catch (DevError error)
+        {
+            // The list goes back to what is saved.
+            refusal = error.Message;
+            attempt++;
+        }
+    }
 
     private void Adding()
     {
         userId = view!.Addable.Count > 0 ? view.Addable[0].Id : string.Empty;
-        roleId = Normal.FirstOrDefault()?.Id ?? string.Empty;
+        chosen = Usual;
         adding = true;
     }
 
-    private async Task Add() => await Do(new AddMember { SuiteId = SuiteId, UserId = userId, RoleId = roleId });
+    private async Task Add() => await Do(new AddMember { SuiteId = SuiteId, UserId = userId, Role = chosen });
 
     private void Inviting()
     {
-        roleId = Normal.FirstOrDefault()?.Id ?? string.Empty;
+        chosen = Usual;
         inviting = true;
     }
 
@@ -203,34 +225,11 @@
         => link = (await Do(new CreateInvite
         {
             SuiteId = SuiteId,
-            RoleId = roleId,
+            Role = chosen,
             Uses = uses,
             Expires = days is { } length ? DateTimeOffset.UtcNow.AddDays(length) : null,
             NeedsApproval = approval,
         })).Text;
-
-    private void Change(Member member)
-    {
-        changing = member;
-        roleId = member.RoleId;
-        sides.Clear();
-        sides.UnionWith(member.SideRoleIds);
-    }
-
-    private void Toggle(string id, bool on)
-    {
-        if (on)
-        {
-            sides.Add(id);
-        }
-        else
-        {
-            sides.Remove(id);
-        }
-    }
-
-    private async Task SaveRoles()
-        => await Do(new SetMemberRoles { SuiteId = SuiteId, UserId = changing!.User.Id, RoleId = roleId, SideRoleIds = [.. sides] });
 
     private async Task Leave(Member member)
     {

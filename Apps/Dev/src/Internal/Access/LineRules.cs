@@ -17,7 +17,8 @@ internal interface ILineRules
 
 /// <inheritdoc />
 /// <param name="access">The permissions.</param>
-internal sealed class LineRules(IAccess access) : ILineRules
+/// <param name="people">The users.</param>
+internal sealed class LineRules(IAccess access, IPeople people) : ILineRules
 {
     /// <inheritdoc />
     public IReadOnlyList<LineData> Closure(SuiteState suite, LineData line)
@@ -66,16 +67,23 @@ internal sealed class LineRules(IAccess access) : ILineRules
 
     private void CheckSight(SuiteState suite, ProductData user, ProductData used)
     {
-        IEnumerable<string> columns = access.Ladder(suite.Data)
-            .Concat(suite.Data.Roles.Where(role => role.IsSide && (role.ProductId is null || role.ProductId == user.Id || role.ProductId == used.Id)).Select(role => role.Id));
-        foreach (string column in columns)
+        Role needed = access.SourceRole(suite.Data, used);
+        if (needed > access.SourceRole(suite.Data, user))
         {
-            if (access.Granted(suite.Data, user, column, PermissionKeys.SeeFiles) && !access.Granted(suite.Data, used, column, PermissionKeys.SeeFiles))
-            {
-                throw new DevException($"{user.Name} uses {used.Name}, so everyone who may see the files of {user.Name} must be able to see those of {used.Name}, and {access.RoleName(suite.Data, column)} could not.");
-            }
+            throw Refused(user, used, needed == Role.Owner ? "only owners get it" : $"it takes the {needed.ToString().ToLowerInvariant()} role");
+        }
+
+        // A role set on one of the two products can part them for that member alone.
+        string? without = access.Actual(() => suite.Data.Members.Keys.FirstOrDefault(id =>
+            access.Has(suite.Data, id, PermissionKeys.SeeFiles, user) && !access.Has(suite.Data, id, PermissionKeys.SeeFiles, used)));
+        if (without is not null)
+        {
+            throw Refused(user, used, $"{people.Person(without).Name} could not");
         }
     }
+
+    private DevException Refused(ProductData user, ProductData used, string why)
+        => new($"{user.Name} uses {used.Name}, so everyone who gets the source of {user.Name} must get that of {used.Name}, and {why}.");
 
     private string Name(SuiteState suite, LineData line)
     {

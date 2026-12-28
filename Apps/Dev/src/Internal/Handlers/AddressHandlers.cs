@@ -49,7 +49,7 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
     // A portal admin also sees the suites they could make themselves an owner of.
     private SuiteState Visible(string name, Caller caller)
         => (store.Suites.FirstOrDefault(suite => suite.Data.UrlId == name) ?? store.Suite(name)) is { } found
-            && (caller.User?.IsAdmin == true || access.SeesSuite(found, caller.Id))
+            && access.MayOpen(found, caller.User)
             ? found
             : throw DevException.Missing("The suite");
 

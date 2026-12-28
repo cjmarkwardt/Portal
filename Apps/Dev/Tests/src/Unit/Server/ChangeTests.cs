@@ -215,35 +215,6 @@ public sealed class ChangeTests
     }
 
     [Fact]
-    public async Task ResumingACycleThatMergesByItselfTakesMayingMerge()
-    {
-        await using Rig rig = await Rig.Create();
-        CycleInfo info = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60, AutoMerge = true };
-        string id = (await rig.Send("developer", new SaveCycle { Cycle = info })).Id;
-        await rig.Send("owner", new SetCell { SuiteId = rig.SuiteId, RoleId = await rig.Role("Developer"), Key = PermissionKeys.Merge, State = CellState.Disabled });
-        PauseCycle pause = new() { ProductId = rig.ProductId, CycleId = id, IsPaused = true };
-
-        await rig.Send("developer", pause);
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", pause with { IsPaused = false }));
-        await rig.Send("owner", pause with { IsPaused = false });
-    }
-
-    [Fact]
-    public async Task EditingACycleWithoutMayingMergeTurnsAutoMergeOffAndCannotTurnItOn()
-    {
-        await using Rig rig = await Rig.Create();
-        CycleInfo info = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60, AutoMerge = true };
-        info = info with { Id = (await rig.Send("developer", new SaveCycle { Cycle = info })).Id };
-        await rig.Send("owner", new SetCell { SuiteId = rig.SuiteId, RoleId = await rig.Role("Developer"), Key = PermissionKeys.Merge, State = CellState.Disabled });
-
-        await rig.Send("developer", new SaveCycle { Cycle = info with { Text = "Tidy more." } });
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SaveCycle { Cycle = info }));
-
-        CycleInfo kept = Assert.Single((await rig.Send("developer", new GetProduct { ProductId = rig.ProductId })).Cycles);
-        Assert.Equal(("Tidy more.", false, true), (kept.Text, kept.AutoMerge, kept.AutoComplete));
-    }
-
-    [Fact]
     public async Task ACancelledChangeCanNameTheOneItDuplicatesUntilItIsReopened()
     {
         await using Rig rig = await Rig.Create();

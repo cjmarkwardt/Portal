@@ -60,9 +60,16 @@ one is made for the product only where none fits, and no longer once the product
 
 ## Permissions
 
-Each request finds its suite, product or change through one guard, which answers for what a person may not see as
-though it were not there. Portal permissions cover only what no suite's table can: creating suites, Dev's own
-settings and inviting people who have no account.
+Roles are fixed, so what may be done is one map from each action to the lowest role that may do it. Only two things
+are set per suite and product, the role that gets the source and whether releases are public, and a member's role can
+be set per product. Each request finds its suite, product or change through one guard, which answers for what a
+person may not see as though it were not there. Portal permissions cover only what no suite role can: creating
+suites, Dev's own settings and inviting people who have no account.
+
+A suite whose roles could still be edited is carried over once, when loaded, to the nearest fixed roles and access
+that give nothing more. Its old tables stay in the records unread.
+
+Viewing as a lower role is a cap that the browser keeps in a session cookie and sends with every request, downloads too. Trusting it is safe, as it can only take away, so the server keeps no state for it. The cap applies to the asking user's own roles for that request alone. Checks of what was saved earlier (queued prompts, loops, auto merge, invite links, who to notify, who gets a used product's source) go by the real role even when such a request runs them, or looking would cancel or revoke the user's work. It also sets aside what a portal admin may do around roles in that suite.
 
 ## Actions
 
@@ -92,7 +99,8 @@ be, and a release fails on it rather than going out unchecked.
 The worker is the only reader of the file, since it holds every state. The module asks it when actions are listed
 and again when one is run, so what runs is what the file says at that moment.
 
-Seeing a product's files is all it takes to run its actions. Secrets are the one thing still set in Dev, each naming
+Getting a product's source is all it takes to run its actions on your own computer. Running them on the server, where
+secrets are, also takes the developer role. Secrets are the one thing still set in Dev, each naming
 the actions given it (`Check`, `Publish` or a custom one's name), and only runs of merged code get them. Whoever can
 merge a change can therefore point a named action at another script, as they could alter the script itself.
 

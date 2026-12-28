@@ -29,6 +29,10 @@
                             {
                                 <span class="badge">Local</span>
                             }
+                            @if (engine.IsShared)
+                            {
+                                <span class="badge">Shared</span>
+                            }
                         </h3>
                         @if (engine.CanManage)
                         {
@@ -74,45 +78,6 @@
                             Save="@(engineId => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engineId! }))" />
         }
 
-        @if (personal is { Rows.Count: > 0 })
-        {
-            <h2>Engine Sharing</h2>
-            <div class="card perm-card">
-                <p class="muted small pad">Nothing ticked: only you.</p>
-                <table class="perm">
-                    <thead>
-                        <tr>
-                            <th>Engine</th>
-                            @foreach (RoleInfo column in personal.Columns)
-                            {
-                                <th @key="column.Id">@column.Name</th>
-                            }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (TableRow row in personal.Rows)
-                        {
-                            <tr @key="row.Key">
-                                <th scope="row"><Tip Text="@row.Tooltip">@row.Name</Tip></th>
-                                @foreach (RoleInfo column in personal.Columns)
-                                {
-                                    TableCell? cell = personal.Cells.FirstOrDefault(cell => cell.Key == row.Key && cell.RoleId == column.Id);
-                                    <td @key="column.Id">
-                                        <input type="checkbox" checked="@(cell?.State == CellState.Ticked)" aria-label="@($"{column.Name} may use {row.Name}")"
-                                               @onchange="args => Tick(row, column, args.Value is true)" />
-                                    </td>
-                                }
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-                @if (refusal is not null)
-                {
-                    <p class="bad" role="alert">@refusal</p>
-                }
-            </div>
-        }
-
         <details class="output-box">
             <summary>Subscription Sign-In</summary>
             <div class="card">
@@ -154,6 +119,7 @@
                     }
                 </select>
             }
+            <label class="check"><input type="checkbox" @bind="isShared" /> Shared With Developers</label>
         }
         <label for="engine-provider">Provider</label>
         <select id="engine-provider" @bind="provider" @bind:after="ProviderChanged" disabled="@(editing.Id.Length > 0)">
@@ -254,7 +220,6 @@
     private bool isNew;
     private int asked;
     private EnginesView? view;
-    private PermissionTable? personal;
     private EngineInfo? editing;
     private string name = string.Empty;
     private string? defaultModel;
@@ -268,7 +233,7 @@
     private double? limitPercent;
     private long? limitTokens;
     private int period = 24;
-    private string? refusal;
+    private bool isShared;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -291,15 +256,6 @@
     protected override async Task Load()
     {
         EnginesView next = await Api.Send(new GetEngines { SuiteId = SuiteId });
-        try
-        {
-            personal = await Api.Send(new GetPersonalTable { SuiteId = SuiteId });
-        }
-        catch (DevError)
-        {
-            personal = null;
-        }
-
         view = next;
     }
 
@@ -311,6 +267,7 @@
         defaultEffort = editing.DefaultEffort;
         provider = editing.Provider;
         isLocal = editing.IsLocal;
+        isShared = editing.IsShared;
         computerId = editing.ComputerId ?? (view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty);
         server = editing.Server ?? string.Empty;
         apiKey = string.Empty;
@@ -439,6 +396,7 @@
                 Name = name,
                 Provider = provider,
                 IsLocal = isLocal,
+                IsShared = isLocal && isShared,
                 ComputerId = isLocal ? computerId : null,
                 ApiKey = provider == ProviderKind.Local ? null : apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null,
                 Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
@@ -450,19 +408,6 @@
                 LimitPeriodHours = period,
             },
         });
-    }
-
-    private async Task Tick(TableRow row, RoleInfo column, bool ticked)
-    {
-        refusal = null;
-        try
-        {
-            await Do(new SetPersonalCell { SuiteId = SuiteId, EngineId = row.Key[PermissionKeys.Engine.Length..], RoleId = column.Id, Ticked = ticked });
-        }
-        catch (DevError error)
-        {
-            refusal = error.Message;
-        }
     }
 
     private sealed class ModelRow

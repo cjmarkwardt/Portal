@@ -65,9 +65,10 @@ internal interface IStore
 /// <param name="database">The databases.</param>
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="rolling">The lines nobody chooses.</param>
+/// <param name="upgrade">Carries older suites over.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, TimeProvider time, ILogger<Store> logger) : IStore
+internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, TimeProvider time, ILogger<Store> logger) : IStore
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, SuiteState> suites = [];
@@ -196,6 +197,7 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
                 suites[id] = suite;
                 isTaken = urlIds.Settle(suite, suites.Values);
                 rolling.Fill(suite);
+                upgrade.Apply(suite);
                 await Save();
                 Bump();
             }
@@ -248,6 +250,7 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
         {
             urlIds.Settle(suite, suites.Values);
             rolling.Fill(suite);
+            upgrade.Apply(suite);
         }
 
         // Saved at once: what is rolled back later goes back to what is stored.

@@ -25,14 +25,26 @@ internal interface IWeb
 }
 
 /// <inheritdoc />
+/// <param name="access">Takes on the role the caller asks to be seen with.</param>
 /// <param name="logger">Reports what went wrong.</param>
-internal sealed class Web(ILogger<Web> logger) : IWeb
+internal sealed class Web(IAccess access, ILogger<Web> logger) : IWeb
 {
     /// <inheritdoc />
     public Caller Caller(HttpContext context)
     {
         PortalIdentity identity = context.PortalIdentity ?? throw new DevException("The request did not come through the portal.");
-        return new() { User = identity.User, AppUrl = identity.AppUrl, PortalUrl = identity.PortalUrl, Apps = identity.Apps };
+        Caller caller = new()
+        {
+            User = identity.User,
+            AppUrl = identity.AppUrl,
+            PortalUrl = identity.PortalUrl,
+            Apps = identity.Apps,
+            Assumption = Assumption.Read(context.Request.Cookies[DevRoutes.AssumptionCookie]),
+        };
+
+        // Not async, so this holds for the rest of the request.
+        access.Apply(caller);
+        return caller;
     }
 
     /// <inheritdoc />

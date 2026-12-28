@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// The keys of the permissions a suite's tables hold.
+/// The keys of what a viewer may do in a suite or on a product, which their role decides.
 /// </summary>
 public static class PermissionKeys
 {
@@ -65,20 +65,14 @@ public static class PermissionKeys
     /// <summary>The key suite-labels.</summary>
     public static readonly string SuiteLabels = "suite-labels";
 
-    /// <summary>Set a product's secrets. The key is the one ticks and cells are stored under.</summary>
-    public static readonly string ManageSecrets = "manage-actions";
+    /// <summary>The key manage-secrets.</summary>
+    public static readonly string ManageSecrets = "manage-secrets";
 
     /// <summary>The key manage-members.</summary>
     public static readonly string ManageMembers = "manage-members";
 
-    /// <summary>The key assign-roles.</summary>
-    public static readonly string AssignRoles = "assign-roles";
-
     /// <summary>The key resources.</summary>
     public static readonly string Resources = "resources";
-
-    /// <summary>The key edit-permissions.</summary>
-    public static readonly string EditPermissions = "edit-permissions";
 
     /// <summary>The key create-products.</summary>
     public static readonly string CreateProducts = "create-products";
@@ -92,9 +86,6 @@ public static class PermissionKeys
     /// <summary>The key manage-engines.</summary>
     public static readonly string ManageEngines = "manage-engines";
 
-    /// <summary>The key edit-roles.</summary>
-    public static readonly string EditRoles = "edit-roles";
-
     /// <summary>The key suite-settings.</summary>
     public static readonly string SuiteSettings = "suite-settings";
 
@@ -104,6 +95,9 @@ public static class PermissionKeys
     /// <summary>The key delete-suite.</summary>
     public static readonly string DeleteSuite = "delete-suite";
 
-    /// <summary>The start of the key of an engine's row.</summary>
-    public static readonly string Engine = "engine:";
+    /// <summary>The key product-access.</summary>
+    public static readonly string ProductAccess = "product-access";
+
+    /// <summary>The key run-on-server.</summary>
+    public static readonly string RunOnServer = "run-on-server";
 }

@@ -1,0 +1,92 @@
+@* Who gets a product's source and releases. *@
+<div class="setting">
+    <div>
+        <h2>Access</h2>
+    </div>
+    <div class="card">
+        <label for="access-source">Source Access</label>
+        <select id="access-source" value="@source" @onchange="args => EditSource((string)args.Value!)">
+            <option value="">Suite Default (@SuiteSource.Holders)</option>
+            @foreach (Role role in Enum.GetValues<Role>())
+            {
+                <option value="@role">@role.Holders</option>
+            }
+        </select>
+        <p class="muted small">Lowest role that views and downloads the source.</p>
+        <label for="access-releases">Releases</label>
+        <select id="access-releases" value="@releases" @onchange="args => EditReleases((string)args.Value!)">
+            <option value="">Suite Default (@(SuitePublic ? "Public" : "Private"))</option>
+            <option value="@bool.TrueString">Public</option>
+            <option value="@bool.FalseString">Private</option>
+        </select>
+        <p class="muted small">Public releases need no account.</p>
+        @if (refusal is not null)
+        {
+            <p class="bad" role="alert">@refusal</p>
+        }
+        <div class="row foot"><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></div>
+    </div>
+</div>
+
+@code {
+    private string source = string.Empty;
+    private string releases = string.Empty;
+    private string? refusal;
+    private bool dirty;
+
+    /// <summary>Gets or sets the saved source access, null where the suite's is taken.</summary>
+    [Parameter, EditorRequired]
+    public Role? SourceRole { get; set; }
+
+    /// <summary>Gets or sets whether the releases are saved as public, null where the suite's is taken.</summary>
+    [Parameter, EditorRequired]
+    public bool? IsPublic { get; set; }
+
+    /// <summary>Gets or sets the suite's source access.</summary>
+    [Parameter, EditorRequired]
+    public Role SuiteSource { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the suite's releases are public.</summary>
+    [Parameter, EditorRequired]
+    public bool SuitePublic { get; set; }
+
+    /// <summary>Gets or sets what saves it.</summary>
+    [Parameter, EditorRequired]
+    public Func<Role?, bool?, Task> Save { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!dirty)
+        {
+            source = SourceRole?.ToString() ?? string.Empty;
+            releases = IsPublic?.ToString() ?? string.Empty;
+        }
+    }
+
+    private void EditSource(string chosen)
+    {
+        source = chosen;
+        dirty = true;
+    }
+
+    private void EditReleases(string chosen)
+    {
+        releases = chosen;
+        dirty = true;
+    }
+
+    private async Task Submit()
+    {
+        refusal = null;
+        try
+        {
+            await Save(source.Length > 0 ? Enum.Parse<Role>(source) : null, releases.Length > 0 ? bool.Parse(releases) : null);
+            dirty = false;
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+    }
+}

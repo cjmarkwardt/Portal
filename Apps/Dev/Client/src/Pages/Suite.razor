@@ -1,4 +1,5 @@
 @inherits LiveView
+@inject IDevScripts Scripts
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
@@ -22,10 +23,17 @@
                 {
                     <button type="button" class="quiet" @onclick="New">New Product</button>
                 }
-                @if (suite.CanTakeOwnership && Active == "overview")
+                @if (Active == "overview" && (suite.CanTakeOwnership || suite.Assumable.Count > 0))
                 {
                     <More>
-                        <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
+                        @if (suite.CanTakeOwnership)
+                        {
+                            <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
+                        }
+                        @foreach (Role role in suite.Assumable)
+                        {
+                            <Act @key="role" Text="@($"View As {role.Shown}")" Icon="shield" Run="@(() => Assume(role))" />
+                        }
                     </More>
                 }
             </Actions>
@@ -46,9 +54,6 @@
                 break;
             case "members":
                 <SuiteMembers @key="Id" SuiteId="@Id" />
-                break;
-            case "permissions":
-                <PermissionsView SuiteId="@Id" />
                 break;
             case "engines":
                 <SuiteEngines @key="Id" SuiteId="@Id" />
@@ -187,13 +192,19 @@
 
     private string Active => Tab ?? "overview";
 
-    private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active)];
+    private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanReport)];
 
     /// <inheritdoc />
     protected override void Reset() => suite = null;
 
     /// <inheritdoc />
     protected override async Task Load() => suite = await Api.Send(new GetSuite { SuiteId = Id });
+
+    private async Task Assume(Role role)
+    {
+        await Scripts.Assume(new() { UserId = Session.User!.Id, SuiteId = Id, Role = role });
+        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+    }
 
     private void New()
     {

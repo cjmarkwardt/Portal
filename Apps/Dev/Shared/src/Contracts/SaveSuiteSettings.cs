@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// Saves name, status interval and backups.
+/// Saves name, access, status interval and backups.
 /// </summary>
 public sealed record SaveSuiteSettings : IRequest<Done>
 {
@@ -10,6 +10,12 @@ public sealed record SaveSuiteSettings : IRequest<Done>
 
     /// <summary>The name.</summary>
     public required string Name { get; init; }
+
+    /// <summary>The lowest role that gets the source of products.</summary>
+    public required Role SourceRole { get; init; }
+
+    /// <summary>Whether everyone gets the releases of products.</summary>
+    public required bool IsPublic { get; init; }
 
     /// <summary>Minutes between status updates.</summary>
     public required int StatusMinutes { get; init; }

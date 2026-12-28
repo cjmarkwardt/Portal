@@ -194,7 +194,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         SuiteData data = suite.Data;
         string userId = caller.Require().Id;
         bool manages = access.Has(data, userId, PermissionKeys.ManageEngines);
-        bool isMember = data.Members.ContainsKey(userId);
+        bool isMember = access.IsMember(data, userId);
         return new()
         {
             Engines = [.. data.Engines
@@ -209,6 +209,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
                         Name = engine.Name,
                         Provider = engine.Provider,
                         IsLocal = engine.IsLocal,
+                        IsShared = engine.IsShared,
                         Owner = engine.OwnerId is null ? null : people.Person(engine.OwnerId),
                         ComputerId = engine.OwnerId == userId ? engine.ComputerId : null,
                         UsesApiKey = engine.ApiKey is not null,
@@ -368,6 +369,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         engine.Name = name;
         engine.DefaultModel = info.DefaultModel;
         engine.DefaultEffort = info.DefaultEffort;
+        engine.IsShared = engine.IsLocal && info.IsShared;
         engine.ComputerId = isLocal ? info.ComputerId : null;
         engine.ApiKey = Key(engine, info.ApiKey);
         engine.Server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();
@@ -432,6 +434,5 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         }
 
         data.Engines.Remove(engine);
-        data.Ticks.RemoveWhere(cell => cell.EndsWith("|" + PermissionKeys.Engine + engine.Id, StringComparison.Ordinal));
     }
 }

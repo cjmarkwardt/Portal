@@ -17,6 +17,9 @@ public sealed record EngineInfo
     /// <summary>Whether it runs on a user's computer.</summary>
     public bool IsLocal { get; init; } = false;
 
+    /// <summary>Whether developers may use this local engine besides its owner.</summary>
+    public bool IsShared { get; init; } = false;
+
     /// <summary>Whose local engine it is.</summary>
     public Person? Owner { get; init; }
 

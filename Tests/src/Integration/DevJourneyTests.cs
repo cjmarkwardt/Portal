@@ -56,8 +56,8 @@ public sealed class DevJourneyTests
         UserRow row = (await dev.Admin.Browser.Read<UsersView>($"{dev.Portal.Url}/api/admin/users")).Users.Single(user => user.Email == "kim@example.test");
         await dev.Admin.Browser.Do($"{dev.Portal.Url}/api/admin/users/{row.Id}/approve");
         DevUser kim = await dev.Enter(dev.Keep(await dev.Portal.SignedIn("kim@example.test")));
-        await dev.Admin.Send(new AddMember { SuiteId = work.Suite, UserId = kim.Id, RoleId = await work.Role("Reporter") });
-        DevUser developer = await work.Member("developer@example.test", "Developer");
+        await dev.Admin.Send(new AddMember { SuiteId = work.Suite, UserId = kim.Id, Role = DevRole.Reporter });
+        DevUser developer = await work.Member("developer@example.test", DevRole.Developer);
 
         // The line the fix is replicated to later is there before the fix is.
         string next = (await dev.Admin.Send(new CreateLine { ProductId = work.Library, Major = 0 })).Id;
@@ -138,12 +138,11 @@ public sealed class DevJourneyTests
         await dev.Admin.Merge(change);
 
         DevUser outsider = await dev.Account("outsider@example.test");
-        DevUser reporter = await work.Member("reporter@example.test", "Reporter");
-        DevUser developer = await work.Member("developer@example.test", "Developer");
-        string role = await work.Role("Developer");
+        DevUser reporter = await work.Member("reporter@example.test", DevRole.Reporter);
+        DevUser developer = await work.Member("developer@example.test", DevRole.Developer);
 
         // What an app uses cannot be hidden from those who see the app, but the app can be.
-        SetCell hide = new() { SuiteId = work.Suite, ProductId = work.App, RoleId = role, Key = PermissionKeys.SeeFiles, State = CellState.Disabled };
+        SetProductAccess hide = new() { ProductId = work.App, SourceRole = DevRole.Manager };
         Assert.NotEqual(HttpStatusCode.OK, (await dev.Admin.Call(hide with { ProductId = work.Library })).Status);
         await dev.Admin.Send(hide);
 
@@ -170,7 +169,7 @@ public sealed class DevJourneyTests
         await using DevPortal dev = await DevPortal.Start();
         Workspace work = await Workspace.Create(dev);
         string change = await dev.Admin.Report(work.Library, work.LibraryLine, "Two steps");
-        DevUser developer = await work.Member("developer@example.test", "Developer");
+        DevUser developer = await work.Member("developer@example.test", DevRole.Developer);
 
         await developer.Send(new SendPrompt
         {
@@ -246,13 +245,10 @@ public sealed class DevJourneyTests
             return new(dev, suite, library, libraryLine, app, appLine);
         }
 
-        public async Task<string> Role(string name)
-            => (await Dev.Admin.Send(new GetTable { SuiteId = Suite })).Columns.Single(column => column.Name == name).Id;
-
-        public async Task<DevUser> Member(string email, string role)
+        public async Task<DevUser> Member(string email, DevRole role)
         {
             DevUser user = await Dev.Account(email);
-            await Dev.Admin.Send(new AddMember { SuiteId = Suite, UserId = user.Id, RoleId = await Role(role) });
+            await Dev.Admin.Send(new AddMember { SuiteId = Suite, UserId = user.Id, Role = role });
             return user;
         }
 

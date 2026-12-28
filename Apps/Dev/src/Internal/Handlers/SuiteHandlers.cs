@@ -4,7 +4,7 @@ namespace Markwardt.Portal.Dev;
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
-/// <param name="editor">The starting roles.</param>
+/// <param name="lines">The line rules.</param>
 /// <param name="views">The views.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="invites">The invite links.</param>
@@ -13,7 +13,7 @@ namespace Markwardt.Portal.Dev;
 /// <param name="worker">The worker.</param>
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="addresses">The readable addresses.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ITableEditor editor, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses) : IHandlers
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -89,7 +89,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
     private SuiteList List(Caller caller)
         => new()
         {
-            Suites = [.. store.Suites.Where(suite => caller.User?.IsAdmin == true || access.SeesSuite(suite, caller.Id))
+            Suites = [.. store.Suites.Where(suite => access.MayOpen(suite, caller.User))
                 .OrderBy(suite => suite.Data.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(suite => Summary(suite, caller.Id))],
         };
@@ -120,14 +120,14 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
 
     private SuiteView Page(string suiteId, Caller caller)
     {
-        SuiteState suite = store.Suite(suiteId) is { } found && (caller.User?.IsAdmin == true || access.SeesSuite(found, caller.Id))
+        SuiteState suite = store.Suite(suiteId) is { } found && access.MayOpen(found, caller.User)
             ? found
             : throw DevException.Missing("The suite");
         SuiteData data = suite.Data;
         string? viewer = caller.Id;
         List<ProductData> seen = [.. suite.Products.Where(product => access.Sees(data, viewer, product)).OrderBy(product => product.Name, StringComparer.OrdinalIgnoreCase)];
         List<ChangeData> changes = [.. Seen(suite, viewer)];
-        bool isMember = viewer is not null && data.Members.ContainsKey(viewer);
+        bool isMember = access.IsMember(data, viewer);
         return new()
         {
             Id = suite.Id,
@@ -142,6 +142,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 Address = addresses.Product(suite, product),
                 Kind = product.Kind,
                 State = product.State,
+                CanReport = access.Has(data, viewer, PermissionKeys.Report, product),
                 LatestVersion = releases.Latest(suite, product.Id)?.Version,
                 OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
@@ -152,9 +153,10 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Waiting = [.. changes.Where(change => Waits(suite, change, viewer)).OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))],
             Labels = views.Labels(suite, [.. seen.Select(product => product.Id)]),
             BackupWarning = data.BackupError is { } error && access.Has(data, viewer, PermissionKeys.SuiteSettings) ? $"Backups are failing: {error}" : null,
-            RoleName = isMember && data.Members[viewer!].RoleId != Roles.SignedIn ? access.RoleName(data, data.Members[viewer!].RoleId) : null,
+            RoleName = access.RoleOf(data, viewer) is Role own and not Role.None ? own.ToString() : null,
             IsMember = isMember,
-            CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer),
+            CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer) && access.Assumed(data, viewer) is null,
+            Assumable = access.Lower(data, viewer),
         };
     }
 
@@ -196,8 +198,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 data.StatusMinutes = 5;
                 data.BackupHours = 24;
                 data.BackupLocation = folders.Backup(request.BackupLocation, location);
-                editor.Start(data);
-                data.Members[user.Id] = new() { RoleId = Roles.Owner };
+                data.AccessVersion = 1;
+                data.Members[user.Id] = new() { Role = Role.Owner };
                 return suite.Id;
             },
             cancellation);
@@ -268,6 +270,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         return new()
         {
             Name = data.Name,
+            SourceRole = data.SourceRole,
+            IsPublic = data.IsPublic,
             StatusMinutes = data.StatusMinutes,
             Location = suite.Location,
             BackupLocation = data.BackupLocation,
@@ -288,7 +292,15 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             throw new DevException("Give a name, status updates of 1 to 1440 minutes and backups every 1 to 720 hours.");
         }
 
+        if (!Enum.IsDefined(request.SourceRole))
+        {
+            throw new DevException("Choose who gets the source.");
+        }
+
         data.Name = name;
+        data.SourceRole = request.SourceRole;
+        data.IsPublic = request.IsPublic;
+        lines.Check(suite);
         data.StatusMinutes = request.StatusMinutes;
         data.BackupHours = request.BackupHours;
         string backup = folders.Backup(request.BackupLocation, suite.Location);
@@ -404,8 +416,9 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                     .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = line.Address }));
             }
 
+            bool releasesSeen = access.SeesReleases(suite.Data, caller.Id, product);
             results.AddRange(suite.Releases
-                .Where(release => release.ProductId == product.Id && release.IsPublished
+                .Where(release => releasesSeen && release.ProductId == product.Id && release.IsPublished
                     && (Matches($"{product.Name} {release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))
                 .Select(release => new SearchResult { Kind = "release", Title = $"{product.Name} {release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = addresses.Release(suite, release) }));
             if (!access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))

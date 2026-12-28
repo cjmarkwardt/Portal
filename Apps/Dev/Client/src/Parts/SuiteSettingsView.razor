@@ -18,6 +18,28 @@
             </div>
             <div class="setting">
                 <div>
+                    <h2>Access</h2>
+                    <p class="muted">What products have unless they say otherwise.</p>
+                </div>
+                <div class="card">
+                    <label for="settings-source">Source Access</label>
+                    <select id="settings-source" @bind="source" @bind:after="Edited">
+                        @foreach (Role role in Enum.GetValues<Role>())
+                        {
+                            <option value="@role">@role.Holders</option>
+                        }
+                    </select>
+                    <p class="muted small">Lowest role that views and downloads the source.</p>
+                    <label for="settings-releases">Releases</label>
+                    <select id="settings-releases" @bind="Releases" @bind:after="Edited">
+                        <option value="@bool.FalseString">Private</option>
+                        <option value="@bool.TrueString">Public</option>
+                    </select>
+                    <p class="muted small">Public releases need no account.</p>
+                </div>
+            </div>
+            <div class="setting">
+                <div>
                     <h2>Backups</h2>
                     <p class="muted">@(settings.BackupLocation.Length == 0 ? "Off until a folder is chosen." : $"Last good backup: {settings.LastBackup?.Ago(DateTimeOffset.Now) ?? "none yet"}")</p>
                 </div>
@@ -114,10 +136,19 @@
     private int status;
     private int hours;
     private string? saveError;
+    private Role source;
+    private bool isPublic;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public SuiteView Suite { get; set; } = default!;
+
+    // A select cannot be bound to a bool, which Blazor writes as an attribute that is there or not.
+    private string Releases
+    {
+        get => isPublic.ToString();
+        set => isPublic = bool.Parse(value);
+    }
 
     /// <inheritdoc />
     protected override string Key => Suite.Id;
@@ -137,6 +168,8 @@
         {
             name = settings.Name;
             status = settings.StatusMinutes;
+            source = settings.SourceRole;
+            isPublic = settings.IsPublic;
             hours = settings.BackupHours;
             backupLocation = settings.BackupLocation;
         }
@@ -155,7 +188,7 @@
         saveError = null;
         try
         {
-            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
             dirty = false;
             await Reload();
         }

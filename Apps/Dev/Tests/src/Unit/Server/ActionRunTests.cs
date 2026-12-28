@@ -31,6 +31,22 @@ public sealed class ActionRunTests
     }
 
     [Fact]
+    public async Task BelowDeveloperTheSourceGivesNoRunningOnTheServer()
+    {
+        await using Rig rig = await Create();
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.None });
+        GetActions get = new() { ProductId = rig.ProductId, LineId = rig.LineId };
+
+        ActionList listed = await rig.Send("reporter", get);
+        ActionList anonymous = await rig.Send(null, get);
+
+        Assert.Equal((true, false), (listed.CanRun, listed.CanRunOnServer));
+        Assert.Equal((false, false), (anonymous.CanRun, anonymous.CanRunOnServer));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new RunAction { ProductId = rig.ProductId, Name = "Seed", LineId = rig.LineId }));
+        Assert.Empty(rig.Worker.Of<RunScript>());
+    }
+
+    [Fact]
     public async Task AChangeNothingWorkedOnHasNoActions()
     {
         await using Rig rig = await Create();

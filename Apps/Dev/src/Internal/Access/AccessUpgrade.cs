@@ -1,0 +1,88 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>
+/// Carries a suite whose roles and permissions could be edited over to the fixed roles, never giving more than it did.
+/// </summary>
+internal interface IAccessUpgrade
+{
+    /// <summary>Carries a suite over, once.</summary>
+    /// <param name="suite">The suite.</param>
+    void Apply(SuiteState suite);
+}
+
+/// <inheritdoc />
+internal sealed class AccessUpgrade : IAccessUpgrade
+{
+    private readonly Dictionary<string, Role> named = new(StringComparer.OrdinalIgnoreCase) { ["Reporter"] = Role.Reporter, ["Developer"] = Role.Developer, ["Manager"] = Role.Manager };
+
+    /// <inheritdoc />
+    public void Apply(SuiteState suite)
+    {
+        SuiteData data = suite.Data;
+        if (data.AccessVersion > 0 || (data.Roles.Count == 0 && data.Ticks.Count == 0))
+        {
+            return;
+        }
+
+        List<RoleData> roles = [.. data.Roles.Where(role => !role.IsSide)];
+
+        // A role of another name becomes the nearest of the known ones below it.
+        Role Carried(string roleId)
+            => roleId == "owner" ? Role.Owner
+                : roles.Take(roles.FindIndex(role => role.Id == roleId) + 1).Reverse().Select(role => named.GetValueOrDefault(role.Name)).FirstOrDefault(role => role != Role.None);
+
+        foreach (MemberData member in data.Members.Values.Where(member => member.RoleId.Length > 0))
+        {
+            member.Role = Carried(member.RoleId);
+        }
+
+        foreach (InviteData invite in data.Invites.Where(invite => invite.RoleId.Length > 0))
+        {
+            invite.Role = Carried(invite.RoleId);
+        }
+
+        foreach (EngineData engine in data.Engines.Where(engine => engine.IsLocal))
+        {
+            engine.IsShared = engine.RoleIds.Any(id => Carried(id) is Role.Reporter or Role.Developer);
+        }
+
+        string[] ladder = ["anyone", "signed-in", .. roles.Select(role => role.Id)];
+        bool Granted(ProductData? product, int rank, string key)
+        {
+            bool Set(IEnumerable<string> columns, string cell, string state)
+                => columns.Any(column => product!.Cells.GetValueOrDefault($"{column}|{cell}") == state);
+            bool ticked = ladder.Take(rank + 1).Any(column => data.Ticks.Contains($"{column}|{key}"));
+            if (product is null)
+            {
+                return ticked;
+            }
+
+            bool closed = Set(ladder.Skip(rank), key, "Disabled") || (key == PermissionKeys.SeeFiles && Set(ladder.Skip(rank), PermissionKeys.SeeChanges, "Disabled"));
+            return !closed && (ticked || Set(ladder.Take(rank + 1), key, "Enabled"));
+        }
+
+        Role Source(ProductData? product)
+        {
+            if (Granted(product, 0, PermissionKeys.SeeFiles))
+            {
+                return Role.None;
+            }
+
+            Role least = roles.Select((role, index) => (Role: named.GetValueOrDefault(role.Name), Rank: index + 2))
+                .FirstOrDefault(item => item.Role != Role.None && Granted(product, item.Rank, PermissionKeys.SeeFiles)).Role;
+            return least == Role.None ? Role.Owner : least;
+        }
+
+        data.SourceRole = Source(null);
+        data.IsPublic = Granted(null, 0, PermissionKeys.Download);
+        foreach (ProductData product in suite.Products)
+        {
+            Role source = Source(product);
+            bool isPublic = Granted(product, 0, PermissionKeys.Download);
+            product.SourceRole = source == data.SourceRole ? null : source;
+            product.IsPublic = isPublic == data.IsPublic ? null : isPublic;
+        }
+
+        data.AccessVersion = 1;
+    }
+}

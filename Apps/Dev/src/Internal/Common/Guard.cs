@@ -106,7 +106,7 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
     {
         foreach (SuiteState suite in store.Suites)
         {
-            if (suite.Releases.Find(id) is { } release && suite.Products.Find(release.ProductId) is { } product && access.Sees(suite.Data, caller.Id, product))
+            if (suite.Releases.Find(id) is { } release && suite.Products.Find(release.ProductId) is { } product && access.SeesReleases(suite.Data, caller.Id, product))
             {
                 return new(suite, product, release);
             }

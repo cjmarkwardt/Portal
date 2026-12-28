@@ -537,7 +537,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
-        if (!MayRun(suite, change, loop.UserId))
+        if (!access.Actual(() => MayRun(suite, change, loop.UserId)))
         {
             change.Loop = null;
             Note(change, "The loop stopped: who started it may no longer run it.");
@@ -841,8 +841,8 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     public void Tell(SuiteState suite, ChangeData change, string text, string? actorId)
     {
         ProductData product = suite.Products.Find(change.ProductId)!;
-        IEnumerable<string> users = change.TrackerIds.Except(change.UntrackerIds)
-            .Where(id => id != actorId && access.Has(suite.Data, id, PermissionKeys.SeeChanges, product));
+        IReadOnlyList<string> users = access.Actual<IReadOnlyList<string>>(() => [.. change.TrackerIds.Except(change.UntrackerIds)
+            .Where(id => id != actorId && access.Has(suite.Data, id, PermissionKeys.SeeChanges, product))]);
         notifier.Notify(users, $"{product.Name} #{change.Number} {change.Title}", text, $"changes/{change.Id}");
     }
 
@@ -857,7 +857,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         while (change.Queued.Count > 0)
         {
             PromptData prompt = change.Queued[0];
-            if (!MayRun(suite, change, prompt.UserId!))
+            if (!access.Actual(() => MayRun(suite, change, prompt.UserId!)))
             {
                 // What was set to happen later happens only while its maker may still do it.
                 change.Queued.RemoveAt(0);
@@ -1080,5 +1080,5 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         => change.Thread.Add(new() { Id = Ids.New(), Kind = kind, AuthorId = authorId, Text = text, Time = time.GetUtcNow(), AttachmentIds = [.. attachmentIds], EngineName = engineName });
 
     private bool Still(SuiteState suite, string? userId, string key, ProductData product)
-        => userId is not null && people.Find(userId) is not null && access.Has(suite.Data, userId, key, product);
+        => userId is not null && people.Find(userId) is not null && access.Actual(() => access.Has(suite.Data, userId, key, product));
 }

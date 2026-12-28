@@ -38,12 +38,13 @@ internal interface IBackups
 /// <param name="folders">The suite folders.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="disk">What Dev's account may do.</param>
+/// <param name="upgrade">Carries older suites over.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="actions">The actions.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
+internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IAccessUpgrade upgrade, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly int kept = 7;
@@ -138,7 +139,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                     if (error is not null && suite.Data.BackupError is null)
                     {
                         notifier.Notify(
-                            suite.Data.Members.Where(member => access.IsOwner(suite.Data, member.Key)).Select(member => member.Key),
+                            access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]),
                             $"{suite.Data.Name}: the backup failed",
                             error,
                             $"suites/{suite.Id}");
@@ -227,6 +228,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
             Bring(folder, target);
             SuiteState read = new(suiteId, target);
             await database.Load(read.File, read.All, cancellation);
+            upgrade.Apply(read);
 
             // Only those the suite belonged to, or a portal admin, may bring its contents back.
             if (read.Data.Name.Length == 0 || (!user.IsAdmin && !access.IsOwner(read.Data, user.Id)))

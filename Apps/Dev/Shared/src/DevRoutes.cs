@@ -37,4 +37,7 @@ public static class DevRoutes
 
     /// <summary>The header every request of the web app carries, which other sites cannot send.</summary>
     public static readonly string Header = "X-Dev";
+
+    /// <summary>The cookie that holds an <see cref="Assumption" />.</summary>
+    public static readonly string AssumptionCookie = "dev-assumption";
 }

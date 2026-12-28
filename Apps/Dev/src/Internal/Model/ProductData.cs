@@ -21,8 +21,14 @@ internal sealed record ProductData
     /// <summary>Whether in use.</summary>
     public LifeState State { get; set; }
 
-    /// <summary>The product's table: role and permission joined by a bar.</summary>
-    public Dictionary<string, CellState> Cells { get; set; } = new();
+    /// <summary>The lowest role that gets the source, or null for the suite's.</summary>
+    public Role? SourceRole { get; set; }
+
+    /// <summary>Whether everyone gets the releases, or null for the suite's.</summary>
+    public bool? IsPublic { get; set; }
+
+    /// <summary>The product's table from before roles were fixed, only read to carry the suite over.</summary>
+    public Dictionary<string, string> Cells { get; set; } = new();
 
     /// <summary>Default engine.</summary>
     public string? DefaultEngineId { get; set; }

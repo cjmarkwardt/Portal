@@ -103,12 +103,12 @@ public sealed class PlacesTests
     [Fact]
     public async Task ARollingProductOffersWhatItsLineDoes()
     {
-        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles));
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles, PermissionKeys.Download));
         Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Downloads", "Permissions", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Downloads", "Members", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
         Assert.Equal(productUrl, place.Current);
     }
@@ -116,7 +116,7 @@ public sealed class PlacesTests
     [Fact]
     public async Task WhoMayNotSeeChangesStartsOnTheReleasesOfARollingProduct()
     {
-        Answer<GetProduct, ProductView>(Rolling());
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.Download));
         Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find(productUrl, signedIn with { User = null });

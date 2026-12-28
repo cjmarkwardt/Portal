@@ -3,12 +3,13 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Runs of actions, which are kept only until a while after they finish; only within <see cref="IStore.Run{T}" />.</summary>
 internal interface IActions
 {
-    /// <summary>Whether a user may run a product's actions, which is whoever signed in and sees its files.</summary>
+    /// <summary>Whether a user may run a product's actions: whoever signed in and sees its files, and on the server only from developer up.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
     /// <param name="userId">The user.</param>
+    /// <param name="isRemote">Whether the action runs on the server.</param>
     /// <returns>Whether so.</returns>
-    bool MayRun(SuiteState suite, ProductData product, string? userId);
+    bool MayRun(SuiteState suite, ProductData product, string? userId, bool isRemote = false);
 
     /// <summary>Whether a user may see a run's output and files.</summary>
     /// <param name="suite">The suite.</param>
@@ -83,12 +84,12 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
     private readonly TimeSpan kept = TimeSpan.FromHours(1);
 
     /// <inheritdoc />
-    public bool MayRun(SuiteState suite, ProductData product, string? userId)
-        => userId is not null && access.Has(suite.Data, userId, PermissionKeys.SeeFiles, product);
+    public bool MayRun(SuiteState suite, ProductData product, string? userId, bool isRemote = false)
+        => userId is not null && access.Has(suite.Data, userId, isRemote ? PermissionKeys.RunOnServer : PermissionKeys.SeeFiles, product);
 
     /// <inheritdoc />
     public bool MaySee(SuiteState suite, RunData run, string? userId)
-        => suite.Products.Find(run.ProductId) is { } product && MayRun(suite, product, userId);
+        => suite.Products.Find(run.ProductId) is { } product && MayRun(suite, product, userId, run.IsRemote);
 
     /// <inheritdoc />
     public ActionTarget Target(SuiteState suite, ProductData product, string? lineId, string? releaseId, string? changeId)

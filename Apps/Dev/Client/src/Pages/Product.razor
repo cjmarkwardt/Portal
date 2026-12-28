@@ -45,8 +45,8 @@
             case "downloads":
                 <ProductDownloads @key="Id" Product="product" Do="@(request => Do(request))" Make="@(request => Do(request))" />
                 break;
-            case "permissions":
-                <PermissionsView SuiteId="@product.SuiteId" ProductId="@product.Id" />
+            case "members":
+                <SuiteMembers @key="Id" SuiteId="@product.SuiteId" ProductId="@product.Id" />
                 break;
             case "settings":
                 @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
@@ -54,6 +54,11 @@
                     <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId" IsProduct="true"
                                     CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
                                     Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
+                }
+                @if (product.Can.May(PermissionKeys.ProductAccess))
+                {
+                    <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic"
+                                  Save="@((source, isPublic) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic }))" />
                 }
                 <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
                              CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
@@ -151,8 +156,11 @@
                                 }
                             </ProductActions>
                         }
-                        <h2>Releases <span class="count">@product.Releases.Count</span></h2>
-                        <div class="card flush"><ReleaseList Releases="product.Releases" /></div>
+                        @if (product.Can.May(PermissionKeys.Download) || product.Can.May(PermissionKeys.SeeChanges))
+                        {
+                            <h2>Releases <span class="count">@product.Releases.Count</span></h2>
+                            <div class="card flush"><ReleaseList Releases="product.Releases" /></div>
+                        }
                     </aside>
                 </div>
                 break;

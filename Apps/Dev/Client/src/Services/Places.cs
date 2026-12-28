@@ -97,14 +97,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         IReadOnlyList<string> can = suite.Can;
         bool member = suite.IsMember;
         List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }, new("Changes", $"{url}?tab=changes") { Icon = "list" }];
-        if (member || can.Contains(PermissionKeys.ManageMembers) || can.Contains(PermissionKeys.AssignRoles))
+        if (member || can.Contains(PermissionKeys.ManageMembers))
         {
             menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
-        }
-
-        if (member)
-        {
-            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield" });
         }
 
         if (member || can.Contains(PermissionKeys.ManageEngines) || can.Contains(PermissionKeys.UseEngines))
@@ -168,7 +163,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (line is not null)
         {
-            menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
+            if (changes || product.Can.Contains(PermissionKeys.Download))
+            {
+                menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
+            }
+
             menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
             if (await IsInstructed(product.SuiteId, line.Id, cancellation))
             {
@@ -191,10 +190,18 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle" });
         }
 
-        menu.Add(new("Downloads", $"{url}?tab=downloads") { Icon = "download" });
-        if (session.User is not null)
+        if (product.Can.Contains(PermissionKeys.Download))
         {
-            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield" });
+            menu.Add(new("Downloads", $"{url}?tab=downloads") { Icon = "download" });
+        }
+
+        if (changes || product.Can.Contains(PermissionKeys.ManageMembers))
+        {
+            menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
+        }
+
+        if (session.User is not null && changes)
+        {
             menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
         }
 
@@ -227,7 +234,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Board", url) { Icon = "columns" });
         }
 
-        menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
+        if (changes || line.Can.Contains(PermissionKeys.Download))
+        {
+            menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
+        }
+
         menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
         if (await IsInstructed(product.SuiteId, id, cancellation))
         {

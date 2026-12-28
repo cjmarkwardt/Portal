@@ -128,7 +128,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
     }
 
     private bool Sees(SuiteState suite, Caller caller, string productId)
-        => suite.Products.Find(productId) is { } product && access.Sees(suite.Data, caller.Id, product);
+        => suite.Products.Find(productId) is { } product && access.SeesReleases(suite.Data, caller.Id, product);
 
     private void RequireSeen(SuiteState suite, Caller caller, IReadOnlyList<VersionLink> links)
     {

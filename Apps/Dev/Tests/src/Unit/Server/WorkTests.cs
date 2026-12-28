@@ -183,7 +183,7 @@ public sealed class WorkTests
         Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
 
         await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy." } });
-        await rig.Send("owner", new SetMemberRoles { SuiteId = rig.SuiteId, UserId = "developer", RoleId = await rig.Role("Reporter") });
+        await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Reporter });
         await rig.Tick();
 
         CycleInfo cycle = Assert.Single((await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Cycles);

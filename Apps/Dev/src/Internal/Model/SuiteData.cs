@@ -30,10 +30,19 @@ internal sealed record SuiteData
     /// <summary>What the last backup failed with.</summary>
     public string? BackupError { get; set; }
 
-    /// <summary>Added roles, lowest first, and side roles.</summary>
+    /// <summary>The lowest role that gets the source of products that say nothing else.</summary>
+    public Role SourceRole { get; set; } = Role.Developer;
+
+    /// <summary>Whether everyone gets the releases of products that say nothing else.</summary>
+    public bool IsPublic { get; set; }
+
+    /// <summary>Which way of keeping access the suite is in: 0 for roles that could be edited.</summary>
+    public int AccessVersion { get; set; }
+
+    /// <summary>The roles from before roles were fixed, only read to carry the suite over.</summary>
     public List<RoleData> Roles { get; set; } = [];
 
-    /// <summary>The suite's table: role and permission joined by a bar.</summary>
+    /// <summary>What those roles were ticked for, only read to carry the suite over.</summary>
     public HashSet<string> Ticks { get; set; } = [];
 
     /// <summary>Members by user.</summary>

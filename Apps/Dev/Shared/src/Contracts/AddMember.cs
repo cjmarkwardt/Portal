@@ -12,5 +12,5 @@ public sealed record AddMember : IRequest<Done>
     public required string UserId { get; init; }
 
     /// <summary>The normal role.</summary>
-    public required string RoleId { get; init; }
+    public required Role Role { get; init; }
 }

@@ -39,9 +39,9 @@ internal sealed class Rig : IAsyncDisposable
 
         rig.Start(listen, socket);
         rig.SuiteId = (await rig.Send("owner", new CreateSuite { Name = "Suite", Location = Path.Combine(rig.Folder, "suite"), BackupLocation = Path.Combine(rig.Folder, "backup") })).Id;
-        foreach ((string user, string role) in ((string, string)[])[("reporter", "Reporter"), ("developer", "Developer"), ("manager", "Manager")])
+        foreach ((string user, Role role) in ((string, Role)[])[("reporter", Role.Reporter), ("developer", Role.Developer), ("manager", Role.Manager)])
         {
-            await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = user, RoleId = await rig.Role(role) });
+            await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = user, Role = role });
         }
 
         await rig.AddEngine();
@@ -77,15 +77,19 @@ internal sealed class Rig : IAsyncDisposable
     public PortalUser AddUser(string id, params string[] permissions)
         => users[id] = new() { Id = id, Email = $"{id}@example.test", Name = id, IsVerified = true, Permissions = permissions };
 
+    public PortalUser AddUser(string id, bool isAdmin)
+        => users[id] = AddUser(id) with { IsAdmin = isAdmin };
+
     public T Get<T>()
         where T : notnull
         => App.Services.GetRequiredService<T>();
 
-    public Task<T> Send<T>(string? user, IRequest<T> request)
-        => Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/" });
+    public Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null)
+        => Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption });
 
-    public async Task<string> Role(string name)
-        => (await Send("owner", new GetTable { SuiteId = SuiteId })).Columns.Single(column => column.Name == name).Id;
+    /// <summary>Sends a request as someone who has taken on a lower role in the suite.</summary>
+    public Task<T> As<T>(string user, Role role, IRequest<T> request)
+        => Send(user, request, new() { UserId = user, SuiteId = SuiteId, Role = role });
 
     public async Task Pump()
         => await Get<IEventProcessor>().Pump();

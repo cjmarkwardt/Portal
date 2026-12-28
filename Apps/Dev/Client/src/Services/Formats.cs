@@ -121,6 +121,15 @@ internal static class Formats
             };
     }
 
+    extension(Role role)
+    {
+        /// <summary>Gets what the role is called.</summary>
+        public string Shown => role == Role.None ? "No Role" : role.ToString();
+
+        /// <summary>Gets what those who have at least the role are called, where it sets who gets something.</summary>
+        public string Holders => role == Role.None ? "Anyone" : role.ToString();
+    }
+
     extension(IReadOnlyList<string> can)
     {
         /// <summary>Returns whether the viewer may do something.</summary>

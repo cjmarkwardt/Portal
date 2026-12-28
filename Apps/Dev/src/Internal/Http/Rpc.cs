@@ -40,15 +40,18 @@ internal sealed class Rpc : IRpc
     private readonly Dictionary<string, Func<string, Caller, CancellationToken, Task<object>>> handlers = [];
     private readonly IStore store;
     private readonly IPeople people;
+    private readonly IAccess access;
 
     /// <summary>Collects the handlers.</summary>
     /// <param name="store">The state.</param>
     /// <param name="people">The users.</param>
+    /// <param name="access">Takes on the role the caller asks to be seen with.</param>
     /// <param name="groups">The handlers.</param>
-    public Rpc(IStore store, IPeople people, IEnumerable<IHandlers> groups)
+    public Rpc(IStore store, IPeople people, IAccess access, IEnumerable<IHandlers> groups)
     {
         this.store = store;
         this.people = people;
+        this.access = access;
         foreach (IHandlers group in groups)
         {
             group.Register(this);
@@ -87,6 +90,7 @@ internal sealed class Rpc : IRpc
         }
 
         await people.Refresh(caller.User, cancellation);
+        access.Apply(caller);
         return await handler(json, caller, cancellation);
     }
 

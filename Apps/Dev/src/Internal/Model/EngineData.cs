@@ -45,7 +45,10 @@ internal sealed record EngineData
     /// <summary>The period.</summary>
     public int LimitPeriodHours { get; set; }
 
-    /// <summary>Roles that may use a local engine besides its owner.</summary>
+    /// <summary>Whether developers may use this local engine besides its owner.</summary>
+    public bool IsShared { get; set; }
+
+    /// <summary>The roles from before roles were fixed that it was ticked for, only read to carry the suite over.</summary>
     public HashSet<string> RoleIds { get; set; } = [];
 
     /// <summary>Recent token use.</summary>

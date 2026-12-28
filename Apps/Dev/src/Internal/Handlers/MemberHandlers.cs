@@ -5,18 +5,19 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="roles">Who may give which role.</param>
+/// <param name="lines">The line rules.</param>
 /// <param name="invites">The invite links.</param>
 /// <param name="portal">The portal.</param>
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
-internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, IInvites invites, IPortal portal, IPeople people, TimeProvider time) : IHandlers
+internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, ILineRules lines, IInvites invites, IPortal portal, IPeople people, TimeProvider time) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Add<GetMembers, MembersView>(Members);
         rpc.Do<AddMember>(Add);
-        rpc.Do<SetMemberRoles>(Set);
+        rpc.Do<SetMemberRole>(Set);
         rpc.Do<RemoveMember>(Remove);
         rpc.Add<CreateInvite, TextResult>(Invite);
         rpc.Add<RevokeInvite, Done>(Revoke);
@@ -29,14 +30,14 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 throw DevException.Forbidden("Only a portal admin can do that.");
             }
 
-            if (suite.Data.Members.TryGetValue(user.Id, out MemberData? member))
+            // It would replace the roles that the one being looked at is below.
+            if (access.Assumed(suite.Data, user.Id) is not null)
             {
-                member.RoleId = Roles.Owner;
+                throw DevException.Forbidden("Go back to your own role first.");
             }
-            else
-            {
-                suite.Data.Members[user.Id] = new() { RoleId = Roles.Owner };
-            }
+
+            // An owner is one everywhere, so roles set on products go.
+            suite.Data.Members[user.Id] = new() { Role = Role.Owner };
         });
     }
 
@@ -48,62 +49,63 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
             () =>
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
+                SuiteData data = suite.Data;
                 string userId = caller.Require().Id;
-                bool canManage = access.Has(suite.Data, userId, PermissionKeys.ManageMembers);
-                bool canAssign = access.HasAnywhere(suite, userId, PermissionKeys.AssignRoles);
-                if (!suite.Data.Members.ContainsKey(userId) && !canManage && !canAssign)
+                ProductData? product = Named(suite, caller, request.ProductId);
+                bool canManage = access.Has(data, userId, PermissionKeys.ManageMembers);
+                if (!access.IsMember(data, userId) && !access.HasAnywhere(suite, userId, PermissionKeys.ManageMembers))
                 {
                     throw DevException.Forbidden("Only members see the members.");
                 }
 
-                IReadOnlyList<string> ladder = access.Ladder(suite.Data);
+                bool manages = access.Has(data, userId, PermissionKeys.ManageMembers, product);
+                IReadOnlyList<Role> Given(ProductData? on)
+                    => [.. Enum.GetValues<Role>().Where(role => roles.MayGive(data, userId, role, on))];
                 return new MembersView
                 {
-                    Members = [.. suite.Data.Members.Select(pair => new Member
+                    Members = [.. data.Members.Select(pair => new Member
                         {
                             User = people.Person(pair.Key),
                             Email = canManage ? people.Find(pair.Key)?.Email ?? "" : "",
-                            RoleId = pair.Value.RoleId,
-                            SideRoleIds = pair.Value.SideRoleIds,
-                            CanManage = (canManage || canAssign) && roles.MayManage(suite, userId, pair.Key),
+                            Role = pair.Value.Role,
+                            ProductRole = product is not null && pair.Value.ProductRoles.TryGetValue(product.Id, out Role own) ? own : null,
+                            Overrides = product is not null ? [] : [.. pair.Value.ProductRoles
+                                .Select(item => (Product: suite.Products.Find(item.Key), Role: item.Value))
+                                .Where(item => item.Product is not null && access.Sees(data, userId, item.Product))
+                                .Select(item => new MemberOverride { ProductName = item.Product!.Name, Role = item.Role })
+                                .OrderBy(item => item.ProductName)],
+                            Roles = manages && roles.MayManage(data, userId, pair.Key, product) ? Given(product) : [],
+                            CanRemove = canManage && roles.MayManage(data, userId, pair.Key),
                         })
-                        .OrderByDescending(member => access.Rank(suite.Data, member.RoleId)).ThenBy(member => member.User.Name)],
-                    Roles = [.. ladder.Skip(1).Concat(suite.Data.Roles.Where(role => role.IsSide).Select(role => role.Id)).Select(id =>
-                    {
-                        RoleData? role = suite.Data.Roles.FirstOrDefault(item => item.Id == id);
-                        return new RoleInfo
-                        {
-                            Id = id,
-                            Name = access.RoleName(suite.Data, id),
-                            Kind = role is { IsSide: true } ? RoleKind.Side : id == Roles.Owner ? RoleKind.Owner : id == Roles.SignedIn ? RoleKind.SignedIn : RoleKind.Normal,
-                            BaseRoleId = role?.BaseRoleId,
-                            ProductId = role?.ProductId,
-                            CanAssign = (canManage || canAssign) && roles.MayGive(suite, userId, id),
-                        };
-                    })],
-                    Invites = !canManage ? [] : [.. links.Join(suite.Data.Invites, link => link.Id, invite => invite.Id, (link, invite) => new SuiteInvite
+                        .OrderByDescending(member => member.ProductRole ?? member.Role).ThenBy(member => member.User.Name)],
+                    Roles = canManage ? Given(null) : [],
+                    Invites = !canManage ? [] : [.. links.Join(data.Invites, link => link.Id, invite => invite.Id, (link, invite) => new SuiteInvite
                     {
                         Id = link.Id,
                         Url = link.Url,
-                        RoleId = invite.RoleId,
+                        Role = invite.Role,
                         UsesLeft = link.UsesLeft,
                         Expires = link.Expires,
                         NeedsApproval = link.NeedsApproval,
                         AllowsNewAccounts = link.AllowsSignUp,
                     }).Where(invite => invite.UsesLeft is not <= 0 && !(invite.Expires <= time.GetUtcNow()))],
-                    Addable = !canManage ? [] : [.. people.All.Where(user => !suite.Data.Members.ContainsKey(user.Id)).Select(user => people.Person(user.Id)).OrderBy(person => person.Name)],
+                    Addable = !canManage ? [] : [.. people.All.Where(user => !data.Members.ContainsKey(user.Id)).Select(user => people.Person(user.Id)).OrderBy(person => person.Name)],
                     CanManage = canManage,
-                    CanAssign = canAssign,
                 };
             },
             cancellation);
     }
 
-    private SuiteState Managing(string suiteId, Caller caller, string roleId)
+    private ProductData? Named(SuiteState suite, Caller caller, string? productId)
+        => productId is null ? null
+            : suite.Products.Find(productId) is { } product && access.Sees(suite.Data, caller.Id, product) ? product
+            : throw DevException.Missing("The product");
+
+    private SuiteState Managing(string suiteId, Caller caller, Role role)
     {
         SuiteState suite = guard.Suite(suiteId, caller);
         guard.Require(suite, caller, PermissionKeys.ManageMembers);
-        if (!access.Ladder(suite.Data).Contains(roleId) || roleId == Roles.Anyone || roleId == Roles.SignedIn || !roles.MayGive(suite, caller.Require().Id, roleId))
+        if (!Enum.IsDefined(role) || !roles.MayGive(suite.Data, caller.Require().Id, role))
         {
             throw DevException.Forbidden("You may not give that role.");
         }
@@ -113,67 +115,55 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
 
     private void Add(AddMember request, Caller caller)
     {
-        SuiteState suite = Managing(request.SuiteId, caller, request.RoleId);
+        SuiteState suite = Managing(request.SuiteId, caller, request.Role);
         if (people.Find(request.UserId) is null)
         {
             throw DevException.Missing("The user");
         }
 
-        if (!suite.Data.Members.TryAdd(request.UserId, new() { RoleId = request.RoleId }))
+        if (!suite.Data.Members.TryAdd(request.UserId, new() { Role = request.Role }))
         {
             throw new DevException("They are already a member.");
         }
+
+        lines.Check(suite);
     }
 
-    private void Set(SetMemberRoles request, Caller caller)
+    private void Set(SetMemberRole request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
         SuiteData data = suite.Data;
         string userId = caller.Require().Id;
         MemberData member = data.Members.GetValueOrDefault(request.UserId) ?? throw DevException.Missing("The member");
-        ProductData? product = request.ProductId is null ? null : suite.Products.Find(request.ProductId) ?? throw DevException.Missing("The product");
-        guard.Require(suite, caller, PermissionKeys.AssignRoles, product);
-        if (!roles.MayManage(suite, userId, request.UserId))
+        ProductData? product = Named(suite, caller, request.ProductId);
+        guard.Require(suite, caller, PermissionKeys.ManageMembers, product);
+        if (!roles.MayManage(data, userId, request.UserId, product))
         {
             throw DevException.Forbidden("Their role is not below yours.");
         }
 
-        if (request.SideRoleIds.Any(id => !data.Roles.Any(role => role.Id == id && role.IsSide && (product is null || role.ProductId == product.Id))))
+        // With no role named, a product goes back to the suite's.
+        Role role = request.Role ?? (product is not null ? member.Role : throw new DevException("Choose a role."));
+        if (!Enum.IsDefined(role) || !roles.MayGive(data, userId, role, product))
         {
-            throw new DevException("That side role cannot be given here.");
-        }
-
-        HashSet<string> wanted = [.. request.SideRoleIds];
-        if (product is not null)
-        {
-            // In a product's table only that product's side roles are given and taken.
-            wanted.UnionWith(member.SideRoleIds.Where(id => data.Roles.FirstOrDefault(role => role.Id == id)?.ProductId != product.Id));
-        }
-
-        HashSet<string> altered = [.. wanted];
-        altered.SymmetricExceptWith(member.SideRoleIds);
-        if (product is null && request.RoleId != member.RoleId)
-        {
-            if (!access.Ladder(data).Contains(request.RoleId) || request.RoleId == Roles.Anyone || request.RoleId == Roles.SignedIn || !roles.MayGive(suite, userId, request.RoleId))
-            {
-                throw DevException.Forbidden("You may not give that role.");
-            }
-
-            altered.Add(request.RoleId);
-        }
-
-        if (altered.Any(id => !roles.MayGive(suite, userId, id)))
-        {
-            throw DevException.Forbidden("You may not give or take that role.");
+            throw DevException.Forbidden("You may not give that role.");
         }
 
         if (product is null)
         {
-            member.RoleId = request.RoleId;
+            member.Role = role;
+        }
+        else if (request.Role is null)
+        {
+            member.ProductRoles.Remove(product.Id);
+        }
+        else
+        {
+            member.ProductRoles[product.Id] = role;
         }
 
-        member.SideRoleIds = [.. wanted];
         RequireOwner(data);
+        lines.Check(suite);
     }
 
     private void Remove(RemoveMember request, Caller caller)
@@ -183,7 +173,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
         if (request.UserId != userId)
         {
             guard.Require(suite, caller, PermissionKeys.ManageMembers);
-            if (!roles.MayManage(suite, userId, request.UserId))
+            if (!roles.MayManage(suite.Data, userId, request.UserId))
             {
                 throw DevException.Forbidden("Their role is not below yours.");
             }
@@ -199,7 +189,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
 
     private void RequireOwner(SuiteData data)
     {
-        if (data.Members.Values.All(member => member.RoleId != Roles.Owner))
+        if (data.Members.Values.All(member => member.Role != Role.Owner))
         {
             throw new DevException("A suite needs an owner.");
         }
@@ -213,7 +203,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
             throw new DevException("An invite needs uses above zero and an end in the future.");
         }
 
-        await store.Run(() => Managing(request.SuiteId, caller, request.RoleId), cancellation);
+        await store.Run(() => Managing(request.SuiteId, caller, request.Role), cancellation);
         PortalInvite link = await portal.Invites.Create(
             new()
             {
@@ -224,7 +214,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 ReturnPath = $"/suites/{request.SuiteId}",
             },
             cancellation);
-        await store.Run(() => Managing(request.SuiteId, caller, request.RoleId).Data.Invites.Add(new() { Id = link.Id, RoleId = request.RoleId, MakerId = user.Id }), cancellation);
+        await store.Run(() => Managing(request.SuiteId, caller, request.Role).Data.Invites.Add(new() { Id = link.Id, Role = request.Role, MakerId = user.Id }), cancellation);
         return new() { Text = link.Url };
     }
 
@@ -236,9 +226,8 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
                 InviteData invite = suite.Data.Invites.FirstOrDefault(item => item.Id == request.InviteId) ?? throw DevException.Missing("The invite");
 
-                // Revoking is also allowed for a link no new one could be made like, as one that gives no role.
                 guard.Require(suite, caller, PermissionKeys.ManageMembers);
-                if (!roles.MayGive(suite, caller.Require().Id, invite.RoleId))
+                if (!roles.MayGive(suite.Data, caller.Require().Id, invite.Role))
                 {
                     throw DevException.Forbidden("You may not give that role.");
                 }

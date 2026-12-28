@@ -28,7 +28,7 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
         Dictionary<string, PortalInvite> links = (await portal.Invites.List(cancellation)).ToDictionary(invite => invite.Id);
         await people.Refresh(cancellation: cancellation);
         await store.Run(
-            () =>
+            () => access.Actual(() =>
             {
                 foreach (SuiteState suite in store.Suites)
                 {
@@ -40,7 +40,7 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
                         }
 
                         if (people.Find(invite.MakerId) is not { } maker || !access.Has(suite.Data, maker.Id, PermissionKeys.ManageMembers)
-                            || !roles.MayGive(suite, maker.Id, invite.RoleId) || (link.AllowsSignUp && !maker.Can("invite")))
+                            || !roles.MayGive(suite.Data, maker.Id, invite.Role) || (link.AllowsSignUp && !maker.Can("invite")))
                         {
                             suite.Data.Invites.Remove(invite);
                             store.Defer(token => portal.Invites.Revoke(invite.Id, token));
@@ -49,11 +49,13 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
 
                         foreach (string userId in link.Joined.Where(invite.Joined.Add))
                         {
-                            suite.Data.Members.TryAdd(userId, new() { RoleId = invite.RoleId });
+                            suite.Data.Members.TryAdd(userId, new() { Role = invite.Role });
                         }
                     }
                 }
-            },
+
+                return true;
+            }),
             cancellation);
         return [.. links.Values];
     }

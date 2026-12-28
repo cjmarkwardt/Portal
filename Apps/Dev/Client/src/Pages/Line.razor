@@ -139,6 +139,13 @@
                     </table>
                 </div>
                 break;
+            case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
+                <div class="card">
+                    <Blank Icon="folder" Text="Source">
+                        <a class="button" href="@($"{line.Line.Address}/files")">Files</a>
+                    </Blank>
+                </div>
+                break;
             default:
                 <h2>Releases <span class="count">@line.Releases.Count</span></h2>
                 <div class="card flush">

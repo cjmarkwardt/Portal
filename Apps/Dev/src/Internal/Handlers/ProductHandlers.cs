@@ -27,6 +27,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
         rpc.Do<DeleteProduct>(Delete);
         rpc.Do<SaveProductDefaults>(Defaults);
+        rpc.Do<SetProductAccess>(SetAccess);
         rpc.Add<CreateLine, IdResult>(CreateLine);
         rpc.Run<GetLine, LineView>(Line);
         rpc.Do<SetLineUses>(Uses);
@@ -118,8 +119,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Kind = product.Kind,
             State = product.State,
             Can = access.Can(suite.Data, caller.Id, product),
+            SourceRole = product.SourceRole,
+            IsPublic = product.IsPublic,
+            SuiteSourceRole = suite.Data.SourceRole,
+            SuiteIsPublic = suite.Data.IsPublic,
             Lines = views.Lines(suite, product.Id),
-            Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || release.IsPublished))
+            Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Cycles = !changes ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
             {
@@ -250,18 +255,30 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             suite.Data.Instructions.ForEach(instruction => instruction.OffLineIds.Remove(line.Id));
         }
 
-        HashSet<string> sides = [.. suite.Data.Roles.Where(role => role.ProductId == product.Id).Select(role => role.Id)];
-        suite.Data.Roles.RemoveAll(role => sides.Contains(role.Id));
-        suite.Data.Engines.ForEach(engine => engine.RoleIds.ExceptWith(sides));
         foreach (MemberData member in suite.Data.Members.Values)
         {
-            member.SideRoleIds.RemoveAll(sides.Contains);
+            member.ProductRoles.Remove(product.Id);
         }
 
         suite.Data.Instructions.ForEach(instruction => instruction.MajorRules.RemoveAll(rule => rule.ProductId == product.Id));
         suite.Data.Labels.RemoveAll(label => label.ProductId == product.Id);
         suite.Products.Remove(product.Id);
         outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = product.Id });
+    }
+
+    private void SetAccess(SetProductAccess request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        guard.Require(suite, caller, PermissionKeys.ProductAccess, product);
+        guard.Active(suite);
+        if (request.SourceRole is { } role && !Enum.IsDefined(role))
+        {
+            throw new DevException("Choose who gets the source.");
+        }
+
+        product.SourceRole = request.SourceRole;
+        product.IsPublic = request.IsPublic;
+        lines.Check(suite);
     }
 
     private void Defaults(SaveProductDefaults request, Caller caller)
@@ -364,7 +381,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 Complete = In(ChangeState.Complete, ChangeState.Merging),
                 Unreleased = In(ChangeState.Merged),
             },
-            Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (seesChanges || release.IsPublished))
+            Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (seesChanges || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Uses = [.. line.Uses.Select(suite.Lines.Find).OfType<LineData>()
                 .Where(used => access.Sees(suite.Data, caller.Id, suite.Products.Find(used.ProductId)!))

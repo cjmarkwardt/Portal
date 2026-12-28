@@ -1,55 +1,51 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Which roles a user may give and take away, and whose.</summary>
+/// <summary>
+/// Which roles someone may give, and whose they may change.
+/// </summary>
 internal interface IRoleLimits
 {
-    /// <summary>Whether a user may give or take a role: one below their own, or a side role that may do nothing they may not.</summary>
+    /// <summary>Returns whether someone may give a role.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="userId">The user.</param>
-    /// <param name="roleId">The role.</param>
-    /// <returns>Whether so.</returns>
-    bool MayGive(SuiteState suite, string userId, string roleId);
+    /// <param name="userId">Who gives it.</param>
+    /// <param name="role">The role.</param>
+    /// <param name="product">The product it is given on, or null for the suite.</param>
+    /// <returns>Whether they may.</returns>
+    bool MayGive(SuiteData suite, string userId, Role role, ProductData? product = null);
 
-    /// <summary>Whether a user may change or remove a member: their normal role is below the user's.</summary>
+    /// <summary>Returns whether someone may change a member's role.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="userId">The user.</param>
+    /// <param name="userId">Who changes it.</param>
     /// <param name="memberId">The member.</param>
-    /// <returns>Whether so.</returns>
-    bool MayManage(SuiteState suite, string userId, string memberId);
+    /// <param name="product">The product whose role is changed, or null for the suite's, which also covers removing them.</param>
+    /// <returns>Whether they may.</returns>
+    bool MayManage(SuiteData suite, string userId, string memberId, ProductData? product = null);
 }
 
 /// <inheritdoc />
-/// <param name="access">The permissions.</param>
 internal sealed class RoleLimits(IAccess access) : IRoleLimits
 {
     /// <inheritdoc />
-    public bool MayGive(SuiteState suite, string userId, string roleId)
+    public bool MayGive(SuiteData suite, string userId, Role role, ProductData? product = null)
     {
-        SuiteData data = suite.Data;
-        if (roleId == Roles.Anyone)
+        Role own = access.RoleOf(suite, userId, product);
+        return access.IsOwner(suite, userId) || (own >= Role.Manager && role < own);
+    }
+
+    /// <inheritdoc />
+    public bool MayManage(SuiteData suite, string userId, string memberId, ProductData? product = null)
+    {
+        if (access.IsOwner(suite, userId))
+        {
+            return true;
+        }
+
+        Role own = access.RoleOf(suite, userId, product);
+        if (own < Role.Manager || !suite.Members.TryGetValue(memberId, out MemberData? member) || member.Role >= own)
         {
             return false;
         }
 
-        if (access.IsOwner(data, userId))
-        {
-            return roleId == Roles.Owner || access.Ladder(data).Contains(roleId) || data.Roles.Any(role => role.Id == roleId);
-        }
-
-        if (access.Ladder(data).Contains(roleId))
-        {
-            return access.Rank(data, roleId) < access.Rank(data, access.RoleOf(data, userId));
-        }
-
-        return data.Roles.Any(role => role.Id == roleId)
-            && access.Definitions.Select(definition => definition.Key)
-                .Concat(data.Engines.Where(engine => !engine.IsLocal).Select(engine => PermissionKeys.Engine + engine.Id))
-                .All(key => !access.Granted(data, null, roleId, key) || access.Has(data, userId, key))
-            && suite.Products.All(product => access.Definitions.Where(definition => definition.IsProduct).Select(definition => definition.Key)
-                .All(key => !access.Granted(data, product, roleId, key) || access.Has(data, userId, key, product)));
+        return product is null ? member.ProductRoles.Values.All(role => role < own) : access.RoleOf(suite, memberId, product) < own;
     }
-
-    /// <inheritdoc />
-    public bool MayManage(SuiteState suite, string userId, string memberId)
-        => access.IsOwner(suite.Data, userId) || access.Rank(suite.Data, access.RoleOf(suite.Data, memberId)) < access.Rank(suite.Data, access.RoleOf(suite.Data, userId));
 }

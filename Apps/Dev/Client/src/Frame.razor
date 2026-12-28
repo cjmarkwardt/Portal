@@ -3,6 +3,7 @@
 @inject IDevState State
 @inject IPlaces Places
 @inject NavigationManager Navigation
+@inject IDevScripts Scripts
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
 <PortalShell Title="@(place?.Title ?? "Dev")" Icon="@(place?.Icon ?? "terminal")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
@@ -14,6 +15,20 @@
     }
     else if (session is not null)
     {
+        @if (session.Assumed is { } assumed)
+        {
+            <div class="card notice waiting assumed" role="status">
+                <Icon Name="shield" />
+                <span class="grow">Viewing <strong>@assumed.SuiteName</strong> As</span>
+                <select class="role-select" aria-label="Viewing As" value="@assumed.Role" @onchange="args => Assume(Enum.Parse<Role>((string)args.Value!))">
+                    @foreach (Role role in assumed.Lower)
+                    {
+                        <option value="@role" @key="role">@role.Shown</option>
+                    }
+                </select>
+                <button type="button" class="quiet" @onclick="() => Assume(null)">Stop</button>
+            </div>
+        }
         <CascadingValue Value="place">
             @Body
         </CascadingValue>
@@ -112,6 +127,15 @@
                 }
             }
         }
+    }
+
+    // The page is loaded again, so that nothing seen with another role stays on it.
+    private async Task Assume(Role? role)
+    {
+        await Scripts.Assume(role is { } taken && session is { User: { } user, Assumed: { } current }
+            ? new() { UserId = user.Id, SuiteId = current.SuiteId, Role = taken }
+            : null);
+        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
     }
 
     private void Find()

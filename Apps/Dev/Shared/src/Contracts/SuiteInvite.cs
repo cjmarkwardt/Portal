@@ -12,7 +12,7 @@ public sealed record SuiteInvite
     public required string Url { get; init; }
 
     /// <summary>The role those joining get.</summary>
-    public required string RoleId { get; init; }
+    public required Role Role { get; init; }
 
     /// <summary>How many more may join.</summary>
     public int? UsesLeft { get; init; }

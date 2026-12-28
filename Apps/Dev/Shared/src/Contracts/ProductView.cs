@@ -32,6 +32,18 @@ public sealed record ProductView
     /// <summary>What the viewer may do on it.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 
+    /// <summary>The lowest role that gets the source, or null for the suite's.</summary>
+    public Role? SourceRole { get; init; }
+
+    /// <summary>Whether everyone gets its releases, or null for the suite's.</summary>
+    public bool? IsPublic { get; init; }
+
+    /// <summary>The suite's lowest role that gets the source.</summary>
+    public Role SuiteSourceRole { get; init; } = Role.Developer;
+
+    /// <summary>Whether the suite's releases are for everyone.</summary>
+    public bool SuiteIsPublic { get; init; } = false;
+
     /// <summary>Its lines, newest first.</summary>
     public IReadOnlyList<LineSummary> Lines { get; init; } = [];
 

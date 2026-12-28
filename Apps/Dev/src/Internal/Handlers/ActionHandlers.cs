@@ -65,7 +65,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
 
     private async Task<ActionList> List(GetActions request, Caller caller, CancellationToken cancellation = default)
     {
-        (ReadActions? read, bool canRun) = await store.Run(
+        (ReadActions? read, bool canRun, bool canRunOnServer) = await store.Run(
             () =>
             {
                 (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
@@ -76,11 +76,12 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
                     && suite.Changes.Find(request.ChangeId) is { } change && change.ProductId == product.Id
                     && (!change.HasCopy || change.State is ChangeState.Merged or ChangeState.Released))
                 {
-                    return ((ReadActions?)null, false);
+                    return ((ReadActions?)null, false, false);
                 }
 
                 ActionTarget target = actions.Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
-                return (new ReadActions { Suite = suite.Ref, Tree = target.Tree }, caller.Id is not null && product.State == LifeState.Active && suite.Data.State == LifeState.Active);
+                bool isActive = product.State == LifeState.Active && suite.Data.State == LifeState.Active;
+                return (new ReadActions { Suite = suite.Ref, Tree = target.Tree }, isActive && actions.MayRun(suite, product, caller.Id), isActive && actions.MayRun(suite, product, caller.Id, true));
             },
             cancellation);
         if (read is null)
@@ -107,6 +108,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
                 .. file.Actions.Select(action => new ActionInfo { Name = action.Name, Script = action.Script, Kind = ActionKind.Custom, IsRemote = action.IsRemote })],
             Problem = file.Problem is { } wrong ? $"actions.json: {wrong}" : null,
             CanRun = canRun,
+            CanRunOnServer = canRunOnServer,
         };
     }
 
@@ -146,6 +148,11 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
             () =>
             {
                 (SuiteState suite, ProductData product, string userId) = Runner(request, caller);
+                if (!actions.MayRun(suite, product, userId, action.IsRemote))
+                {
+                    throw DevException.Forbidden("Running an action on the server takes the developer role.");
+                }
+
                 return new IdResult { Id = actions.Run(suite, product, action, userId, request).Id };
             },
             cancellation);

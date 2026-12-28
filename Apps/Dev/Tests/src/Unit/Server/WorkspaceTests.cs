@@ -7,13 +7,12 @@ public sealed class WorkspaceTests
     {
         await using Rig rig = await Rig.Create();
         rig.Invites.Add(new() { Id = "link", Url = "https://portal.test/invite", Joined = ["outsider"] });
-        string developer = await rig.Role("Developer");
-        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites.Add(new() { Id = "link", MakerId = "owner", RoleId = developer }));
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites.Add(new() { Id = "link", MakerId = "owner", Role = Role.Developer }));
 
         await rig.Tick();
 
         MembersView members = await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId });
-        Assert.Contains(members.Members, member => member.User.Id == "outsider" && member.RoleId == developer);
+        Assert.Contains(members.Members, member => member.User.Id == "outsider" && member.Role == Role.Developer);
     }
 
     [Fact]

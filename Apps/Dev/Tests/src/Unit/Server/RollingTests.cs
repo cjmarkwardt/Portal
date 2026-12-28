@@ -65,19 +65,6 @@ public sealed class RollingTests
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new ResolveAddress { Path = $"{product.Address}/files" }));
     }
 
-    [Theory]
-    [InlineData(ProductKind.Rolling, false, "Manage Uses")]
-    [InlineData(ProductKind.Maintained, true, "Manage Lines")]
-    public async Task APermissionTableOffersWhatItsKindOfProductHas(ProductKind kind, bool replicates, string lines)
-    {
-        await using Rig rig = await Rig.Create(kind);
-
-        PermissionTable table = await rig.Send("owner", new GetTable { SuiteId = rig.SuiteId, ProductId = rig.ProductId });
-
-        Assert.Equal(replicates, table.Rows.Any(row => row.Key == PermissionKeys.Replicate));
-        Assert.Equal(lines, table.Rows.Single(row => row.Key == PermissionKeys.ManageLines).Name);
-    }
-
     [Fact]
     public async Task SearchFindsARollingProductOnce()
     {

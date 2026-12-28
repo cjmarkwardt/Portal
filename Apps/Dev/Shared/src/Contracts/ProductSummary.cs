@@ -28,4 +28,7 @@ public sealed record ProductSummary
 
     /// <summary>Its lines.</summary>
     public IReadOnlyList<LineSummary> Lines { get; init; } = [];
+
+    /// <summary>Whether the viewer may report on it.</summary>
+    public bool CanReport { get; init; } = false;
 }

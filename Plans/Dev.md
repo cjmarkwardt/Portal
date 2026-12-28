@@ -51,11 +51,11 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - A suite holds several products, each a folder under the suite root with its own git repository and versions.
 - The root itself is not tracked, and there is no shared folder or product.
 - Each line states which lines of other products it uses. A change's copy, builds and links follow from that.
-- A product may only use products whose files every role that may see its files may also see, so that giving someone a role never breaks this.
+- A product may only use products whose source everyone who gets its own also gets, so its source access is never lower than theirs.
 - A version can be linked to a version of another product that it is intended for (A 3 is for B 2), or be independent. Linking does not mean sharing a number.
 - Products can use one another through source while it is unreleased, but a release must use releases, and is built against the linked versions of what it uses.
 - The module does not track what depends on a product outside the suite, since a library can be used elsewhere.
-- A permission change that would break what a product may use is refused.
+- A change of roles or access that would break what a product may use is refused.
 - Lines cannot use each other in a circle, which could never be released.
 - Across everything a line uses, directly or through others, each product appears at one line only, so that one copy can hold it. A setting that breaks this is refused.
 - A new line starts by using what the line it was made from uses.
@@ -214,7 +214,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex every model and version the provider lists is switched on or off, never typed or taken from a built-in list; a local engine's are listed by the provider on its computer. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
 - The server's Claude and Codex are installed, signed in and signed out from Dev's settings, without a terminal.
-- A local engine is managed only by whoever added it, and starts as theirs alone.
+- A local engine is managed only by whoever added it, and starts as theirs alone. They can share it with developers.
 - Adding a local engine requires setting up isolation on that computer.
 - A local engine works only on changes of products whose files its adder can see, since its work puts them on their computer.
 - A suite starts with no engine, so no AI work can be started in it until one is added. The first remote engine added becomes its default.
@@ -248,76 +248,30 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### People
 
-- Everything anyone may do in a suite is a permission in a table of roles and side roles: the suite's table, and each product's.
-- A suite has an ordered list of roles. A role has every permission of the roles below it.
-- Anyone (without an account) and Signed in are built in at the bottom, and Owner, who may do everything but use others' local engines unticked and cannot be changed, at the top. The roles between are added, named, ordered and removed by owners. A suite starts with Reporter, Developer and Manager.
-- Removing a role deletes the side roles that branch off it, product ones included. Nothing is moved down by itself: where its members move, and where the invite links naming it move, are each chosen, another role or no role. A moved link then stands on whoever removed the role, and one that makes new accounts is revoked if they may not invite those.
-- A side role branches off a role of that ladder other than Anyone. It has everything that role has and its own ticks, and nothing inherits from it, the roles above that one included. It cannot have side roles of its own. A side role can also belong to one product, and then appears only in its table.
-- A user has one normal role in a suite, and any number of side roles, and may do what any of them may.
-- The suite's table holds each permission once, engines included, and nothing about actions.
-- Each product has a table with the same roles, holding the permissions that can be for one product.
-- In a product's table, a cell of a normal role can inherit from the suite's table (the default), enable or disable. An inherited value is shown as inherited.
-- Enabling for a role enables it for the roles above, and disabling disables it for the roles below, so a role never has less than one below it. Disabling also takes the permission from the suite's side roles of those roles, unless the product's table enables it for them. Owner cannot be disabled.
-- Side roles only inherit or enable. A person may do what any of their roles may, so a side role could not take away what the normal role gives.
-- A product is closed off through its table, by disabling seeing changes and downloading releases for the highest role below Owner, and enabling them for those who should get in, such as a side role of the product.
-- Adding, moving or removing a role opens nothing that a product's table closed.
-- Anyone can only be allowed to see changes, see files and download releases, and Signed in also to report.
-- A permission brings the ones it needs. Every product permission but downloading releases needs seeing changes, and running AI work, editing prompts, merging and managing secrets need seeing files too. Disabling a permission disables those that need it.
-- Assigning roles works only on people whose normal role is below the setter's own, and gives or takes away only normal roles below it and side roles that may do nothing the setter may not. Owners can set any role. Ticked in a product's table, it gives only that product's side roles. Inviting and removing members keep the same limits, and an invite names the normal role its people join with.
-- Each remote engine has its own row under the permission to use it, so who may use it is set in the suite's table.
-- Each user has a personal permission table in a suite, which only they see and change, with a row for each of their local engines against the suite's roles. No tick means only they use it, owners included.
-- Critical suite-wide permissions are Owner's alone, and cannot be ticked for any other role: editing the suite's roles and table, Edit suite settings, Retire suite and Delete suite.
-- Whoever may edit permissions for a product changes its table and side roles. A change is refused unless everything it alters, through enabling up, disabling down or returning to inherit, is for roles below their own normal role or side roles of those, and gives only what they may do themselves.
-- Comments and AI replies can quote code, so withholding files does not keep every line from someone.
-- Every permission, engine rows included, has a tooltip explaining it in more detail, shown on hover, or on tapping it on a phone.
+- There are four roles, fixed and ordered: Reporter, Developer, Manager and Owner. Each may do everything the ones before it may. Nothing else about permissions can be edited.
+- A member has a suite role, which holds in all its products, or none. A role set on a product, higher or lower, or none, replaces it there.
+- Every suite and product has a source access: the lowest role that views and downloads the source and runs actions on their own computer. It can be no role, which is anyone, signed in or not. A suite's starts as Developer, and a product takes the suite's unless it sets its own.
+- Every suite and product is public or private, a suite private to start with and a product following it unless it says. Anyone, without an account, sees and downloads the releases of a public product. A private one's take a role, or a download token.
+- Changes, their discussions and AI threads take the Reporter role, whatever the source access and releases are.
 
-A new suite's ticks, where Owner has everything and Anyone and Signed in have nothing. "Product" marks what product tables hold too.
+| Who | May |
+| --- | --- |
+| Reporter | See changes and releases, report, comment and attach files. |
+| Developer | Edit prompts, run AI work on any of the suite's engines, merge, triage, replicate, cancel, delete and moderate changes, run actions on the server and add local engines. |
+| Manager | Manage releases and download tokens, lines, instructions, labels, secrets and members, and see resource use. |
+| Owner | Create, retire and delete products, say who gets source and releases, manage the server's engines and the suite's settings, backups, retiring and deleting. |
 
-| Permission | Reporter | Developer | Manager | Product | Tooltip |
-| --- | --- | --- | --- | --- | --- |
-| See changes | x | x | x | x | See changes, their discussions and AI threads, history and release notes. |
-| Report and comment | x | x | x | x | Report changes, comment on them and on changed lines you can see, and attach files. |
-| Download releases | x | x | x | x | Download the files of releases and read their notes. |
-| See files | | x | x | x | Browse and search files, see what changes altered, download zips and keep copies with the runner. |
-| Edit prompts | | x | x | x | Add, edit and remove prepared prompts, and let the reporter or a commenter edit one. Running it also needs Run AI work. |
-| Run AI work | | x | x | x | Send and queue prompts, pause, resume and drop work, move engines, update checkpoints, mark changes complete or incomplete, turn on auto complete and run loops and change cycles. Needs an engine you may use. |
-| Merge changes | | x | x | x | Merge complete changes into their line and turn on auto merge. |
-| Triage changes | | x | x | x | Set any change's labels and title, and the line of one not yet worked on. |
-| Replicate changes | | x | x | x | Copy a change to another line, with its file changes and a summary of its conversation. |
-| Cancel changes | | x | x | x | Cancel a change, with an optional reason, and reopen it. |
-| Delete changes | | x | x | x | Permanently delete a change that has not merged. |
-| Moderate | | x | x | x | Delete others' comments, lock discussions and take over a locked prompt. |
-| Use engines | | x | x | | Run AI work on the server's engines. Each engine can also be ticked alone. |
-| Add local engines | | x | x | | Add engines that run on your computer. You choose who else may use them. |
-| Manage releases | | | x | x | Release lines, including what the AI fixes first, retire and restore releases, edit their links and make download tokens. |
-| Manage lines | | | x | x | Create lines and choose which lines of other products they use. |
-| Switch instructions | | | x | x | Choose which of the suite's instructions the AI gets on each line. |
-| Edit instructions | | | x | | Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach. |
-| Edit product labels | | | x | x | Add, rename and remove a product's labels. |
-| Edit suite labels | | | x | | Add, rename and remove the labels all products share. |
-| Manage secrets | | | x | x | Set a product's secrets and which actions are given them. |
-| Manage members | | | x | | Invite and remove people whose normal role is below yours. |
-| Assign roles | | | x | x | Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles. |
-| See resource use | | | x | | See the memory, CPU and disk the suite uses. |
-| Edit permissions | | | | x | Ticked only in a product's table. Tick what roles below yours may do there, and manage its side roles. |
-| Create products | | | | | Add products to the suite. |
-| Retire products | | | | x | Take a product out of use, which stops its releases being downloaded, and restore it. |
-| Delete products | | | | x | Permanently delete a retired product. |
-| Manage engines | | | | x | Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default. |
-| Edit suite settings | | | | | Owners only. Set status updates, set up backups and restore from them. |
-| Retire suite | | | | | Owners only. Take the whole suite out of use and restore it. |
-| Delete suite | | | | | Owners only. Permanently delete a retired suite. Its backups are left. |
-
-Outside the table are only these:
-
-- Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation, dictation and images, take portal permissions, since no suite's table covers them. A portal admin can make themselves an owner of any suite, so that none is left without one.
-- What is a person's own stays theirs: their account and local engines, and, while they may report on the product, their reports, comments and the first prompt of a change they reported.
+- Prompts, AI work, merging and secrets also take the product's source.
+- Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. An invite names the role its people join with. A manager of one product sets roles on that product alone.
+- Owners can set any role. A suite keeps at least one suite owner, who can always set roles, their own too, even on a product they are set lower on.
 - Whoever may edit prompts may let the reporter or someone who commented edit one or all of a change's.
+- A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
 - What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its engine included.
-- Where this plan names a developer or manager as who may do something, it means whoever has the matching permission, which by default is that role.
-- Someone who cannot see a product's files never gets its source, through a change, the AI, the runner or a zip, beyond what comments and replies quote. Downloading releases is a permission of its own.
-- Seeing changes, prompts and discussions is separate from seeing files, which is also what running actions takes.
+- What is a person's own stays theirs: their account and local engines, and, while they may report on the product, their reports, comments and the first prompt of a change they reported.
+- Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation, dictation and images, take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
+- Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
 - Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.
+- Suites from before roles were fixed are carried over when first loaded, never giving anyone more than they had.
 
 ### Interface
 
@@ -383,7 +337,7 @@ None at present.
 - [x] Modules library: carrying and running a worker.
 - [x] Isolation setup for the server and the runner, and a suite's storage in its chosen location.
 - [x] Worker: isolated AI work that survives portal restarts, with engines.
-- [x] Suites, members, custom roles and their permissions by product, product settings and products of both kinds, with hidden repositories.
+- [x] Suites, members, roles by suite and product, source access, public releases, product settings and products of both kinds, with hidden repositories.
 - [x] Lines, what each uses, and replicating changes.
 - [x] Actions: `actions.json`, scripts, their environments and secrets.
 - [x] Changes: discussion, AI thread, checkpoints, per-line merge queues, history and credit.

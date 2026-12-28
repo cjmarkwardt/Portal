@@ -1,116 +1,116 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>What people may do, from a suite's roles and tables.</summary>
+/// <summary>
+/// What each role may do, and who has which.
+/// </summary>
 internal interface IAccess
 {
-    /// <summary>Every permission, in the order of the table.</summary>
-    IReadOnlyList<PermissionDefinition> Definitions { get; }
+    /// <summary>
+    /// Has what follows go by the role the caller has taken on, until the async method or request that called this
+    /// ends.
+    /// </summary>
+    /// <param name="caller">Who is asking.</param>
+    void Apply(Caller caller);
 
-    /// <summary>The roles from the lowest to Owner.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <returns>Their identifiers.</returns>
-    IReadOnlyList<string> Ladder(SuiteData suite);
+    /// <summary>
+    /// Checks what someone may do by their own role, whatever they have taken on: for what was saved earlier and is
+    /// only gone through now, which looking at a lower role must not undo.
+    /// </summary>
+    /// <typeparam name="T">What the check gives.</typeparam>
+    /// <param name="check">The check.</param>
+    /// <returns>What it gave.</returns>
+    T Actual<T>(Func<T> check);
 
-    /// <summary>A role's place on the ladder; a side role has the place of the role it branches off.</summary>
+    /// <summary>The lower role taken on that the request goes by.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="roleId">The role.</param>
-    /// <returns>The place, 0 for Anyone.</returns>
-    int Rank(SuiteData suite, string roleId);
+    /// <param name="userId">The user.</param>
+    /// <returns>The role, or null when the user's own stands.</returns>
+    Role? Assumed(SuiteData suite, string? userId);
 
-    /// <summary>A role's name.</summary>
+    /// <summary>The roles someone may take on: those below the highest they have anywhere in the suite.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="roleId">The role.</param>
-    /// <returns>The name.</returns>
-    string RoleName(SuiteData suite, string roleId);
+    /// <param name="userId">The user.</param>
+    /// <returns>The roles, highest first.</returns>
+    IReadOnlyList<Role> Lower(SuiteData suite, string? userId);
 
-    /// <summary>The normal role of a user.</summary>
+    /// <summary>Whether someone is a member of the suite, which they are not while taking on no role.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="userId">The user, or null for a visitor.</param>
+    /// <param name="userId">The user.</param>
+    /// <returns>Whether they are.</returns>
+    bool IsMember(SuiteData suite, string? userId);
+
+    /// <summary>Whether someone may open the suite's page: whoever sees something in it, and portal admins.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="user">The user, or null for one not signed in.</param>
+    /// <returns>Whether they may.</returns>
+    bool MayOpen(SuiteState suite, PortalUser? user);
+
+    /// <summary>Returns the role someone has, on a product the one set there or else the suite's.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">The user, or null for one not signed in.</param>
+    /// <param name="product">The product, or null for the suite itself.</param>
     /// <returns>The role.</returns>
-    string RoleOf(SuiteData suite, string? userId);
+    Role RoleOf(SuiteData suite, string? userId, ProductData? product = null);
 
-    /// <summary>The normal role and side roles of a user.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="userId">The user, or null for a visitor.</param>
-    /// <returns>The roles.</returns>
-    IReadOnlyList<string> Columns(SuiteData suite, string? userId);
-
-    /// <summary>Whether a user is an owner.</summary>
+    /// <summary>Returns whether someone is an owner of the suite.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
     /// <returns>Whether they are.</returns>
     bool IsOwner(SuiteData suite, string? userId);
 
-    /// <summary>The permissions a permission needs.</summary>
-    /// <param name="product">The product, for action rows.</param>
-    /// <param name="key">The permission.</param>
-    /// <returns>Their keys.</returns>
-    IReadOnlyList<string> Requires(ProductData? product, string key);
-
-    /// <summary>Whether a column of a table says yes, before what the permission needs is looked at.</summary>
+    /// <summary>Returns the lowest role that gets the source.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="product">The product, or null for the suite's table.</param>
-    /// <param name="roleId">The column.</param>
-    /// <param name="key">The row.</param>
-    /// <returns>Whether it does.</returns>
-    bool Raw(SuiteData suite, ProductData? product, string roleId, string key);
+    /// <param name="product">The product, or null for what the suite says.</param>
+    /// <returns>The role.</returns>
+    Role SourceRole(SuiteData suite, ProductData? product);
 
-    /// <summary>Whether a role has a permission, all told.</summary>
+    /// <summary>Returns whether someone may do something.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="product">The product, or null for the suite.</param>
-    /// <param name="roleId">The role.</param>
-    /// <param name="key">The permission.</param>
-    /// <returns>Whether it has.</returns>
-    bool Granted(SuiteData suite, ProductData? product, string roleId, string key);
-
-    /// <summary>Whether a product's table, or one of what the permission needs, disables it for a role.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="product">The product.</param>
-    /// <param name="roleId">A role of the ladder.</param>
-    /// <param name="key">The permission.</param>
-    /// <returns>Whether it is disabled.</returns>
-    bool Disabled(SuiteData suite, ProductData product, string roleId, string key);
-
-    /// <summary>Whether a user has a permission.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="userId">The user, or null for a visitor.</param>
-    /// <param name="key">The permission.</param>
-    /// <param name="product">The product, or null for the suite.</param>
-    /// <returns>Whether they have.</returns>
+    /// <param name="userId">The user, or null for one not signed in.</param>
+    /// <param name="key">What.</param>
+    /// <param name="product">The product, or null for the suite itself.</param>
+    /// <returns>Whether they may.</returns>
     bool Has(SuiteData suite, string? userId, string key, ProductData? product = null);
 
-    /// <summary>Whether a user has a permission for the suite or any of its products.</summary>
+    /// <summary>Returns whether someone may do something in the suite or on any of its products.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
-    /// <param name="key">The permission.</param>
-    /// <returns>Whether they have.</returns>
+    /// <param name="key">What.</param>
+    /// <returns>Whether they may.</returns>
     bool HasAnywhere(SuiteState suite, string? userId, string key);
 
-    /// <summary>Whether a user may know of a product.</summary>
+    /// <summary>Returns whether a product is there for someone, which gets its changes, releases or source, or owns the suite.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="product">The product.</param>
+    /// <returns>Whether they do.</returns>
+    bool Sees(SuiteData suite, string? userId, ProductData product);
+
+    /// <summary>Returns whether someone may see the releases of a product.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
     /// <param name="product">The product.</param>
     /// <returns>Whether they may.</returns>
-    bool Sees(SuiteData suite, string? userId, ProductData product);
+    bool SeesReleases(SuiteData suite, string? userId, ProductData product);
 
-    /// <summary>Whether a user may know of a suite.</summary>
+    /// <summary>Returns whether a suite is there for someone.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
-    /// <returns>Whether they may.</returns>
+    /// <returns>Whether it is.</returns>
     bool SeesSuite(SuiteState suite, string? userId);
 
-    /// <summary>The permissions a user has.</summary>
+    /// <summary>Returns everything someone may do.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
-    /// <param name="product">The product, or null for the suite.</param>
-    /// <returns>Their keys.</returns>
+    /// <param name="product">The product, or null for the suite itself.</param>
+    /// <returns>The keys.</returns>
     IReadOnlyList<string> Can(SuiteData suite, string? userId, ProductData? product = null);
 
-    /// <summary>Whether a user may use an engine, for a product's changes when given.</summary>
+    /// <summary>Returns whether someone may run AI work on an engine.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="userId">The user.</param>
     /// <param name="engine">The engine.</param>
-    /// <param name="product">The product.</param>
+    /// <param name="product">The product worked on, or null for any.</param>
     /// <returns>Whether they may.</returns>
     bool MayUse(SuiteData suite, string? userId, EngineData engine, ProductData? product = null);
 }
@@ -118,181 +118,134 @@ internal interface IAccess
 /// <inheritdoc />
 internal sealed class Access : IAccess
 {
-    /// <summary>Creates the permissions.</summary>
-    public Access()
-        => Definitions =
-        [
-            Define(PermissionKeys.SeeChanges, "See Changes", 1, true, "See changes, their discussions and AI threads, history and release notes."),
-            Define(PermissionKeys.Report, "Report And Comment", 1, true, "Report changes, comment on them and on changed lines you can see, and attach files."),
-            Define(PermissionKeys.Download, "Download Releases", 1, true, "Download the files of releases and read their notes."),
-            Define(PermissionKeys.SeeFiles, "See Files", 2, true, "Browse and search files, see what changes altered, download zips and keep copies with the runner."),
-            Define(PermissionKeys.EditPrompts, "Edit Prompts", 2, true, "Add, edit and remove prepared prompts, and let the reporter or a commenter edit one. Running it also needs Run AI work."),
-            Define(PermissionKeys.RunAi, "Run AI Work", 2, true, "Send and queue prompts, pause, resume and drop work, move engines, update checkpoints, mark changes complete or incomplete, turn on auto complete and run loops and change cycles. Needs an engine you may use."),
-            Define(PermissionKeys.Merge, "Merge Changes", 2, true, "Merge complete changes into their line and turn on auto merge.") with { RollingTooltip = "Merge complete changes into the product and turn on auto merge." },
-            Define(PermissionKeys.Triage, "Triage Changes", 2, true, "Set any change's labels and title, and the line of one not yet worked on.") with { RollingTooltip = "Set any change's labels and title." },
-            Define(PermissionKeys.Replicate, "Replicate Changes", 2, true, "Copy a change to another line, with its file changes and a summary of its conversation.") with { IsMaintainedOnly = true },
-            Define(PermissionKeys.Cancel, "Cancel Changes", 2, true, "Cancel a change, with an optional reason, and reopen it."),
-            Define(PermissionKeys.DeleteChanges, "Delete Changes", 2, true, "Permanently delete a change that has not merged."),
-            Define(PermissionKeys.Moderate, "Moderate", 2, true, "Delete others' comments, lock discussions and take over a locked prompt."),
-            Define(PermissionKeys.UseEngines, "Use Engines", 2, false, "Run AI work on the server's engines. Each engine can also be ticked alone."),
-            Define(PermissionKeys.AddEngines, "Add Local Engines", 2, false, "Add engines that run on your computer. You choose who else may use them."),
-            Define(PermissionKeys.ManageReleases, "Manage Releases", 3, true, "Release lines, including what the AI fixes first, retire and restore releases, edit their links and make download tokens.") with { RollingTooltip = "Make releases, including what the AI fixes first, retire and restore them, edit their links and make download tokens." },
-            Define(PermissionKeys.ManageLines, "Manage Lines", 3, true, "Create lines and choose which lines of other products they use.") with { RollingName = "Manage Uses", RollingTooltip = "Choose which other products it uses." },
-            Define(PermissionKeys.SwitchInstructions, "Switch Instructions", 3, true, "Choose which of the suite's instructions the AI gets on each line.") with { RollingTooltip = "Choose which of the suite's instructions the AI gets." },
-            Define(PermissionKeys.EditInstructions, "Edit Instructions", 3, false, "Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach."),
-            Define(PermissionKeys.ProductLabels, "Edit Product Labels", 3, true, "Add, rename and remove a product's labels."),
-            Define(PermissionKeys.SuiteLabels, "Edit Suite Labels", 3, false, "Add, rename and remove the labels all products share."),
-            Define(PermissionKeys.ManageSecrets, "Manage Secrets", 3, true, "Set a product's secrets and which actions are given them."),
-            Define(PermissionKeys.ManageMembers, "Manage Members", 3, false, "Invite and remove people whose normal role is below yours."),
-            Define(PermissionKeys.AssignRoles, "Assign Roles", 3, true, "Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles."),
-            Define(PermissionKeys.Resources, "See Resource Use", 3, false, "See the memory, CPU and disk the suite uses."),
-            Define(PermissionKeys.EditPermissions, "Edit Permissions", 0, true, "Ticked only in a product's table. Tick what roles below yours may do there, and manage its side roles."),
-            Define(PermissionKeys.CreateProducts, "Create Products", 0, false, "Add products to the suite."),
-            Define(PermissionKeys.RetireProducts, "Retire Products", 0, true, "Take a product out of use, which stops its releases being downloaded, and restore it."),
-            Define(PermissionKeys.DeleteProducts, "Delete Products", 0, true, "Permanently delete a retired product."),
-            Define(PermissionKeys.ManageEngines, "Manage Engines", 0, true, "Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default."),
-            Define(PermissionKeys.EditRoles, "Edit Roles And Permissions", 0, false, "Owners only. Add, order and remove roles and tick what they may do in the suite.", true),
-            Define(PermissionKeys.SuiteSettings, "Edit Suite Settings", 0, false, "Owners only. Set status updates, set up backups and restore from them.", true),
-            Define(PermissionKeys.RetireSuite, "Retire Suite", 0, false, "Owners only. Take the whole suite out of use and restore it.", true),
-            Define(PermissionKeys.DeleteSuite, "Delete Suite", 0, false, "Owners only. Permanently delete a retired suite. Its backups are left.", true),
-        ];
-
-    /// <inheritdoc />
-    public IReadOnlyList<PermissionDefinition> Definitions { get; }
-
-    /// <inheritdoc />
-    public IReadOnlyList<string> Ladder(SuiteData suite)
-        => [Roles.Anyone, Roles.SignedIn, .. suite.Roles.Where(role => !role.IsSide).Select(role => role.Id), Roles.Owner];
-
-    /// <inheritdoc />
-    public int Rank(SuiteData suite, string roleId)
+    // The lowest role that may do each thing. Seeing files is not here, since each suite and product says who may.
+    private readonly Dictionary<string, Role> least = new()
     {
-        if (suite.Roles.FirstOrDefault(role => role.Id == roleId) is { IsSide: true } side)
-        {
-            roleId = side.BaseRoleId ?? Roles.SignedIn;
-        }
+        [PermissionKeys.SeeChanges] = Role.Reporter,
+        [PermissionKeys.Report] = Role.Reporter,
+        [PermissionKeys.Download] = Role.Reporter,
+        [PermissionKeys.EditPrompts] = Role.Developer,
+        [PermissionKeys.RunAi] = Role.Developer,
+        [PermissionKeys.Merge] = Role.Developer,
+        [PermissionKeys.Triage] = Role.Developer,
+        [PermissionKeys.Replicate] = Role.Developer,
+        [PermissionKeys.Cancel] = Role.Developer,
+        [PermissionKeys.DeleteChanges] = Role.Developer,
+        [PermissionKeys.Moderate] = Role.Developer,
+        [PermissionKeys.UseEngines] = Role.Developer,
+        [PermissionKeys.AddEngines] = Role.Developer,
+        [PermissionKeys.RunOnServer] = Role.Developer,
+        [PermissionKeys.ManageReleases] = Role.Manager,
+        [PermissionKeys.ManageLines] = Role.Manager,
+        [PermissionKeys.SwitchInstructions] = Role.Manager,
+        [PermissionKeys.EditInstructions] = Role.Manager,
+        [PermissionKeys.ProductLabels] = Role.Manager,
+        [PermissionKeys.SuiteLabels] = Role.Manager,
+        [PermissionKeys.ManageSecrets] = Role.Manager,
+        [PermissionKeys.ManageMembers] = Role.Manager,
+        [PermissionKeys.Resources] = Role.Manager,
+        [PermissionKeys.CreateProducts] = Role.Owner,
+        [PermissionKeys.RetireProducts] = Role.Owner,
+        [PermissionKeys.DeleteProducts] = Role.Owner,
+        [PermissionKeys.ManageEngines] = Role.Owner,
+        [PermissionKeys.ProductAccess] = Role.Owner,
+        [PermissionKeys.SuiteSettings] = Role.Owner,
+        [PermissionKeys.RetireSuite] = Role.Owner,
+        [PermissionKeys.DeleteSuite] = Role.Owner,
+    };
 
-        IReadOnlyList<string> ladder = Ladder(suite);
-        for (int rank = 0; rank < ladder.Count; rank++)
-        {
-            if (ladder[rank] == roleId)
-            {
-                return rank;
-            }
-        }
+    // These go by the role in the suite even when a product is named.
+    private readonly HashSet<string> ofSuite = [PermissionKeys.EditInstructions, PermissionKeys.SuiteLabels, PermissionKeys.Resources,
+        PermissionKeys.CreateProducts, PermissionKeys.SuiteSettings, PermissionKeys.RetireSuite, PermissionKeys.DeleteSuite];
 
-        return 0;
+    // Engines are the suite's, so without a product a role on any one of them counts.
+    private readonly HashSet<string> ofEngines = [PermissionKeys.UseEngines, PermissionKeys.AddEngines];
+
+    private readonly HashSet<string> needingFiles = [PermissionKeys.EditPrompts, PermissionKeys.RunAi, PermissionKeys.Merge,
+        PermissionKeys.Replicate, PermissionKeys.RunOnServer, PermissionKeys.ManageSecrets];
+
+    private readonly AsyncLocal<Assumption?> assumption = new();
+
+    /// <inheritdoc />
+    public void Apply(Caller caller)
+        => assumption.Value = caller.Assumption is { } taken && taken.UserId == caller.Id ? taken : null;
+
+    /// <inheritdoc />
+    public T Actual<T>(Func<T> check)
+    {
+        Assumption? taken = assumption.Value;
+        assumption.Value = null;
+        try
+        {
+            return check();
+        }
+        finally
+        {
+            assumption.Value = taken;
+        }
     }
 
     /// <inheritdoc />
-    public string RoleName(SuiteData suite, string roleId)
-        => roleId == Roles.Anyone ? "Anyone"
-            : roleId == Roles.SignedIn ? "Signed In"
-            : roleId == Roles.Owner ? "Owner"
-            : suite.Roles.FirstOrDefault(role => role.Id == roleId)?.Name ?? "";
+    public Role? Assumed(SuiteData suite, string? userId)
+        => Taken(suite, userId) is { } role && role < Top(suite, userId) ? role : null;
 
     /// <inheritdoc />
-    public string RoleOf(SuiteData suite, string? userId)
-        => userId is null ? Roles.Anyone
-            : suite.Members.TryGetValue(userId, out MemberData? member) ? member.RoleId
-            : Roles.SignedIn;
+    public IReadOnlyList<Role> Lower(SuiteData suite, string? userId)
+    {
+        Role top = Top(suite, userId);
+        return [.. Enum.GetValues<Role>().Where(role => role < top).OrderDescending()];
+    }
 
     /// <inheritdoc />
-    public IReadOnlyList<string> Columns(SuiteData suite, string? userId)
-        => userId is not null && suite.Members.TryGetValue(userId, out MemberData? member)
-            ? [member.RoleId, .. member.SideRoleIds.Where(id => suite.Roles.Any(role => role.Id == id))]
-            : [RoleOf(suite, userId)];
+    public bool IsMember(SuiteData suite, string? userId)
+        => userId is not null && suite.Members.ContainsKey(userId) && Taken(suite, userId) != Role.None;
+
+    /// <inheritdoc />
+    public bool MayOpen(SuiteState suite, PortalUser? user)
+        => (user?.IsAdmin == true && Assumed(suite.Data, user.Id) is null) || SeesSuite(suite, user?.Id);
+
+    /// <inheritdoc />
+    public Role RoleOf(SuiteData suite, string? userId, ProductData? product = null)
+        => userId is null || !suite.Members.TryGetValue(userId, out MemberData? member) ? Role.None
+            : Capped(suite, userId, product is not null && member.ProductRoles.TryGetValue(product.Id, out Role own) ? own : member.Role);
 
     /// <inheritdoc />
     public bool IsOwner(SuiteData suite, string? userId)
-        => RoleOf(suite, userId) == Roles.Owner;
+        => RoleOf(suite, userId) == Role.Owner;
 
     /// <inheritdoc />
-    public IReadOnlyList<string> Requires(ProductData? product, string key)
-    {
-        if (key == PermissionKeys.SeeChanges || key == PermissionKeys.Download || Find(key) is not { IsProduct: true })
-        {
-            return [];
-        }
-
-        return key == PermissionKeys.EditPrompts || key == PermissionKeys.RunAi || key == PermissionKeys.Merge || key == PermissionKeys.ManageSecrets
-            ? [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles]
-            : [PermissionKeys.SeeChanges];
-    }
+    public Role SourceRole(SuiteData suite, ProductData? product)
+        => product?.SourceRole ?? suite.SourceRole;
 
     /// <inheritdoc />
-    public bool Raw(SuiteData suite, ProductData? product, string roleId, string key)
+    public bool Has(SuiteData suite, string? userId, string key, ProductData? product = null)
     {
-        if (roleId == Roles.Owner)
+        // An owner of the suite can always put roles back, their own too, however low one is set on a product.
+        if (key == PermissionKeys.ManageMembers && IsOwner(suite, userId))
         {
             return true;
         }
 
-        bool isProduct = product is not null && Find(key) is { IsProduct: true };
-        if (!isProduct && (key == PermissionKeys.EditPermissions || Find(key) is { OwnerOnly: true }))
+        if (key == PermissionKeys.SeeFiles)
+        {
+            return RoleOf(suite, userId, product) >= SourceRole(suite, product);
+        }
+
+        if (key == PermissionKeys.Download && (product?.IsPublic ?? suite.IsPublic))
+        {
+            return true;
+        }
+
+        if (!least.TryGetValue(key, out Role needed))
         {
             return false;
         }
 
-        if (suite.Roles.FirstOrDefault(role => role.Id == roleId) is { IsSide: true } side)
-        {
-            string baseId = side.BaseRoleId ?? Roles.SignedIn;
-            if (side.ProductId is not null && side.ProductId != product?.Id)
-            {
-                return Raw(suite, product, baseId, key);
-            }
-
-            if (isProduct && product!.Cells.GetValueOrDefault(Roles.Cell(roleId, key)) == CellState.Enabled)
-            {
-                return true;
-            }
-
-            return Raw(suite, product, baseId, key)
-                || (side.ProductId is null && suite.Ticks.Contains(Roles.Cell(roleId, key)) && !(isProduct && Disabled(suite, product!, baseId, key)));
-        }
-
-        IEnumerable<string> below = Ladder(suite).Take(Rank(suite, roleId) + 1);
-        if (isProduct)
-        {
-            if (Disabled(suite, product!, roleId, key))
-            {
-                return false;
-            }
-
-            if (below.Any(id => product!.Cells.GetValueOrDefault(Roles.Cell(id, key)) == CellState.Enabled))
-            {
-                return true;
-            }
-
-            if (key == PermissionKeys.EditPermissions)
-            {
-                return false;
-            }
-        }
-
-        return below.Any(id => suite.Ticks.Contains(Roles.Cell(id, key)));
+        Role role = ofSuite.Contains(key) ? RoleOf(suite, userId)
+            : product is null && ofEngines.Contains(key) ? Highest(suite, userId)
+            : RoleOf(suite, userId, product);
+        return role >= needed && (!needingFiles.Contains(key) || Has(suite, userId, PermissionKeys.SeeFiles, product));
     }
-
-    /// <inheritdoc />
-    public bool Disabled(SuiteData suite, ProductData product, string roleId, string key)
-    {
-        if (roleId == Roles.Owner)
-        {
-            return false;
-        }
-
-        IReadOnlyList<string> keys = [key, .. Requires(product, key)];
-        return Ladder(suite).Skip(Rank(suite, roleId)).Where(id => id != Roles.Owner)
-            .Any(id => keys.Any(needed => product.Cells.GetValueOrDefault(Roles.Cell(id, needed)) == CellState.Disabled));
-    }
-
-    /// <inheritdoc />
-    public bool Granted(SuiteData suite, ProductData? product, string roleId, string key)
-        => Raw(suite, product, roleId, key) && Requires(product, key).All(needed => Raw(suite, product, roleId, needed));
-
-    /// <inheritdoc />
-    public bool Has(SuiteData suite, string? userId, string key, ProductData? product = null)
-        => Columns(suite, userId).Any(column => Granted(suite, product, column, key));
 
     /// <inheritdoc />
     public bool HasAnywhere(SuiteState suite, string? userId, string key)
@@ -300,21 +253,20 @@ internal sealed class Access : IAccess
 
     /// <inheritdoc />
     public bool Sees(SuiteData suite, string? userId, ProductData product)
+        => IsOwner(suite, userId) || SeesReleases(suite, userId, product) || Has(suite, userId, PermissionKeys.SeeFiles, product);
+
+    /// <inheritdoc />
+    public bool SeesReleases(SuiteData suite, string? userId, ProductData product)
         => Has(suite, userId, PermissionKeys.SeeChanges, product) || Has(suite, userId, PermissionKeys.Download, product);
 
     /// <inheritdoc />
     public bool SeesSuite(SuiteState suite, string? userId)
-        => (userId is not null && suite.Data.Members.ContainsKey(userId))
-            || Has(suite.Data, userId, PermissionKeys.SeeChanges)
+        => IsMember(suite.Data, userId)
             || suite.Products.Any(product => Sees(suite.Data, userId, product));
 
     /// <inheritdoc />
     public IReadOnlyList<string> Can(SuiteData suite, string? userId, ProductData? product = null)
-    {
-        IEnumerable<string> keys = Definitions.Select(definition => definition.Key)
-            .Concat(suite.Engines.Where(engine => !engine.IsLocal).Select(engine => PermissionKeys.Engine + engine.Id));
-        return [.. keys.Where(key => Has(suite, userId, key, product))];
-    }
+        => [.. least.Keys.Append(PermissionKeys.SeeFiles).Where(key => Has(suite, userId, key, product))];
 
     /// <inheritdoc />
     public bool MayUse(SuiteData suite, string? userId, EngineData engine, ProductData? product = null)
@@ -326,23 +278,24 @@ internal sealed class Access : IAccess
 
         if (!engine.IsLocal)
         {
-            return Has(suite, userId, PermissionKeys.UseEngines) || Has(suite, userId, PermissionKeys.Engine + engine.Id);
+            return Has(suite, userId, PermissionKeys.UseEngines, product);
         }
 
-        if (product is not null && !Has(suite, engine.OwnerId, PermissionKeys.SeeFiles, product))
-        {
-            return false;
-        }
-
-        IReadOnlyList<string> ladder = Ladder(suite);
-        return engine.OwnerId == userId
-            || Columns(suite, userId).Any(column => engine.RoleIds.Contains(column)
-                || ladder.Take(Rank(suite, column) + 1).Any(engine.RoleIds.Contains));
+        // A local engine runs on its owner's computer, which gets no source its owner may not.
+        return (product is null || Has(suite, engine.OwnerId, PermissionKeys.SeeFiles, product))
+            && (engine.OwnerId == userId || (engine.IsShared && Has(suite, userId, PermissionKeys.UseEngines, product)));
     }
 
-    private PermissionDefinition? Find(string key)
-        => Definitions.FirstOrDefault(definition => definition.Key == key);
+    private Role Highest(SuiteData suite, string? userId)
+        => userId is null ? Role.None : Capped(suite, userId, Top(suite, userId));
 
-    private PermissionDefinition Define(string key, string name, int start, bool isProduct, string tooltip, bool ownerOnly = false)
-        => new() { Key = key, Name = name, Start = start, IsProduct = isProduct, Tooltip = tooltip, OwnerOnly = ownerOnly };
+    private Role Top(SuiteData suite, string? userId)
+        => userId is null || !suite.Members.TryGetValue(userId, out MemberData? member) ? Role.None
+            : member.ProductRoles.Values.Append(member.Role).Max();
+
+    private Role? Taken(SuiteData suite, string? userId)
+        => assumption.Value is { } taken && taken.UserId == userId && taken.SuiteId == suite.Id ? taken.Role : null;
+
+    private Role Capped(SuiteData suite, string userId, Role role)
+        => Taken(suite, userId) is { } taken && taken < role ? taken : role;
 }

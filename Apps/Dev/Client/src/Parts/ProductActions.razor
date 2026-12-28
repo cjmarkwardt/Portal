@@ -2,18 +2,15 @@
 @inherits LiveView
 @if (Compact)
 {
-    @if (list is not null && (list.Problem is not null || (list.CanRun && Custom.Any())))
+    @if (list is not null && (list.Problem is not null || Custom.Any(May)))
     {
         <div class="action-strip">
             <span class="muted with-icon"><Icon Name="actions" />Actions</span>
-            @if (list.CanRun)
+            @foreach (ActionInfo action in Custom.Where(May))
             {
-                @foreach (ActionInfo action in Custom)
-                {
-                    <button type="button" class="quiet small" @key="action.Name" title="@($"Run {action.Script} on {(action.IsRemote ? "the server" : "your computer")}")" @onclick="() => Start(action)">
-                        <Icon Name="play" />@action.Name<Icon Name="@(action.IsRemote ? "server" : "computer")" />
-                    </button>
-                }
+                <button type="button" class="quiet small" @key="action.Name" title="@($"Run {action.Script} on {(action.IsRemote ? "the server" : "your computer")}")" @onclick="() => Start(action)">
+                    <Icon Name="play" />@action.Name<Icon Name="@(action.IsRemote ? "server" : "computer")" />
+                </button>
             }
             @if (list.Problem is not null)
             {
@@ -48,7 +45,7 @@ else
                                 <code class="muted">@action.Script</code>
                             </span>
                         </div>
-                        @if (list!.CanRun && action.Kind == ActionKind.Custom)
+                        @if (May(action) && action.Kind == ActionKind.Custom)
                         {
                             <span class="links">
                                 <button type="button" class="quiet small" title="@($"Run {action.Name}")" @onclick="() => Start(action)"><Icon Name="play" />Run</button>
@@ -124,6 +121,8 @@ else
     protected override string Key => $"{ProductId}/{LineId}/{ReleaseId}/{ChangeId}";
 
     private IEnumerable<ActionInfo> Custom => list?.Actions.Where(action => action.Kind == ActionKind.Custom) ?? [];
+
+    private bool May(ActionInfo action) => list is { CanRun: true } && (!action.IsRemote || list.CanRunOnServer);
 
     /// <inheritdoc />
     protected override void Reset()
