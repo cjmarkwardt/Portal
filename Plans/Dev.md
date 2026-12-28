@@ -217,7 +217,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A local engine is managed only by whoever added it, and starts as theirs alone.
 - Adding a local engine requires setting up isolation on that computer.
 - A local engine works only on changes of products whose files its adder can see, since its work puts them on their computer.
-- A suite is created with a default remote engine, so that the module's own work always has one.
+- A suite starts with no engine, so no AI work can be started in it until one is added. The first remote engine added becomes its default.
 - Each engine has its own default model and effort, among those it allows. A suite and each product can define a default engine, which is a remote one. A change can define a default model and effort, and each prompt that starts work can name its own; what neither does comes from the engine.
 - Only those who may use a change's engine can run prompts in it. The module has no further rule about who spends a subscription.
 - AI work the module does on its own uses the default engine, a subscription included. A merge is such work, so whoever merges needs no permission to use an engine.
@@ -229,7 +229,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - An engine can use local models, whose work is queued to run one at a time.
 - The AI can generate images.
 - A default model or effort that a change's engine does not allow gives way to one it does.
-- A default engine cannot be removed without naming another.
+- Every engine can be removed. A default engine cannot be removed without naming another, unless it is the last remote one, which leaves no default.
 - A subscription engine is limited at a share of its provider's usage windows, and one with an API key at a number of tokens for a period. Work at the limit pauses, and resumes by itself once there is room.
 - Those who manage an engine set its limit, and those who may use it see its usage.
 - Status updates come every five minutes unless set otherwise.

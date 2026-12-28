@@ -244,6 +244,8 @@ public sealed class DevJourneyTests
         {
             DevUser admin = dev.Admin;
             string suite = (await admin.Send(new CreateSuite { Name = "Suite", Location = dev.Folder("suite"), BackupLocation = dev.Folder("backup") })).Id;
+            // A suite starts with no engine, without which no AI work can be started.
+            await admin.Send(new SaveEngine { SuiteId = suite, Engine = new() { Id = string.Empty, Name = "Claude", Provider = ProviderKind.Claude } });
             string library = (await admin.Send(new CreateProduct { SuiteId = suite, Name = "Library", Kind = ProductKind.Maintained })).Id;
             string app = (await admin.Send(new CreateProduct { SuiteId = suite, Name = "App", Kind = ProductKind.Rolling })).Id;
             string libraryLine = (await admin.Send(new GetProduct { ProductId = library })).Lines[0].Id;

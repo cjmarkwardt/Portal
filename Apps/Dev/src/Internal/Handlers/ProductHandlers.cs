@@ -510,7 +510,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             throw new DevException("A cycle needs a name, a prompt and at least a minute between changes.");
         }
 
-        if (briefs.DefaultEngine(suite, product) is not { } engine || !access.MayUse(suite.Data, user.Id, engine, product))
+        EngineData engine = briefs.DefaultEngine(suite, product) ?? throw new DevException("A cycle runs on the default engine, and there is none.");
+        if (!access.MayUse(suite.Data, user.Id, engine, product))
         {
             throw DevException.Forbidden("A cycle runs on the default engine, which you may not use.");
         }
@@ -557,7 +558,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         if (!request.IsPaused)
         {
             guard.Active(suite, product);
-            if (briefs.DefaultEngine(suite, product) is not { } engine || !access.MayUse(suite.Data, caller.Require().Id, engine, product))
+            EngineData engine = briefs.DefaultEngine(suite, product) ?? throw new DevException("A cycle runs on the default engine, and there is none.");
+            if (!access.MayUse(suite.Data, caller.Require().Id, engine, product))
             {
                 throw DevException.Forbidden("A cycle runs on the default engine, which you may not use.");
             }

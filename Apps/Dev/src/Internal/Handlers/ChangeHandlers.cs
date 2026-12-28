@@ -152,7 +152,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         }
 
         EngineData engine = (request.EngineId is null ? briefs.DefaultEngine(suite, product) : suite.Data.Engines.FirstOrDefault(other => other.Id == request.EngineId))
-            ?? throw new DevException("Choose an engine.");
+            ?? throw new DevException(suite.Data.Engines.Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
         if (!access.MayUse(suite.Data, caller.Id, engine, product))
         {
             throw DevException.Forbidden($"You may not use {engine.Name}.");

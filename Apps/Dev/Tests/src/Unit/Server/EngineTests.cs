@@ -36,15 +36,66 @@ public sealed class EngineTests
         => (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines.Single(engine => engine.Name == name);
 
     [Fact]
-    public async Task ANewSuiteOffersEveryFamilyAtItsNewest()
+    public async Task ANewSuiteHasNoEngineAndItsFirstServerEngineBecomesTheDefault()
     {
         await using Rig rig = await Rig.Create();
         Offer(rig);
-
         string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next") })).Id;
+        EnginesView empty = await rig.Send("owner", new GetEngines { SuiteId = suite });
 
-        EnginesView view = await rig.Send("owner", new GetEngines { SuiteId = suite });
-        Assert.Equal(["opus"], Assert.Single(view.Engines).Models.Select(model => model.Name));
+        string first = (await rig.Send("owner", new SaveEngine { SuiteId = suite, Engine = new() { Id = "", Name = "First", Provider = ProviderKind.Claude } })).Id;
+        await rig.Send("owner", new SaveEngine { SuiteId = suite, Engine = new() { Id = "", Name = "Second", Provider = ProviderKind.Claude } });
+
+        Assert.Equal((0, (string?)null), (empty.Engines.Count, empty.DefaultEngineId));
+        Assert.Equal(first, (await rig.Send("owner", new GetEngines { SuiteId = suite })).DefaultEngineId);
+    }
+
+    [Fact]
+    public async Task NoAiWorkStartsWithoutAnEngine()
+    {
+        await using Rig rig = await Rig.Create();
+        string engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Id;
+        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = engine });
+
+        string change = await rig.Report();
+        DevException sent = await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Text = "Another.", Start = true }));
+
+        Assert.Equal("Add an engine to the suite to start AI work.", sent.Message);
+        Assert.Empty(rig.Worker.Of<StartJob>());
+        Assert.Empty((await rig.Change(change)).Engines);
+    }
+
+    [Fact]
+    public async Task EveryEngineCanBeRemovedWithTheDefaultsGoingLast()
+    {
+        await using Rig rig = await Rig.Create();
+        Offer(rig);
+        string first = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Id;
+        string second = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        await rig.Send("owner", new SaveProductDefaults { ProductId = rig.ProductId, EngineId = first });
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = first }));
+        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = second });
+        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = first });
+
+        EnginesView view = await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId });
+        Assert.Equal((0, (string?)null), (view.Engines.Count, view.DefaultEngineId));
+        Assert.Null((await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).DefaultEngineId);
+    }
+
+    [Fact]
+    public async Task ATitleBeingWrittenDoesNotKeepItsEngine()
+    {
+        await using Rig rig = await Rig.Create();
+        string engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Id;
+        string change = await rig.Report();
+        StartJob title = rig.Job(change, JobKind.Title);
+
+        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = engine });
+
+        Assert.Empty(await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Jobs.ToList()));
+        Assert.Contains(rig.Worker.Of<CancelJob>(), request => request.JobId == title.JobId);
     }
 
     [Theory]

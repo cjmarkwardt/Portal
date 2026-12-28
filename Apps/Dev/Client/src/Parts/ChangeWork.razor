@@ -81,6 +81,11 @@
     <div class="card notice waiting"><Icon Name="line" /><span class="grow">Choose a line in the details to start work.</span></div>
 }
 
+@if (NoEngine && !Finished && View.Can.May(PermissionKeys.RunAi))
+{
+    <div class="card notice waiting"><Icon Name="engine" /><span class="grow">No engine to run AI work.</span><a href="@($"suites/{View.Summary.SuiteId}?tab=engines")">Engines</a></div>
+}
+
 @if (CanSend || CanSave)
 {
     <div class="dock">
@@ -175,11 +180,14 @@
 
     private bool NoLine => View.Summary.LineId is null;
 
+    // None in the suite, or none of them the viewer's to use.
+    private bool NoEngine => View.Engines.Count == 0;
+
     private bool Working => View.Summary.State == ChangeState.Working;
 
     private bool Paused => View.Summary.State == ChangeState.Paused;
 
-    private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine;
+    private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine && !NoEngine;
 
     private bool CanSave => View.Can.May(PermissionKeys.EditPrompts) && !Finished;
 

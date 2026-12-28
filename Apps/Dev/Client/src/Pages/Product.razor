@@ -52,7 +52,7 @@
                 <PermissionsView SuiteId="@product.SuiteId" ProductId="@product.Id" />
                 break;
             case "settings":
-                @if (engines is not null)
+                @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
                 {
                     <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId" IsProduct="true"
                                     CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"

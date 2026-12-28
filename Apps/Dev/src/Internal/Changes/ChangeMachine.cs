@@ -90,6 +90,11 @@ internal interface IChangeMachine
     /// <param name="change">The change.</param>
     void Title(SuiteState suite, ChangeData change);
 
+    /// <summary>Drops the job writing the title and labels of a change, if there is one.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    void CancelTitle(SuiteState suite, ChangeData change);
+
     /// <summary>Takes in a job that ended well.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="job">The job.</param>
@@ -451,6 +456,17 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             next.MergeRetryAt = null;
             jobs.Submit(suite, next, job);
         }
+    }
+
+    /// <inheritdoc />
+    public void CancelTitle(SuiteState suite, ChangeData change)
+    {
+        if (suite.Jobs.Find(change.TitleJobId) is { } title)
+        {
+            jobs.Cancel(suite, title);
+        }
+
+        change.TitleJobId = null;
     }
 
     /// <inheritdoc />
@@ -1040,16 +1056,6 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
 
     private string Instructions(SuiteState suite, ChangeData change)
         => $"{briefs.Instructions(suite, change)}\n{describer.Ask(suite, change)}";
-
-    private void CancelTitle(SuiteState suite, ChangeData change)
-    {
-        if (suite.Jobs.Find(change.TitleJobId) is { } title)
-        {
-            jobs.Cancel(suite, title);
-        }
-
-        change.TitleJobId = null;
-    }
 
     private string Compatibility(SuiteState suite, ChangeData change, string text)
     {

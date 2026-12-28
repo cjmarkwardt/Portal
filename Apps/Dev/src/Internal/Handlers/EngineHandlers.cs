@@ -9,7 +9,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="computers">Asks computers for their models.</param>
-internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker, IComputerModels computers) : IHandlers
+/// <param name="machine">Ends the title jobs of a removed engine.</param>
+internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker, IComputerModels computers, IChangeMachine machine) : IHandlers
 {
     private readonly string[] signInHelp =
     [
@@ -317,6 +318,12 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         engine.LimitPercent = info.LimitPercent;
         engine.LimitTokens = info.LimitTokens;
         engine.LimitPeriodHours = info.LimitPeriodHours > 0 ? info.LimitPeriodHours : 24;
+        if (!engine.IsLocal)
+        {
+            // The module's own work needs a default, so the first engine that can be one is.
+            data.DefaultEngineId ??= engine.Id;
+        }
+
         return new() { Id = engine.Id };
     }
 
@@ -334,7 +341,9 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             throw DevException.Forbidden("A local engine is managed only by whoever added it.");
         }
 
-        if (data.DefaultEngineId == engine.Id || suite.Products.Any(product => product.DefaultEngineId == engine.Id))
+        // The last engine that can be a default takes the defaults with it; before that another is named first.
+        bool isLast = !engine.IsLocal && data.Engines.All(other => other.IsLocal || other.Id == engine.Id);
+        if (!isLast && (data.DefaultEngineId == engine.Id || suite.Products.Any(product => product.DefaultEngineId == engine.Id)))
         {
             throw new DevException("Name another default engine first.");
         }
@@ -344,9 +353,25 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             throw new DevException("A change is being moved to it.");
         }
 
-        if (suite.Jobs.Any(job => job.EngineId == engine.Id))
+        // A title job is short and cannot be paused, so it is dropped rather than waited for.
+        if (suite.Jobs.Any(job => job.EngineId == engine.Id && job.Kind != JobKind.Title))
         {
             throw new DevException("Work runs on it. Pause that first.");
+        }
+
+        foreach (ChangeData change in suite.Changes.Where(change => suite.Jobs.Find(change.TitleJobId)?.EngineId == engine.Id).ToList())
+        {
+            machine.CancelTitle(suite, change);
+        }
+
+        if (data.DefaultEngineId == engine.Id)
+        {
+            data.DefaultEngineId = null;
+        }
+
+        foreach (ProductData product in suite.Products.Where(product => product.DefaultEngineId == engine.Id).ToList())
+        {
+            product.DefaultEngineId = null;
         }
 
         data.Engines.Remove(engine);

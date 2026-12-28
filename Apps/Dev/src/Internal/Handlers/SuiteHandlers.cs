@@ -183,7 +183,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             throw new DevException("A suite needs a name of up to 80 characters.");
         }
 
-        IReadOnlyList<ModelOption> models = await Models(cancellation);
         string id = await store.Run(
             () =>
             {
@@ -199,33 +198,10 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 data.BackupLocation = folders.Backup(request.BackupLocation, location);
                 editor.Start(data);
                 data.Members[user.Id] = new() { RoleId = Roles.Owner };
-                EngineData engine = new() { Id = Ids.New(), Name = "Claude", Provider = ProviderKind.Claude, Models = [.. models], LimitPeriodHours = 24 };
-                data.Engines.Add(engine);
-                data.DefaultEngineId = engine.Id;
                 return suite.Id;
             },
             cancellation);
         return new() { Id = id };
-    }
-
-    private async Task<IReadOnlyList<ModelOption>> Models(CancellationToken cancellation = default)
-    {
-        try
-        {
-            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            limit.CancelAfter(TimeSpan.FromSeconds(15));
-            ModelList list = await worker.Send(new ListProviderModels { Provider = ProviderKind.Claude }, limit.Token);
-            if (list.Models.Count > 0)
-            {
-                return [.. list.Models.Where(model => model.Version is null)];
-            }
-        }
-        catch (Exception exception) when (exception is DevException or OperationCanceledException)
-        {
-        }
-
-        string[] efforts = ["medium", "low", "high"];
-        return [.. new[] { "sonnet", "opus", "haiku" }.Select(model => new ModelOption { Name = model, Efforts = efforts })];
     }
 
     private void SetState(SetSuiteState request, Caller caller)

@@ -44,9 +44,27 @@ internal sealed class Rig : IAsyncDisposable
             await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = user, RoleId = await rig.Role(role) });
         }
 
+        await rig.AddEngine();
         rig.ProductId = (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "App", Kind = kind })).Id;
         rig.LineId = (await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Lines[0].Id;
         return rig;
+    }
+
+    /// <summary>Gives the suite, which starts with none, a default engine with what the worker offers.</summary>
+    public async Task AddEngine()
+    {
+        ModelList offered = await Get<IWorkerClient>().Send(new ListProviderModels { Provider = ProviderKind.Claude });
+        string[] efforts = ["medium", "low", "high"];
+        IReadOnlyList<ModelOption> models = offered.Models.Count > 0
+            ? [.. offered.Models.Where(model => model.Version is null)]
+            : [.. new[] { "sonnet", "opus", "haiku" }.Select(model => new ModelOption { Name = model, Efforts = efforts })];
+        await Store.Run(() =>
+        {
+            SuiteData data = Store.Suite(SuiteId)!.Data;
+            EngineData engine = new() { Id = Ids.New(), Name = "Claude", Provider = ProviderKind.Claude, Models = [.. models], LimitPeriodHours = 24 };
+            data.Engines.Add(engine);
+            data.DefaultEngineId = engine.Id;
+        });
     }
 
     /// <summary>Starts the module again from what it saved.</summary>
