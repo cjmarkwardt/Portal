@@ -10,15 +10,19 @@
         <div class="where">
             @if (Trail.Count > 0)
             {
-                <nav class="trail" aria-label="Levels Above">
-                    @foreach (HeaderLink link in Trail)
-                    {
-                        <a href="@link.Url" title="@link.Text"><Icon Name="@link.Icon" /><span class="text">@link.Text</span></a>
-                    }
-                </nav>
+                <button type="button" class="levels" popovertarget="levels-menu" aria-label="Levels Above" title="Levels Above"><Icon Name="levels" /></button>
             }
             <a class="brand" href="@HomeUrl" title="@Title"><Icon Name="@Icon" /><span class="text">@Title</span></a>
         </div>
+        @if (Trail.Count > 0)
+        {
+            <nav id="levels-menu" class="popup" popover="auto" aria-label="Levels Above">
+                @foreach (HeaderLink link in Trail)
+                {
+                    <a href="@link.Url" @key="link.Url"><Icon Name="@link.Icon" />@link.Text</a>
+                }
+            </nav>
+        }
         @if (Tools is not null)
         {
             <div class="tools">@Tools</div>
@@ -26,12 +30,8 @@
         @if (Menu.Count > 0)
         {
             <nav class="menu" aria-label="Sections">
-                @foreach ((HeaderLink link, string? heading) in Headed)
+                @foreach (HeaderLink link in Menu)
                 {
-                    @if (heading is not null)
-                    {
-                        <span class="menu-group" @key="@($"group {heading}")">@heading</span>
-                    }
                     <a href="@link.Url" download="@link.Download" title="@link.Text" aria-current="@(link.Url == Current ? "page" : null)" @key="link.Url">
                         @if (link.Icon is null)
                         {
@@ -108,10 +108,6 @@
 
     // Signing in has nothing for a sidebar to hold, which would only be an empty strip.
     private bool Bare => Narrow && UserName is null && SignInUrl is null && PortalUrl is null && Extra is null && Tools is null && Menu.Count + Trail.Count + Apps.Count == 0;
-
-    // Each link with the heading that goes before it, which is where a group starts.
-    private IEnumerable<(HeaderLink Link, string? Heading)> Headed
-        => Menu.Select((link, index) => (link, link.Group is { } group && (index == 0 || Menu[index - 1].Group != group) ? group : null));
 
     /// <summary>Gets or sets the name shown at the top.</summary>
     [Parameter]

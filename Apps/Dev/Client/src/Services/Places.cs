@@ -99,33 +99,33 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }, new("Changes", $"{url}?tab=changes") { Icon = "list" }];
         if (member || can.Contains(PermissionKeys.ManageMembers) || can.Contains(PermissionKeys.AssignRoles))
         {
-            menu.Add(new("Members", $"{url}?tab=members") { Icon = "people", Group = "People" });
+            menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
         }
 
         if (member)
         {
-            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield", Group = "People" });
+            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield" });
         }
 
         if (member || can.Contains(PermissionKeys.ManageEngines) || can.Contains(PermissionKeys.UseEngines))
         {
-            menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine", Group = "AI" });
+            menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
         }
 
         if (member)
         {
-            menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book", Group = "AI" });
-            menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label", Group = "Manage" });
+            menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
+            menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label" });
         }
 
         if (can.Contains(PermissionKeys.Resources))
         {
-            menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge", Group = "Manage" });
+            menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge" });
         }
 
         if (can.Contains(PermissionKeys.SuiteSettings) || can.Contains(PermissionKeys.RetireSuite) || can.Contains(PermissionKeys.DeleteSuite))
         {
-            menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings", Group = "Manage" });
+            menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
         }
 
         return new()
@@ -179,28 +179,28 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         // The newest line comes first, and its files stand for the product's.
         if (files && product.Lines.Count > 0)
         {
-            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder", Group = line is null ? null : "Code" });
+            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder" });
             if (line is not null)
             {
-                menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Group = "Code", Download = true });
+                menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });
             }
         }
 
         if (product.Actions.Count > 0 || product.Can.Contains(PermissionKeys.ManageActions) || files)
         {
-            menu.Add(new("Actions", $"{url}?tab=actions") { Icon = "actions", Group = "Automation" });
+            menu.Add(new("Actions", $"{url}?tab=actions") { Icon = "actions" });
         }
 
         if (changes)
         {
-            menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle", Group = "Automation" });
+            menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle" });
         }
 
-        menu.Add(new("Downloads", $"{url}?tab=downloads") { Icon = "download", Group = "Manage" });
+        menu.Add(new("Downloads", $"{url}?tab=downloads") { Icon = "download" });
         if (session.User is not null)
         {
-            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield", Group = "Manage" });
-            menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings", Group = "Manage" });
+            menu.Add(new("Permissions", $"{url}?tab=permissions") { Icon = "shield" });
+            menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
         }
 
         return new()
@@ -246,8 +246,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
-            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Download = true });
         }
 
         string section = tab ?? (changes ? "changes" : "releases");
@@ -279,8 +279,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (view.Can.Contains(PermissionKeys.SeeFiles) && change.LineId is not null)
         {
-            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Download = true });
         }
 
         HeaderLink? up = null;
@@ -314,8 +314,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         List<HeaderLink> menu = [new("Release", url) { Icon = "release" }];
         if (view.Can.Contains(PermissionKeys.SeeFiles))
         {
-            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Download = true });
         }
 
         List<HeaderLink> trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }];

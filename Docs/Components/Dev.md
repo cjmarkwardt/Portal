@@ -100,11 +100,10 @@ The addresses of suites and what is in them all lead to one page (`Entity`), whi
 address names and shows that, at its readable address.
 
 The sidebar follows where the viewer is: Portal, Dev, suite, product, line (of a maintained product), change, each
-inside the one before.
-It lists the levels above, then the current one with its menu and, on a suite, a search box. Releases, runs
-and files are shown inside the level they belong to. The menu holds everything that only moves between views,
-so a page shows one thing with its own actions, and the address alone says which: the sidebar is worked out
-from it (`Places`), apart from the page.
+inside the one before. A button above the current one's name lists the levels above; under the name are, on a suite,
+a search box, and the current one's menu as one flat list. Releases, runs and files are shown inside the level they
+belong to. The menu holds everything that only moves between views, so a page shows one thing with its own actions,
+and the address alone says which: the sidebar is worked out from it (`Places`), apart from the page.
 
 Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and
 its actions. Only what is done next is a button there; the rest is in the menu beside them (`More`). A file view

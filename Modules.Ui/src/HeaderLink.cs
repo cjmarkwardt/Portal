@@ -13,7 +13,8 @@ public sealed record HeaderLink(string Text, string Url)
     /// <summary>The name of the <see cref="Ui.Icon" /> beside it, which also stands for it where there is no room for text.</summary>
     public string? Icon { get; init; }
 
-    /// <summary>The heading it is listed under, shared with the links next to it, or null for none.</summary>
+    /// <summary>Not shown: the sidebar is one flat list. Kept so that modules built against it still compile.</summary>
+    [Obsolete("The sidebar is one flat list, so this is not shown.")]
     public string? Group { get; init; }
 
     /// <summary>How many there are of what it leads to, or null to say nothing.</summary>

@@ -84,11 +84,9 @@ code.link{display:block;overflow-wrap:anywhere;background:var(--sunken);border:1
 .menu-group{display:block;padding:.75rem .6rem .25rem;font-size:.75rem;font-weight:500;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .popup>.menu-group:first-child{padding-top:.35rem}
 header.top a,.account-button{text-decoration:none}
-header.top .where,header.top .trail{display:flex;min-width:0}
+header.top .where{display:flex;min-width:0}
 header.top .where a{display:flex;align-items:center;gap:.6rem;min-width:0}
 header.top .text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header.top .trail a{color:var(--muted)}
-header.top .trail a:hover{color:var(--text)}
 header.top .brand{color:var(--text);font-weight:600}
 nav.menu a{display:flex;align-items:center;gap:.65rem;color:var(--muted)}
 nav.menu a .count{margin-left:auto}
@@ -98,18 +96,16 @@ nav.menu a[aria-current]{color:var(--text)}
 .account-button:hover:not(:disabled){background:var(--hover)}
 #blazor-error-ui{display:none;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:.75rem 1rem;background:var(--card);border-top:2px solid var(--bad)}
 .loading{padding:3rem 2rem;text-align:center;color:var(--muted);animation:fade .3s .25s backwards}
+header.top .levels,header.top .levels:hover:not(:disabled){flex:none;width:2.25rem;height:2.1rem;min-height:0;margin:0;padding:0;border:0;background:none;color:var(--muted)}
+header.top .levels:hover:not(:disabled){background:var(--hover);color:var(--text)}
+#levels-menu{position:fixed;margin:0;max-width:calc(100vw - 1rem)}
 .sidebar-toggle{display:none}
 @media (max-width:47.99rem){
 body{font-size:15px}
 header.top{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;gap:0 .75rem;align-items:center;padding:0 .75rem;background:var(--card);border-bottom:1px solid var(--line)}
 header.top .where{flex:1 1 0;align-items:center;height:3rem}
 header.top .where a{height:3rem}
-header.top .trail{flex:none}
-header.top .trail a::after{content:"\203a";color:var(--line-strong);margin:0 .35rem 0 -.3rem}
-header.top .trail a:has(.icon) .text{display:none}
-header.top .trail .icon{width:1.1rem;height:1.1rem}
-header.top .brand .icon{display:none}
-header.top .brand:only-child .icon{display:block}
+#levels-menu{inset:3.1rem auto auto .5rem}
 header.top .tools{order:1;flex-basis:100%;padding-bottom:.6rem}
 .account{display:flex;gap:.5rem;align-items:center}
 .account-button .text{display:none}
@@ -122,7 +118,6 @@ nav.menu a{position:relative;flex:1 0 auto;flex-direction:column;justify-content
 nav.menu a .icon{width:1.2rem;height:1.2rem}
 nav.menu a .count{position:absolute;top:.3rem;left:calc(50% + .5rem);min-width:1rem;padding:0 .25rem;border-radius:1rem;background:var(--fill);color:#fff;font-size:.65rem;line-height:1rem;text-align:center}
 nav.menu a[aria-current]{color:var(--accent);font-weight:600}
-nav.menu .menu-group{display:none}
 .shell.tabs{padding-bottom:calc(3.5rem + env(safe-area-inset-bottom))}
 main{padding:1rem .85rem 2rem}main.narrow{margin-top:1rem}.card{padding:.95rem 1rem}
 input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],input[type=search],input[type=datetime-local],select{max-width:none;height:2.75rem;font-size:16px}
@@ -147,17 +142,20 @@ table.stack,.stack tbody,.stack tr,.stack td{display:block}
 .shell.bare>:is(header.top,.sidebar-toggle){display:none!important}
 .sidebar-toggle,.sidebar-toggle:hover:not(:disabled){display:flex;position:fixed;top:.6rem;left:.5rem;z-index:5;width:2.25rem;height:2.1rem;min-height:0;margin:0;padding:0;background:none;color:var(--muted)}
 .sidebar-toggle:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.shell.open .sidebar-toggle{left:calc(var(--side-width) - 2.75rem)}
 header.top{position:fixed;top:0;bottom:0;left:0;z-index:4;width:var(--rail);display:flex;flex-direction:column;gap:.5rem;padding:3.25rem .5rem .6rem;background:var(--side);border-right:1px solid var(--line)}
 .shell.open header.top{width:var(--side-width);padding-top:.6rem}
-.shell:not(.open) header.top :is(.where,.tools,.text,.count,.menu-group,.extra){display:none}
+.shell:not(.open) header.top :is(.brand,.tools,.text,.count,.menu-group,.extra),.shell:not(.open) header.top .where:not(:has(.levels)){display:none}
 .shell:not(.open) header.top :is(nav.menu a,.account-button){justify-content:center;padding-left:0;padding-right:0}
-.shell:not(.open) header.top nav.menu .menu-group+a:not(:nth-child(2)){margin-top:.65rem}
-.where{flex-direction:column}
-.trail{flex-direction:column}
+.where{flex-direction:column;align-items:stretch}
+header.top .levels{align-self:flex-start}
+.shell:not(.open) header.top .levels{align-self:center}
+#levels-menu{inset:2.85rem auto auto .5rem}
+.shell:not(.open) #levels-menu{left:var(--rail);margin-left:.25rem}
 .where a{height:1.85rem;padding:0 .6rem;border-radius:.4rem;font-size:.93rem}
 .where a:hover{background:var(--hover)}
-.where .trail a:first-child,.where>.brand:first-child{height:2.1rem;margin-left:2.4rem}
 .where .brand{height:2.1rem}
+.where>.brand:first-child{margin-right:2.4rem}
 .where>.brand:not(:first-child){margin-top:.15rem;font-size:1rem}
 .where .brand>.icon{color:var(--accent)}
 .tools{padding:0 .1rem}
