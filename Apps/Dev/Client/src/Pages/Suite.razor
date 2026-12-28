@@ -3,7 +3,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
-        <PageHead Title="@suite.Name">
+        <PageHead Title="@suite.Name" Up="@(Desktop && Section != "overview" ? new HeaderLink(suite.Name, suite.Address) : null)">
             <Badges>
                 @if (suite.State == LifeState.Retired)
                 {
@@ -15,26 +15,28 @@
                 }
             </Badges>
             <Actions>
-                @if (Reportable.Count > 0 && Session.User is not null && Active is "overview" or "changes")
+                @if (Desktop)
+                {
+                    <SuiteFind Url="@suite.Address" />
+                }
+                @if (Reportable.Count > 0 && Session.User is not null && Section is "overview" or "changes")
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
-                @if (Active == "overview" && suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
+                @if (Desktop)
                 {
-                    <button type="button" class="quiet" @onclick="New">New Product</button>
+                    <SectionMenu ChildContent="@(HasOwnActions ? OwnActions : null)" />
                 }
-                @if (Active == "overview" && (suite.CanTakeOwnership || suite.Assumable.Count > 0))
+                else if (Section == "overview")
                 {
-                    <More>
-                        @if (suite.CanTakeOwnership)
-                        {
-                            <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
-                        }
-                        @foreach (Role role in suite.Assumable)
-                        {
-                            <Act @key="role" Text="@($"View As {role.Shown}")" Icon="shield" Run="@(() => Assume(role))" />
-                        }
-                    </More>
+                    @if (CanCreate)
+                    {
+                        <button type="button" class="quiet" @onclick="New">New Product</button>
+                    }
+                    @if (HasOwnActions)
+                    {
+                        <More>@OwnActions</More>
+                    }
                 }
             </Actions>
         </PageHead>
@@ -43,7 +45,7 @@
             <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@suite.BackupWarning</span><a class="button quiet" href="@($"{suite.Address}?tab=settings")">Settings</a></div>
         }
 
-        @switch (Active)
+        @switch (Section)
         {
             case "changes":
                 <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
@@ -73,71 +75,42 @@
                 <SuiteSettingsView @key="Id" Suite="suite" />
                 break;
             default:
-                <div class="@(suite.Waiting.Count + suite.Unassigned.Count > 0 ? "split" : null)">
-                    <section>
-                        <h2>Products <span class="count">@suite.Products.Count</span></h2>
-                        @if (suite.Products.Count == 0)
-                        {
-                            <div class="card">
-                                <Blank Icon="product" Text="No products yet">
-                                    @if (suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
-                                    {
-                                        <button type="button" @onclick="New">New Product</button>
-                                    }
-                                </Blank>
-                            </div>
-                        }
-                        else
-                        {
-                            <ul class="card list big">
-                                @foreach (ProductSummary product in suite.Products)
+                @if (Desktop)
+                {
+                    <div class="dash">
+                        <div class="dash-side">
+                            <div class="section-head">
+                                <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                                @if (CanCreate)
                                 {
-                                    <li class="with-links" @key="product.Id">
-                                        <a class="item" href="@product.Address">
-                                            <span class="mark"><Icon Name="product" /></span>
-                                            <span class="item-text">
-                                                <span class="item-title">@product.Name</span>
-                                                <span class="item-meta">@product.OpenChanges open · @(product.LatestVersion ?? "Not released")</span>
-                                            </span>
-                                            @if (product.State == LifeState.Retired)
-                                            {
-                                                <span class="badge warn">Retired</span>
-                                            }
-                                        </a>
-                                        @if (product.Kind == ProductKind.Maintained)
-                                        {
-                                            <span class="links">
-                                                @foreach (LineSummary line in product.Lines.Take(4))
-                                                {
-                                                    <a class="chip" href="@line.Address" title="@($"Board of {product.Name} {line.Name}")" @key="line.Id"><Icon Name="columns" />@line.Name</a>
-                                                }
-                                                @if (product.Lines.Count > 4)
-                                                {
-                                                    <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
-                                                }
-                                            </span>
-                                        }
-                                    </li>
+                                    <button type="button" class="quiet" @onclick="New"><Icon Name="plus" />New</button>
                                 }
-                            </ul>
+                            </div>
+                            @Products
+                        </div>
+                        @if (HasAttention)
+                        {
+                            <div class="dash-extra">@Attention</div>
                         }
-                    </section>
-                    @if (suite.Waiting.Count + suite.Unassigned.Count > 0)
-                    {
-                        <aside class="lead">
-                            @if (suite.Waiting.Count > 0)
-                            {
-                                <h2>Waiting <span class="count">@suite.Waiting.Count</span></h2>
-                                <div class="card flush narrow-list"><ChangeList Changes="suite.Waiting" Labels="suite.Labels" /></div>
-                            }
-                            @if (suite.Unassigned.Count > 0)
-                            {
-                                <h2>No Line <span class="count">@suite.Unassigned.Count</span></h2>
-                                <div class="card flush narrow-list"><ChangeList Changes="suite.Unassigned" Labels="suite.Labels" /></div>
-                            }
-                        </aside>
-                    }
-                </div>
+                        <div class="dash-main">
+                            <h2>Changes</h2>
+                            <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="@(HasAttention ? "split" : null)">
+                        <section>
+                            <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                            @Products
+                        </section>
+                        @if (HasAttention)
+                        {
+                            <aside class="lead">@Attention</aside>
+                        }
+                    </div>
+                }
                 break;
         }
     }
@@ -171,6 +144,10 @@
     private string urlId = string.Empty;
     private ProductKind kind = ProductKind.Rolling;
 
+    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    [CascadingParameter(Name = "Desktop")]
+    public bool Desktop { get; set; }
+
     /// <summary>Gets or sets the suite.</summary>
     [Parameter]
     public string Id { get; set; } = string.Empty;
@@ -190,7 +167,89 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
-    private string Active => Tab ?? "overview";
+    // On a desktop the overview lists the changes too.
+    private string Section => Tab is null || (Desktop && Tab == "changes") ? "overview" : Tab;
+
+    private bool CanCreate => suite is { State: LifeState.Active } && suite.Can.May(PermissionKeys.CreateProducts);
+
+    private bool HasOwnActions => suite is not null && (suite.CanTakeOwnership || suite.Assumable.Count > 0);
+
+    private bool HasAttention => suite is not null && suite.Waiting.Count + suite.Unassigned.Count > 0;
+
+    private RenderFragment OwnActions
+        => @<text>
+            @if (suite!.CanTakeOwnership)
+            {
+                <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
+            }
+            @foreach (Role role in suite.Assumable)
+            {
+                <Act @key="role" Text="@($"View As {role.Shown}")" Icon="shield" Run="@(() => Assume(role))" />
+            }
+        </text>;
+
+    private RenderFragment Products
+        => @<text>
+            @if (suite!.Products.Count == 0)
+            {
+                <div class="card">
+                    <Blank Icon="product" Text="No products yet">
+                        @if (CanCreate)
+                        {
+                            <button type="button" @onclick="New">New Product</button>
+                        }
+                    </Blank>
+                </div>
+            }
+            else
+            {
+                <ul class="card list big">
+                    @foreach (ProductSummary product in suite.Products)
+                    {
+                        <li class="with-links" @key="product.Id">
+                            <a class="item" href="@product.Address">
+                                <span class="mark"><Icon Name="product" /></span>
+                                <span class="item-text">
+                                    <span class="item-title">@product.Name</span>
+                                    <span class="item-meta">@product.OpenChanges open · @(product.LatestVersion ?? "Not released")</span>
+                                </span>
+                                @if (product.State == LifeState.Retired)
+                                {
+                                    <span class="badge warn">Retired</span>
+                                }
+                            </a>
+                            @if (product.Kind == ProductKind.Maintained)
+                            {
+                                <span class="links">
+                                    @foreach (LineSummary line in product.Lines.Take(4))
+                                    {
+                                        <a class="chip" href="@line.Address" title="@($"Board of {product.Name} {line.Name}")" @key="line.Id"><Icon Name="columns" />@line.Name</a>
+                                    }
+                                    @if (product.Lines.Count > 4)
+                                    {
+                                        <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
+                                    }
+                                </span>
+                            }
+                        </li>
+                    }
+                </ul>
+            }
+        </text>;
+
+    private RenderFragment Attention
+        => @<text>
+            @if (suite!.Waiting.Count > 0)
+            {
+                <h2>Waiting <span class="count">@suite.Waiting.Count</span></h2>
+                <div class="card flush narrow-list"><ChangeList Changes="suite.Waiting" Labels="suite.Labels" /></div>
+            }
+            @if (suite.Unassigned.Count > 0)
+            {
+                <h2>No Line <span class="count">@suite.Unassigned.Count</span></h2>
+                <div class="card flush narrow-list"><ChangeList Changes="suite.Unassigned" Labels="suite.Labels" /></div>
+            }
+        </text>;
 
     private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanReport)];
 

@@ -148,13 +148,22 @@ The addresses of suites and what is in them all lead to one page (`Entity`), whi
 address names and shows that, at its readable address.
 
 The sidebar follows where the viewer is: Portal, Dev, suite, product, line (of a maintained product), change, each
-inside the one before. A button above the current one's name lists the levels above; under the name are, on a suite,
-a search box, and the current one's menu as one flat list. Releases, runs and files are shown inside the level they
-belong to. The menu holds everything that only moves between views, so a page shows one thing with its own actions,
-and the address alone says which: the sidebar is worked out from it (`Places`), apart from the page.
+inside the one before. A button above the current one's name lists the levels above. Releases, runs and files are
+shown inside the level they belong to. What each level has is worked out from the address alone (`Places`), apart
+from the page.
+
+A phone lists the level's sections along the bottom and shows one at a time. A window wide enough for the sidebar
+has the room to show a suite, product or line at once, so their pages are full width, with what belongs together side
+by side: a suite its products, changes and what waits for the viewer; a maintained product its lines, changes,
+actions and releases; a line its board, releases, uses and instructions. The rest, which is managed rather than
+watched, is in a menu in the page's corner (`SectionMenu`), and the sidebar then lists no sections. A page from that
+menu goes back up to the level's own.
+
+A line's changes are had as a board or as a list of all of them, finished ones too, by a switch at the top of the
+page, on any window.
 
 Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and
-its actions. Only what is done next is a button there; the rest is in the menu beside them (`More`). A file view
+its actions. Only what is done next is a button there; the rest is in a menu beside them (`More`). A file view
 or a run goes up to what it belongs to rather than to the level around it. The link is a component of its own,
 because the place changes before a page has read what it shows, and the rest of the head must not render between.
 
@@ -174,7 +183,7 @@ A file is shown as it reads (`FileView`): markdown with its diagrams and the pic
 pictures and SVGs as pictures, each with its source a click away where it is text. A picture from anywhere else
 stays a link, since loading it would tell its host who reads the page.
 
-A suite starts with what waits for the viewer, and a line or a rolling product with its board, since that is what
-each is opened for.
+A phone starts a suite with what waits for the viewer, and a line or a rolling product with its board, since that is
+what each is opened for.
 
 Notifications use browser push, so they arrive with the page closed.

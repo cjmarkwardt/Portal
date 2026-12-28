@@ -1,5 +1,5 @@
 @* The way to the level above. Apart from the page's head, which a new place must not render before its page has what it shows. *@
-@if (Place?.Up is { } up)
+@if ((To ?? Place?.Up) is { } up)
 {
     <a class="up" href="@up.Url" title="@($"Up to {up.Text}")" aria-label="@($"Up to {up.Text}")">
         <Icon Name="up" />
@@ -10,4 +10,8 @@
     /// <summary>Gets or sets where the viewer is.</summary>
     [CascadingParameter]
     internal Place? Place { get; set; }
+
+    /// <summary>Gets or sets where it leads, where that is not the level above the place.</summary>
+    [Parameter]
+    public HeaderLink? To { get; set; }
 }

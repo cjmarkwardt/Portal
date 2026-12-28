@@ -21,7 +21,7 @@
             <Product @key="found.Id" Id="@found.Id" />
             break;
         case { Kind: AddressKind.Line }:
-            <Line @key="found.Id" Id="@found.Id" />
+            <Line @key="found.Id" Id="@found.Id" Tab="@Tab" />
             break;
         case { Kind: AddressKind.Change }:
             <Change @key="found.Id" Id="@found.Id" />
@@ -40,6 +40,10 @@
     /// <summary>Gets or sets the rest of the address, which the route gives. The whole of it is read instead.</summary>
     [Parameter]
     public string? Path { get; set; }
+
+    /// <summary>Gets or sets the tab the address asks for.</summary>
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
 
     /// <inheritdoc />
     public void Dispose()

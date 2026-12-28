@@ -2,116 +2,122 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="section-head">
-            <h2>Members <span class="count">@view.Members.Count</span></h2>
-            @if (ProductId is null && view.CanManage)
-            {
-                <div class="actions">
-                    <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite Link</button>
-                    <button type="button" @onclick="Adding"><Icon Name="plus" />Add</button>
-                </div>
-            }
-        </div>
-        @if (ProductId is not null)
-        {
-            <p class="muted">A role set here replaces the suite role on this product.</p>
-        }
-        @if (refusal is not null)
-        {
-            <p class="bad" role="alert">@refusal</p>
-        }
-        <div class="card flush">
-            <ul class="list big">
-                @foreach (Member member in view.Members)
-                {
-                    <li class="with-links" @key="member.User.Id">
-                        <div class="item">
-                            <Avatar Person="member.User" />
-                            <span class="item-text">
-                                <span class="item-title"><Who Person="member.User" />@if (member.User.Id == Session.User?.Id) {<span class="muted small"> you</span>}</span>
-                                <span class="item-meta">@member.Email</span>
-                            </span>
-                            @if (member.Overrides.Count > 0)
-                            {
-                                <span class="item-end">
-                                    @foreach (MemberOverride item in member.Overrides)
-                                    {
-                                        <span class="badge" @key="item.ProductName">@item.ProductName: @item.Role.Shown</span>
-                                    }
-                                </span>
-                            }
+        bool invited = ProductId is null && view.CanManage && view.Invites.Count > 0;
+        <div class="@(invited ? "split" : null)">
+            <section>
+                <div class="section-head">
+                    <h2>Members <span class="count">@view.Members.Count</span></h2>
+                    @if (ProductId is null && view.CanManage)
+                    {
+                        <div class="actions">
+                            <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite Link</button>
+                            <button type="button" @onclick="Adding"><Icon Name="plus" />Add</button>
                         </div>
-                        <span class="links menu-space">
-                            @if (member.Roles.Count == 0)
-                            {
-                                <span class="muted small">@((member.ProductRole ?? member.Role).Shown)</span>
-                            }
-                            else if (ProductId is null)
-                            {
-                                <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@member.Role" @key="(member.Role, attempt)"
-                                        @onchange="args => SetRole(member, (string)args.Value!)">
-                                    @foreach (Role role in member.Roles)
+                    }
+                </div>
+                @if (ProductId is not null)
+                {
+                    <p class="muted">A role set here replaces the suite role on this product.</p>
+                }
+                @if (refusal is not null)
+                {
+                    <p class="bad" role="alert">@refusal</p>
+                }
+                <div class="card flush">
+                    <ul class="list big">
+                        @foreach (Member member in view.Members)
+                        {
+                            <li class="with-links" @key="member.User.Id">
+                                <div class="item">
+                                    <Avatar Person="member.User" />
+                                    <span class="item-text">
+                                        <span class="item-title"><Who Person="member.User" />@if (member.User.Id == Session.User?.Id) {<span class="muted small"> you</span>}</span>
+                                        <span class="item-meta">@member.Email</span>
+                                    </span>
+                                    @if (member.Overrides.Count > 0)
                                     {
-                                        <option value="@role">@role.Shown</option>
+                                        <span class="item-end">
+                                            @foreach (MemberOverride item in member.Overrides)
+                                            {
+                                                <span class="badge" @key="item.ProductName">@item.ProductName: @item.Role.Shown</span>
+                                            }
+                                        </span>
                                     }
-                                </select>
-                            }
-                            else
-                            {
-                                <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@(member.ProductRole?.ToString() ?? string.Empty)" @key="(member.ProductRole, attempt)"
-                                        @onchange="args => SetRole(member, (string)args.Value!)">
-                                    <option value="">Suite Role (@member.Role.Shown)</option>
-                                    @foreach (Role role in member.Roles)
+                                </div>
+                                <span class="links menu-space">
+                                    @if (member.Roles.Count == 0)
                                     {
-                                        <option value="@role">@role.Shown</option>
+                                        <span class="muted small">@((member.ProductRole ?? member.Role).Shown)</span>
                                     }
-                                </select>
-                            }
-                            @if (ProductId is null && (member.CanRemove || member.User.Id == Session.User?.Id))
-                            {
-                                <More Small="true" Label="@($"{member.User.Name}")">
-                                    @if (member.User.Id == Session.User?.Id)
+                                    else if (ProductId is null)
                                     {
-                                        <Act Text="Leave" Icon="exit" Class="danger" Confirm="Leave this suite?" Run="@(() => Leave(member))" />
+                                        <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@member.Role" @key="(member.Role, attempt)"
+                                                @onchange="args => SetRole(member, (string)args.Value!)">
+                                            @foreach (Role role in member.Roles)
+                                            {
+                                                <option value="@role">@role.Shown</option>
+                                            }
+                                        </select>
                                     }
                                     else
                                     {
-                                        <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
-                                             Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
+                                        <select class="role-select" aria-label="@($"Role of {member.User.Name}")" value="@(member.ProductRole?.ToString() ?? string.Empty)" @key="(member.ProductRole, attempt)"
+                                                @onchange="args => SetRole(member, (string)args.Value!)">
+                                            <option value="">Suite Role (@member.Role.Shown)</option>
+                                            @foreach (Role role in member.Roles)
+                                            {
+                                                <option value="@role">@role.Shown</option>
+                                            }
+                                        </select>
                                     }
-                                </More>
-                            }
-                        </span>
-                    </li>
-                }
-            </ul>
-        </div>
-
-        @if (ProductId is null && view.CanManage && view.Invites.Count > 0)
-        {
-            <h2>Invite Links <span class="count">@view.Invites.Count</span></h2>
-            <div class="card flush">
-                <ul class="list big">
-                    @foreach (SuiteInvite invite in view.Invites)
-                    {
-                        <li class="with-links" @key="invite.Id">
-                            <div class="item">
-                                <span class="item-text">
-                                    <CopyText Text="@invite.Url" />
-                                    <span class="item-meta">
-                                        @invite.Role.Shown · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
-                                        @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
-                                        @(invite.NeedsApproval ? " · needs approval" : null)
-                                        @(invite.AllowsNewAccounts ? " · new accounts" : null)
-                                    </span>
+                                    @if (ProductId is null && (member.CanRemove || member.User.Id == Session.User?.Id))
+                                    {
+                                        <More Small="true" Label="@($"{member.User.Name}")">
+                                            @if (member.User.Id == Session.User?.Id)
+                                            {
+                                                <Act Text="Leave" Icon="exit" Class="danger" Confirm="Leave this suite?" Run="@(() => Leave(member))" />
+                                            }
+                                            else
+                                            {
+                                                <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
+                                                     Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
+                                            }
+                                        </More>
+                                    }
                                 </span>
-                            </div>
-                            <span class="links"><Act Text="Revoke" Class="ghost small danger" Confirm="Revoke this link?" Run="@(() => Do(new RevokeInvite { SuiteId = SuiteId, InviteId = invite.Id }))" /></span>
-                        </li>
-                    }
-                </ul>
-            </div>
-        }
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </section>
+            @if (invited)
+            {
+                <aside>
+                    <h2>Invite Links <span class="count">@view.Invites.Count</span></h2>
+                    <div class="card flush">
+                        <ul class="list big">
+                            @foreach (SuiteInvite invite in view.Invites)
+                            {
+                                <li class="with-links" @key="invite.Id">
+                                    <div class="item">
+                                        <span class="item-text">
+                                            <CopyText Text="@invite.Url" />
+                                            <span class="item-meta">
+                                                @invite.Role.Shown · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
+                                                @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
+                                                @(invite.NeedsApproval ? " · needs approval" : null)
+                                                @(invite.AllowsNewAccounts ? " · new accounts" : null)
+                                            </span>
+                                        </span>
+                                    </div>
+                                    <span class="links"><Act Text="Revoke" Class="ghost small danger" Confirm="Revoke this link?" Run="@(() => Do(new RevokeInvite { SuiteId = SuiteId, InviteId = invite.Id }))" /></span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                    </aside>
+            }
+        </div>
     }
 </Loading>
 

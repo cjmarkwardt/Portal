@@ -27,6 +27,12 @@ internal sealed record Place
     /// <summary>What there is at this level.</summary>
     public IReadOnlyList<HeaderLink> Menu { get; init; } = [];
 
+    /// <summary>
+    /// What the level's page does not show itself on a desktop, for the menu in its corner, or null where the sidebar
+    /// lists the menu there too.
+    /// </summary>
+    public IReadOnlyList<HeaderLink>? Corner { get; init; }
+
     /// <summary>The address of the entry of the menu that is shown, if any is.</summary>
     public string? Current { get; init; }
 

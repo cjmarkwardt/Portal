@@ -22,7 +22,7 @@
             }
         </select>
     }
-    @if (Lines.Count > 1)
+    @if (LineId is null && Lines.Count > 1)
     {
         <select class="@Set(line)" aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
             <option value="">All Lines</option>
@@ -73,8 +73,12 @@
     [Parameter]
     public bool ProductOnly { get; set; }
 
+    /// <summary>Gets or sets the line whose changes alone are asked for, or null to leave the line to the filter.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
     /// <inheritdoc />
-    protected override string Key => $"{Suite.Id} {ProductId}";
+    protected override string Key => $"{Suite.Id} {ProductId} {LineId}";
 
     private IReadOnlyList<ChangeSummary> Shown => state.Length > 0 ? changes : [.. changes.Where(change => !change.State.IsOver)];
 
@@ -91,7 +95,7 @@
         {
             SuiteId = Suite.Id,
             ProductId = product.Length == 0 ? null : product,
-            LineId = line.Length == 0 ? null : line,
+            LineId = LineId ?? (line.Length == 0 ? null : line),
             State = Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
             LabelId = label.Length == 0 ? null : label,
             Text = text.Length == 0 ? null : text,

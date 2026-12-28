@@ -1,0 +1,29 @@
+@* What a level's page does not show itself, in its corner on a desktop, where the sidebar leaves the level to the page. *@
+@if (Links.Count > 0 || ChildContent is not null)
+{
+    <More Label="Menu">
+        @foreach (HeaderLink link in Links)
+        {
+            <a href="@link.Url" download="@link.Download" aria-current="@(link.Url == Place?.Current ? "page" : null)" @key="link.Url">
+                <Icon Name="@(link.Icon ?? "more")" />@link.Text
+            </a>
+        }
+        @if (Links.Count > 0 && ChildContent is not null)
+        {
+            <hr />
+        }
+        @ChildContent
+    </More>
+}
+
+@code {
+    /// <summary>Gets or sets where the viewer is.</summary>
+    [CascadingParameter]
+    internal Place? Place { get; set; }
+
+    /// <summary>Gets or sets what else the menu offers, below the pages; null where there is nothing, so that no empty menu is made.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private IReadOnlyList<HeaderLink> Links => Place?.Corner ?? [];
+}

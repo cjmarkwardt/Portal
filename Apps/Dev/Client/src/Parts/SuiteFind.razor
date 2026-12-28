@@ -1,0 +1,23 @@
+@* The box that searches a suite. *@
+@inject NavigationManager Navigation
+<form class="search" role="search" @onsubmit="Find">
+    <Icon Name="search" />
+    <input type="search" placeholder="Search Suite" aria-label="Search Suite" @bind="wanted" @bind:event="oninput" />
+</form>
+
+@code {
+    private string wanted = string.Empty;
+
+    /// <summary>Gets or sets the address of the suite.</summary>
+    [Parameter, EditorRequired]
+    public string Url { get; set; } = string.Empty;
+
+    private void Find()
+    {
+        if (wanted.Trim().Length > 0)
+        {
+            Navigation.NavigateTo($"{Url}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
+            wanted = string.Empty;
+        }
+    }
+}

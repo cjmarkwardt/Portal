@@ -1,120 +1,122 @@
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (settings is not null)
-    {
-        <form @onsubmit="Save">
-            <div class="setting">
-                <div>
-                    <h2>General</h2>
+    <div class="setting-grid">
+        @if (settings is not null)
+        {
+            <form class="contents" @onsubmit="Save">
+                <div class="setting">
+                    <div>
+                        <h2>General</h2>
+                    </div>
+                    <div class="card">
+                        <label for="settings-name">Name</label>
+                        <input id="settings-name" type="text" @bind="name" @bind:after="Edited" maxlength="80" required />
+                        <label for="settings-status">Status Interval (Minutes)</label>
+                        <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
+                        <label>Stored In</label>
+                        <CopyText Text="@settings.Location" />
+                    </div>
                 </div>
-                <div class="card">
-                    <label for="settings-name">Name</label>
-                    <input id="settings-name" type="text" @bind="name" @bind:after="Edited" maxlength="80" required />
-                    <label for="settings-status">Status Interval (Minutes)</label>
-                    <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
-                    <label>Stored In</label>
-                    <CopyText Text="@settings.Location" />
-                </div>
-            </div>
-            <div class="setting">
-                <div>
-                    <h2>Access</h2>
-                    <p class="muted">What products have unless they say otherwise.</p>
-                </div>
-                <div class="card">
-                    <label for="settings-source">Source Access</label>
-                    <select id="settings-source" @bind="source" @bind:after="Edited">
-                        @foreach (Role role in Enum.GetValues<Role>())
-                        {
-                            <option value="@role">@role.Holders</option>
-                        }
-                    </select>
-                    <p class="muted small">Lowest role that views and downloads the source.</p>
-                    <label for="settings-releases">Releases</label>
-                    <select id="settings-releases" @bind="Releases" @bind:after="Edited">
-                        <option value="@bool.FalseString">Private</option>
-                        <option value="@bool.TrueString">Public</option>
-                    </select>
-                    <p class="muted small">Public releases need no account.</p>
-                </div>
-            </div>
-            <div class="setting">
-                <div>
-                    <h2>Backups</h2>
-                    <p class="muted">@(settings.BackupLocation.Length == 0 ? "Off until a folder is chosen." : $"Last good backup: {settings.LastBackup?.Ago(DateTimeOffset.Now) ?? "none yet"}")</p>
-                </div>
-                <div class="card">
-                    @if (settings.BackupError is not null)
-                    {
-                        <p class="bad">Last backup failed: @settings.BackupError</p>
-                    }
-                    <FolderPicker Label="Backup Folder (Optional)" Value="@backupLocation" ValueChanged="Moved" Required="false" />
-                    <label for="settings-hours">Backup Interval (Hours)</label>
-                    <input id="settings-hours" type="number" min="1" max="720" @bind="hours" @bind:after="Edited" />
-                    @if (settings.BackupLocation.Length > 0)
-                    {
-                        <div class="row foot"><Act Text="Back Up Now" Class="quiet" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" /></div>
-                    }
-                    @if (settings.Backups.Count > 0)
-                    {
-                        <ul class="plain">
-                            @foreach (string backup in settings.Backups)
+                <div class="setting">
+                    <div>
+                        <h2>Access</h2>
+                        <p class="muted">What products have unless they say otherwise.</p>
+                    </div>
+                    <div class="card">
+                        <label for="settings-source">Source Access</label>
+                        <select id="settings-source" @bind="source" @bind:after="Edited">
+                            @foreach (Role role in Enum.GetValues<Role>())
                             {
-                                <li class="spread" @key="backup">
-                                    <span>@backup</span>
-                                    <Act Text="Restore" Class="quiet danger" Confirm="@($"Put the suite back as it was at {backup}? What happened since is lost.")"
-                                         Run="@(() => Do(new RestoreSuiteBackup { SuiteId = Suite.Id, Backup = backup }))" />
-                                </li>
+                                <option value="@role">@role.Holders</option>
                             }
-                        </ul>
+                        </select>
+                        <p class="muted small">Lowest role that views and downloads the source.</p>
+                        <label for="settings-releases">Releases</label>
+                        <select id="settings-releases" @bind="Releases" @bind:after="Edited">
+                            <option value="@bool.FalseString">Private</option>
+                            <option value="@bool.TrueString">Public</option>
+                        </select>
+                        <p class="muted small">Public releases need no account.</p>
+                    </div>
+                </div>
+                <div class="setting">
+                    <div>
+                        <h2>Backups</h2>
+                        <p class="muted">@(settings.BackupLocation.Length == 0 ? "Off until a folder is chosen." : $"Last good backup: {settings.LastBackup?.Ago(DateTimeOffset.Now) ?? "none yet"}")</p>
+                    </div>
+                    <div class="card">
+                        @if (settings.BackupError is not null)
+                        {
+                            <p class="bad">Last backup failed: @settings.BackupError</p>
+                        }
+                        <FolderPicker Label="Backup Folder (Optional)" Value="@backupLocation" ValueChanged="Moved" Required="false" />
+                        <label for="settings-hours">Backup Interval (Hours)</label>
+                        <input id="settings-hours" type="number" min="1" max="720" @bind="hours" @bind:after="Edited" />
+                        @if (settings.BackupLocation.Length > 0)
+                        {
+                            <div class="row foot"><Act Text="Back Up Now" Class="quiet" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" /></div>
+                        }
+                        @if (settings.Backups.Count > 0)
+                        {
+                            <ul class="plain">
+                                @foreach (string backup in settings.Backups)
+                                {
+                                    <li class="spread" @key="backup">
+                                        <span>@backup</span>
+                                        <Act Text="Restore" Class="quiet danger" Confirm="@($"Put the suite back as it was at {backup}? What happened since is lost.")"
+                                             Run="@(() => Do(new RestoreSuiteBackup { SuiteId = Suite.Id, Backup = backup }))" />
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                </div>
+                <div class="save-bar@(dirty ? " dirty" : string.Empty)">
+                    @if (saveError is not null)
+                    {
+                        <span class="bad" role="alert">@saveError</span>
                     }
+                    <button type="submit" disabled="@(!dirty)">Save</button>
+                </div>
+            </form>
+        }
+        @if (Suite.Can.May(PermissionKeys.SuiteSettings))
+        {
+            <UrlIdEditor Value="@Suite.UrlId" Address="@Suite.Address" Save="SetUrlId" />
+        }
+        @if (Suite.Can.May(PermissionKeys.RetireSuite) || Suite.Can.May(PermissionKeys.DeleteSuite))
+        {
+            <div class="setting">
+                <div>
+                    <h2>@(Suite.State == LifeState.Active ? "Retire" : "Retired")</h2>
+                    <p class="muted">@(Suite.State == LifeState.Active ? "Nothing new starts. Its releases are retired and their files deleted." : "Restore it to work on it again, or delete it for good.")</p>
+                </div>
+                <div class="card">
+                    <div class="row">
+                        @if (Suite.State == LifeState.Active)
+                        {
+                            @if (Suite.Can.May(PermissionKeys.RetireSuite))
+                            {
+                                <Act Text="Retire" Class="danger" Confirm="Retire the suite? Nothing new starts, and its releases are retired and their files deleted."
+                                     Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Retired }))" />
+                            }
+                        }
+                        else
+                        {
+                            @if (Suite.Can.May(PermissionKeys.RetireSuite))
+                            {
+                                <Act Text="Restore" Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Active }))" />
+                            }
+                            @if (Suite.Can.May(PermissionKeys.DeleteSuite))
+                            {
+                                <button type="button" class="danger" @onclick="() => { confirmation = string.Empty; deleting = true; }">Delete</button>
+                            }
+                        }
+                    </div>
                 </div>
             </div>
-            <div class="save-bar@(dirty ? " dirty" : string.Empty)">
-                @if (saveError is not null)
-                {
-                    <span class="bad" role="alert">@saveError</span>
-                }
-                <button type="submit" disabled="@(!dirty)">Save</button>
-            </div>
-        </form>
-    }
-    @if (Suite.Can.May(PermissionKeys.SuiteSettings))
-    {
-        <UrlIdEditor Value="@Suite.UrlId" Address="@Suite.Address" Save="SetUrlId" />
-    }
-    @if (Suite.Can.May(PermissionKeys.RetireSuite) || Suite.Can.May(PermissionKeys.DeleteSuite))
-    {
-        <div class="setting">
-            <div>
-                <h2>@(Suite.State == LifeState.Active ? "Retire" : "Retired")</h2>
-                <p class="muted">@(Suite.State == LifeState.Active ? "Nothing new starts. Its releases are retired and their files deleted." : "Restore it to work on it again, or delete it for good.")</p>
-            </div>
-            <div class="card">
-                <div class="row">
-                    @if (Suite.State == LifeState.Active)
-                    {
-                        @if (Suite.Can.May(PermissionKeys.RetireSuite))
-                        {
-                            <Act Text="Retire" Class="danger" Confirm="Retire the suite? Nothing new starts, and its releases are retired and their files deleted."
-                                 Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Retired }))" />
-                        }
-                    }
-                    else
-                    {
-                        @if (Suite.Can.May(PermissionKeys.RetireSuite))
-                        {
-                            <Act Text="Restore" Run="@(() => Do(new SetSuiteState { SuiteId = Suite.Id, State = LifeState.Active }))" />
-                        }
-                        @if (Suite.Can.May(PermissionKeys.DeleteSuite))
-                        {
-                            <button type="button" class="danger" @onclick="() => { confirmation = string.Empty; deleting = true; }">Delete</button>
-                        }
-                    }
-                </div>
-            </div>
-        </div>
-    }
+        }
+    </div>
 </Loading>
 
 @if (deleting)

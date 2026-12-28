@@ -3,11 +3,11 @@
     @if (product is not null && BoardLine is { } board)
     {
         @* A rolling product is its one line, so its own page has the line's board, releases, uses and instructions. *@
-        <Line @key="board" Id="@board" />
+        <Line @key="board" Id="@board" Tab="@Tab" />
     }
     else if (product is not null)
     {
-        <PageHead Title="@product.Name">
+        <PageHead Title="@product.Name" Up="@(Desktop && Section != "overview" ? new HeaderLink(product.Name, product.Address) : null)">
             <Badges>
                 <Tip Text="@(product.Kind == ProductKind.Rolling ? "Versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
                 @if (product.State == LifeState.Retired)
@@ -16,22 +16,26 @@
                 }
             </Badges>
             <Actions>
-                @if (Active is "overview" or "changes")
+                @if (Desktop && Section == "overview" && product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
                 {
-                    @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
-                    {
-                        <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
-                    }
-                    @if (CanMakeLines)
-                    {
-                        <Act Text="@($"New major line {product.NextMajor}.0")" Class="quiet" Confirm="@($"Start major line {product.NextMajor} from the newest line?")"
-                             Run="@(() => NewLine(null))" />
-                    }
+                    <a class="button quiet" href="@($"{product.Lines[0].Address}/files")"><Icon Name="folder" />Files</a>
+                }
+                @if (Section is "overview" or "changes" && product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
+                {
+                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
+                }
+                @if (Desktop)
+                {
+                    <SectionMenu />
+                }
+                else if (Section is "overview" or "changes" && CanMakeLines)
+                {
+                    @NewMajor
                 }
             </Actions>
         </PageHead>
 
-        @switch (Active)
+        @switch (Section)
         {
             case "changes":
                 @if (suite is not null)
@@ -49,120 +53,122 @@
                 <SuiteMembers @key="Id" SuiteId="@product.SuiteId" ProductId="@product.Id" />
                 break;
             case "settings":
-                @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
-                {
-                    <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId"
-                                    CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
-                                    Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
-                }
-                @if (product.Can.May(PermissionKeys.ProductAccess))
-                {
-                    <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic"
-                                  Save="@((source, isPublic) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic }))" />
-                }
-                <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
-                             CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
-                @if (product.Can.May(PermissionKeys.ManageSecrets))
-                {
-                    <ProductSecrets @key="@($"secrets-{Id}")" Product="product" Changed="Reload" />
-                }
-                @if (product.CanSetUrlId)
-                {
-                    <UrlIdEditor Value="@product.UrlId" Address="@product.Address" Save="SetUrlId" />
-                }
-                @if (product.Can.May(PermissionKeys.RetireProducts) || product.Can.May(PermissionKeys.DeleteProducts))
-                {
-                    <div class="setting">
-                        <div>
-                            <h2>@(product.State == LifeState.Active ? "Retire" : "Retired")</h2>
-                            <p class="muted">@(product.State == LifeState.Active ? "Nothing new starts. Its releases are retired and their files deleted." : "Restore it to work on it again, or delete it for good.")</p>
-                        </div>
-                        <div class="card">
-                            @if (product.State == LifeState.Active)
-                            {
-                                @if (product.Can.May(PermissionKeys.RetireProducts))
-                                {
-                                    <Act Text="Retire" Class="danger" Confirm="Retire the product? Nothing new starts, and its releases are retired and their files deleted."
-                                         Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Retired }))" />
-                                }
-                            }
-                            else
-                            {
-                                @if (product.Can.May(PermissionKeys.RetireProducts))
-                                {
-                                    <Act Text="Restore" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
-                                }
-                                @if (product.Can.May(PermissionKeys.DeleteProducts))
-                                {
-                                    <Act Text="Delete" Class="danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")" Run="Delete" />
-                                }
-                            }
-                        </div>
+                <div class="setting-grid">
+                    @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
+                    {
+                        <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId"
+                                        CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
+                                        Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
+                    }
+                    @if (product.Can.May(PermissionKeys.ProductAccess))
+                    {
+                        <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic"
+                                      Save="@((source, isPublic) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic }))" />
+                    }
+                    <div>
+                        <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
+                                     CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
                     </div>
-                }
+                    @if (product.Can.May(PermissionKeys.ManageSecrets))
+                    {
+                        <div>
+                            <ProductSecrets @key="@($"secrets-{Id}")" Product="product" Changed="Reload" />
+                        </div>
+                    }
+                    @if (product.CanSetUrlId)
+                    {
+                        <UrlIdEditor Value="@product.UrlId" Address="@product.Address" Save="SetUrlId" />
+                    }
+                    @if (product.Can.May(PermissionKeys.RetireProducts) || product.Can.May(PermissionKeys.DeleteProducts))
+                    {
+                        <div class="setting">
+                            <div>
+                                <h2>@(product.State == LifeState.Active ? "Retire" : "Retired")</h2>
+                                <p class="muted">@(product.State == LifeState.Active ? "Nothing new starts. Its releases are retired and their files deleted." : "Restore it to work on it again, or delete it for good.")</p>
+                            </div>
+                            <div class="card">
+                                @if (product.State == LifeState.Active)
+                                {
+                                    @if (product.Can.May(PermissionKeys.RetireProducts))
+                                    {
+                                        <Act Text="Retire" Class="danger" Confirm="Retire the product? Nothing new starts, and its releases are retired and their files deleted."
+                                             Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Retired }))" />
+                                    }
+                                }
+                                else
+                                {
+                                    @if (product.Can.May(PermissionKeys.RetireProducts))
+                                    {
+                                        <Act Text="Restore" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
+                                    }
+                                    @if (product.Can.May(PermissionKeys.DeleteProducts))
+                                    {
+                                        <Act Text="Delete" Class="danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")" Run="Delete" />
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
                 break;
             default:
-                <div class="split">
-                    <section>
-                        <h2>Lines</h2>
-                        <ul class="card list big">
-                            @foreach (LineSummary line in product.Lines)
-                            {
-                                <li class="with-links" @key="line.Id">
-                                    <a class="item" href="@line.Address">
-                                        <span class="mark"><Icon Name="line" /></span>
-                                        <span class="item-text">
-                                            <span class="item-title">@line.Name</span>
-                                            <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
-                                        </span>
-                                        <span class="item-end">
-                                            @foreach (IGrouping<ChangeState, ChangeSummary> group in changes.Where(change => change.LineId == line.Id && !change.State.IsOver).GroupBy(change => change.State).OrderBy(group => group.Key.Rank))
-                                            {
-                                                <span class="with-icon" title="@($"{group.Count()} {group.Key}")" @key="group.Key"><StateIcon State="group.Key" />@group.Count()</span>
-                                            }
-                                        </span>
-                                    </a>
-                                    @if (CanMakeLines && line.Id == product.Lines.First(other => other.Major == line.Major).Id)
-                                    {
-                                        <span class="links">
-                                            <Act Text="@($"New {line.Major}.{line.Minor + 1}")" Class="quiet" Confirm="@($"Start line {line.Major}.{line.Minor + 1} from {line.Name}?")"
-                                                 Run="@(() => NewLine(line.Major))" />
-                                        </span>
-                                    }
-                                </li>
-                            }
-                        </ul>
+                @if (Desktop)
+                {
+                    <div class="dash">
+                        <div class="dash-side">
+                            <div class="section-head">
+                                <h2>Lines</h2>
+                                @if (CanMakeLines)
+                                {
+                                    @NewMajor
+                                }
+                            </div>
+                            @Lines
+                        </div>
                         @if (product.Can.May(PermissionKeys.SeeChanges))
                         {
-                            <div class="section-head">
-                                <h2>Recent Changes</h2>
-                                <a href="@($"{product.Address}?tab=changes")">All Changes</a>
+                            <div class="dash-extra">
+                                @Actions
+                                @Releases
                             </div>
-                            <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
-                        }
-                    </section>
-                    <aside>
-                        @if (product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
-                        {
-                            <ProductActions ProductId="@product.Id" LineId="@ActionLine">
-                                @if (product.Lines.Count > 1)
+                            <div class="dash-main">
+                                <h2>Changes</h2>
+                                @if (suite is not null)
                                 {
-                                    <select aria-label="Line" title="Line" value="@ActionLine" @onchange="args => actionLine = (string?)args.Value">
-                                        @foreach (LineSummary line in product.Lines)
-                                        {
-                                            <option value="@line.Id">@line.Name</option>
-                                        }
-                                    </select>
+                                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" />
                                 }
-                            </ProductActions>
+                            </div>
                         }
-                        @if (product.Can.May(PermissionKeys.Download) || product.Can.May(PermissionKeys.SeeChanges))
+                        else
                         {
-                            <h2>Releases <span class="count">@product.Releases.Count</span></h2>
-                            <div class="card flush"><ReleaseList Releases="product.Releases" /></div>
+                            <div class="dash-main">
+                                @Actions
+                                @Releases
+                            </div>
                         }
-                    </aside>
-                </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="split">
+                        <section>
+                            <h2>Lines</h2>
+                            @Lines
+                            @if (product.Can.May(PermissionKeys.SeeChanges))
+                            {
+                                <div class="section-head">
+                                    <h2>Recent Changes</h2>
+                                    <a href="@($"{product.Address}?tab=changes")">All Changes</a>
+                                </div>
+                                <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
+                            }
+                        </section>
+                        <aside>
+                            @Actions
+                            @Releases
+                        </aside>
+                    </div>
+                }
                 break;
         }
     }
@@ -182,6 +188,10 @@
     private bool reporting;
     private string? actionLine;
 
+    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    [CascadingParameter(Name = "Desktop")]
+    public bool Desktop { get; set; }
+
     /// <summary>Gets or sets the product.</summary>
     [Parameter]
     public string Id { get; set; } = string.Empty;
@@ -195,11 +205,14 @@
 
     private string Active => Tab ?? "overview";
 
+    // On a desktop the overview lists the changes too.
+    private string Section => Desktop && Active == "changes" ? "overview" : Active;
+
     // The newest line until another is chosen.
     private string ActionLine => product!.Lines.Any(line => line.Id == actionLine) ? actionLine! : product.Lines[0].Id;
 
     private string? BoardLine
-        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "releases" or "uses" or "instructions" ? only.Id : null;
+        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "changes" or "releases" or "uses" or "instructions" ? only.Id : null;
 
     private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
 
@@ -219,12 +232,12 @@
     protected override async Task Load()
     {
         ProductView next = await Api.Send(new GetProduct { ProductId = Id });
-        if (Active == "overview" && next.Kind == ProductKind.Maintained)
+        if (Section == "overview" && next.Kind == ProductKind.Maintained)
         {
             changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id })).Changes : [];
         }
 
-        if (Active is "changes" or "settings")
+        if (Active is "changes" or "settings" || (Section == "overview" && Desktop && next.Kind == ProductKind.Maintained))
         {
             suite = await Api.Send(new GetSuite { SuiteId = next.SuiteId });
             labels = [.. suite.Labels.Where(label => label.ProductId == Id)];
@@ -237,6 +250,66 @@
 
         product = next;
     }
+
+    private RenderFragment NewMajor
+        => @<Act Text="@($"New major line {product!.NextMajor}.0")" Class="quiet" Confirm="@($"Start major line {product.NextMajor} from the newest line?")"
+                 Run="@(() => NewLine(null))" />;
+
+    private RenderFragment Lines
+        => @<ul class="card list big">
+            @foreach (LineSummary line in product!.Lines)
+            {
+                <li class="with-links" @key="line.Id">
+                    <a class="item" href="@line.Address">
+                        <span class="mark"><Icon Name="line" /></span>
+                        <span class="item-text">
+                            <span class="item-title">@line.Name</span>
+                            <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
+                        </span>
+                        <span class="item-end">
+                            @foreach (IGrouping<ChangeState, ChangeSummary> group in changes.Where(change => change.LineId == line.Id && !change.State.IsOver).GroupBy(change => change.State).OrderBy(group => group.Key.Rank))
+                            {
+                                <span class="with-icon" title="@($"{group.Count()} {group.Key}")" @key="group.Key"><StateIcon State="group.Key" />@group.Count()</span>
+                            }
+                        </span>
+                    </a>
+                    @if (CanMakeLines && line.Id == product.Lines.First(other => other.Major == line.Major).Id)
+                    {
+                        <span class="links">
+                            <Act Text="@($"New {line.Major}.{line.Minor + 1}")" Class="quiet" Confirm="@($"Start line {line.Major}.{line.Minor + 1} from {line.Name}?")"
+                                 Run="@(() => NewLine(line.Major))" />
+                        </span>
+                    }
+                </li>
+            }
+        </ul>;
+
+    private RenderFragment Actions
+        => @<text>
+            @if (product!.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
+            {
+                <ProductActions ProductId="@product.Id" LineId="@ActionLine">
+                    @if (product.Lines.Count > 1)
+                    {
+                        <select aria-label="Line" title="Line" value="@ActionLine" @onchange="args => actionLine = (string?)args.Value">
+                            @foreach (LineSummary line in product.Lines)
+                            {
+                                <option value="@line.Id">@line.Name</option>
+                            }
+                        </select>
+                    }
+                </ProductActions>
+            }
+        </text>;
+
+    private RenderFragment Releases
+        => @<text>
+            @if (product!.Can.May(PermissionKeys.Download) || product.Can.May(PermissionKeys.SeeChanges))
+            {
+                <h2>Releases <span class="count">@product.Releases.Count</span></h2>
+                <div class="card flush"><ReleaseList Releases="product.Releases" /></div>
+            }
+        </text>;
 
     private async Task NewLine(int? major)
     {

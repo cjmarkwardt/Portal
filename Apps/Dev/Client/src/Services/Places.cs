@@ -130,6 +130,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = Above(session),
             Menu = menu,
+            Corner = Corner(menu, url, "changes"),
             Current = tab is null or "overview" ? url : $"{url}?tab={tab}",
             SuiteId = id,
         };
@@ -192,7 +193,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (product.Can.Contains(PermissionKeys.Download))
         {
-            menu.Add(new("Downloads", $"{url}?tab=downloads") { Icon = "download" });
+            menu.Add(new("Release API", $"{url}?tab=downloads") { Icon = "link" });
         }
 
         if (changes || product.Can.Contains(PermissionKeys.ManageMembers))
@@ -212,6 +213,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation)],
             Menu = menu,
+            Corner = Corner(menu, url, "changes", "releases", "uses", "instructions"),
             // Whoever may not see the changes of a rolling product starts on its releases.
             Current = tab is null or "overview" ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
@@ -264,6 +266,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Menu = menu,
+            Corner = Corner(menu, url, "releases", "uses", "instructions", "across"),
             Current = section == "changes" ? url : $"{url}?tab={section}",
         };
     }
@@ -357,6 +360,13 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Up = new(product.Name, product.Address) { Icon = "product" },
         };
+    }
+
+    // The page of a level shows its own overview, the given tabs and the way to its files; downloads go last.
+    private IReadOnlyList<HeaderLink> Corner(IReadOnlyList<HeaderLink> menu, string url, params string[] shown)
+    {
+        HashSet<string> own = [url, .. shown.Select(tab => $"{url}?tab={tab}")];
+        return [.. menu.Where(link => !own.Contains(link.Url) && !link.Url.EndsWith("/files", StringComparison.Ordinal)).OrderBy(link => link.Download)];
     }
 
     // Files are those of a line, a release or a change, and are shown as part of it.

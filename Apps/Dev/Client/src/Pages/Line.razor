@@ -18,140 +18,100 @@
                 }
             </Badges>
             <Actions>
-                @if (line.Can.May(PermissionKeys.Report) && Active)
+                @if (line.Can.May(PermissionKeys.SeeChanges))
                 {
-                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
+                    <nav class="segmented" aria-label="View As">
+                        <a href="@BoardAddress" aria-current="@(Section == "changes" && !Listing ? "page" : null)"><Icon Name="columns" />Board</a>
+                        <a href="@($"{BoardAddress}?tab=changes")" aria-current="@(Listing ? "page" : null)"><Icon Name="list" />List</a>
+                    </nav>
+                }
+                @if (Desktop && line.Can.May(PermissionKeys.SeeFiles))
+                {
+                    <a class="button quiet" href="@($"{line.Line.Address}/files")"><Icon Name="folder" />Files</a>
                 }
                 @if (line.Can.May(PermissionKeys.ManageReleases) && Active)
                 {
                     <button type="button" class="quiet" @onclick="() => releasing = true"><Icon Name="release" />Release@(line.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>
                 }
-                @if (CanBranch)
+                @if (line.Can.May(PermissionKeys.Report) && Active)
                 {
-                    <More>
-                        @if (product.Lines.First(other => other.Major == line.Line.Major).Id == Id)
-                        {
-                            <Act Text="@($"New line {line.Line.Major}.{line.Line.Minor + 1}")" Icon="line" Confirm="@($"Start line {line.Line.Major}.{line.Line.Minor + 1} from this one?")"
-                                 Run="@(() => NewLine(line.Line.Major))" />
-                        }
-                        <Act Text="@($"New line {product.NextMajor}.0")" Icon="line" Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
-                    </More>
+                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
+                }
+                @if (Desktop)
+                {
+                    <SectionMenu ChildContent="@(CanBranch ? NewLines : null)" />
+                }
+                else if (CanBranch)
+                {
+                    <More>@NewLines</More>
                 }
             </Actions>
         </PageHead>
 
-        @if (product.Can.May(PermissionKeys.SeeFiles) && (Tab is null || Section == "changes"))
+        @if (product.Can.May(PermissionKeys.SeeFiles) && (Desktop || Tab is null || Section == "changes"))
         {
             <ProductActions @key="Id" ProductId="@product.Id" LineId="@Id" Compact="true" />
         }
 
-        @switch (Section)
+        @if (Desktop)
         {
-            case "changes" when line.Can.May(PermissionKeys.SeeChanges):
-                <div class="board">
-                    @foreach ((string title, ChangeState state, IReadOnlyList<ChangeSummary> changes) in Columns)
-                    {
-                        <section class="@(changes.Count == 0 ? "empty" : null)" @key="title">
-                            <h2><StateIcon State="state" />@title <span class="count">@changes.Count</span></h2>
-                            <ChangeList Changes="changes" Labels="labels" ShowProduct="false" Cards="true" Empty="@null" />
-                        </section>
-                    }
-                </div>
-                @if (Columns.All(column => column.Changes.Count == 0))
+            <div class="line-dash">
+                @if (line.Can.May(PermissionKeys.SeeChanges) || HasAcross)
                 {
-                    <Blank Icon="change" Text="Nothing to do">
-                        @if (line.Can.May(PermissionKeys.Report) && Active)
+                    <div class="line-main">
+                        @if (line.Can.May(PermissionKeys.SeeChanges))
                         {
-                            <button type="button" @onclick="() => reporting = true">Report</button>
+                            @Changes
                         }
-                    </Blank>
+                        @if (HasAcross)
+                        {
+                            @Across
+                        }
+                    </div>
                 }
-                break;
-            case "uses":
-                <div class="section-head">
-                    <h2>Uses <span class="count">@line.Uses.Count</span></h2>
-                    @if (line.Can.May(PermissionKeys.ManageLines) && Active && (line.CanUse.Count > 0 || line.Uses.Count > 0))
+                <div class="panels">
+                    @if (line.Can.May(PermissionKeys.Download) || line.Can.May(PermissionKeys.SeeChanges))
                     {
-                        <button type="button" class="quiet" @onclick="Using">Change</button>
+                        <section>@Releases</section>
+                    }
+                    @if (line.Uses.Count > 0 || CanChangeUses)
+                    {
+                        <section>@Uses</section>
+                    }
+                    @if (instructions is { Items.Count: > 0 } && instructions.Lines.Any(item => item.LineId == Id))
+                    {
+                        <section>@Instructions</section>
                     }
                 </div>
-                <div class="card flush">
-                    @if (line.Uses.Count == 0)
-                    {
-                        <Blank Icon="link" Text="Uses no other product" />
-                    }
-                    <ul class="list">
-                        @foreach (UsedLine used in line.Uses)
-                        {
-                            <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : null)</span></a></li>
-                        }
-                    </ul>
-                </div>
-                break;
-            case "instructions":
-                <h2>Instructions</h2>
-                <div class="card">
-                    @if (instructions is { Items.Count: > 0 } && instructions.Lines.FirstOrDefault(item => item.LineId == Id) is { } own)
-                    {
-                        @foreach (Instruction item in instructions.Items)
-                        {
-                            <label class="check" @key="(item.Id, attempt)">
-                                <input type="checkbox" checked="@(!item.OffLineIds.Contains(Id))" disabled="@(!own.CanSwitch)" @onchange="args => Switch(item, args.Value is true)" />
-                                <Tip Text="@item.Text">@item.Name</Tip>
-                            </label>
-                        }
-                    }
-                    else
-                    {
-                        <p class="muted">None.</p>
-                    }
-                    @if (refusal is not null)
-                    {
-                        <p class="bad" role="alert">@refusal</p>
-                    }
-                </div>
-                break;
-            case "across":
-                <h2>Change Lines</h2>
-                <div class="card perm-card">
-                    <table class="perm">
-                        <thead>
-                            <tr>
-                                <th>Change</th>
-                                @foreach (LineSummary column in line.TableLines)
-                                {
-                                    <th @key="column.Id"><a href="@column.Address">@column.Name</a></th>
-                                }
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (LinesTableRow row in line.Table)
-                            {
-                                <tr @key="row.ChangeId">
-                                    <th scope="row"><a href="@row.Address">@row.Title</a></th>
-                                    @foreach (HistoryMode cell in row.Cells)
-                                    {
-                                        <td class="@(cell is HistoryMode.Merged or HistoryMode.Released ? "good" : "muted")">@Word(cell)</td>
-                                    }
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-                break;
-            case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
-                <div class="card">
-                    <Blank Icon="folder" Text="Source">
-                        <a class="button" href="@($"{line.Line.Address}/files")">Files</a>
-                    </Blank>
-                </div>
-                break;
-            default:
-                <h2>Releases <span class="count">@line.Releases.Count</span></h2>
-                <div class="card flush">
-                    <ReleaseList Releases="line.Releases" />
-                </div>
-                break;
+            </div>
+        }
+        else
+        {
+            @switch (Section)
+            {
+                case "changes" when line.Can.May(PermissionKeys.SeeChanges):
+                    @Changes
+                    break;
+                case "uses":
+                    @Uses
+                    break;
+                case "instructions":
+                    @Instructions
+                    break;
+                case "across":
+                    @Across
+                    break;
+                case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
+                    <div class="card">
+                        <Blank Icon="folder" Text="Source">
+                            <a class="button" href="@($"{line.Line.Address}/files")">Files</a>
+                        </Blank>
+                    </div>
+                    break;
+                default:
+                    @Releases
+                    break;
+            }
         }
     }
 </Loading>
@@ -198,6 +158,7 @@
     private readonly Dictionary<string, string> uses = [];
     private LineView? line;
     private ProductView? product;
+    private SuiteView? suite;
     private InstructionsView? instructions;
     private IReadOnlyList<Label> labels = [];
     private bool reporting;
@@ -206,12 +167,17 @@
     private string? refusal;
     private int attempt;
 
+    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    [CascadingParameter(Name = "Desktop")]
+    public bool Desktop { get; set; }
+
     /// <summary>Gets or sets the line.</summary>
     [Parameter]
     public string Id { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the section shown.</summary>
-    [SupplyParameterFromQuery]
+    /// <summary>Gets or sets the section asked for in the address.</summary>
+    // Given by what shows the line: a rolling product makes it while the query is being handed out, too late to ask for it.
+    [Parameter]
     public string? Tab { get; set; }
 
     /// <inheritdoc />
@@ -221,6 +187,16 @@
     private string Section => Tab ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
 
     private bool Active => line?.State == LifeState.Active;
+
+    // The changes are had as a board, or as a list of all of them, finished ones too.
+    private bool Listing => Tab == "changes" && line?.Can.May(PermissionKeys.SeeChanges) == true;
+
+    // A rolling product is its line.
+    private string BoardAddress => line!.Kind == ProductKind.Rolling ? product!.Address : line.Line.Address;
+
+    private bool HasAcross => line is { TableLines.Count: > 1, Table.Count: > 0 };
+
+    private bool CanChangeUses => line is not null && line.Can.May(PermissionKeys.ManageLines) && Active && (line.CanUse.Count > 0 || line.Uses.Count > 0);
 
     private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
 
@@ -237,6 +213,7 @@
     {
         line = null;
         product = null;
+        suite = null;
         instructions = null;
         reporting = false;
         releasing = false;
@@ -248,7 +225,7 @@
     {
         LineView next = await Api.Send(new GetLine { LineId = Id });
         ProductView owner = await Api.Send(new GetProduct { ProductId = next.Line.ProductId });
-        SuiteView suite = await Api.Send(new GetSuite { SuiteId = owner.SuiteId });
+        SuiteView around = await Api.Send(new GetSuite { SuiteId = owner.SuiteId });
         try
         {
             instructions = await Api.Send(new GetInstructions { SuiteId = owner.SuiteId });
@@ -258,10 +235,142 @@
             instructions = null;
         }
 
-        labels = suite.Labels;
+        labels = around.Labels;
+        suite = around;
         product = owner;
         line = next;
     }
+
+    private RenderFragment NewLines
+        => @<text>
+            @if (product!.Lines.First(other => other.Major == line!.Line.Major).Id == Id)
+            {
+                <Act Text="@($"New line {line!.Line.Major}.{line.Line.Minor + 1}")" Icon="line" Confirm="@($"Start line {line.Line.Major}.{line.Line.Minor + 1} from this one?")"
+                     Run="@(() => NewLine(line.Line.Major))" />
+            }
+            <Act Text="@($"New line {product.NextMajor}.0")" Icon="line" Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
+        </text>;
+
+    // A maintained line's list is of that line alone; a rolling product's has what has no line yet too.
+    private RenderFragment Changes
+        => @<text>
+            @if (!Listing)
+            {
+                @Board
+            }
+            else if (suite is not null)
+            {
+                <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" />
+            }
+        </text>;
+
+    private RenderFragment Board
+        => @<text>
+            <div class="board">
+                @foreach ((string title, ChangeState state, IReadOnlyList<ChangeSummary> changes) in Columns)
+                {
+                    <section class="@(changes.Count == 0 ? "empty" : null)" @key="title">
+                        <h2><StateIcon State="state" />@title <span class="count">@changes.Count</span></h2>
+                        <ChangeList Changes="changes" Labels="labels" ShowProduct="false" Cards="true" Empty="@null" />
+                    </section>
+                }
+            </div>
+            @if (Columns.All(column => column.Changes.Count == 0))
+            {
+                <Blank Icon="change" Text="Nothing to do">
+                    @if (line!.Can.May(PermissionKeys.Report) && Active)
+                    {
+                        <button type="button" @onclick="() => reporting = true">Report</button>
+                    }
+                </Blank>
+            }
+        </text>;
+
+    private RenderFragment Uses
+        => @<text>
+            <div class="section-head">
+                <h2>Uses <span class="count">@line!.Uses.Count</span></h2>
+                @if (CanChangeUses)
+                {
+                    <button type="button" class="quiet" @onclick="Using">Change</button>
+                }
+            </div>
+            <div class="card flush">
+                @if (line.Uses.Count == 0)
+                {
+                    <Blank Icon="link" Text="Uses no other product" />
+                }
+                <ul class="list">
+                    @foreach (UsedLine used in line.Uses)
+                    {
+                        <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : null)</span></a></li>
+                    }
+                </ul>
+            </div>
+        </text>;
+
+    private RenderFragment Instructions
+        => @<text>
+            <h2>Instructions</h2>
+            <div class="card">
+                @if (instructions is { Items.Count: > 0 } && instructions.Lines.FirstOrDefault(item => item.LineId == Id) is { } own)
+                {
+                    @foreach (Instruction item in instructions.Items)
+                    {
+                        <label class="check" @key="(item.Id, attempt)">
+                            <input type="checkbox" checked="@(!item.OffLineIds.Contains(Id))" disabled="@(!own.CanSwitch)" @onchange="args => Switch(item, args.Value is true)" />
+                            <Tip Text="@item.Text">@item.Name</Tip>
+                        </label>
+                    }
+                }
+                else
+                {
+                    <p class="muted">None.</p>
+                }
+                @if (refusal is not null)
+                {
+                    <p class="bad" role="alert">@refusal</p>
+                }
+            </div>
+        </text>;
+
+    private RenderFragment Across
+        => @<text>
+            <h2>Change Lines</h2>
+            <div class="card perm-card">
+                <table class="perm">
+                    <thead>
+                        <tr>
+                            <th>Change</th>
+                            @foreach (LineSummary column in line!.TableLines)
+                            {
+                                <th @key="column.Id"><a href="@column.Address">@column.Name</a></th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (LinesTableRow row in line.Table)
+                        {
+                            <tr @key="row.ChangeId">
+                                <th scope="row"><a href="@row.Address">@row.Title</a></th>
+                                @foreach (HistoryMode cell in row.Cells)
+                                {
+                                    <td class="@(cell is HistoryMode.Merged or HistoryMode.Released ? "good" : "muted")">@Word(cell)</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </text>;
+
+    private RenderFragment Releases
+        => @<text>
+            <h2>Releases <span class="count">@line!.Releases.Count</span></h2>
+            <div class="card flush">
+                <ReleaseList Releases="line.Releases" />
+            </div>
+        </text>;
 
     private string Word(HistoryMode mode) => mode switch { HistoryMode.Pending => "pending", HistoryMode.Merged => "merged", HistoryMode.Released => "released", _ => "-" };
 

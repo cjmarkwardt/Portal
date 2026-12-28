@@ -7,6 +7,11 @@
                 <input type="search" aria-label="Search Files" placeholder="@(contents ? "Search Contents" : "Search Names")" @bind="query" @bind:event="oninput" />
             </form>
             <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
+            @* Where the sidebar leaves the level to its page, the download it would list is here. *@
+            @if (Desktop && Place?.Corner?.FirstOrDefault(link => link.Download) is { } zip)
+            {
+                <a class="button quiet" href="@zip.Url" download><Icon Name="download" />@zip.Text</a>
+            }
         </Actions>
     </PageHead>
     <nav class="path" aria-label="Folder">
@@ -114,6 +119,14 @@
     private string query = string.Empty;
     private bool contents;
     private bool source;
+
+    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    [CascadingParameter(Name = "Desktop")]
+    public bool Desktop { get; set; }
+
+    /// <summary>Gets or sets where the viewer is.</summary>
+    [CascadingParameter]
+    internal Place? Place { get; set; }
 
     /// <summary>Gets or sets the address of these files within Dev.</summary>
     [Parameter, EditorRequired]

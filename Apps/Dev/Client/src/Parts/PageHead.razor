@@ -3,7 +3,7 @@
     <div class="page-title">
         @* Kept together, so that a long name wraps beside the arrow rather than under it. *@
         <div class="page-name">
-            <UpLink />
+            <UpLink To="Up" />
             <h1>@Title @Name</h1>
         </div>
         @if (Badges is not null)
@@ -22,6 +22,10 @@
 </header>
 
 @code {
+    /// <summary>Gets or sets where the way up leads, where that is not the level above the place.</summary>
+    [Parameter]
+    public HeaderLink? Up { get; set; }
+
     /// <summary>Gets or sets what the page is about.</summary>
     [Parameter]
     public string? Title { get; set; }

@@ -10,38 +10,40 @@
 {
     <div class="card"><Blank Icon="cycle" Text="No cycles: changes started from the same prompt time after time" /></div>
 }
-@foreach (CycleInfo cycle in Product.Cycles)
-{
-    <div class="card" @key="cycle.Id">
-        <div class="section-head">
-            <h3>
-                @cycle.Name
-                <span class="badge @(cycle.IsPaused ? "warn" : "good")">@(cycle.IsPaused ? "Paused" : "Running")</span>
-            </h3>
-            @if (CanEdit)
+<div class="halves">
+    @foreach (CycleInfo cycle in Product.Cycles)
+    {
+        <div class="card" @key="cycle.Id">
+            <div class="section-head">
+                <h3>
+                    @cycle.Name
+                    <span class="badge @(cycle.IsPaused ? "warn" : "good")">@(cycle.IsPaused ? "Paused" : "Running")</span>
+                </h3>
+                @if (CanEdit)
+                {
+                    <div class="actions">
+                        <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Icon="@(cycle.IsPaused ? "play" : "pause")" Class="quiet small" Run="@(() => Change(new PauseCycle { ProductId = Product.Id, CycleId = cycle.Id, IsPaused = !cycle.IsPaused }))" />
+                        <More Small="true" Label="@cycle.Name">
+                            <button type="button" @onclick="() => Edit(cycle)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the cycle {cycle.Name}? Its changes stay.")"
+                                 Run="@(() => Change(new RemoveCycle { ProductId = Product.Id, CycleId = cycle.Id }))" />
+                        </More>
+                    </div>
+                }
+            </div>
+            <p class="muted small">
+                @(Product.Kind == ProductKind.Maintained ? $"{Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name} · " : null)every @Every(cycle.IntervalMinutes) ·
+                @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
+                @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
+            </p>
+            <div class="quote">@cycle.Text</div>
+            @if (cycle.Problem is not null)
             {
-                <div class="actions">
-                    <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Icon="@(cycle.IsPaused ? "play" : "pause")" Class="quiet small" Run="@(() => Change(new PauseCycle { ProductId = Product.Id, CycleId = cycle.Id, IsPaused = !cycle.IsPaused }))" />
-                    <More Small="true" Label="@cycle.Name">
-                        <button type="button" @onclick="() => Edit(cycle)"><Icon Name="edit" />Edit</button>
-                        <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the cycle {cycle.Name}? Its changes stay.")"
-                             Run="@(() => Change(new RemoveCycle { ProductId = Product.Id, CycleId = cycle.Id }))" />
-                    </More>
-                </div>
+                <p class="bad">@cycle.Problem</p>
             }
         </div>
-        <p class="muted small">
-            @(Product.Kind == ProductKind.Maintained ? $"{Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name} · " : null)every @Every(cycle.IntervalMinutes) ·
-            @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
-            @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
-        </p>
-        <div class="quote">@cycle.Text</div>
-        @if (cycle.Problem is not null)
-        {
-            <p class="bad">@cycle.Problem</p>
-        }
-    </div>
-}
+    }
+</div>
 
 @if (editing is not null)
 {

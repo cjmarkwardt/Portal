@@ -57,6 +57,7 @@ public sealed class PlacesTests
         Assert.Equal(["Portal", "Dev"], place.Trail.Select(link => link.Text));
         Assert.Equal(["Overview", "Changes", "Resources"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{suiteUrl}?tab=resources", place.Current);
+        Assert.Equal(["Resources"], place.Corner?.Select(link => link.Text));
     }
 
     [Fact]
@@ -73,6 +74,7 @@ public sealed class PlacesTests
         Assert.Equal($"{changeUrl}?tab=work", place.Current);
         Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Null(place.SuiteId);
+        Assert.Null(place.Corner);
     }
 
     [Fact]
@@ -101,6 +103,38 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task ASuitePageKeepsItsOverviewAndChangesOutOfItsMenu()
+    {
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.SuiteSettings));
+
+        Place place = await Find(suiteUrl, signedIn);
+
+        Assert.Equal(["Members", "Engines", "Instructions", "Labels", "Settings"], place.Corner?.Select(link => link.Text));
+    }
+
+    [Fact]
+    public async Task ALineShowsItsSectionsItselfAndLeavesDownloadingToItsMenu()
+    {
+        Answer<GetProduct, ProductView>(Product());
+        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
+        Answer<GetLine, LineView>(new()
+        {
+            Line = new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl },
+            ProductName = "Editor",
+            Kind = ProductKind.Maintained,
+            State = LifeState.Active,
+            Changes = new() { Open = [], InProgress = [], Ready = [], Complete = [], Unreleased = [] },
+            Can = [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles],
+        });
+        Names(lineUrl, AddressKind.Line, "l");
+
+        Place place = await Find(lineUrl, signedIn);
+
+        Assert.Equal(["Board", "Releases", "Uses", "Files", "Download Zip"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Download Zip"], place.Corner?.Select(link => link.Text));
+    }
+
+    [Fact]
     public async Task ARollingProductOffersWhatItsLineDoes()
     {
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles, PermissionKeys.Download));
@@ -108,8 +142,9 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Downloads", "Members", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Release API", "Members", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
+        Assert.Equal(["Cycles", "Release API", "Members", "Settings", "Download Zip"], place.Corner?.Select(link => link.Text));
         Assert.Equal(productUrl, place.Current);
     }
 
@@ -121,7 +156,7 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn with { User = null });
 
-        Assert.Equal(["Releases", "Uses", "Downloads"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Releases", "Uses", "Release API"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}?tab=releases", place.Current);
     }
 

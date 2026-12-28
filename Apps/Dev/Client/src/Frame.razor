@@ -1,5 +1,5 @@
 @inherits LayoutComponentBase
-@implements IDisposable
+@implements IAsyncDisposable
 @inject IDevState State
 @inject IPlaces Places
 @inject NavigationManager Navigation
@@ -7,7 +7,7 @@
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
 <PortalShell Title="@(place?.Title ?? "Dev")" Icon="@(place?.Icon ?? "terminal")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
-             Tools="@(place?.SuiteId is null ? null : Search)" Apps="@Modules"
+             Tools="@(place?.SuiteId is null || desktop ? null : Search)" Apps="@Modules"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
     {
@@ -29,8 +29,15 @@
                 <button type="button" class="quiet" @onclick="() => Assume(null)">Stop</button>
             </div>
         }
+        @if (place?.Corner is not null)
+        {
+            @* Told to the styles, which then leave the level's sections out of the sidebar on a desktop. *@
+            <span class="paged" hidden></span>
+        }
         <CascadingValue Value="place">
-            @Body
+            <CascadingValue Name="Desktop" Value="desktop">
+                @Body
+            </CascadingValue>
         </CascadingValue>
     }
     else
@@ -43,7 +50,8 @@
     private Session? session;
     private Place? place;
     private string? problem;
-    private string wanted = string.Empty;
+    private bool desktop;
+    private IAsyncDisposable? watching;
     private Task? locating;
     private bool again;
 
@@ -52,17 +60,17 @@
     // By way of the module's own address, so that signing in comes back to this page.
     private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
 
-    private RenderFragment Search
-        => @<form class="search" role="search" @onsubmit="Find">
-            <Icon Name="search" />
-            <input type="search" placeholder="Search Suite" aria-label="Search Suite" @bind="wanted" @bind:event="oninput" />
-        </form>;
+    private RenderFragment Search => @<SuiteFind Url="@place!.Url" />;
 
     /// <inheritdoc />
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         State.SessionChanged -= Refresh;
         Navigation.LocationChanged -= Moved;
+        if (watching is not null)
+        {
+            await watching.DisposeAsync();
+        }
     }
 
     /// <inheritdoc />
@@ -70,6 +78,12 @@
     {
         State.SessionChanged += Refresh;
         Navigation.LocationChanged += Moved;
+        // The width at which the frame gets its sidebar.
+        watching = await Scripts.Watch("(min-width: 48rem)", matches =>
+        {
+            desktop = matches;
+            InvokeAsync(StateHasChanged);
+        });
         try
         {
             session = await State.Load();
@@ -93,10 +107,7 @@
     }
 
     private void Moved(object? sender, LocationChangedEventArgs args)
-    {
-        wanted = string.Empty;
-        InvokeAsync(Locate);
-    }
+        => InvokeAsync(Locate);
 
     // One at a time: with changes arriving faster than answers, the sidebar would otherwise never be filled in.
     private Task Locate()
@@ -136,13 +147,5 @@
             ? new() { UserId = user.Id, SuiteId = current.SuiteId, Role = taken }
             : null);
         Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
-    }
-
-    private void Find()
-    {
-        if (place is { SuiteId: not null } && wanted.Trim().Length > 0)
-        {
-            Navigation.NavigateTo($"{place.Url}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
-        }
     }
 }

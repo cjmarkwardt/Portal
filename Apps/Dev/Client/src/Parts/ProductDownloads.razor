@@ -1,30 +1,36 @@
-<h2>Release API</h2>
-<div class="card"><CopyText Text="@Product.ApiUrl" /></div>
-@if (Product.Can.May(PermissionKeys.ManageReleases))
-{
-    <div class="section-head">
-        <h2>Download Tokens <span class="count">@Product.Tokens.Count</span></h2>
-        <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New</button>
-    </div>
-    <div class="card flush">
-        @if (Product.Tokens.Count == 0)
+<div class="halves">
+    <section>
+        <h2>Release API</h2>
+        <div class="card"><CopyText Text="@Product.ApiUrl" /></div>
+    </section>
+    <section>
+        @if (Product.Can.May(PermissionKeys.ManageReleases))
         {
-            <Blank Icon="shield" Text="No tokens" />
+            <div class="section-head">
+                <h2>Download Tokens <span class="count">@Product.Tokens.Count</span></h2>
+                <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New</button>
+            </div>
+            <div class="card flush">
+                @if (Product.Tokens.Count == 0)
+                {
+                    <Blank Icon="shield" Text="No tokens" />
+                }
+                <ul class="list">
+                    @foreach (DownloadToken token in Product.Tokens)
+                    {
+                        <li class="with-links" @key="token.Id">
+                            <div class="item"><Icon Name="shield" /><span class="item-title">@token.Name</span><span class="item-end"><When Time="token.Created" /></span></div>
+                            <span class="links">
+                                <Act Text="Revoke" Class="ghost small danger" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
+                                     Run="@(() => Do(new RemoveToken { ProductId = Product.Id, TokenId = token.Id }))" />
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </div>
         }
-        <ul class="list">
-            @foreach (DownloadToken token in Product.Tokens)
-            {
-                <li class="with-links" @key="token.Id">
-                    <div class="item"><Icon Name="shield" /><span class="item-title">@token.Name</span><span class="item-end"><When Time="token.Created" /></span></div>
-                    <span class="links">
-                        <Act Text="Revoke" Class="ghost small danger" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
-                             Run="@(() => Do(new RemoveToken { ProductId = Product.Id, TokenId = token.Id }))" />
-                    </span>
-                </li>
-            }
-        </ul>
-    </div>
-}
+    </section>
+</div>
 @if (creating)
 {
     <FormDialog Title="New Token" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
