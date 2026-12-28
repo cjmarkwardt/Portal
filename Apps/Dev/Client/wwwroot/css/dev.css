@@ -18,11 +18,10 @@ h1 .small{font-weight:400}
 .row.nowrap>*{margin-top:0;margin-bottom:0}
 .row.meta{margin:.25rem 0 .75rem}
 .act .bad{font-size:.85rem;margin-right:.4rem}
-.crumbs{display:flex;flex-wrap:wrap;gap:.35rem;font-size:.85rem;color:var(--muted)}
-.crumbs a{text-decoration:none}
 .search{margin:0}
 .search input[type=search]{width:16rem}
 .search label.check{margin:0;white-space:nowrap}
+.tools .search input[type=search]{width:100%}
 .filters{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1rem}
 .filters>*{width:auto!important;flex:1 1 9rem}
 .tile{margin:0}
@@ -106,13 +105,12 @@ select.perm-select.no{color:var(--bad)}
 .board h2{font-size:.95rem;margin-bottom:.25rem}
 .action-bar{display:flex;flex-wrap:wrap;align-items:center}
 .action-bar:not(:empty){margin-bottom:.5rem}
-.change{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
-.change-main{min-width:0}
 .props dl{margin:0 0 .5rem}
 .props dt{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:.5rem}
 .props dd{margin:.1rem 0}
 .props dd .link{margin-right:.75rem}
-.change-side h3:first-child{margin-top:0}
+.details{max-width:30rem}
+.details h3:first-child{margin-top:0}
 .thread .entry,.prompt{background:var(--card);border:1px solid var(--line);border-radius:.6rem;padding:.6rem .9rem;margin-bottom:.6rem;overflow-wrap:anywhere}
 .entry-head{display:flex;flex-wrap:wrap;gap:.25rem .6rem;align-items:center;font-size:.85rem}
 .entry.prompt{border-left:4px solid var(--accent)}
@@ -174,9 +172,6 @@ button.link{min-height:2rem}
 @media (min-width:48rem){
 .files.open{grid-template-columns:minmax(14rem,20rem) minmax(0,1fr)}
 .back{display:none!important}
-}
-@media (min-width:64rem){
-.change{grid-template-columns:minmax(0,1fr) 19rem}
 }
 @media (max-width:47.99rem){
 .browse-bar{flex-wrap:wrap}

@@ -62,6 +62,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access,
         => new()
         {
             Id = run.Id,
+            ProductId = run.ProductId,
             ActionId = run.ActionId,
             ActionName = run.ActionName,
             User = people.Person(run.UserId),

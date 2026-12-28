@@ -4,7 +4,6 @@
     @if (view is not null && product is not null)
     {
         ReleaseSummary release = view.Summary;
-        <Crumbs Items="@([("Suites", "./"), (suiteName, $"suites/{product.SuiteId}"), (product.Name, $"products/{product.Id}"), (product.Lines.FirstOrDefault(line => line.Id == release.LineId)?.Name ?? "Line", $"lines/{release.LineId}")])" />
         <div class="spread">
             <h1>
                 @view.ProductName @release.Version
@@ -18,11 +17,6 @@
                 }
             </h1>
             <div>
-                @if (view.Can.May(PermissionKeys.SeeFiles))
-                {
-                    <a class="button quiet" href="files?product=@product.Id&release=@Id">Files</a>
-                    <a class="button quiet" href="@($"{DevRoutes.Zip}?product={product.Id}&release={Id}")" download>Zip</a>
-                }
                 <RunActions Actions="product.Actions" ReleaseId="@Id" />
                 @if (view.Can.May(PermissionKeys.ManageReleases))
                 {
@@ -118,7 +112,6 @@
     private ReleaseView? view;
     private ProductView? product;
     private IReadOnlyList<VersionLink> offered = [];
-    private string suiteName = string.Empty;
     private string notes = string.Empty;
     private bool editing;
 
@@ -142,7 +135,6 @@
     {
         ReleaseView next = await Api.Send(new GetRelease { ReleaseId = Id });
         ProductView owner = await Api.Send(new GetProduct { ProductId = next.Summary.ProductId });
-        suiteName = (await Api.Send(new ListSuites())).Suites.FirstOrDefault(suite => suite.Id == owner.SuiteId)?.Name ?? "Suite";
         product = owner;
         view = next;
     }

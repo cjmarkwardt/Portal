@@ -76,7 +76,8 @@ Desktop and phone get the same markup, laid out by style alone. From 48rem wide 
 until opened, and cards sit in two columns where there is room; below that the menu is a tab bar at the bottom,
 and tables marked `stack` become labelled rows, so each of their cells carries a `data-label`. Whether the
 sidebar is open is kept in a cookie of the domain that the portal and its modules share, because they are
-separate origins and would otherwise each remember their own.
+separate origins and would otherwise each remember their own. A site with nested levels gives the frame the
+levels above, which show as links back up over the name and menu of the current one.
 
 ## Updates by replacing one file
 

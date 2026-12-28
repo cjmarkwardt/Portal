@@ -4,7 +4,6 @@
     @if (view is not null && product is not null)
     {
         ChangeSummary change = view.Summary;
-        <Crumbs Items="Above" />
         <div class="spread">
             <h1>
                 <span class="muted">#@change.Number</span> @change.Title
@@ -16,9 +15,7 @@
         </div>
         <p class="row meta">
             <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
-            <span>@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
             <LabelChips Labels="labels" Ids="change.LabelIds" />
-            <span class="muted">by <Who Person="change.Reporter" /></span>
             @if (view.QueuePosition > 0)
             {
                 <span class="badge">@view.QueuePosition. in queue</span>
@@ -72,34 +69,33 @@
             <ChangeActions View="view" Page="this" />
         </div>
 
-        <div class="change">
-            <div class="change-main">
-                <div class="tabbar">
-                    <button type="button" class="@(tab == "discussion" ? "active" : null)" @onclick="@(() => tab = "discussion")">
-                        Discussion@(view.Comments.Count > 0 ? $" {view.Comments.Count}" : null)
-                    </button>
-                    <button type="button" class="@(tab == "work" ? "active" : null)" @onclick="@(() => tab = "work")">AI work</button>
-                    @if (view.HasFiles)
-                    {
-                        <button type="button" class="@(tab == "files" ? "active" : null)" @onclick="@(() => tab = "files")">Changed files</button>
-                    }
-                </div>
-                @* Kept while another tab shows, so that what is typed stays. *@
-                <div hidden="@(tab != "discussion")">
-                    <Discussion @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
-                </div>
-                <div hidden="@(tab != "work")">
-                    <ChangeWork @key="Id" View="view" Page="this" />
-                </div>
-                @if (tab == "files" && view.HasFiles)
-                {
-                    <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
-                }
-            </div>
-            <aside class="change-side">
-                <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" />
-            </aside>
+        @* Kept while another section shows, so that what is typed stays. *@
+        <div hidden="@(Tab != "discussion")">
+            <h2>Discussion</h2>
+            <Discussion @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
         </div>
+        <div hidden="@(Tab != "work")">
+            <h2>AI work</h2>
+            <ChangeWork @key="Id" View="view" Page="this" />
+        </div>
+        @if (Tab == "files")
+        {
+            <h2>Changed files</h2>
+            @if (view.HasFiles)
+            {
+                <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
+            }
+            else
+            {
+                <p class="muted">None.</p>
+            }
+        }
+        @if (Tab == "details")
+        {
+            <div class="details">
+                <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" />
+            </div>
+        }
     }
 </Loading>
 
@@ -115,8 +111,6 @@
     private ChangeView? view;
     private ProductView? product;
     private IReadOnlyList<Label> labels = [];
-    private string suiteName = string.Empty;
-    private string tab = string.Empty;
     private bool renaming;
     private string title = string.Empty;
 
@@ -124,23 +118,12 @@
     [Parameter]
     public string Id { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the section shown.</summary>
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
+
     /// <inheritdoc />
     protected override string Key => Id;
-
-    private IReadOnlyList<(string Text, string Url)> Above
-    {
-        get
-        {
-            ChangeSummary change = view!.Summary;
-            List<(string Text, string Url)> above = [("Suites", "./"), (suiteName, $"suites/{change.SuiteId}"), (change.ProductName, $"products/{change.ProductId}")];
-            if (change.LineId is not null && change.LineName != change.ProductName)
-            {
-                above.Add((change.LineName!, $"lines/{change.LineId}"));
-            }
-
-            return above;
-        }
-    }
 
     private bool CanRename
         => product?.State == LifeState.Active && (view!.Can.May(PermissionKeys.Triage) || (view.Summary.Reporter.Id == Session.User?.Id && view.Can.May(PermissionKeys.Report)));
@@ -150,7 +133,6 @@
     {
         view = null;
         product = null;
-        tab = string.Empty;
         renaming = false;
     }
 
@@ -161,15 +143,15 @@
         ChangeView next = await Api.Send(new GetChange { ChangeId = id });
         ProductView owner = product is { } known && known.Id == next.Summary.ProductId ? known : await Api.Send(new GetProduct { ProductId = next.Summary.ProductId });
         SuiteView suite = await Api.Send(new GetSuite { SuiteId = next.Summary.SuiteId });
-        suiteName = suite.Name;
         labels = suite.Labels;
         product = owner;
         view = next;
 
-        // The tab to start on is chosen once, so that what arrives later does not move the viewer.
-        if (tab.Length == 0)
+        // The section to start on goes into the address, so that what arrives later does not move the viewer.
+        if (Tab is null && Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == $"changes/{id}")
         {
-            tab = next.Comments.Count == 0 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
+            string first = next.Comments.Count == 0 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
+            Navigation.NavigateTo($"changes/{id}?tab={first}", replace: true);
         }
 
         if (next.Summary.Unread && Session.User is not null)
@@ -190,7 +172,6 @@
     {
         string where = comment.File is null ? string.Empty : $"On {comment.File}{(comment.Line is { } line ? $", line {line}" : string.Empty)}:\n\n";
         await Do(new SavePrompt { ChangeId = Id, Text = where + comment.Text, AttachmentIds = [.. comment.Attachments.Select(file => file.Id)] });
-        tab = "work";
-        StateHasChanged();
+        Navigation.NavigateTo($"changes/{Id}?tab=work");
     }
 }

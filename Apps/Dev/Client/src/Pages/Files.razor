@@ -1,9 +1,8 @@
 @page "/files"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    <Crumbs Items="Above" />
     <div class="spread">
-        <h1>Files</h1>
+        <h1>Files <span class="muted small">@Of</span></h1>
         <form class="search row nowrap" role="search" @onsubmit="Find">
             <input type="search" aria-label="Search files" placeholder="Search files" @bind="query" @bind:event="oninput" />
             <label class="check"><input type="checkbox" @bind="contents" @bind:after="Find" /> Contents</label>
@@ -140,12 +139,11 @@
 
     private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
 
-    private IReadOnlyList<(string Text, string Url)> Above
-        => [("Suites", "./"), (owner?.Name ?? "Product", $"products/{ProductId}"), LineId is not null
-            ? (owner?.Lines.FirstOrDefault(line => line.Id == LineId)?.Name ?? "Line", $"lines/{LineId}")
-            : ReleaseId is not null
-                ? (owner?.Releases.FirstOrDefault(release => release.Id == ReleaseId)?.Version ?? "Release", $"releases/{ReleaseId}")
-                : ("Change", $"changes/{ChangeId}")];
+    // Whose files these are, for when the sidebar is closed.
+    private string Of
+        => $"{owner?.Name} {(LineId is not null
+            ? owner?.Lines.FirstOrDefault(line => line.Id == LineId && line.Name != owner.Name)?.Name
+            : ReleaseId is not null ? owner?.Releases.FirstOrDefault(release => release.Id == ReleaseId)?.Version : null)}";
 
     // Files are read when the address changes, not with every change on the server.
     /// <inheritdoc />

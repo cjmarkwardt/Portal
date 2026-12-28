@@ -1,13 +1,16 @@
 @inherits LiveView
 <div class="filters">
     <input type="search" placeholder="Title, report or #number" aria-label="Filter by text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
-    <select aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
-        <option value="">All products</option>
-        @foreach (ProductSummary item in Suite.Products)
-        {
-            <option value="@item.Id">@item.Name</option>
-        }
-    </select>
+    @if (!ProductOnly)
+    {
+        <select aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
+            <option value="">All products</option>
+            @foreach (ProductSummary item in Suite.Products)
+            {
+                <option value="@item.Id">@item.Name</option>
+            }
+        </select>
+    }
     <select aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
         <option value="">All lines</option>
         @foreach (ProductSummary item in Suite.Products.Where(item => item.Id == product))
@@ -36,7 +39,7 @@
 </div>
 <Loading Loaded="Loaded" Problem="@Problem">
     <div class="card">
-        <ChangeList Changes="Shown" Labels="Suite.Labels" />
+        <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" />
     </div>
 </Loading>
 
@@ -55,6 +58,10 @@
     /// <summary>Gets or sets the product to start filtered to.</summary>
     [Parameter]
     public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether only that product's changes are asked for.</summary>
+    [Parameter]
+    public bool ProductOnly { get; set; }
 
     /// <inheritdoc />
     protected override string Key => $"{Suite.Id} {ProductId}";

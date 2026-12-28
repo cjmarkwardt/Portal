@@ -8,6 +8,9 @@ public sealed record RunInfo
     /// <summary>The identifier.</summary>
     public required string Id { get; init; }
 
+    /// <summary>The product whose action it is.</summary>
+    public required string ProductId { get; init; }
+
     /// <summary>The action.</summary>
     public required string ActionId { get; init; }
 

@@ -3,7 +3,6 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (product is not null)
     {
-        <Crumbs Items="@([("Suites", "./"), (suiteName, $"suites/{product.SuiteId}")])" />
         <div class="spread">
             <h1>
                 @product.Name
@@ -13,25 +12,21 @@
                     <span class="badge warn">Retired</span>
                 }
             </h1>
-            <div>
-                @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
-                {
-                    <button type="button" @onclick="() => reporting = true">Report</button>
-                }
-                @if (product.Can.May(PermissionKeys.SeeChanges))
-                {
-                    <a class="button quiet" href="suites/@product.SuiteId?tab=changes&product=@product.Id">Changes</a>
-                }
-                @if (product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
-                {
-                    <a class="button quiet" href="files?product=@product.Id&line=@product.Lines[0].Id">Files</a>
-                }
-            </div>
+            @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
+            {
+                <button type="button" @onclick="() => reporting = true">Report</button>
+            }
         </div>
-        <TabBar Tabs="Tabs" Active="@Active" Url="@($"products/{Id}")" />
 
         @switch (Active)
         {
+            case "changes":
+                <h2>Changes</h2>
+                @if (suite is not null)
+                {
+                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" />
+                }
+                break;
             case "actions":
                 <ProductActions @key="Id" Product="product" Changed="Reload" />
                 break;
@@ -123,8 +118,8 @@
 @code {
     private ProductView? product;
     private EnginesView? engines;
+    private SuiteView? suite;
     private IReadOnlyList<Label> labels = [];
-    private string suiteName = string.Empty;
     private bool reporting;
 
     /// <summary>Gets or sets the product.</summary>
@@ -144,47 +139,26 @@
 
     private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Kind = product.Kind, State = product.State, Lines = product.Lines };
 
-    private IReadOnlyList<(string Key, string Text)> Tabs
-    {
-        get
-        {
-            List<(string Key, string Text)> tabs = [("overview", "Overview")];
-            if (product!.Actions.Count > 0 || product.Can.May(PermissionKeys.ManageActions) || product.Can.May(PermissionKeys.SeeFiles))
-            {
-                tabs.Add(("actions", "Actions"));
-            }
-
-            if (product.Can.May(PermissionKeys.SeeChanges))
-            {
-                tabs.Add(("cycles", "Cycles"));
-            }
-
-            tabs.Add(("downloads", "Downloads"));
-            if (Session.User is not null)
-            {
-                tabs.Add(("permissions", "Permissions"));
-                tabs.Add(("settings", "Settings"));
-            }
-
-            return tabs;
-        }
-    }
-
     /// <inheritdoc />
     protected override void Reset()
     {
         product = null;
         engines = null;
+        suite = null;
     }
 
     /// <inheritdoc />
     protected override async Task Load()
     {
         ProductView next = await Api.Send(new GetProduct { ProductId = Id });
-        suiteName = (await Api.Send(new ListSuites())).Suites.FirstOrDefault(suite => suite.Id == next.SuiteId)?.Name ?? "Suite";
+        if (Active is "changes" or "settings")
+        {
+            suite = await Api.Send(new GetSuite { SuiteId = next.SuiteId });
+            labels = [.. suite.Labels.Where(label => label.ProductId == Id)];
+        }
+
         if (Active == "settings")
         {
-            labels = [.. (await Api.Send(new GetSuite { SuiteId = next.SuiteId })).Labels.Where(label => label.ProductId == Id)];
             engines = await Api.Send(new GetEngines { SuiteId = next.SuiteId });
         }
 

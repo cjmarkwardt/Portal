@@ -63,4 +63,10 @@ as they can: folders on the way only for passing through, and nothing recursive 
 `Shared/` compiled into both sides, and waits on a number that moves with every change to know when to read
 again. Every rule is enforced by the module.
 
+The sidebar follows where the viewer is: Portal, Dev, suite, product, line, change, each inside the one before.
+It lists the levels above, then the current one with its menu and, on a suite, a search box. Releases, runs
+and files are shown inside the level they belong to. The menu holds everything that only moves between views,
+so a page shows one thing with its own actions, and the address alone says which: the sidebar is worked out
+from it (`Places`), apart from the page.
+
 Notifications use browser push, so they arrive with the page closed.

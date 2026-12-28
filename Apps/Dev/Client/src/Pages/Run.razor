@@ -5,7 +5,6 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (run is not null)
     {
-        <Crumbs Items="@([("Suites", "./")])" />
         <h1>@run.ActionName <span class="badge @run.State.Style">@run.State</span></h1>
         <p class="row meta">
             <span>@run.Target</span>

@@ -63,6 +63,8 @@
             <dt>Checkpoint</dt>
             <dd>@time.Shown@(View.CheckpointBehind ? " (behind the work)" : null)</dd>
         }
+        <dt>Reported by</dt>
+        <dd><Who Person="Summary.Reporter" /></dd>
         <dt>Credits</dt>
         <dd>
             @foreach (Person person in View.Credits)
@@ -117,15 +119,10 @@
     }
 </div>
 
-@if (View.Actions.Any(action => action.CanRun) || (Can(PermissionKeys.SeeFiles) && Summary.LineId is not null))
+@if (View.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
 {
     <div class="card">
         <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
-        @if (Can(PermissionKeys.SeeFiles) && Summary.LineId is not null)
-        {
-            <a class="button quiet" href="files?product=@Summary.ProductId&change=@Summary.Id">Files</a>
-            <a class="button quiet" href="@($"{DevRoutes.Zip}?product={Summary.ProductId}&change={Summary.Id}")" download>Zip</a>
-        }
     </div>
 }
 

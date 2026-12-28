@@ -1,10 +1,12 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject IDevState State
+@inject IPlaces Places
 @inject NavigationManager Navigation
 
-<PageTitle>Dev</PageTitle>
-<PortalShell Title="Dev" HomeUrl="/" Menu="@Menu" Current="@Current" PortalUrl="@session?.PortalUrl" Apps="@Modules"
+<PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
+<PortalShell Title="@(place?.Title ?? "Dev")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
+             Tools="@(place?.SuiteId is null ? null : Search)" Apps="@Modules"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
     {
@@ -22,58 +24,33 @@
 
 @code {
     private Session? session;
+    private Place? place;
     private string? problem;
-
-    private string Path => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+    private string wanted = string.Empty;
+    private Task? locating;
+    private bool again;
 
     private IReadOnlyList<HeaderLink> Modules => session is null ? [] : [.. session.Apps.Select(app => new HeaderLink(app.Name, app.Url))];
-
-    private IReadOnlyList<HeaderLink> Menu
-    {
-        get
-        {
-            if (session?.User is null)
-            {
-                return [];
-            }
-
-            List<HeaderLink> links =
-            [
-                new("Suites", "./"),
-                new("Computers", "computers"),
-                new(session.Unread > 0 ? $"Notices ({session.Unread})" : "Notices", "notifications"),
-            ];
-            if (session.CanManageDev)
-            {
-                links.Add(new("Settings", "settings"));
-            }
-
-            return links;
-        }
-    }
-
-    private string? Current => Path switch
-    {
-        "computers" => "computers",
-        "settings" => "settings",
-        "notifications" => Menu.FirstOrDefault(link => link.Url == "notifications")?.Url,
-        _ => "./",
-    };
 
     // By way of the module's own address, so that signing in comes back to this page.
     private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
 
+    private RenderFragment Search
+        => @<form class="search" role="search" @onsubmit="Find">
+            <input type="search" placeholder="Search suite" aria-label="Search suite" @bind="wanted" @bind:event="oninput" />
+        </form>;
+
     /// <inheritdoc />
     public void Dispose()
     {
-        State.SessionChanged -= Redraw;
+        State.SessionChanged -= Refresh;
         Navigation.LocationChanged -= Moved;
     }
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        State.SessionChanged += Redraw;
+        State.SessionChanged += Refresh;
         Navigation.LocationChanged += Moved;
         try
         {
@@ -82,16 +59,63 @@
         catch (DevError error)
         {
             problem = error.Message;
+            return;
         }
+
+        await Locate();
     }
 
     private string? Portal(string page) => session?.PortalUrl is { Length: > 0 } portal ? $"{portal.TrimEnd('/')}/{page}" : null;
 
-    private void Redraw()
+    // The session is read again with every change on the server, which may rename or add what the sidebar lists.
+    private void Refresh()
     {
         session = State.Session;
-        InvokeAsync(StateHasChanged);
+        InvokeAsync(Locate);
     }
 
-    private void Moved(object? sender, LocationChangedEventArgs args) => StateHasChanged();
+    private void Moved(object? sender, LocationChangedEventArgs args)
+    {
+        wanted = string.Empty;
+        InvokeAsync(Locate);
+    }
+
+    // One at a time: with changes arriving faster than answers, the sidebar would otherwise never be filled in.
+    private Task Locate()
+    {
+        if (locating is { IsCompleted: false })
+        {
+            again = true;
+            return locating;
+        }
+
+        return locating = Follow();
+    }
+
+    private async Task Follow()
+    {
+        while (session is not null)
+        {
+            again = false;
+            string address = Navigation.ToBaseRelativePath(Navigation.Uri);
+            Place found = await Places.Find(address, session);
+            if (address == Navigation.ToBaseRelativePath(Navigation.Uri))
+            {
+                place = found;
+                StateHasChanged();
+                if (!again)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    private void Find()
+    {
+        if (place?.SuiteId is { } suite && wanted.Trim().Length > 0)
+        {
+            Navigation.NavigateTo($"suites/{suite}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
+        }
+    }
 }

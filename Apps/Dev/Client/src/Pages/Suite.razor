@@ -3,23 +3,17 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
-        <Crumbs Items="@([("Suites", "./")])" />
-        <div class="spread">
-            <h1>
-                @suite.Name
-                @if (suite.State == LifeState.Retired)
-                {
-                    <span class="badge warn">Retired</span>
-                }
-                @if (suite.RoleName is not null)
-                {
-                    <span class="badge">@suite.RoleName</span>
-                }
-            </h1>
-            <form class="search" role="search" @onsubmit="Find">
-                <input type="search" placeholder="Search suite" aria-label="Search suite" @bind="wanted" @bind:event="oninput" />
-            </form>
-        </div>
+        <h1>
+            @suite.Name
+            @if (suite.State == LifeState.Retired)
+            {
+                <span class="badge warn">Retired</span>
+            }
+            @if (suite.RoleName is not null)
+            {
+                <span class="badge">@suite.RoleName</span>
+            }
+        </h1>
         @if (suite.BackupWarning is not null)
         {
             <div class="card waiting" role="alert">@suite.BackupWarning <a href="suites/@Id?tab=settings">Settings</a></div>
@@ -28,14 +22,15 @@
         {
             <p><Act Text="Make me an owner" Class="quiet" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" /></p>
         }
-        <TabBar Tabs="Tabs" Active="@Active" Url="@($"suites/{Id}")" />
 
         @switch (Active)
         {
             case "changes":
+                <h2>Changes</h2>
                 <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
                 break;
             case "search":
+                <h2>Results for "@Q"</h2>
                 <SuiteSearch SuiteId="@Id" Text="@(Q ?? string.Empty)" />
                 break;
             case "members":
@@ -55,6 +50,7 @@
                              CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
                 break;
             case "resources":
+                <h2>Resources</h2>
                 <SuiteResources @key="Id" SuiteId="@Id" />
                 break;
             case "settings":
@@ -141,7 +137,6 @@
     private bool creating;
     private bool reporting;
     private string name = string.Empty;
-    private string wanted = string.Empty;
     private ProductKind kind = ProductKind.Rolling;
 
     /// <summary>Gets or sets the suite.</summary>
@@ -167,65 +162,11 @@
 
     private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active)];
 
-    private IReadOnlyList<(string Key, string Text)> Tabs
-    {
-        get
-        {
-            IReadOnlyList<string> can = suite!.Can;
-            bool member = suite.IsMember;
-            List<(string Key, string Text)> tabs = [("overview", "Overview"), ("changes", "Changes")];
-            if (member || can.May(PermissionKeys.ManageMembers) || can.May(PermissionKeys.AssignRoles))
-            {
-                tabs.Add(("members", "Members"));
-            }
-
-            if (member)
-            {
-                tabs.Add(("permissions", "Permissions"));
-            }
-
-            if (member || can.May(PermissionKeys.ManageEngines) || can.May(PermissionKeys.UseEngines))
-            {
-                tabs.Add(("engines", "Engines"));
-            }
-
-            if (member)
-            {
-                tabs.Add(("instructions", "Instructions"));
-                tabs.Add(("labels", "Labels"));
-            }
-
-            if (can.May(PermissionKeys.Resources))
-            {
-                tabs.Add(("resources", "Resources"));
-            }
-
-            if (can.May(PermissionKeys.SuiteSettings) || can.May(PermissionKeys.RetireSuite) || can.May(PermissionKeys.DeleteSuite))
-            {
-                tabs.Add(("settings", "Settings"));
-            }
-
-            return tabs;
-        }
-    }
-
     /// <inheritdoc />
-    protected override void Reset()
-    {
-        suite = null;
-        wanted = Q ?? string.Empty;
-    }
+    protected override void Reset() => suite = null;
 
     /// <inheritdoc />
     protected override async Task Load() => suite = await Api.Send(new GetSuite { SuiteId = Id });
-
-    private void Find()
-    {
-        if (wanted.Trim().Length > 0)
-        {
-            Navigation.NavigateTo($"suites/{Id}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
-        }
-    }
 
     private void New()
     {

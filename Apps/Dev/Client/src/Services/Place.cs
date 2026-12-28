@@ -1,0 +1,25 @@
+namespace Markwardt.Portal.Dev.Client;
+
+/// <summary>
+/// Where in Dev the viewer is, as the sidebar shows it.
+/// </summary>
+internal sealed record Place
+{
+    /// <summary>What the level is called.</summary>
+    public required string Title { get; init; }
+
+    /// <summary>The level's own page.</summary>
+    public required string Url { get; init; }
+
+    /// <summary>The levels above, the outermost first.</summary>
+    public IReadOnlyList<HeaderLink> Trail { get; init; } = [];
+
+    /// <summary>What there is at this level.</summary>
+    public IReadOnlyList<HeaderLink> Menu { get; init; } = [];
+
+    /// <summary>The address of the entry of the menu that is shown, if any is.</summary>
+    public string? Current { get; init; }
+
+    /// <summary>The suite that a search from here searches, or null where there is none.</summary>
+    public string? SuiteId { get; init; }
+}
