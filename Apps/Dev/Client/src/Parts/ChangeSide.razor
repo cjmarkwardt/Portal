@@ -133,11 +133,18 @@
 @if (View.Related.Count > 0)
 {
     <section>
-        <h3>Other Lines</h3>
+        <h3>Linked Changes</h3>
         <ul class="list">
             @foreach (ReplicatedChange other in View.Related)
             {
-                <li @key="other.ChangeId"><a class="item" href="@other.Address"><StateIcon State="other.State" /><span class="number">#@other.Number</span><span class="item-title">@other.LineName</span></a></li>
+                <li @key="other.ChangeId">
+                    <a class="item" href="@other.Address">
+                        <StateIcon State="other.State" />
+                        <span class="number">#@other.Number</span>
+                        <span class="item-title">@other.Title</span>
+                        <span class="item-end">@string.Join(" · ", new[] { other.LineName, other.IsOriginal ? "Original" : null }.Where(part => part is not null))</span>
+                    </a>
+                </li>
             }
         </ul>
     </section>

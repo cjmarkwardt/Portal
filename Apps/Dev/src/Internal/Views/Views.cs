@@ -245,9 +245,18 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
                 : job is not null ? job.ComputerId is not null && job.Delivered is null ? "Waiting for the computer" : "Starting"
                 : change.State == ChangeState.Merging ? change.MergeRetryAt > now ? "Waiting for the engine's usage limit" : "Waiting in the merge queue"
                 : null,
-            Related = [.. suite.Changes.Where(other => other.Id != change.Id && (other.OriginalId ?? other.Id) == family && other.LineId is not null)
+            Related = [.. suite.Changes.Where(other => other.Id != change.Id && (other.OriginalId ?? other.Id) == family)
                 .OrderBy(other => other.Number)
-                .Select(other => new ReplicatedChange { ChangeId = other.Id, Number = other.Number, Address = addresses.Change(suite, other), LineName = Line(suite, suite.Lines.Find(other.LineId)!).Name, State = other.State })],
+                .Select(other => new ReplicatedChange
+                {
+                    ChangeId = other.Id,
+                    Number = other.Number,
+                    Title = other.Title,
+                    Address = addresses.Change(suite, other),
+                    LineName = suite.Lines.Find(other.LineId) is { } on ? Line(suite, on).Name : null,
+                    IsOriginal = other.Id == family,
+                    State = other.State,
+                })],
             Credits = [.. change.CreditIds.Select(people.Person).OrderBy(person => person.Name)],
             ReleaseVersion = suite.Releases.Find(change.ReleaseId)?.Version,
             Report = change.Report,

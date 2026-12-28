@@ -56,17 +56,10 @@
         @if (Desktop)
         {
             <div class="line-dash">
-                @if (line.Can.May(PermissionKeys.SeeChanges) || HasAcross)
+                @if (line.Can.May(PermissionKeys.SeeChanges))
                 {
                     <div class="line-main">
-                        @if (line.Can.May(PermissionKeys.SeeChanges))
-                        {
-                            @Changes
-                        }
-                        @if (HasAcross)
-                        {
-                            @Across
-                        }
+                        @Changes
                     </div>
                 }
                 <div class="panels">
@@ -97,9 +90,6 @@
                     break;
                 case "instructions":
                     @Instructions
-                    break;
-                case "across":
-                    @Across
                     break;
                 case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
                     <div class="card">
@@ -193,8 +183,6 @@
 
     // A rolling product is its line.
     private string BoardAddress => line!.Kind == ProductKind.Rolling ? product!.Address : line.Line.Address;
-
-    private bool HasAcross => line is { TableLines.Count: > 1, Table.Count: > 0 };
 
     private bool CanChangeUses => line is not null && line.Can.May(PermissionKeys.ManageLines) && Active && (line.CanUse.Count > 0 || line.Uses.Count > 0);
 
@@ -344,36 +332,6 @@
             </div>
         </text>;
 
-    private RenderFragment Across
-        => @<text>
-            <h2>Change Lines</h2>
-            <div class="card perm-card">
-                <table class="perm">
-                    <thead>
-                        <tr>
-                            <th>Change</th>
-                            @foreach (LineSummary column in line!.TableLines)
-                            {
-                                <th @key="column.Id"><a href="@column.Address">@column.Name</a></th>
-                            }
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (LinesTableRow row in line.Table)
-                        {
-                            <tr @key="row.ChangeId">
-                                <th scope="row"><a href="@row.Address">@row.Title</a></th>
-                                @foreach (HistoryMode cell in row.Cells)
-                                {
-                                    <td class="@(cell is HistoryMode.Merged or HistoryMode.Released ? "good" : "muted")">@Word(cell)</td>
-                                }
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </text>;
-
     private RenderFragment Releases
         => @<text>
             <h2>Releases <span class="count">@line!.Releases.Count</span></h2>
@@ -381,8 +339,6 @@
                 <ReleaseList Releases="line.Releases" />
             </div>
         </text>;
-
-    private string Word(HistoryMode mode) => mode switch { HistoryMode.Pending => "pending", HistoryMode.Merged => "merged", HistoryMode.Released => "released", _ => "-" };
 
     private async Task NewLine(int? major)
     {

@@ -177,8 +177,10 @@ public sealed class WorkFlowTests
         Assert.Contains("Asked: write fix.txt fixed", history, StringComparison.Ordinal);
         Assert.Equal("fixed", await live.Read("fix.txt", line: next));
         Assert.Null(await live.Read("fix.txt"));
-        LineView view = await rig.Send("developer", new GetLine { LineId = rig.LineId });
-        Assert.Contains(view.Table, row => row.ChangeId == original && row.Cells.Count == 2);
+        ChangeView replica = await rig.Send("developer", new GetChange { ChangeId = copy });
+        Assert.Contains(replica.Related, other => other.ChangeId == original && other.IsOriginal);
+        ChangeView source = await rig.Send("developer", new GetChange { ChangeId = original });
+        Assert.Contains(source.Related, other => other.ChangeId == copy && !other.IsOriginal);
     }
 
     [Fact]

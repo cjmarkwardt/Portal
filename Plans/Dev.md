@@ -94,7 +94,7 @@ Library (Maintained)          App (Rolling)
 - A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
 - A report has a discussion, which is for people and starts the change's discussion, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI is told the discussion only where a prompt says it, which anyone who may edit prompts can make from it. Starting work at once takes a prompt.
 - While reporting, whoever may can choose the engine, model, effort and labels, turn on auto complete and auto merge, and start the work at once.
-- A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation.
+- A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
 - It is Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
 - A developer can cancel a change, optionally giving the reason.
 - Each change gets its own copy: its product to edit, and what its line uses, directly or through others, to read.
@@ -283,7 +283,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - The interface is Blazor WebAssembly. The portal forbids script on its own pages but not on a module's.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
-- A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases. A Maintained product has a table of which lines have each change, following replicated changes.
+- A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
 - A Maintained product lists its active or its retired lines, by a switch at the top of its page, active to begin with.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management pages are in a menu in the page's corner rather than the sidebar.
 - The suite's page shows the reports with no line yet and what waits for the viewer.

@@ -31,10 +31,4 @@ public sealed record LineView
 
     /// <summary>What it could use, one entry per line.</summary>
     public IReadOnlyList<UsedLine> CanUse { get; init; } = [];
-
-    /// <summary>The lines of the lines table.</summary>
-    public IReadOnlyList<LineSummary> TableLines { get; init; } = [];
-
-    /// <summary>Which lines have each change.</summary>
-    public IReadOnlyList<LinesTableRow> Table { get; init; } = [];
 }

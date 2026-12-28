@@ -247,11 +247,6 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
         }
 
-        if (line.TableLines.Count > 1 && line.Table.Count > 0)
-        {
-            menu.Add(new("Across Lines", $"{url}?tab=across") { Icon = "line" });
-        }
-
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
             menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
@@ -266,7 +261,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Menu = menu,
-            Corner = Corner(menu, url, "releases", "uses", "instructions", "across"),
+            Corner = Corner(menu, url, "releases", "uses", "instructions"),
             Current = section == "changes" ? url : $"{url}?tab={section}",
         };
     }

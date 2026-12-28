@@ -427,8 +427,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         List<ChangeData> own = [.. changes.Where(change => change.LineId == line.Id).OrderByDescending(change => change.Updated)];
         IReadOnlyList<ChangeSummary> In(params ChangeState[] states)
             => [.. own.Where(change => states.Contains(change.State)).Select(change => views.Change(suite, change, caller))];
-        List<LineData> table = product.Kind != ProductKind.Maintained || !seesChanges ? []
-            : [.. suite.Lines.Where(other => other.ProductId == product.Id).OrderBy(other => other.Major).ThenBy(other => other.Minor)];
         return new()
         {
             Line = views.Line(suite, line),
@@ -454,46 +452,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                     && access.Sees(suite.Data, caller.Id, used) && lines.Closure(suite, other).All(further => further.ProductId != product.Id))
                 .OrderBy(other => suite.Products.Find(other.ProductId)!.Name).ThenByDescending(other => other.Major).ThenByDescending(other => other.Minor)
                 .Select(other => Used(suite, other))],
-            TableLines = [.. table.Select(other => views.Line(suite, other))],
-            Table = table.Count == 0 ? [] : [.. changes.Where(change => change.State != ChangeState.Cancelled && change.LineId is not null)
-                .GroupBy(change => change.OriginalId ?? change.Id)
-                .Select(family => (Original: family.OrderBy(change => change.Number).First(), Members: family.ToList()))
-                .OrderByDescending(family => family.Original.Number)
-                .Select(family => new LinesTableRow
-                {
-                    Title = family.Original.Title,
-                    ChangeId = family.Original.Id,
-                    Address = addresses.Change(suite, family.Original),
-                    Cells = [.. table.Select(column => Cell(suite, family.Members, column))],
-                })],
         };
-    }
-
-    private HistoryMode Cell(SuiteState suite, IReadOnlyList<ChangeData> family, LineData line)
-    {
-        if (family.FirstOrDefault(change => change.LineId == line.Id) is { } own)
-        {
-            return own.State switch
-            {
-                ChangeState.Released => HistoryMode.Released,
-                ChangeState.Merged => HistoryMode.Merged,
-                _ => HistoryMode.Pending,
-            };
-        }
-
-        // What merged on a line before another was made from it is in that other too.
-        DateTimeOffset cutoff = line.Created;
-        for (LineData? source = suite.Lines.Find(line.FromLineId); source is not null; source = suite.Lines.Find(source.FromLineId))
-        {
-            if (family.Any(change => change.LineId == source.Id && change.Merged <= cutoff))
-            {
-                return suite.Releases.Any(release => release.LineId == line.Id && release.IsPublished) ? HistoryMode.Released : HistoryMode.Merged;
-            }
-
-            cutoff = source.Created;
-        }
-
-        return HistoryMode.Absent;
     }
 
     private void Uses(SetLineUses request, Caller caller)
