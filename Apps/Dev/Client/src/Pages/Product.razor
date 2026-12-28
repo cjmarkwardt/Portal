@@ -35,10 +35,6 @@
                 {
                     <SectionMenu />
                 }
-                else if (Section is "overview" or "changes" && CanMakeLines)
-                {
-                    @NewMajor
-                }
             </Actions>
         </PageHead>
 
@@ -123,13 +119,7 @@
                 {
                     <div class="dash">
                         <div class="dash-side">
-                            <div class="section-head">
-                                <h2>Lines</h2>
-                                @if (CanMakeLines)
-                                {
-                                    @NewMajor
-                                }
-                            </div>
+                            @LinesHead
                             @Lines
                         </div>
                         @if (product.Can.May(PermissionKeys.SeeChanges))
@@ -159,7 +149,7 @@
                 {
                     <div class="split">
                         <section>
-                            <h2>Lines</h2>
+                            @LinesHead
                             @Lines
                             @if (product.Can.May(PermissionKeys.SeeChanges))
                             {
@@ -262,10 +252,17 @@
         product = next;
     }
 
-    private RenderFragment NewMajor
-        => @<Act Text="@($"New major line {product!.NextMajor}.0")" Class="quiet" Confirm="@($"Start major line {product.NextMajor} from the newest line?")"
-                 Run="@(() => NewLine(null))" />;
+    private RenderFragment LinesHead
+        => @<div class="section-head lines-head">
+            <h2>Lines</h2>
+            @if (CanMakeLines)
+            {
+                <Act Text="@($"New Major Line {product!.NextMajor}.0")" Icon="plus" IconOnly="true" Class="ghost small"
+                     Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
+            }
+        </div>;
 
+    // Minor lines are listed under their major line, which is only what they share and has no page of its own.
     private RenderFragment Lines
         => @<text>
             @if (Listed.Count == 0)
@@ -274,49 +271,80 @@
             }
             else
             {
-                <ul class="card list big">
-                    @foreach (LineSummary line in Listed)
+                <ul class="card list big line-groups">
+                    @foreach (IGrouping<int?, LineSummary> major in Listed.GroupBy(line => line.Major))
                     {
-                        <li class="with-links" @key="line.Id">
-                            <a class="item" href="@line.Address">
-                                <span class="mark"><Icon Name="line" /></span>
-                                <span class="item-text">
-                                    <span class="item-title">@line.Name</span>
-                                    <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
-                                </span>
-                                <span class="item-end">
-                                    @foreach (IGrouping<ChangeState, ChangeSummary> group in changes.Where(change => change.LineId == line.Id && !change.State.IsOver).GroupBy(change => change.State).OrderBy(group => group.Key.Rank))
-                                    {
-                                        <span class="with-icon" title="@($"{group.Count()} {group.Key}")" @key="group.Key"><StateIcon State="group.Key" />@group.Count()</span>
-                                    }
-                                </span>
-                            </a>
-                            @if (CanMakeLines)
-                            {
-                                <span class="links">
-                                    @if (line.Id == product!.Lines.First(other => other.Major == line.Major).Id)
-                                    {
-                                        <Act Text="@($"New {line.Major}.{line.Minor + 1}")" Class="quiet" Confirm="@($"Start line {line.Major}.{line.Minor + 1} from {line.Name}?")"
-                                             Run="@(() => NewLine(line.Major))" />
-                                    }
-                                    <More Small="true" Label="@line.Name">
-                                        @if (line.State == LifeState.Active)
+                        <li @key="major.Key">
+                            <div class="major">
+                                <h3>@($"{major.Key}.x")</h3>
+                                @if (CanMakeLines)
+                                {
+                                    <span class="links">@MajorActions(major.Key!.Value)</span>
+                                }
+                            </div>
+                            <ul class="list">
+                                @foreach (LineSummary line in major)
+                                {
+                                    <li class="with-links" @key="line.Id">
+                                        <a class="item" href="@line.Address">
+                                            <span class="mark"><Icon Name="line" /></span>
+                                            <span class="item-text">
+                                                <span class="item-title">@line.Name</span>
+                                                <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
+                                            </span>
+                                            <span class="item-end">
+                                                @foreach (IGrouping<ChangeState, ChangeSummary> group in changes.Where(change => change.LineId == line.Id && !change.State.IsOver).GroupBy(change => change.State).OrderBy(group => group.Key.Rank))
+                                                {
+                                                    <span class="with-icon" title="@($"{group.Count()} {group.Key}")" @key="group.Key"><StateIcon State="group.Key" />@group.Count()</span>
+                                                }
+                                            </span>
+                                        </a>
+                                        @if (CanMakeLines)
                                         {
-                                            <Act Text="Retire" Icon="close" Confirm="@($"Retire line {line.Name}? No new work or releases start on it. Its releases stay.")"
-                                                 Run="@(() => Do(new SetLineState { LineId = line.Id, State = LifeState.Retired }))" />
+                                            <span class="links">
+                                                @if (line.State == LifeState.Active)
+                                                {
+                                                    <Act Text="@($"Retire {line.Name}")" Icon="close" IconOnly="true" Class="ghost small"
+                                                         Confirm="@($"Retire line {line.Name}? No new work or releases start on it. Its releases stay.")"
+                                                         Run="@(() => Do(new SetLineState { LineId = line.Id, State = LifeState.Retired }))" />
+                                                }
+                                                else
+                                                {
+                                                    <Act Text="@($"Restore {line.Name}")" Icon="cycle" IconOnly="true" Class="ghost small"
+                                                         Run="@(() => Do(new SetLineState { LineId = line.Id, State = LifeState.Active }))" />
+                                                }
+                                            </span>
                                         }
-                                        else
-                                        {
-                                            <Act Text="Restore" Icon="cycle" Run="@(() => Do(new SetLineState { LineId = line.Id, State = LifeState.Active }))" />
-                                        }
-                                    </More>
-                                </span>
-                            }
+                                    </li>
+                                }
+                            </ul>
                         </li>
                     }
                 </ul>
             }
         </text>;
+
+    private RenderFragment MajorActions(int major)
+    {
+        // The next minor line follows the newest there is, retired or not.
+        LineSummary newest = product!.Lines.First(line => line.Major == major);
+        string next = $"{major}.{newest.Minor + 1}";
+        return @<text>
+            @if (!retired)
+            {
+                <Act Text="@($"New Line {next}")" Icon="plus" IconOnly="true" Class="ghost small" Confirm="@($"Start line {next} from {newest.Name}?")"
+                     Run="@(() => NewLine(major))" />
+                <Act Text="@($"Retire {major}.x")" Icon="close" IconOnly="true" Class="ghost small"
+                     Confirm="@($"Retire every line of {major}.x? No new work or releases start on them. Their releases stay.")"
+                     Run="@(() => Do(new SetMajorState { ProductId = Id, Major = major, State = LifeState.Retired }))" />
+            }
+            else
+            {
+                <Act Text="@($"Restore {major}.x")" Icon="cycle" IconOnly="true" Class="ghost small"
+                     Run="@(() => Do(new SetMajorState { ProductId = Id, Major = major, State = LifeState.Active }))" />
+            }
+        </text>;
+    }
 
     private RenderFragment Actions
         => @<text>

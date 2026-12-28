@@ -1,6 +1,6 @@
 @* A button that does something: busy while it does, with what went wrong beside it, and asking first where asked to. *@
 <span class="act">
-    <button type="button" class="@Class" disabled="@(busy || Disabled)" title="@Title" aria-pressed="@Pressed" @onclick="Clicked">@if (busy) {<span class="spinner" aria-hidden="true"></span>} else {<Icon Name="@Icon" />}@Text</button>
+    <button type="button" class="@Class" disabled="@(busy || Disabled)" title="@(Title ?? (IconOnly ? Text : null))" aria-label="@(IconOnly ? Text : null)" aria-pressed="@Pressed" @onclick="Clicked">@if (busy) {<span class="spinner" aria-hidden="true"></span>} else {<Icon Name="@Icon" />}@(IconOnly ? null : Text)</button>
     @if (error is not null)
     {
         <span class="bad" role="alert">@error</span>
@@ -41,6 +41,10 @@
     /// <summary>Gets or sets the button's icon.</summary>
     [Parameter]
     public string? Icon { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the button shows only its icon, and says its text on hover.</summary>
+    [Parameter]
+    public bool IconOnly { get; set; }
 
     /// <summary>Gets or sets the button's title.</summary>
     [Parameter]

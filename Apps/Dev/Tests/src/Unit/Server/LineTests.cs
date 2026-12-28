@@ -67,6 +67,37 @@ public sealed class LineTests
     }
 
     [Fact]
+    public async Task AMajorLineIsRetiredAndRestoredWithAllItsMinorLines()
+    {
+        await using Rig rig = await Rig.Create();
+        await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = 0 });
+        await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = null });
+        SetMajorState retire = new() { ProductId = rig.ProductId, Major = 0, State = LifeState.Retired };
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", retire));
+        await rig.Send("manager", retire);
+
+        Assert.Equal([("1.0", LifeState.Active), ("0.2", LifeState.Retired), ("0.1", LifeState.Retired)], (await Lines(rig)).Select(line => (line.Name, line.State)));
+
+        await rig.Send("manager", retire with { State = LifeState.Active });
+
+        Assert.All(await Lines(rig), line => Assert.Equal(LifeState.Active, line.State));
+    }
+
+    [Fact]
+    public async Task AMajorLineWithAMinorLineInUseStaysWhole()
+    {
+        await using Rig rig = await Rig.Create();
+        (string library, string _) = await Library(rig);
+        string used = (await rig.Send("manager", new CreateLine { ProductId = library, Major = 0 })).Id;
+        await rig.Send("manager", new SetLineUses { LineId = rig.LineId, UsedLineIds = [used] });
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetMajorState { ProductId = library, Major = 0, State = LifeState.Retired }));
+
+        Assert.All((await rig.Send("owner", new GetProduct { ProductId = library })).Lines, line => Assert.Equal(LifeState.Active, line.State));
+    }
+
+    [Fact]
     public async Task OnlyManagersRetireLines()
     {
         await using Rig rig = await Rig.Create();

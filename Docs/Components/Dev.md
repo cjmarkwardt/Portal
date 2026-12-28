@@ -38,6 +38,9 @@ they are, and what a view calls a line's state counts both. What starts work on 
 retired one, and so does the scheduler before it starts anything by itself. Unlike retiring a product, retiring a
 line keeps its release files, since versions already out may still be downloaded after their line is closed.
 
+A major line is not a record, only what its minor lines share. Retiring or restoring one is one request for all of
+them, so that a refusal of any leaves them all as they were.
+
 ## Talking to the worker
 
 A request that belongs to a change of state is saved with it and sent afterwards, in order, so a worker that is

@@ -284,7 +284,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
 - A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
-- A Maintained product lists its active or its retired lines, by a switch at the top of its page, active to begin with.
+- A Maintained product lists its active or its retired lines, by a switch at the top of its page, active to begin with. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management pages are in a menu in the page's corner rather than the sidebar.
 - The suite's page shows the reports with no line yet and what waits for the viewer.
 - Changes carry labels, suite-wide or of a product.

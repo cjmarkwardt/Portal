@@ -31,6 +31,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Add<CreateLine, IdResult>(CreateLine);
         rpc.Run<GetLine, LineView>(Line);
         rpc.Do<SetLineState>(SetState);
+        rpc.Do<SetMajorState>(SetState);
         rpc.Do<SetLineUses>(Uses);
         rpc.Run<SuggestLines, LineList>(Suggest);
         rpc.Run<SaveCycle, IdResult>(SaveCycle);
@@ -165,19 +166,39 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     private void SetState(SetLineState request, Caller caller)
     {
         (SuiteState suite, ProductData product, LineData line) = guard.Line(request.LineId, caller);
+        RequireRetiring(suite, product, caller);
+        SetState(suite, product, line, request.State);
+    }
+
+    // A refusal of any one line undoes the others, so a major line is never left half retired.
+    private void SetState(SetMajorState request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        RequireRetiring(suite, product, caller);
+        foreach (LineData line in suite.Lines.Where(line => line.ProductId == product.Id && line.Major == request.Major).ToList())
+        {
+            SetState(suite, product, line, request.State);
+        }
+    }
+
+    private void RequireRetiring(SuiteState suite, ProductData product, Caller caller)
+    {
         guard.Require(suite, caller, PermissionKeys.ManageLines, product);
         guard.Active(suite, product);
         if (product.Kind != ProductKind.Maintained)
         {
             throw new DevException("A rolling product is retired as a whole.");
         }
+    }
 
-        if (request.State == line.State)
+    private void SetState(SuiteState suite, ProductData product, LineData line, LifeState state)
+    {
+        if (state == line.State)
         {
             return;
         }
 
-        if (request.State == LifeState.Active)
+        if (state == LifeState.Active)
         {
             if (RetiredUse(suite, line) is { } needed)
             {
