@@ -56,6 +56,9 @@ public sealed record EngineInfo
     /// <summary>Current usage.</summary>
     public IReadOnlyList<UsageWindow> Usage { get; init; } = [];
 
+    /// <summary>Whether the viewer may have its usage read from the provider, which is asked for apart.</summary>
+    public bool ReadsUsage { get; init; } = false;
+
     /// <summary>Whether the viewer may change it.</summary>
     public bool CanManage { get; init; } = false;
 }

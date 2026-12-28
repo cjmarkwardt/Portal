@@ -37,6 +37,10 @@
                         @if (engine.CanManage)
                         {
                             <More Small="true" Label="@engine.Name">
+                                @if (!engine.IsLocal && engine.Id != view.DefaultEngineId)
+                                {
+                                    <Act Text="Make Default" Icon="check" Run="@(() => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                                }
                                 <button type="button" @onclick="() => Edit(engine)"><Icon Name="edit" />Edit</button>
                                 <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
                             </More>
@@ -62,6 +66,14 @@
                         }
                     </p>
                     <UsageMeters Windows="engine.Usage" />
+                    @if (reading.Contains(engine.Id))
+                    {
+                        <p class="activity"><span class="spinner" aria-hidden="true"></span>Reading usage</p>
+                    }
+                    else if (unreadUsage.Contains(engine.Id))
+                    {
+                        <p class="muted small">The usage could not be read.</p>
+                    }
                     <p class="chips">
                         @foreach (ModelOption model in engine.Models)
                         {
@@ -71,12 +83,6 @@
                 </div>
             }
         </div>
-
-        @if (view.Engines.Any(engine => !engine.IsLocal))
-        {
-            <DefaultsEditor Engines="view.Engines" Saved="@view.DefaultEngineId" CanEdit="view.CanManage"
-                            Save="@(engineId => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engineId! }))" />
-        }
 
         <details class="output-box">
             <summary>Subscription Sign-In</summary>
@@ -213,8 +219,11 @@
 @code {
     private readonly List<ModelRow> models = [];
     private readonly List<ModelOption> chosen = [];
+    private readonly HashSet<string> requested = [];
+    private readonly HashSet<string> reading = [];
+    private readonly HashSet<string> unreadUsage = [];
     private IReadOnlyList<ModelOption> offered = [];
-    private Task reading = Task.CompletedTask;
+    private Task listing = Task.CompletedTask;
     private string? unread;
     private bool isReading;
     private bool isNew;
@@ -253,10 +262,40 @@
     private string? GivenKey => apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null;
 
     /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        requested.Clear();
+        reading.Clear();
+        unreadUsage.Clear();
+    }
+
+    /// <inheritdoc />
     protected override async Task Load()
     {
         EnginesView next = await Api.Send(new GetEngines { SuiteId = SuiteId });
         view = next;
+        // Once a visit: what is read is saved, which loads this again.
+        foreach (EngineInfo engine in next.Engines.Where(engine => engine.ReadsUsage && requested.Add(engine.Id)))
+        {
+            _ = ReadUsage(engine.Id);
+        }
+    }
+
+    private async Task ReadUsage(string engineId)
+    {
+        reading.Add(engineId);
+        try
+        {
+            await Do(new ReadSuiteEngineUsage { SuiteId = SuiteId, EngineId = engineId });
+        }
+        catch (DevError)
+        {
+            unreadUsage.Add(engineId);
+        }
+
+        reading.Remove(engineId);
+        StateHasChanged();
     }
 
     private async Task Edit(EngineInfo? engine)
@@ -299,7 +338,7 @@
     }
 
     private Task Read()
-        => reading = ReadModels();
+        => listing = ReadModels();
 
     private async Task ReadModels()
     {
@@ -381,7 +420,7 @@
 
     private async Task Save()
     {
-        await reading;
+        await listing;
         if (IsListed && chosen.FirstOrDefault(model => model.Efforts.Count == 0 && offered.Any(option => option.Name == model.Name && option.Efforts.Count > 0)) is { } bare)
         {
             throw new DevError($"Choose an effort for {bare.Name.Capitalized}.");

@@ -106,6 +106,7 @@ public sealed class EngineTests
         rig.Worker.Answers[typeof(GetUsage)] = _ => new EngineUsage { Windows = [session] };
         EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
         await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = engine with { LimitPercent = 80 } });
+        await rig.Send("owner", new ReadSuiteEngineUsage { SuiteId = rig.SuiteId, EngineId = engine.Id });
         string change = await rig.Report();
         EngineUse? before = (await rig.Change(change)).Usage;
 
@@ -141,6 +142,42 @@ public sealed class EngineTests
         Assert.Equal(10, held);
         Assert.Equal(20, Assert.Single((await rig.Change(change)).Usage!.Windows).Percent);
         Assert.Equal(2, rig.Worker.Of<GetUsage>().Count());
+    }
+
+    [Fact]
+    public async Task EnginesAreShownWithoutAskingTheProvidersWhichEachIsReadFromApart()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Worker.Answers[typeof(GetUsage)] = _ => new EngineUsage { Windows = [new() { Name = "Session", Percent = 30 }] };
+
+        EngineInfo shown = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
+        int asked = rig.Worker.Of<GetUsage>().Count();
+        ReadSuiteEngineUsage read = new() { SuiteId = rig.SuiteId, EngineId = shown.Id };
+        await rig.Send("owner", read);
+        await rig.Send("owner", read);
+
+        Assert.Equal(0, asked);
+        Assert.True(shown.ReadsUsage);
+        Assert.Empty(shown.Usage);
+        Assert.Equal(30, Assert.Single((await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Usage).Percent);
+        Assert.Single(rig.Worker.Of<GetUsage>());
+    }
+
+    [Fact]
+    public async Task UsageThatCannotBeReadIsSaidAndThoseWhoMayNotSeeItHaveNoneRead()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Worker.Answers[typeof(GetUsage)] = _ => throw new DevException("The worker is away.", 503);
+        string engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Id;
+        ReadSuiteEngineUsage read = new() { SuiteId = rig.SuiteId, EngineId = engine };
+
+        await rig.Send("reporter", read);
+        int asked = rig.Worker.Of<GetUsage>().Count();
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", read));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", read with { EngineId = "none" }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", read));
+        Assert.Equal(0, asked);
     }
 
     [Theory]

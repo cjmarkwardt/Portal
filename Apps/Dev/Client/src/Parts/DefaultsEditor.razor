@@ -1,4 +1,4 @@
-@* The default engine of a suite or a product. Its model and effort are the engine's own. *@
+@* The default engine of a product. Its model and effort are the engine's own. *@
 <div class="setting">
     <div>
         <h2>Default Engine</h2>
@@ -6,10 +6,7 @@
     <div class="card">
         <label for="default-engine">Engine</label>
         <select id="default-engine" value="@engineId" disabled="@(!CanEdit)" @onchange="args => Edit((string)args.Value!)">
-            @if (IsProduct)
-            {
-                <option value="">Suite Default</option>
-            }
+            <option value="">Suite Default</option>
             @foreach (EngineInfo engine in Engines.Where(engine => !engine.IsLocal))
             {
                 <option value="@engine.Id">@engine.Name</option>
@@ -33,10 +30,6 @@
     /// <summary>Gets or sets the saved engine, null where the suite's is taken.</summary>
     [Parameter, EditorRequired]
     public string? Saved { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether this is a product's, which may leave it to the suite.</summary>
-    [Parameter]
-    public bool IsProduct { get; set; }
 
     /// <summary>Gets or sets a value indicating whether it can be changed.</summary>
     [Parameter]

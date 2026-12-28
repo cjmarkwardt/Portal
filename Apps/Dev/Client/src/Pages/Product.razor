@@ -51,7 +51,7 @@
             case "settings":
                 @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
                 {
-                    <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId" IsProduct="true"
+                    <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId"
                                     CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
                                     Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
                 }
