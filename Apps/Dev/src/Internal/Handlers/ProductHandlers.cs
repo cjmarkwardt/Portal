@@ -23,7 +23,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         rpc.Add<CreateProduct, IdResult>(Create);
         rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
-        rpc.Add<GetProductScripts, ProductScripts>(Scripts);
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
         rpc.Do<DeleteProduct>(Delete);
@@ -101,43 +100,13 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         return new() { Id = productId };
     }
 
-    private async Task<ProductScripts> Scripts(GetProductScripts request, Caller caller, CancellationToken cancellation = default)
-    {
-        ListScripts? list = await store.Run(
-            () =>
-            {
-                (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
-                LineData? newest = suite.Lines.Where(line => line.ProductId == product.Id).OrderByDescending(line => line.Major).ThenByDescending(line => line.Minor).FirstOrDefault();
-                return newest is not null && access.Has(suite.Data, caller.Id, PermissionKeys.ManageActions, product)
-                    ? new ListScripts { Suite = suite.Ref, Tree = new() { ProductId = product.Id, LineId = newest.Id } }
-                    : null;
-            },
-            cancellation);
-        IReadOnlyList<string> scripts = [];
-        if (list is not null)
-        {
-            try
-            {
-                using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                limit.CancelAfter(TimeSpan.FromSeconds(10));
-                scripts = (await worker.Send(list, limit.Token)).Paths;
-            }
-            catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
-            {
-                // The action is typed by hand while the worker is away.
-            }
-        }
-
-        return new() { Paths = scripts };
-    }
-
     private ProductView Page(string productId, Caller caller)
     {
         (SuiteState suite, ProductData product) = guard.Product(productId, caller);
         bool Has(string key)
             => access.Has(suite.Data, caller.Id, key, product);
         bool changes = Has(PermissionKeys.SeeChanges);
-        bool managesActions = Has(PermissionKeys.ManageActions);
+        bool managesSecrets = Has(PermissionKeys.ManageSecrets);
         return new()
         {
             Id = product.Id,
@@ -152,8 +121,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Lines = views.Lines(suite, product.Id),
             Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || release.IsPublished))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
-            Actions = [.. product.Actions.Where(action => managesActions || actions.MayRun(suite, product, action, caller.Id) || (action.Kind != ActionKind.Custom && Has(PermissionKeys.SeeFiles)))
-                .OrderBy(action => action.Kind).ThenBy(action => action.Name).Select(action => views.Action(suite, product, action, caller))],
             Cycles = !changes ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
             {
                 Id = cycle.Id,
@@ -171,7 +138,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             })],
             DefaultEngineId = product.DefaultEngineId,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
-            Secrets = !managesActions ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, ActionIds = [.. secret.ActionIds] })],
+            Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, Actions = [.. secret.Actions] })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
             NextMajor = suite.Lines.Where(line => line.ProductId == product.Id).Select(line => line.Major ?? 0).DefaultIfEmpty(0).Max() + 1,
         };

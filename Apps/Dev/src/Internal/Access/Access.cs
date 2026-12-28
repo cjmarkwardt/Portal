@@ -142,7 +142,7 @@ internal sealed class Access : IAccess
             Define(PermissionKeys.EditInstructions, "Edit Instructions", 3, false, "Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach."),
             Define(PermissionKeys.ProductLabels, "Edit Product Labels", 3, true, "Add, rename and remove a product's labels."),
             Define(PermissionKeys.SuiteLabels, "Edit Suite Labels", 3, false, "Add, rename and remove the labels all products share."),
-            Define(PermissionKeys.ManageActions, "Manage Actions", 3, true, "Make scripts actions, set where they run and who may run them, and set their secrets."),
+            Define(PermissionKeys.ManageSecrets, "Manage Secrets", 3, true, "Set a product's secrets and which actions are given them."),
             Define(PermissionKeys.ManageMembers, "Manage Members", 3, false, "Invite and remove people whose normal role is below yours."),
             Define(PermissionKeys.AssignRoles, "Assign Roles", 3, true, "Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles."),
             Define(PermissionKeys.Resources, "See Resource Use", 3, false, "See the memory, CPU and disk the suite uses."),
@@ -210,18 +210,12 @@ internal sealed class Access : IAccess
     /// <inheritdoc />
     public IReadOnlyList<string> Requires(ProductData? product, string key)
     {
-        if (key.StartsWith(PermissionKeys.Action, StringComparison.Ordinal))
-        {
-            bool isLocal = product?.Actions.Any(action => PermissionKeys.Action + action.Id == key && !action.IsRemote) == true;
-            return isLocal ? [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles] : [PermissionKeys.SeeChanges];
-        }
-
         if (key == PermissionKeys.SeeChanges || key == PermissionKeys.Download || Find(key) is not { IsProduct: true })
         {
             return [];
         }
 
-        return key == PermissionKeys.EditPrompts || key == PermissionKeys.RunAi || key == PermissionKeys.Merge || key == PermissionKeys.ManageActions
+        return key == PermissionKeys.EditPrompts || key == PermissionKeys.RunAi || key == PermissionKeys.Merge || key == PermissionKeys.ManageSecrets
             ? [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles]
             : [PermissionKeys.SeeChanges];
     }
@@ -234,9 +228,8 @@ internal sealed class Access : IAccess
             return true;
         }
 
-        bool isAction = key.StartsWith(PermissionKeys.Action, StringComparison.Ordinal);
-        bool isProduct = product is not null && (isAction || Find(key) is { IsProduct: true });
-        if (!isProduct && (isAction || key == PermissionKeys.EditPermissions || Find(key) is { OwnerOnly: true }))
+        bool isProduct = product is not null && Find(key) is { IsProduct: true };
+        if (!isProduct && (key == PermissionKeys.EditPermissions || Find(key) is { OwnerOnly: true }))
         {
             return false;
         }
@@ -271,7 +264,7 @@ internal sealed class Access : IAccess
                 return true;
             }
 
-            if (isAction || key == PermissionKeys.EditPermissions)
+            if (key == PermissionKeys.EditPermissions)
             {
                 return false;
             }
@@ -319,8 +312,7 @@ internal sealed class Access : IAccess
     public IReadOnlyList<string> Can(SuiteData suite, string? userId, ProductData? product = null)
     {
         IEnumerable<string> keys = Definitions.Select(definition => definition.Key)
-            .Concat(suite.Engines.Where(engine => !engine.IsLocal).Select(engine => PermissionKeys.Engine + engine.Id))
-            .Concat(product?.Actions.Select(action => PermissionKeys.Action + action.Id) ?? []);
+            .Concat(suite.Engines.Where(engine => !engine.IsLocal).Select(engine => PermissionKeys.Engine + engine.Id));
         return [.. keys.Where(key => Has(suite, userId, key, product))];
     }
 

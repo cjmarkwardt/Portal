@@ -38,9 +38,6 @@ public sealed record ProductView
     /// <summary>Its releases, newest first.</summary>
     public IReadOnlyList<ReleaseSummary> Releases { get; init; } = [];
 
-    /// <summary>Its actions the viewer may see.</summary>
-    public IReadOnlyList<ActionInfo> Actions { get; init; } = [];
-
     /// <summary>Its change cycles.</summary>
     public IReadOnlyList<CycleInfo> Cycles { get; init; } = [];
 

@@ -26,23 +26,24 @@
                 {
                     <button type="button" class="quiet" @onclick="() => releasing = true"><Icon Name="release" />Release@(line.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>
                 }
-                @if (CanBranch || product.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
+                @if (CanBranch)
                 {
                     <More>
-                        <RunActions Actions="product.Actions" LineId="@Id" />
-                        @if (CanBranch)
+                        @if (product.Lines.First(other => other.Major == line.Line.Major).Id == Id)
                         {
-                            @if (product.Lines.First(other => other.Major == line.Line.Major).Id == Id)
-                            {
-                                <Act Text="@($"New line {line.Line.Major}.{line.Line.Minor + 1}")" Icon="line" Confirm="@($"Start line {line.Line.Major}.{line.Line.Minor + 1} from this one?")"
-                                     Run="@(() => NewLine(line.Line.Major))" />
-                            }
-                            <Act Text="@($"New line {product.NextMajor}.0")" Icon="line" Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
+                            <Act Text="@($"New line {line.Line.Major}.{line.Line.Minor + 1}")" Icon="line" Confirm="@($"Start line {line.Line.Major}.{line.Line.Minor + 1} from this one?")"
+                                 Run="@(() => NewLine(line.Line.Major))" />
                         }
+                        <Act Text="@($"New line {product.NextMajor}.0")" Icon="line" Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
                     </More>
                 }
             </Actions>
         </PageHead>
+
+        @if (product.Can.May(PermissionKeys.SeeFiles) && (Tab is null || Section == "changes"))
+        {
+            <ProductActions @key="Id" ProductId="@product.Id" LineId="@Id" Compact="true" />
+        }
 
         @switch (Section)
         {

@@ -1,285 +1,173 @@
+@* The actions the files of a line, a release or a change define, each with a button to run it. *@
 @inherits LiveView
-<div class="section-head">
-    <h2>Actions <span class="count">@Product.Actions.Count</span></h2>
-    <div class="actions">
-        @if (Product.Lines.Count > 1 && Product.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
-        {
-            <select aria-label="Run On" title="Run On" @bind="lineId">
-                @foreach (LineSummary line in Product.Lines)
-                {
-                    <option value="@line.Id">Run On @line.Name</option>
-                }
-            </select>
-        }
-        @if (CanManage)
-        {
-            <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
-        }
-    </div>
-</div>
-<div class="card flush">
-    @if (Product.Actions.Count == 0)
+@if (Compact)
+{
+    @if (list is not null && (list.Problem is not null || (list.CanRun && Custom.Any())))
     {
-        <Blank Icon="actions" Text="No actions: scripts of the product that people, setups or releases run" />
+        <div class="action-strip">
+            <span class="muted with-icon"><Icon Name="actions" />Actions</span>
+            @if (list.CanRun)
+            {
+                @foreach (ActionInfo action in Custom)
+                {
+                    <button type="button" class="quiet small" @key="action.Name" title="@($"Run {action.Script} on {(action.IsRemote ? "the server" : "your computer")}")" @onclick="() => Start(action)">
+                        <Icon Name="play" />@action.Name<Icon Name="@(action.IsRemote ? "server" : "computer")" />
+                    </button>
+                }
+            }
+            @if (list.Problem is not null)
+            {
+                <span class="bad">@list.Problem</span>
+            }
+        </div>
     }
-    <ul class="list big">
-        @foreach (ActionInfo action in Product.Actions)
-        {
-            <li class="with-links" @key="action.Id">
-                <div class="item">
-                    <span class="item-text">
-                        <span class="item-title">@action.Name <span class="badge">@(action.Kind == ActionKind.Custom ? (action.IsRemote ? "Server" : "Computer") : action.Kind.ToString())</span></span>
-                        <code class="muted">@action.Script</code>
-                    </span>
-                </div>
-                <span class="links menu-space">
-                    <RunActions Actions="@([action])" LineId="@lineId" Short="true" />
-                    @if (CanManage)
-                    {
-                        <More Small="true" Label="@action.Name">
-                            <button type="button" @onclick="() => Edit(action)"><Icon Name="edit" />Edit</button>
-                            <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the action {action.Name}? The script stays.")"
-                                 Run="@(() => Change(new RemoveAction { ProductId = Product.Id, ActionId = action.Id }))" />
-                        </More>
-                    }
-                </span>
-            </li>
-        }
-    </ul>
-</div>
-
-@if (Product.Can.May(PermissionKeys.ManageActions))
+}
+else
 {
     <div class="section-head">
-        <h2>Secrets <span class="count">@Product.Secrets.Count</span></h2>
-        @if (CanManage)
-        {
-            <button type="button" class="quiet" @onclick="() => EditSecret(null)"><Icon Name="plus" />Add</button>
-        }
+        <h2>Actions <span class="count">@(list?.Actions.Count ?? 0)</span></h2>
+        @ChildContent
     </div>
     <div class="card flush">
-        @if (Product.Secrets.Count == 0)
-        {
-            <Blank Icon="shield" Text="No secrets" />
-        }
-        <ul class="list">
-            @foreach (SecretInfo secret in Product.Secrets)
+        <Loading Loaded="Loaded" Problem="@Problem">
+            @if (list?.Problem is { } wrong)
             {
-                <li class="with-links" @key="secret.Id">
-                    <div class="item"><Icon Name="shield" /><code class="item-title">@secret.Name</code><span class="item-end">@string.Join(", ", secret.ActionIds.Select(ActionName))</span></div>
-                    @if (CanManage)
-                    {
-                        <span class="links">
-                            <button type="button" class="ghost small" @onclick="() => EditSecret(secret)">Edit</button>
-                            <Act Text="Remove" Class="ghost small danger" Confirm="@($"Remove the secret {secret.Name}?")"
-                                 Run="@(() => Change(new RemoveSecret { ProductId = Product.Id, SecretId = secret.Id }))" />
-                        </span>
-                    }
-                </li>
+                <div class="notice"><Icon Name="alert" /><span class="grow bad">@wrong</span></div>
             }
-        </ul>
+            else if (list is { Actions.Count: 0 })
+            {
+                <Blank Icon="actions" Text="No actions: actions.json at the root of the files defines them" />
+            }
+            <ul class="list big">
+                @foreach (ActionInfo action in list?.Actions ?? [])
+                {
+                    <li class="with-links" @key="(action.Kind, action.Name)">
+                        <div class="item">
+                            <span class="item-text">
+                                <span class="item-title">@action.Name <span class="badge">@(action.IsRemote ? "Server" : "Computer")</span></span>
+                                <code class="muted">@action.Script</code>
+                            </span>
+                        </div>
+                        @if (list!.CanRun && action.Kind == ActionKind.Custom)
+                        {
+                            <span class="links">
+                                <button type="button" class="quiet small" title="@($"Run {action.Name}")" @onclick="() => Start(action)"><Icon Name="play" />Run</button>
+                            </span>
+                        }
+                    </li>
+                }
+            </ul>
+        </Loading>
     </div>
 }
 
-<h2>Runs</h2>
-<div class="card flush">
-    <Loading Loaded="Loaded" Problem="@Problem">
-        @if (runs.Count == 0)
-        {
-            <Blank Icon="play" Text="Nothing was run yet" />
-        }
-        <ul class="list">
-            @foreach (RunInfo run in runs)
-            {
-                <li @key="run.Id">
-                    <a class="item" href="runs/@run.Id">
-                        <span class="badge @run.State.Style">@run.State</span>
-                        <span class="item-title">@run.ActionName <span class="muted">on @run.Target</span></span>
-                        <span class="item-end"><When Time="run.Time" /><Avatar Person="run.User" /></span>
-                    </a>
-                </li>
-            }
-        </ul>
-    </Loading>
-</div>
-
-@if (editing is not null)
+@if (chosen is not null)
 {
-    <FormDialog Title="@(editing.Id.Length == 0 ? "Add Action" : "Action")" OnSubmit="Save" OnClose="() => editing = null">
-        <label for="action-name">Name</label>
-        <input id="action-name" type="text" @bind="name" maxlength="60" required />
-        <label for="action-script">Script (.cs)</label>
-        <input id="action-script" type="text" list="scripts" @bind="script" required />
-        <datalist id="scripts">
-            @foreach (string path in scripts)
-            {
-                <option value="@path"></option>
-            }
-        </datalist>
-        <label for="action-kind">Kind</label>
-        <select id="action-kind" @bind="kind">
-            <option value="@ActionKind.Custom">Custom</option>
-            <option value="@ActionKind.Setup">Setup</option>
-            <option value="@ActionKind.Check">Check</option>
-            <option value="@ActionKind.Publish">Publish</option>
-        </select>
-        @if (kind == ActionKind.Custom)
+    <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && computerId.Length == 0)">
+        @if (chosen.IsRemote)
         {
-            <label class="check"><input type="checkbox" @bind="isRemote" /> Run On Server</label>
-            @if (roles.Count > 0)
-            {
-                <label>Who May Run</label>
-                @foreach (RoleInfo role in roles)
-                {
-                    <label class="check" @key="role.Id">
-                        <input type="checkbox" checked="@allowed.Contains(role.Id)" @onchange="args => Toggle(allowed, role.Id, args.Value is true)" />
-                        @role.Name
-                    </label>
-                }
-            }
+            <p>Runs <code>@chosen.Script</code> on the server.</p>
         }
-    </FormDialog>
-}
-@if (secretDialog)
-{
-    <FormDialog Title="Secret" OnSubmit="SaveSecretNow" OnClose="() => secretDialog = false">
-        <label for="secret-name">Environment Variable</label>
-        <input id="secret-name" type="text" @bind="secretName" readonly="@secretExists" required />
-        <label for="secret-value">Value@(secretExists ? " (Empty Keeps It)" : null)</label>
-        <textarea id="secret-value" rows="3" @bind="secretValue" autocomplete="off" required="@(!secretExists)"></textarea>
-        <label>Given To</label>
-        @foreach (ActionInfo action in Product.Actions.Where(action => action.IsRemote && action.Kind != ActionKind.Setup))
+        else if (computers is null)
         {
-            <label class="check" @key="action.Id">
-                <input type="checkbox" checked="@secretActions.Contains(action.Id)" @onchange="args => Toggle(secretActions, action.Id, args.Value is true)" />
-                @action.Name
-            </label>
+            <p class="muted">Loading...</p>
+        }
+        else if (computers.Count == 0)
+        {
+            <p>It runs on your computer. <a href="computers">Add One</a> first.</p>
         }
         else
         {
-            <p class="muted">No server action yet.</p>
+            <p>Runs <code>@chosen.Script</code> on your computer, with your rights.</p>
+            <label for="run-computer">Computer</label>
+            <select id="run-computer" @bind="computerId">
+                @foreach (Computer computer in computers)
+                {
+                    <option value="@computer.Id">@computer.Name@(computer.IsOnline ? string.Empty : " (Offline)")</option>
+                }
+            </select>
         }
     </FormDialog>
 }
 
 @code {
-    private readonly HashSet<string> allowed = [];
-    private readonly HashSet<string> secretActions = [];
-    private IReadOnlyList<RunInfo> runs = [];
-    private IReadOnlyList<string> scripts = [];
-    private IReadOnlyList<RoleInfo> roles = [];
-    private ActionInfo? editing;
-    private string lineId = string.Empty;
-    private string name = string.Empty;
-    private string script = string.Empty;
-    private ActionKind kind = ActionKind.Custom;
-    private bool isRemote = true;
-    private bool secretDialog;
-    private bool secretExists;
-    private string secretName = string.Empty;
-    private string secretValue = string.Empty;
+    private ActionList? list;
+    private ActionInfo? chosen;
+    private IReadOnlyList<Computer>? computers;
+    private string computerId = string.Empty;
 
     /// <summary>Gets or sets the product.</summary>
     [Parameter, EditorRequired]
-    public ProductView Product { get; set; } = default!;
+    public string ProductId { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets what reloads the product after a change.</summary>
-    [Parameter, EditorRequired]
-    public Func<Task> Changed { get; set; } = default!;
+    /// <summary>Gets or sets the line whose actions are shown.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <summary>Gets or sets the release whose actions are shown.</summary>
+    [Parameter]
+    public string? ReleaseId { get; set; }
+
+    /// <summary>Gets or sets the change whose checkpoint's actions are shown.</summary>
+    [Parameter]
+    public string? ChangeId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether only a row of the buttons is shown.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    /// <summary>Gets or sets what is beside the heading.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
-    protected override string Key => Product.Id;
+    protected override string Key => $"{ProductId}/{LineId}/{ReleaseId}/{ChangeId}";
 
-    private bool CanManage => Product.Can.May(PermissionKeys.ManageActions) && Product.State == LifeState.Active;
+    private IEnumerable<ActionInfo> Custom => list?.Actions.Where(action => action.Kind == ActionKind.Custom) ?? [];
 
     /// <inheritdoc />
-    protected override void OnParametersSet()
+    protected override void Reset()
     {
-        if (Product.Lines.All(line => line.Id != lineId))
-        {
-            lineId = Product.Lines.Count > 0 ? Product.Lines[0].Id : string.Empty;
-        }
+        list = null;
+        chosen = null;
     }
 
     /// <inheritdoc />
-    protected override async Task Load() => runs = (await Api.Send(new ListRuns { ProductId = Product.Id })).Runs;
+    protected override async Task Load()
+        => list = await Api.Send(new GetActions { ProductId = ProductId, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId });
 
-    private string ActionName(string id) => Product.Actions.FirstOrDefault(action => action.Id == id)?.Name ?? "?";
-
-    private async Task Change<TResponse>(IRequest<TResponse> request)
+    private async Task Start(ActionInfo action)
     {
-        await Api.Send(request);
-        await Changed();
-    }
-
-    private void Toggle(HashSet<string> set, string id, bool on)
-    {
-        if (on)
+        chosen = action;
+        computerId = string.Empty;
+        computers = null;
+        if (action.IsRemote)
         {
-            set.Add(id);
+            return;
         }
-        else
-        {
-            set.Remove(id);
-        }
-    }
 
-    private async Task Edit(ActionInfo? action)
-    {
-        name = action?.Name ?? string.Empty;
-        script = action?.Script ?? string.Empty;
-        kind = action?.Kind ?? ActionKind.Custom;
-        isRemote = action?.IsRemote ?? true;
-        allowed.Clear();
-        allowed.UnionWith(action?.RoleIds ?? []);
         try
         {
-            roles = [.. (await Api.Send(new GetTable { SuiteId = Product.SuiteId, ProductId = Product.Id })).Columns.Where(column => column.Kind is RoleKind.Normal or RoleKind.Side)];
+            computers = (await Api.Send(new GetComputers())).Computers;
+            computerId = computers.OrderByDescending(computer => computer.IsOnline).Select(computer => computer.Id).FirstOrDefault() ?? string.Empty;
         }
         catch (DevError)
         {
-            roles = [];
-        }
-
-        editing = action ?? new ActionInfo { Id = string.Empty, ProductId = Product.Id, Name = string.Empty, Script = string.Empty, Kind = ActionKind.Custom, IsRemote = true };
-        StateHasChanged();
-
-        // Only suggestions, from the worker, which may take a while: the dialog is not held back by them.
-        try
-        {
-            scripts = (await Api.Send(new GetProductScripts { ProductId = Product.Id })).Paths;
-        }
-        catch (DevError)
-        {
-            scripts = [];
+            computers = [];
         }
     }
 
-    private async Task Save()
-        => await Change(new SaveAction
+    private async Task Run()
+    {
+        IdResult made = await Api.Send(new RunAction
         {
-            Action = new()
-            {
-                Id = editing!.Id,
-                ProductId = Product.Id,
-                Name = name,
-                Script = script.Trim(),
-                Kind = kind,
-                IsRemote = kind != ActionKind.Custom || isRemote,
-                RoleIds = kind == ActionKind.Custom ? [.. allowed] : [],
-            },
+            ProductId = ProductId,
+            Name = chosen!.Name,
+            LineId = LineId,
+            ReleaseId = ReleaseId,
+            ChangeId = ChangeId,
+            ComputerId = chosen.IsRemote ? null : computerId,
         });
-
-    private void EditSecret(SecretInfo? secret)
-    {
-        secretExists = secret is not null;
-        secretName = secret?.Name ?? string.Empty;
-        secretValue = string.Empty;
-        secretActions.Clear();
-        secretActions.UnionWith(secret?.ActionIds ?? []);
-        secretDialog = true;
+        Navigation.NavigateTo($"runs/{made.Id}");
     }
-
-    private async Task SaveSecretNow()
-        => await Change(new SaveSecret { ProductId = Product.Id, Name = secretName.Trim(), Value = secretValue, ActionIds = [.. secretActions] });
 }

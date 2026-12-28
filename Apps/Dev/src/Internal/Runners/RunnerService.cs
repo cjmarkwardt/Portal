@@ -367,8 +367,7 @@ internal sealed class RunnerService : IRunnerService
             foreach (RunData run in suite.Runs.Where(run => run.ComputerId == computerId && run.Delivered is null && run.State == RunState.Waiting).OrderBy(run => run.Time).ToList())
             {
                 ProductData product = suite.Products.Find(run.ProductId)!;
-                if (product.Actions.FirstOrDefault(action => action.Id == run.ActionId) is not { } action
-                    || !actions.MayRun(suite, product, action, computer.UserId)
+                if (!actions.MayRun(suite, product, computer.UserId)
                     || !SeesSources(suite, computer.UserId, suite.Lines.Find(run.LineId)!))
                 {
                     actions.Finish(suite, run, false, "You may no longer run it.");

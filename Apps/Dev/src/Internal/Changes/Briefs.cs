@@ -89,6 +89,10 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
         text.AppendLine($"Write a short status update at least every {Math.Max(1, suite.Data.StatusMinutes)} minutes, saying what you have done and what comes next.");
         text.AppendLine("Never use git: versions and history are managed for you.");
         text.AppendLine("End with a short final summary of what you did.");
+        text.AppendLine($"The actions of {product.Name} are defined only in actions.json at the root of its files, for example "
+            + """{"setup":{"script":"Scripts/Setup.cs"},"check":{"script":"Scripts/Check.cs"},"publish":{"script":"Scripts/Publish.cs"},"actions":[{"name":"Seed Data","script":"Scripts/Seed.cs","server":true}]}. """
+            + "Every part is optional. setup prepares the isolated environment, check must pass before a release, publish makes a release's files, and actions are run by people, "
+            + "on the server or (\"server\": false) on their own computer. A script is a single-file C# app, named by its path from that root.");
         if (product.Kind == ProductKind.Maintained)
         {
             bool isReleased = suite.Releases.Any(release => release.LineId == line.Id && release.IsPublished);

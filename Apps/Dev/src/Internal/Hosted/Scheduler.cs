@@ -28,6 +28,7 @@ internal sealed class Scheduler : IScheduler
     private readonly IBackups backups;
     private readonly IPeople people;
     private readonly IWorkerClient worker;
+    private readonly IActions actions;
     private readonly TimeProvider time;
     private readonly ILogger<Scheduler> logger;
     private DateTimeOffset invitesAt;
@@ -45,9 +46,10 @@ internal sealed class Scheduler : IScheduler
     /// <param name="backups">The backups.</param>
     /// <param name="people">The users.</param>
     /// <param name="worker">The worker.</param>
+    /// <param name="actions">The runs.</param>
     /// <param name="time">The clock.</param>
     /// <param name="logger">Reports failures.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, TimeProvider time, ILogger<Scheduler> logger)
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger)
     {
         this.store = store;
         this.machine = machine;
@@ -59,6 +61,7 @@ internal sealed class Scheduler : IScheduler
         this.backups = backups;
         this.people = people;
         this.worker = worker;
+        this.actions = actions;
         this.time = time;
         this.logger = logger;
     }
@@ -86,6 +89,7 @@ internal sealed class Scheduler : IScheduler
                 foreach (SuiteState suite in store.Suites.ToList())
                 {
                     ExpireLocks(suite);
+                    Try(() => actions.Sweep(suite));
                     if (suite.Data.State == LifeState.Active)
                     {
                         // One thing that cannot be done must not hold back the rest.

@@ -132,10 +132,7 @@ public sealed class SecurityTests
     public async Task ALocalActionRunsOnItsUsersComputerAndNoOtherComputerSeesIt()
     {
         await using Rig rig = await Rig.Create(listen: true);
-        string action = (await rig.Send("owner", new SaveAction
-        {
-            Action = new() { Id = "", ProductId = rig.ProductId, Name = "Play", Script = "Play.cs", Kind = ActionKind.Custom, IsRemote = false, RoleIds = [await rig.Role("Developer")] },
-        })).Id;
+        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs", IsRemote = false }] };
         rig.Worker.Answers[typeof(ExportSources)] = request =>
         {
             string folder = Path.Combine(((ExportSources)request).Destination, "App");
@@ -146,7 +143,7 @@ public sealed class SecurityTests
         using HttpClient mine = await Paired(rig, "developer");
         using HttpClient other = await Paired(rig, "manager");
         Computer computer = Assert.Single((await rig.Send("developer", new GetComputers())).Computers);
-        string run = (await rig.Send("developer", new RunAction { ActionId = action, LineId = rig.LineId, ComputerId = computer.Id })).Id;
+        string run = (await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId, ComputerId = computer.Id })).Id;
 
         RunnerJob job = Assert.Single((await Runner(mine, new PollJobs { Version = "1.0.0" })).Jobs);
         using HttpResponseMessage stolen = await other.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = job.Id });

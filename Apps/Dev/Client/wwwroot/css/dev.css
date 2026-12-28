@@ -47,6 +47,8 @@ button.quiet.danger{color:var(--bad)}
 .card.perm-card{padding:0;overflow-x:auto}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:2.6rem;padding:.35rem .5rem .35rem 1rem;border-bottom:1px solid var(--line)}
 .card-foot{margin:0;padding:.6rem 1rem;border-top:1px solid var(--line)}
+.action-strip{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:0 0 .6rem}
+.action-strip button{margin:0;display:inline-flex;align-items:center;gap:.35rem}
 .notice{display:flex;align-items:center;gap:.75rem;padding:.7rem 1rem}
 .notice>.icon{color:var(--tone,var(--muted));width:1.1rem;height:1.1rem}
 .notice>:is(button,.button){margin:0}

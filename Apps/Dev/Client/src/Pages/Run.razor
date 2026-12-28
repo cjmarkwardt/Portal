@@ -22,6 +22,10 @@
                 <When Time="run.Time" />
             </About>
         </PageHead>
+        @if (!Unfinished)
+        {
+            <p class="muted">Forgotten an hour after it ended.</p>
+        }
         @if (run.Files.Count > 0)
         {
             <h2>Files <span class="count">@run.Files.Count</span></h2>

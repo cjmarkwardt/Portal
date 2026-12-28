@@ -43,11 +43,10 @@ public sealed class ReleaseFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Check", Script = "Check.cs", Kind = ActionKind.Check, IsRemote = true } });
-        string publish = (await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Publish", Script = "Publish.cs", Kind = ActionKind.Publish, IsRemote = true } })).Id;
-        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "KEY", Value = "hunter22-secret", ActionIds = [publish] });
+        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "KEY", Value = "hunter22-secret", Actions = ["Publish"] });
         await live.Merged("write Check.cs return System.IO.File.Exists(\"ok\") ? 0 : 1;\n"
             + "write Publish.cs System.Console.WriteLine(System.Environment.GetEnvironmentVariable(\"KEY\")); System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"), \"built\");\n"
+            + "write actions.json {\"check\":{\"script\":\"Check.cs\"},\"publish\":{\"script\":\"Publish.cs\"}}\n"
             + "write .standin-fix say Added the file the check wants.\\nwrite ok yes");
 
         string release = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId, Notes = "Notes." })).Id;
@@ -94,14 +93,17 @@ public sealed class ReleaseFlowTests
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
         await live.Merged("write Say.cs string? key = System.Environment.GetEnvironmentVariable(\"KEY\"); System.Console.WriteLine(key is null ? \"none\" : \"key \" + key); System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"out.txt\"), System.Environment.GetEnvironmentVariable(\"DEV_LINE\")!);\n"
-            + "write Setup.cs System.Console.WriteLine(System.Environment.GetEnvironmentVariable(\"KEY\"));");
-        await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Setup", Script = "Setup.cs", Kind = ActionKind.Setup, IsRemote = true } });
-        string action = (await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Say", Script = "Say.cs", Kind = ActionKind.Custom, IsRemote = true, RoleIds = [await rig.Role("Developer")] } })).Id;
-        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "KEY", Value = "hunter22-secret", ActionIds = [action] });
+            + "write Setup.cs System.Console.WriteLine(System.Environment.GetEnvironmentVariable(\"KEY\"));\n"
+            + "write actions.json {\"setup\":{\"script\":\"Setup.cs\"},\"actions\":[{\"name\":\"Say\",\"script\":\"Say.cs\",\"server\":true}]}");
+        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "KEY", Value = "hunter22-secret", Actions = ["Say"] });
         string change = await rig.Report();
         await live.Work(change, "write note.txt x");
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new RunAction { ActionId = action, LineId = rig.LineId }));
-        Assert.Contains("Say.cs", (await rig.Send("owner", new GetProductScripts { ProductId = rig.ProductId })).Paths);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new RunAction { ProductId = rig.ProductId, Name = "Say", LineId = rig.LineId }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Shout", LineId = rig.LineId }));
+        ActionList listed = await rig.Send("developer", new GetActions { ProductId = rig.ProductId, ChangeId = change });
+        Assert.Equal([("Setup", "Setup.cs", ActionKind.Setup), ("Say", "Say.cs", ActionKind.Custom)], listed.Actions.Select(action => (action.Name, action.Script, action.Kind)));
+        Assert.True(listed.CanRun);
+        Assert.Null(listed.Problem);
 
         async Task<RunInfo> Run(RunAction request)
         {
@@ -112,8 +114,8 @@ public sealed class ReleaseFlowTests
             return info;
         }
 
-        RunInfo line = await Run(new() { ActionId = action, LineId = rig.LineId });
-        RunInfo unmerged = await Run(new() { ActionId = action, ChangeId = change });
+        RunInfo line = await Run(new() { ProductId = rig.ProductId, Name = "Say", LineId = rig.LineId });
+        RunInfo unmerged = await Run(new() { ProductId = rig.ProductId, Name = "Say", ChangeId = change });
 
         Assert.Contains("key ***", line.Output, StringComparison.Ordinal);
         Assert.Contains("none", unmerged.Output, StringComparison.Ordinal);
@@ -154,9 +156,7 @@ public sealed class ReleaseFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Setup", Script = "Setup.cs", Kind = ActionKind.Setup, IsRemote = true } });
-        await rig.Send("owner", new SaveAction { Action = new() { Id = "", ProductId = rig.ProductId, Name = "Check", Script = "Check.cs", Kind = ActionKind.Check, IsRemote = true } });
-        await live.Merged("write Setup.cs return 3;\nwrite Check.cs return 1;");
+        await live.Merged("write Setup.cs return 3;\nwrite Check.cs return 1;\nwrite actions.json {\"setup\":{\"script\":\"Setup.cs\"},\"check\":{\"script\":\"Check.cs\"}}");
         string change = await rig.Report();
         await live.Work(change, "write a.txt 1");
 
@@ -166,5 +166,25 @@ public sealed class ReleaseFlowTests
         Assert.Equal(RunState.Failed, view.Summary.State);
         Assert.Equal("1", await live.Read("a.txt", change));
         Assert.Equal("0.1.0", (await rig.Send("manager", new PreviewRelease { LineId = rig.LineId })).Version);
+        Assert.Contains("There is no publish action, so the release has no files.", (await rig.Send("manager", new PreviewRelease { LineId = rig.LineId })).Warnings);
+    }
+
+    [Fact]
+    public async Task AnUnreadableActionsFileIsReportedAndStopsARelease()
+    {
+        await using LiveRig live = await LiveRig.Create();
+        Rig rig = live.Rig;
+        await live.Merged("write actions.json {\"check\":");
+
+        ActionList listed = await rig.Send("developer", new GetActions { ProductId = rig.ProductId, LineId = rig.LineId });
+        ReleasePreview preview = await rig.Send("manager", new PreviewRelease { LineId = rig.LineId });
+        string release = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId })).Id;
+        ReleaseView view = await Release(live, release);
+
+        Assert.Empty(listed.Actions);
+        Assert.StartsWith("actions.json: It is not valid JSON", listed.Problem, StringComparison.Ordinal);
+        Assert.Contains(preview.Warnings, warning => warning.StartsWith("The release would fail on actions.json", StringComparison.Ordinal));
+        Assert.Equal(RunState.Failed, view.Summary.State);
+        Assert.Contains("actions.json", view.Failure, StringComparison.Ordinal);
     }
 }

@@ -27,6 +27,7 @@ internal static class WorkerHost
         services.AddSingleton<IRepositoryStore, RepositoryStore>();
         services.AddSingleton<ICopyStore, CopyStore>();
         services.AddSingleton<ITreeReader, TreeReader>();
+        services.AddSingleton<IActionsReader, ActionsReader>();
         services.AddSingleton<IBackupStore, BackupStore>();
 
         if (options.IsDirect)

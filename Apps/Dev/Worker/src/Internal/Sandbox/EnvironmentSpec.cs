@@ -13,7 +13,4 @@ internal sealed record EnvironmentSpec
 
     /// <summary>What is only read: a folder name and the folder of the machine with its files.</summary>
     public IReadOnlyList<UsedFolder> Uses { get; init; } = [];
-
-    /// <summary>The path of the Setup script in the product.</summary>
-    public string? SetupScript { get; init; }
 }

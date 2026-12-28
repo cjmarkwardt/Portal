@@ -22,7 +22,6 @@
                 @if (CanMore)
                 {
                     <More>
-                        <RunActions Actions="product.Actions" ReleaseId="@Id" />
                         @if (view.Can.May(PermissionKeys.ManageReleases))
                         {
                             @if (release.IsRetired)
@@ -89,6 +88,10 @@
                 }
             </section>
             <aside>
+                @if (view.Can.May(PermissionKeys.SeeFiles) && release.State == RunState.Succeeded)
+                {
+                    <ProductActions ProductId="@release.ProductId" ReleaseId="@Id" />
+                }
                 <h2>Downloads <span class="count">@view.Files.Count</span></h2>
                 <div class="card flush">
                     @if (view.Files.Count == 0)
@@ -134,9 +137,7 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
-    private bool CanMore
-        => product!.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom)
-            || (view!.Can.May(PermissionKeys.ManageReleases) && (view.Summary.IsRetired || view.Summary.State == RunState.Succeeded));
+    private bool CanMore => view!.Can.May(PermissionKeys.ManageReleases) && (view.Summary.IsRetired || view.Summary.State == RunState.Succeeded);
 
     /// <inheritdoc />
     protected override void Reset()

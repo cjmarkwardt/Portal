@@ -162,7 +162,6 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             History = job.History,
             Title = change.Title,
             Credits = people.Contributors(change.CreditIds.Append(job.UserId)),
-            SetupScript = product.Actions.FirstOrDefault(action => action.Kind == ActionKind.Setup)?.Script,
             Continue = job.Continue,
         };
     }

@@ -1,15 +1,14 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Runs of actions; only within <see cref="IStore.Run{T}" />.</summary>
+/// <summary>Runs of actions, which are kept only until a while after they finish; only within <see cref="IStore.Run{T}" />.</summary>
 internal interface IActions
 {
-    /// <summary>Whether a user may run an action.</summary>
+    /// <summary>Whether a user may run a product's actions, which is whoever signed in and sees its files.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
-    /// <param name="action">The action.</param>
     /// <param name="userId">The user.</param>
     /// <returns>Whether so.</returns>
-    bool MayRun(SuiteState suite, ProductData product, ActionData action, string? userId);
+    bool MayRun(SuiteState suite, ProductData product, string? userId);
 
     /// <summary>Whether a user may see a run's output and files.</summary>
     /// <param name="suite">The suite.</param>
@@ -17,6 +16,16 @@ internal interface IActions
     /// <param name="userId">The user.</param>
     /// <returns>Whether so.</returns>
     bool MaySee(SuiteState suite, RunData run, string? userId);
+
+    /// <summary>What a line, a release or a change's checkpoint stands for.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <param name="lineId">The line.</param>
+    /// <param name="releaseId">The release.</param>
+    /// <param name="changeId">The change.</param>
+    /// <returns>The target.</returns>
+    /// <exception cref="DevException">Not exactly one of them is named, or it cannot be run on.</exception>
+    ActionTarget Target(SuiteState suite, ProductData product, string? lineId, string? releaseId, string? changeId);
 
     /// <summary>The folder files a run handed back are in.</summary>
     /// <param name="suite">The suite.</param>
@@ -26,12 +35,12 @@ internal interface IActions
 
     /// <summary>Runs an action.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="action">The action.</param>
     /// <param name="product">The product.</param>
+    /// <param name="action">The action, as the target's files define it.</param>
     /// <param name="userId">The user.</param>
     /// <param name="request">The request.</param>
-    /// <returns>The result.</returns>
-    RunData Run(SuiteState suite, ActionData action, ProductData product, string userId, RunAction request);
+    /// <returns>The run.</returns>
+    RunData Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request);
 
     /// <summary>The run as a runner gets it.</summary>
     /// <param name="suite">The suite.</param>
@@ -51,6 +60,10 @@ internal interface IActions
     /// <param name="success">Whether it succeeded.</param>
     /// <param name="error">What went wrong.</param>
     void Finish(SuiteState suite, RunData run, bool success, string? error);
+
+    /// <summary>Forgets the runs that finished a while ago, with their files.</summary>
+    /// <param name="suite">The suite.</param>
+    void Sweep(SuiteState suite);
 }
 
 /// <inheritdoc />
@@ -66,18 +79,44 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
 {
     private readonly int outputLimit = 200_000;
 
+    // Long enough to read the output and take the files; no history of runs is kept.
+    private readonly TimeSpan kept = TimeSpan.FromHours(1);
+
     /// <inheritdoc />
-    public bool MayRun(SuiteState suite, ProductData product, ActionData action, string? userId)
-        => action.Kind == ActionKind.Custom && userId is not null && access.Has(suite.Data, userId, PermissionKeys.Action + action.Id, product);
+    public bool MayRun(SuiteState suite, ProductData product, string? userId)
+        => userId is not null && access.Has(suite.Data, userId, PermissionKeys.SeeFiles, product);
 
     /// <inheritdoc />
     public bool MaySee(SuiteState suite, RunData run, string? userId)
+        => suite.Products.Find(run.ProductId) is { } product && MayRun(suite, product, userId);
+
+    /// <inheritdoc />
+    public ActionTarget Target(SuiteState suite, ProductData product, string? lineId, string? releaseId, string? changeId)
     {
-        ProductData product = suite.Products.Find(run.ProductId)!;
-        return userId is not null
-            && (access.Has(suite.Data, userId, PermissionKeys.SeeFiles, product)
-                || product.Actions.Any(action => action.Id == run.ActionId && MayRun(suite, product, action, userId))
-                || (run.IsReleaseRun && access.Has(suite.Data, userId, PermissionKeys.ManageReleases, product)));
+        if (new[] { lineId, releaseId, changeId }.Count(id => id is not null) != 1)
+        {
+            throw new DevException("Run it on a line, a release or a change.");
+        }
+
+        if (releaseId is not null)
+        {
+            ReleaseData release = suite.Releases.Find(releaseId) is { IsPublished: true } found && found.ProductId == product.Id ? found : throw DevException.Missing("The release");
+            return new() { Line = suite.Lines.Find(release.LineId)!, Release = release, Name = release.Version, Tree = new() { ProductId = product.Id, Commit = release.Commit } };
+        }
+
+        if (changeId is not null)
+        {
+            ChangeData change = suite.Changes.Find(changeId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The change");
+            if (!change.HasCopy || change.State is ChangeState.Merged or ChangeState.Released)
+            {
+                throw new DevException("Actions run on the checkpoint of a change not yet merged.");
+            }
+
+            return new() { Line = suite.Lines.Find(change.LineId)!, Name = $"#{change.Number} {change.Title}", Tree = new() { ProductId = product.Id, ChangeId = change.Id } };
+        }
+
+        LineData line = suite.Lines.Find(lineId) is { } own && own.ProductId == product.Id ? own : throw DevException.Missing("The line");
+        return new() { Line = line, Name = LineName(product, line), Tree = new() { ProductId = product.Id, LineId = line.Id } };
     }
 
     /// <inheritdoc />
@@ -85,44 +124,14 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         => Path.Combine(suite.Location, "runs", runId);
 
     /// <inheritdoc />
-    public RunData Run(SuiteState suite, ActionData action, ProductData product, string userId, RunAction request)
+    public RunData Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request)
     {
         if (product.State == LifeState.Retired || suite.Data.State == LifeState.Retired)
         {
             throw new DevException("It is retired.");
         }
 
-        if (new[] { request.LineId, request.ReleaseId, request.ChangeId }.Count(id => id is not null) != 1)
-        {
-            throw new DevException("Run it on a line, a release or a change.");
-        }
-
-        LineData line;
-        string target;
-        ReleaseData? release = null;
-        if (request.ReleaseId is not null)
-        {
-            release = suite.Releases.Find(request.ReleaseId) is { IsPublished: true } found && found.ProductId == product.Id ? found : throw DevException.Missing("The release");
-            line = suite.Lines.Find(release.LineId)!;
-            target = release.Version;
-        }
-        else if (request.ChangeId is not null)
-        {
-            ChangeData change = suite.Changes.Find(request.ChangeId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The change");
-            if (!change.HasCopy || change.State is ChangeState.Merged or ChangeState.Released)
-            {
-                throw new DevException("Actions run on the checkpoint of a change not yet merged.");
-            }
-
-            line = suite.Lines.Find(change.LineId)!;
-            target = $"#{change.Number} {change.Title}";
-        }
-        else
-        {
-            line = suite.Lines.Find(request.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line");
-            target = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}";
-        }
-
+        ActionTarget target = Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
         ComputerData? computer = null;
         if (!action.IsRemote)
         {
@@ -133,37 +142,25 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         {
             Id = Ids.New(),
             ProductId = product.Id,
-            ActionId = action.Id,
             ActionName = action.Name,
+            Script = action.Script,
             UserId = userId,
-            Target = target,
+            Target = target.Name,
             IsRemote = action.IsRemote,
-            IsReleaseRun = release is not null,
             Time = time.GetUtcNow(),
             State = RunState.Waiting,
             ComputerId = computer?.Id,
-            LineId = line.Id,
-            ReleaseId = release?.Id,
+            LineId = target.Line.Id,
+            ReleaseId = target.Release?.Id,
             ChangeId = request.ChangeId,
         };
         suite.Runs.Add(run);
-        foreach (RunData old in suite.Runs.Where(item => item.ProductId == product.Id && item.State is RunState.Succeeded or RunState.Failed)
-            .OrderByDescending(item => item.Time).Skip(100).ToList())
-        {
-            suite.Runs.Remove(old.Id);
-            string folder = Folder(suite, old.Id);
-            store.Defer(_ =>
-            {
-                Paths.Delete(folder);
-                return Task.CompletedTask;
-            });
-        }
 
         if (action.IsRemote)
         {
-            ProductSource source = briefs.Source(suite, line);
+            // What is not merged is given no secrets.
             Dictionary<string, string> secrets = request.ChangeId is null
-                ? product.Secrets.Where(secret => secret.ActionIds.Contains(action.Id)).ToDictionary(secret => secret.Name, secret => secret.Value)
+                ? product.Secrets.Where(secret => secret.Actions.Contains(action.Name, StringComparer.OrdinalIgnoreCase)).ToDictionary(secret => secret.Name, secret => secret.Value)
                 : [];
             Directory.CreateDirectory(Folder(suite, run.Id));
             outbox.Add(
@@ -171,13 +168,12 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
                 {
                     JobId = run.Id,
                     Suite = suite.Ref,
-                    Product = source,
-                    Tree = new() { ProductId = product.Id, LineId = request.LineId, ChangeId = request.ChangeId, Commit = release?.Commit },
-                    Uses = Uses(suite, line, release),
+                    Product = briefs.Source(suite, target.Line),
+                    Tree = target.Tree,
+                    Uses = Uses(suite, target.Line, target.Release),
                     Script = action.Script,
-                    SetupScript = product.Actions.FirstOrDefault(item => item.Kind == ActionKind.Setup)?.Script,
-                    LineName = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
-                    Version = release?.Version,
+                    LineName = LineName(product, target.Line),
+                    Version = target.Release?.Version,
                     Secrets = secrets,
                     OutputFolder = Folder(suite, run.Id),
                 },
@@ -192,7 +188,6 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
     {
         ProductData product = suite.Products.Find(run.ProductId)!;
         LineData line = suite.Lines.Find(run.LineId)!;
-        ActionData action = product.Actions.First(item => item.Id == run.ActionId);
         return new()
         {
             Id = run.Id,
@@ -200,11 +195,11 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             SuiteId = suite.Id,
             ProductId = product.Id,
             ProductName = product.Name,
-            LineName = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
+            LineName = LineName(product, line),
             Version = suite.Releases.Find(run.ReleaseId)?.Version,
             CopyKey = run.ChangeId is null ? $"line-{line.Id}" : $"change-{run.ChangeId}",
             Products = [product.Name, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.Name)],
-            Script = action.Script,
+            Script = run.Script,
         };
     }
 
@@ -244,8 +239,28 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         }
 
         run.State = success ? RunState.Succeeded : RunState.Failed;
+        run.Ended = time.GetUtcNow();
         notifier.Notify([run.UserId], $"{run.ActionName} on {run.Target}", success ? "The run succeeded" : "The run failed", $"runs/{run.Id}");
     }
+
+    /// <inheritdoc />
+    public void Sweep(SuiteState suite)
+    {
+        DateTimeOffset before = time.GetUtcNow() - kept;
+        foreach (RunData old in suite.Runs.Where(run => run.State is RunState.Succeeded or RunState.Failed && (run.Ended ?? run.Time) < before).ToList())
+        {
+            suite.Runs.Remove(old.Id);
+            string folder = Folder(suite, old.Id);
+            store.Defer(_ =>
+            {
+                Paths.Delete(folder);
+                return Task.CompletedTask;
+            });
+        }
+    }
+
+    private string LineName(ProductData product, LineData line)
+        => product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}";
 
     /// <summary>What a line uses, at the releases when run on a release.</summary>
     private IReadOnlyList<ProductSource> Uses(SuiteState suite, LineData line, ReleaseData? release)

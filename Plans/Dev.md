@@ -182,10 +182,10 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Actions
 
-- Chosen single-file C# app scripts of a product are actions. Special actions are used by the module itself. Custom actions are only run by people, by hand, with permission.
+- Actions are single-file C# app scripts of a product, named by `actions.json` at the root of its files, which alone defines what actions exist. Special actions are used by the module itself. Custom actions are only run by people, by hand.
 - There are three special actions, one of each per product. Setup prepares the isolated environments of the product's changes and remote actions, by installing what it needs. Check is the full check before a release. Publish runs to publish a release. Check and Publish are remote.
 - Scripts have agreed inputs and outputs.
-- Whoever manages actions makes a script an action in the module, not in the script, and sets where it runs. A new action is ticked only for owners and those who manage actions, and whoever adds it is asked which roles may run it.
+- The file says each custom action's name, its script's path and whether it runs on the server. Actions are not defined or changed anywhere else, so each line, release and checkpoint has its own, altered and merged like any file, by people or the AI.
 - An action is local, run on the person's own computer, or remote, run on the server. Remote actions are needed for building and publishing that is specific to an app, technology or platform.
 - A run is on the newest state of a line, a release, or the checkpoint of a change not yet merged.
 - Remote runs are on Linux. Platforms that need restrictive machines or toolchains of their own, such as iPhone apps, are not supported.
@@ -195,9 +195,9 @@ Auto marks what happens by itself. The others are done by the role named.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
 - Without a Check, a release is not checked, and the release screen says so. Without a Publish, a release has no files.
 - A custom action can hand files back, which the runner saves to the user's downloads folder.
-- A run's output and files are for those who may run the action or see the product's files, and for a release's runs also those who manage releases.
-- A local run executes suite code with the user's rights, and needs sight of the product's files.
-- Secrets, such as publishing keys, are set by whoever manages actions, each for named actions, and reach only remote runs of merged code.
+- Whoever sees a product's files runs any of its custom actions, from a list on the product, line, release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
+- A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
+- Secrets, such as publishing keys, are set by whoever manages secrets, each for actions named by name, and reach only remote runs of merged code.
 
 ### Runner
 
@@ -255,21 +255,21 @@ Auto marks what happens by itself. The others are done by the role named.
 - A side role branches off a role of that ladder other than Anyone. It has everything that role has and its own ticks, and nothing inherits from it, the roles above that one included. It cannot have side roles of its own. A side role can also belong to one product, and then appears only in its table.
 - A user has one normal role in a suite, and any number of side roles, and may do what any of them may.
 - The suite's table holds each permission once, engines included, and nothing about actions.
-- Each product has a table with the same roles, holding the permissions that can be for one product, and a row for each custom action.
+- Each product has a table with the same roles, holding the permissions that can be for one product.
 - In a product's table, a cell of a normal role can inherit from the suite's table (the default), enable or disable. An inherited value is shown as inherited.
 - Enabling for a role enables it for the roles above, and disabling disables it for the roles below, so a role never has less than one below it. Disabling also takes the permission from the suite's side roles of those roles, unless the product's table enables it for them. Owner cannot be disabled.
 - Side roles only inherit or enable. A person may do what any of their roles may, so a side role could not take away what the normal role gives.
 - A product is closed off through its table, by disabling seeing changes and downloading releases for the highest role below Owner, and enabling them for those who should get in, such as a side role of the product.
 - Adding, moving or removing a role opens nothing that a product's table closed.
 - Anyone can only be allowed to see changes, see files and download releases, and Signed in also to report.
-- A permission brings the ones it needs. Every product permission but downloading releases needs seeing changes, and running AI work, editing prompts, merging, managing actions and running a local action need seeing files too. Disabling a permission disables those that need it.
+- A permission brings the ones it needs. Every product permission but downloading releases needs seeing changes, and running AI work, editing prompts, merging and managing secrets need seeing files too. Disabling a permission disables those that need it.
 - Assigning roles works only on people whose normal role is below the setter's own, and gives or takes away only normal roles below it and side roles that may do nothing the setter may not. Owners can set any role. Ticked in a product's table, it gives only that product's side roles. Inviting and removing members keep the same limits, and an invite names the normal role its people join with.
 - Each remote engine has its own row under the permission to use it, so who may use it is set in the suite's table.
 - Each user has a personal permission table in a suite, which only they see and change, with a row for each of their local engines against the suite's roles. No tick means only they use it, owners included.
 - Critical suite-wide permissions are Owner's alone, and cannot be ticked for any other role: editing the suite's roles and table, Edit suite settings, Retire suite and Delete suite.
-- Whoever may edit permissions for a product changes its table and side roles. A change is refused unless everything it alters, through enabling up, disabling down or returning to inherit, is for roles below their own normal role or side roles of those, and gives only what they may do themselves. Its action rows are also changed by whoever manages its actions, under the same limits.
+- Whoever may edit permissions for a product changes its table and side roles. A change is refused unless everything it alters, through enabling up, disabling down or returning to inherit, is for roles below their own normal role or side roles of those, and gives only what they may do themselves.
 - Comments and AI replies can quote code, so withholding files does not keep every line from someone.
-- Every permission, engine and action rows included, has a tooltip explaining it in more detail, shown on hover, or on tapping it on a phone.
+- Every permission, engine rows included, has a tooltip explaining it in more detail, shown on hover, or on tapping it on a phone.
 
 A new suite's ticks, where Owner has everything and Anyone and Signed in have nothing. "Product" marks what product tables hold too.
 
@@ -295,7 +295,7 @@ A new suite's ticks, where Owner has everything and Anyone and Signed in have no
 | Edit instructions | | | x | | Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach. |
 | Edit product labels | | | x | x | Add, rename and remove a product's labels. |
 | Edit suite labels | | | x | | Add, rename and remove the labels all products share. |
-| Manage actions | | | x | x | Make scripts actions, set where they run and who may run them, and set their secrets. |
+| Manage secrets | | | x | x | Set a product's secrets and which actions are given them. |
 | Manage members | | | x | | Invite and remove people whose normal role is below yours. |
 | Assign roles | | | x | x | Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles. |
 | See resource use | | | x | | See the memory, CPU and disk the suite uses. |
@@ -316,7 +316,7 @@ Outside the table are only these:
 - What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its engine included.
 - Where this plan names a developer or manager as who may do something, it means whoever has the matching permission, which by default is that role.
 - Someone who cannot see a product's files never gets its source, through a change, the AI, the runner or a zip, beyond what comments and replies quote. Downloading releases is a permission of its own.
-- Seeing changes, prompts and discussions is separate from seeing files and running local actions.
+- Seeing changes, prompts and discussions is separate from seeing files, which is also what running actions takes.
 - Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.
 
 ### Interface
@@ -385,7 +385,7 @@ None at present.
 - [x] Worker: isolated AI work that survives portal restarts, with engines.
 - [x] Suites, members, custom roles and their permissions by product, product settings and products of both kinds, with hidden repositories.
 - [x] Lines, what each uses, and replicating changes.
-- [x] Actions: scripts, their environments, permissions and secrets.
+- [x] Actions: `actions.json`, scripts, their environments and secrets.
 - [x] Changes: discussion, AI thread, checkpoints, per-line merge queues, history and credit.
 - [x] Retiring and deleting products and suites.
 - [x] Releases: full check, versions, built files, summaries, downloads, links, the API and retiring.

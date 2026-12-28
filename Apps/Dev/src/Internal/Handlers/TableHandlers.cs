@@ -48,8 +48,7 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
         string userId = caller.Require().Id;
         ProductData? product = request.ProductId is null ? null : suite.Products.Find(request.ProductId) ?? throw DevException.Missing("The product");
         bool editsProduct = product is not null && access.Has(data, userId, PermissionKeys.EditPermissions, product);
-        bool editsActions = product is not null && access.Has(data, userId, PermissionKeys.ManageActions, product);
-        if (!data.Members.ContainsKey(userId) && !editsProduct && !editsActions)
+        if (!data.Members.ContainsKey(userId) && !editsProduct)
         {
             throw DevException.Forbidden("Only members see the tables.");
         }
@@ -78,28 +77,17 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
             }
         }
 
-        if (product is not null)
-        {
-            rows.AddRange(product.Actions.Where(action => action.Kind == ActionKind.Custom).Select(action => new TableRow
-            {
-                Key = PermissionKeys.Action + action.Id,
-                Name = action.Name,
-                Tooltip = $"Run the {(action.IsRemote ? "remote" : "local")} action {action.Name} ({action.Script}) by hand."
-                    + (action.IsRemote ? "" : " It runs the product's code on your computer, so it needs seeing files."),
-            }));
-        }
-
         return new()
         {
             Columns = [.. columns.Select(id => Column(data, id))],
             Rows = rows,
-            Cells = [.. rows.SelectMany(row => columns.Select(column => Cell(suite, product, userId, owns, editsProduct, editsActions, column, row)))],
+            Cells = [.. rows.SelectMany(row => columns.Select(column => Cell(suite, product, userId, owns, editsProduct, column, row)))],
             CanEditRoles = owns,
             CanEditSideRoles = product is null ? owns : editsProduct,
         };
     }
 
-    private TableCell Cell(SuiteState suite, ProductData? product, string userId, bool owns, bool editsProduct, bool editsActions, string column, TableRow row)
+    private TableCell Cell(SuiteState suite, ProductData? product, string userId, bool owns, bool editsProduct, string column, TableRow row)
     {
         SuiteData data = suite.Data;
         bool granted = access.Granted(data, product, column, row.Key);
@@ -115,8 +103,7 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
         else
         {
             state = column == Roles.Owner ? CellState.Inherit : product.Cells.GetValueOrDefault(Roles.Cell(column, row.Key), CellState.Inherit);
-            bool mayEdit = editsProduct || (editsActions && row.Key.StartsWith(PermissionKeys.Action, StringComparison.Ordinal));
-            canEdit = mayEdit && column != Roles.Owner && editor.IsBelow(data, userId, column) && (granted || editor.Allows(column, row.Key));
+            canEdit = editsProduct && column != Roles.Owner && editor.IsBelow(data, userId, column) && (granted || editor.Allows(column, row.Key));
         }
 
         return new() { RoleId = column, Key = row.Key, State = state, IsGranted = granted, CanEdit = canEdit };

@@ -12,6 +12,6 @@ internal sealed record SecretData
     /// <summary>The value.</summary>
     public string Value { get; set; } = "";
 
-    /// <summary>Actions that get it.</summary>
-    public HashSet<string> ActionIds { get; set; } = [];
+    /// <summary>The names of the actions that get it.</summary>
+    public HashSet<string> Actions { get; set; } = [];
 }

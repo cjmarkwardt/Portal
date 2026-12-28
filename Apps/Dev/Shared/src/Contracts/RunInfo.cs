@@ -11,10 +11,7 @@ public sealed record RunInfo
     /// <summary>The product whose action it is.</summary>
     public required string ProductId { get; init; }
 
-    /// <summary>The action.</summary>
-    public required string ActionId { get; init; }
-
-    /// <summary>Its name.</summary>
+    /// <summary>The action's name.</summary>
     public required string ActionName { get; init; }
 
     /// <summary>Who ran it.</summary>

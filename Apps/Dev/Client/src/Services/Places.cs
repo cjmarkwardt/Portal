@@ -186,11 +186,6 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             }
         }
 
-        if (product.Actions.Count > 0 || product.Can.Contains(PermissionKeys.ManageActions) || files)
-        {
-            menu.Add(new("Actions", $"{url}?tab=actions") { Icon = "actions" });
-        }
-
         if (changes)
         {
             menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle" });
@@ -349,7 +344,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Icon = "play",
             Url = $"runs/{id}",
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
-            Up = new("Actions", $"{product.Address}?tab=actions") { Icon = "actions" },
+            Up = new(product.Name, product.Address) { Icon = "product" },
         };
     }
 

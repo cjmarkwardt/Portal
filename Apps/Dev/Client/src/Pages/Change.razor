@@ -72,6 +72,11 @@
             </div>
         }
 
+        @if (product.Can.May(PermissionKeys.SeeFiles) && change.State is not (ChangeState.Merged or ChangeState.Released))
+        {
+            <ProductActions @key="Id" ProductId="@change.ProductId" ChangeId="@change.Id" Compact="true" />
+        }
+
         @* A wide window shows the files and both conversations side by side, a narrow one shows one section at a time. *@
         <div class="@Layout" @ref="layout">
             <div class="change-main">

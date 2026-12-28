@@ -9,7 +9,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="jobFiles">Puts files in place.</param>
 /// <param name="engine">The AI.</param>
 /// <param name="events">Keeps events.</param>
-internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, IJobFiles jobFiles, IEngine engine, IEventLog events) : IJobRunner
+/// <param name="reader">Finds the check and publish scripts.</param>
+internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, IJobFiles jobFiles, IEngine engine, IEventLog events, IActionsReader reader) : IJobRunner
 {
     private readonly int fixes = 3;
 
@@ -21,9 +22,17 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
         string commit = job.Commit ?? await repositories.Head(space, job.ProductId, job.LineId, cancellation);
         IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, cancellation);
 
-        if (job.Commit is null && job.CheckScript is not null)
+        ActionsFile actions = await reader.Read(space, job.ProductId, commit, cancellation);
+
+        if (actions.Problem is { } wrong)
         {
-            (string? checkedCommit, WorkerEvent? stopped) = await Check(context, job, space, commit, uses, cancellation);
+            // A release must not go out unchecked because what says how to check it cannot be read.
+            return Failed(context, $"actions.json: {wrong}", commit);
+        }
+
+        if (job.Commit is null && actions.Check is { } check)
+        {
+            (string? checkedCommit, WorkerEvent? stopped) = await Check(context, job, space, check, commit, uses, cancellation);
 
             if (stopped is not null)
             {
@@ -31,14 +40,15 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
             }
 
             commit = checkedCommit!;
+            actions = await reader.Read(space, job.ProductId, commit, cancellation);
         }
 
         IReadOnlyList<WorkerFile> files = [];
 
-        if (job.PublishScript is not null)
+        if (actions.Publish is { } publish)
         {
             Print(context, job, "Publishing.\n");
-            (CommandResult result, files) = await jobFiles.Run(Action(context, job, space, job.PublishScript, "publish"), commit, uses, job.OutputFolder, cancellation);
+            (CommandResult result, files) = await jobFiles.Run(Action(context, job, space, publish, "publish"), commit, uses, job.OutputFolder, cancellation);
             await context.Flush();
 
             if (!result.IsSuccess)
@@ -74,7 +84,6 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
             Folder = space.Build($"{job.JobId}-{step}"),
             Output = space.Build($"{job.JobId}-{step}-output"),
             Script = script,
-            SetupScript = job.SetupScript,
             // A rolling line is named after its product, a maintained one by its first two numbers.
             LineName = job.Version.Split('.') is [string first, string second, _] && int.TryParse(first, CultureInfo.InvariantCulture, out int major) && major < 1000 ? $"{first}.{second}" : job.ProductName,
             Version = job.Version,
@@ -84,7 +93,7 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
         };
 
     // The line moves only once what the AI fixed passes the check.
-    private async Task<(string? Commit, WorkerEvent? Stopped)> Check(IJobContext context, BuildRelease job, SuiteSpace space, string head, IReadOnlyList<UsedFolder> uses, CancellationToken cancellation)
+    private async Task<(string? Commit, WorkerEvent? Stopped)> Check(IJobContext context, BuildRelease job, SuiteSpace space, string script, string head, IReadOnlyList<UsedFolder> uses, CancellationToken cancellation)
     {
         string fixing = $"fix-{job.JobId}";
         string current = head;
@@ -97,7 +106,7 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
             for (int attempt = 0; ; attempt++)
             {
                 Print(context, job, "Checking.\n");
-                (CommandResult result, _) = await jobFiles.Run(Action(context, job, space, job.CheckScript!, "check"), current, uses, null, cancellation);
+                (CommandResult result, _) = await jobFiles.Run(Action(context, job, space, script, "check"), current, uses, null, cancellation);
                 await context.Flush();
 
                 if (result.IsSuccess)
@@ -117,11 +126,11 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
 
                 if (session is null)
                 {
-                    environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, cancellation);
+                    environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses }, cancellation);
                     session = await engine.Open(new EngineTask { Kind = EngineTaskKind.Fix, ChangeId = fixing, Engine = job.Engine, Environment = environment, Product = copy.Name, Instructions = jobFiles.Instructions(job.Instructions, copy.Name, uses, environment) }, context, cancellation);
                 }
 
-                string prompt = $"Before version {job.Version} of {job.ProductName} is released, its check, `{job.CheckScript}`, must pass, and it failed. Find out why and fix it in {copy.Name}/. Do not weaken the check unless the check itself is wrong. The end of its output:\n\n{problem}";
+                string prompt = $"Before version {job.Version} of {job.ProductName} is released, its check, `{script}`, must pass, and it failed. Find out why and fix it in {copy.Name}/. Do not weaken the check unless the check itself is wrong. The end of its output:\n\n{problem}";
                 EngineOutcome outcome = await session.Run(prompt, [], cancellation);
 
                 if (outcome.Kind == EngineOutcomeKind.LimitReached)
@@ -148,6 +157,11 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
 
             if (current != head)
             {
+                if ((await reader.Read(space, job.ProductId, current, cancellation)).Problem is { } broken)
+                {
+                    return (null, Failed(context, $"The fix left actions.json unreadable. {broken}", current));
+                }
+
                 if (!await repositories.Advance(space, job.ProductId, job.LineId, current, head, cancellation))
                 {
                     return (null, Failed(context, "The line changed while it was checked. Make the release again.", current));

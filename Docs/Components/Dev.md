@@ -64,6 +64,41 @@ Each request finds its suite, product or change through one guard, which answers
 though it were not there. Portal permissions cover only what no suite's table can: creating suites, Dev's own
 settings and inviting people who have no account.
 
+## Actions
+
+A product's actions are whatever `actions.json` at the root of its files says, and nothing about them is kept in
+the records. Every state (line, release, change checkpoint) thus has its own, which change, review and merge like
+code, and the AI, told the format, can add them. Its schema is served at the module's `actions.schema.json`:
+
+```json
+{
+  "$schema": "https://<dev address>/actions.schema.json",
+  "setup":   { "script": "Scripts/Setup.cs" },
+  "check":   { "script": "Scripts/Check.cs" },
+  "publish": { "script": "Scripts/Publish.cs" },
+  "actions": [
+    { "name": "Seed Data", "script": "Scripts/Seed.cs", "server": true },
+    { "name": "Open Editor", "script": "Scripts/Open.cs", "server": false }
+  ]
+}
+```
+
+Everything is optional. `setup` prepares isolated environments, `check` and `publish` belong to releases and run
+only as part of them, and all three run on the server. `actions` are run by hand, on the server or, with `server`
+false, on the computer of whoever runs one. Scripts are single-file C# apps, given by their path from the root with
+forward slashes. A file with anything wrong or unknown in it defines nothing: it is shown where the actions would
+be, and a release fails on it rather than going out unchecked.
+
+The worker is the only reader of the file, since it holds every state. The module asks it when actions are listed
+and again when one is run, so what runs is what the file says at that moment.
+
+Seeing a product's files is all it takes to run its actions. Secrets are the one thing still set in Dev, each naming
+the actions given it (`Check`, `Publish` or a custom one's name), and only runs of merged code get them. Whoever can
+merge a change can therefore point a named action at another script, as they could alter the script itself.
+
+A run is kept only to carry it and show how it went: an hour after it ends it and its files are removed, and no
+page lists runs.
+
 ## Releases
 
 A release is built by the worker from a line: the check, the AI fixing what it finds, publishing and the summary.

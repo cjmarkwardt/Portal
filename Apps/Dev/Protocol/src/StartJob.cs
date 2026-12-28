@@ -44,9 +44,6 @@ public sealed record StartJob : IRequest<Done>
     /// <summary>Who is credited.</summary>
     public IReadOnlyList<Contributor> Credits { get; init; } = [];
 
-    /// <summary>The path of the Setup script in the product.</summary>
-    public string? SetupScript { get; init; }
-
     /// <summary>Whether to continue interrupted work; the prompt then only says to go on.</summary>
     public bool Continue { get; init; } = false;
 }

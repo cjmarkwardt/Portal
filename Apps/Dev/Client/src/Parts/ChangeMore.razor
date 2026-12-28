@@ -21,7 +21,6 @@
         <Act Text="Auto Merge" Icon="line" Pressed="@(View.AutoMerge ? "true" : "false")" Disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
              Run="@(() => Auto(View.AutoComplete, !View.AutoMerge))" />
     }
-    <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
     @if (CanDownload)
     {
         <a href="@($"{DevRoutes.Zip}?product={Summary.ProductId}&change={Summary.Id}")" download><Icon Name="download" />Download Zip</a>

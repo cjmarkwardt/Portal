@@ -13,14 +13,15 @@ internal interface IContainerImages
     Task<string> Base(IMachine machine, CancellationToken cancellation = default);
 
     /// <summary>Gets a product's image, built by its Setup script when the script is new.</summary>
-    /// <param name="run">The product, the folder holding it and the script; nothing secret is given to it.</param>
+    /// <param name="run">The product and the folder holding it; nothing secret is given to its Setup script.</param>
     /// <param name="cancellation">Cancels the build.</param>
     /// <returns>The image, the standard one when there is no script or it failed, and then what it said.</returns>
     Task<(string Image, string? Problem)> Product(ActionRun run, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
-internal sealed class ContainerImages : IContainerImages
+/// <param name="reader">Finds the Setup script.</param>
+internal sealed class ContainerImages(IActionsReader reader) : IContainerImages
 {
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -53,12 +54,14 @@ internal sealed class ContainerImages : IContainerImages
         IMachine machine = run.Space.Machine;
         string standard = await Base(machine, cancellation);
 
-        if (run.SetupScript is null)
+        ActionsFile actions = await reader.Read(machine, $"{run.Folder}/{run.Name}", cancellation);
+
+        if (actions.Setup is not { } script)
         {
-            return (standard, null);
+            return (standard, actions.Problem is { } wrong ? $"actions.json: {wrong}" : null);
         }
 
-        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{run.Folder}/{run.Name}/{run.SetupScript.AsRelativePath()}"] }, cancellation);
+        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{run.Folder}/{run.Name}/{script.AsRelativePath()}"] }, cancellation);
 
         if (!content.IsSuccess)
         {
@@ -89,7 +92,7 @@ internal sealed class ContainerImages : IContainerImages
                 }
 
                 arguments.AddRange(run.Variables("/work", "/work/.output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
-                arguments.AddRange([standard, "sh", "-c", "cd \"/work/$DEV_PRODUCT\" && exec dotnet run --file \"$1\"", "sh", run.SetupScript.AsRelativePath()]);
+                arguments.AddRange([standard, "sh", "-c", "cd \"/work/$DEV_PRODUCT\" && exec dotnet run --file \"$1\"", "sh", script.AsRelativePath()]);
                 CommandResult result = await machine.Run(new MachineCommand { Arguments = arguments, Written = run.Written }, cancellation);
 
                 if (!result.IsSuccess)

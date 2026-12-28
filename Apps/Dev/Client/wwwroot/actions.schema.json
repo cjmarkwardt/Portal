@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "actions.json",
+  "description": "The actions of a product, in actions.json at the root of its files. Scripts are single-file C# apps, named by their path from that root with forward slashes.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "setup": {
+      "$ref": "#/$defs/special",
+      "description": "Installs what the isolated environments of the product need. Runs on the server."
+    },
+    "check": {
+      "$ref": "#/$defs/special",
+      "description": "The full check before a release. Runs on the server."
+    },
+    "publish": {
+      "$ref": "#/$defs/special",
+      "description": "Makes a release's files. Runs on the server."
+    },
+    "actions": {
+      "type": "array",
+      "description": "Actions people run by hand. Names are unique, ignoring case.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "script", "server"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "not": { "pattern": "^\\s*([Ss][Ee][Tt][Uu][Pp]|[Cc][Hh][Ee][Cc][Kk]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh])?\\s*$" }
+          },
+          "script": { "$ref": "#/$defs/script" },
+          "server": {
+            "type": "boolean",
+            "description": "true to run on the server, false to run on the computer of the person who runs it."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "script": {
+      "type": "string",
+      "maxLength": 999,
+      "pattern": "^(?!/)(?!.*(^|/)(\\.|\\.\\.|\\.[Gg][Ii][Tt])(/|$))(?!.*//)[^\\\\]+\\.[Cc][Ss]$"
+    },
+    "special": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["script"],
+      "properties": { "script": { "$ref": "#/$defs/script" } }
+    }
+  }
+}

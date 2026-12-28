@@ -51,18 +51,15 @@ public sealed class RunnerFlowTests
             {
                 ChangeId = change,
                 EngineId = engine,
-                Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");",
+                Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");\n"
+                    + "write actions.json {\"actions\":[{\"name\":\"Play\",\"script\":\"Play.cs\",\"server\":false}]}",
             });
             await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
             ChangeView view = await rig.Change(change);
             Assert.True(view.Summary.State == ChangeState.Ready, view.Pause?.Reason);
             Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "Play.cs");
 
-            string action = (await rig.Send("owner", new SaveAction
-            {
-                Action = new() { Id = "", ProductId = rig.ProductId, Name = "Play", Script = "Play.cs", Kind = ActionKind.Custom, IsRemote = false, RoleIds = [await rig.Role("Developer")] },
-            })).Id;
-            string run = (await rig.Send("developer", new RunAction { ActionId = action, ChangeId = change, ComputerId = paired.ComputerId })).Id;
+            string run = (await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", ChangeId = change, ComputerId = paired.ComputerId })).Id;
             await Until(async () => (await rig.Send("developer", new GetRun { RunId = run })).State is RunState.Succeeded or RunState.Failed, stop.Token);
             RunInfo info = await rig.Send("developer", new GetRun { RunId = run });
             Assert.True(info.State == RunState.Succeeded, info.Output);

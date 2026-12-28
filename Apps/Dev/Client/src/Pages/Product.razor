@@ -39,9 +39,6 @@
                     <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" />
                 }
                 break;
-            case "actions":
-                <ProductActions @key="Id" Product="product" Changed="Reload" />
-                break;
             case "cycles":
                 <ProductCycles @key="Id" Product="product" Do="@(request => Do(request))" SaveOne="@(request => Do(request))" />
                 break;
@@ -60,6 +57,10 @@
                 }
                 <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
                              CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
+                @if (product.Can.May(PermissionKeys.ManageSecrets))
+                {
+                    <ProductSecrets @key="@($"secrets-{Id}")" Product="product" Changed="Reload" />
+                }
                 @if (product.CanSetUrlId)
                 {
                     <UrlIdEditor Value="@product.UrlId" Address="@product.Address" Save="SetUrlId" />
@@ -136,6 +137,20 @@
                         }
                     </section>
                     <aside>
+                        @if (product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
+                        {
+                            <ProductActions ProductId="@product.Id" LineId="@ActionLine">
+                                @if (product.Lines.Count > 1)
+                                {
+                                    <select aria-label="Line" title="Line" value="@ActionLine" @onchange="args => actionLine = (string?)args.Value">
+                                        @foreach (LineSummary line in product.Lines)
+                                        {
+                                            <option value="@line.Id">@line.Name</option>
+                                        }
+                                    </select>
+                                }
+                            </ProductActions>
+                        }
                         <h2>Releases <span class="count">@product.Releases.Count</span></h2>
                         <div class="card flush"><ReleaseList Releases="product.Releases" /></div>
                     </aside>
@@ -157,6 +172,7 @@
     private IReadOnlyList<Label> labels = [];
     private IReadOnlyList<ChangeSummary> changes = [];
     private bool reporting;
+    private string? actionLine;
 
     /// <summary>Gets or sets the product.</summary>
     [Parameter]
@@ -170,6 +186,9 @@
     protected override string Key => Id;
 
     private string Active => Tab ?? "overview";
+
+    // The newest line until another is chosen.
+    private string ActionLine => product!.Lines.Any(line => line.Id == actionLine) ? actionLine! : product.Lines[0].Id;
 
     private string? BoardLine
         => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "releases" or "uses" or "instructions" ? only.Id : null;
@@ -185,6 +204,7 @@
         engines = null;
         suite = null;
         changes = [];
+        actionLine = null;
     }
 
     /// <inheritdoc />

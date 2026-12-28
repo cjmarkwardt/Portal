@@ -147,16 +147,6 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         }
 
         List<string> warnings = [];
-        if (product.Actions.All(action => action.Kind != ActionKind.Check))
-        {
-            warnings.Add("There is no check action, so the release is not checked.");
-        }
-
-        if (product.Actions.All(action => action.Kind != ActionKind.Publish))
-        {
-            warnings.Add("There is no publish action, so the release has no files.");
-        }
-
         if (pending.Count == 0 && suite.Releases.Any(release => release.LineId == line.Id && release.IsPublished))
         {
             warnings.Add("Nothing has been merged since the last release.");
@@ -459,10 +449,9 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         (string? model, string? effort) = engine is null ? (null, null) : briefs.Settings(engine, null, null);
         release.EngineId = engine?.Id;
         release.JobId = Ids.New();
-        ActionData? check = product.Actions.FirstOrDefault(action => action.Kind == ActionKind.Check);
-        ActionData? publish = product.Actions.FirstOrDefault(action => action.Kind == ActionKind.Publish);
+        string[] releasing = [nameof(ActionKind.Check), nameof(ActionKind.Publish)];
         Dictionary<string, string> secrets = product.Secrets
-            .Where(secret => (check is not null && secret.ActionIds.Contains(check.Id)) || (publish is not null && secret.ActionIds.Contains(publish.Id)))
+            .Where(secret => secret.Actions.Any(name => releasing.Contains(name, StringComparer.OrdinalIgnoreCase)))
             .ToDictionary(secret => secret.Name, secret => secret.Value);
         List<ProductSource> uses = [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
         {
@@ -484,9 +473,6 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
                 Version = release.Version,
                 Commit = commit,
                 Uses = uses,
-                SetupScript = product.Actions.FirstOrDefault(action => action.Kind == ActionKind.Setup)?.Script,
-                CheckScript = check?.Script,
-                PublishScript = publish?.Script,
                 Secrets = secrets,
                 Engine = engine is null ? null : new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, Server = engine.Server, Model = model, Effort = effort },
                 Instructions = briefs.Instructions(suite, line),

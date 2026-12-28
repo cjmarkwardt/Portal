@@ -33,7 +33,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     {
         SuiteSpace space = spec.Space;
         IMachine machine = space.Machine;
-        ActionRun setup = new() { Space = space, JobId = "setup", ProductId = spec.Copy.ProductId, Name = spec.Copy.Name, Folder = spec.Copy.Root, Uses = [.. spec.Uses.Select(used => used.Name)], Script = "", SetupScript = spec.SetupScript, Output = "" };
+        ActionRun setup = new() { Space = space, JobId = "setup", ProductId = spec.Copy.ProductId, Name = spec.Copy.Name, Folder = spec.Copy.Root, Uses = [.. spec.Uses.Select(used => used.Name)], Script = "", Output = "" };
         List<string> mounts = ["-v", $"{spec.Copy.Root}:/work"];
 
         foreach (UsedFolder used in spec.Uses)
@@ -43,7 +43,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
 
         // Folders the used ones are mounted on, made by this worker's user rather than by the container.
         await machine.Must(new MachineCommand { Arguments = ["sh", "-c", "cd \"$1\" && shift && for name in \"$@\"; do mkdir -p \"$name\"; done", "sh", spec.Copy.Root, .. spec.Uses.Select(used => used.Name)] }, cancellation);
-        (string image, string? problem) = await images.Product(setup with { SetupScript = spec.SetupScript }, cancellation);
+        (string image, string? problem) = await images.Product(setup, cancellation);
         string key = Short($"{space.Suite.Id}/{spec.Copy.ChangeId}");
         string container = $"devc-{key}";
         string specification = Short(string.Join('\n', [image, .. mounts]));

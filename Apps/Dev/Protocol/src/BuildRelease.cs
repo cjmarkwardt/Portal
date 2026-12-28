@@ -29,15 +29,6 @@ public sealed record BuildRelease : IRequest<Done>
     /// <summary>What it is built against.</summary>
     public IReadOnlyList<ProductSource> Uses { get; init; } = [];
 
-    /// <summary>The Setup script.</summary>
-    public string? SetupScript { get; init; }
-
-    /// <summary>The Check script.</summary>
-    public string? CheckScript { get; init; }
-
-    /// <summary>The Publish script.</summary>
-    public string? PublishScript { get; init; }
-
     /// <summary>Variables for Check and Publish.</summary>
     public IReadOnlyDictionary<string, string>? Secrets { get; init; }
 

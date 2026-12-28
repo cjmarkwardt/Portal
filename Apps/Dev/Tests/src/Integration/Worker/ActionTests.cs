@@ -26,7 +26,7 @@ public sealed class ActionTests
         Assert.DoesNotContain("hunter2", printed);
         Assert.Equal("made.txt", Assert.Single(end.Files).Name);
         Assert.Equal("app 1.0.0", await File.ReadAllTextAsync(Path.Combine(output, "made.txt")));
-        Assert.Contains("scripts/report.cs", (await worker.Send(new ListScripts { Suite = worker.Suite, Tree = worker.Line() })).Paths);
+        Assert.Null((await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() })).Problem);
     }
 
     [Fact]
@@ -36,6 +36,9 @@ public sealed class ActionTests
         await Land(worker, "check.cs", "if (!File.Exists(\"ok\")) { Console.WriteLine(\"ok is missing\"); Environment.Exit(1); }");
         await Land(worker, ".standin-fix", "write ok yes\nsay Added the missing file.");
         await Land(worker, "publish.cs", report);
+        await Land(worker, "actions.json", """{"check":{"script":"check.cs"},"publish":{"script":"publish.cs"}}""");
+        ActionsFile defined = await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() });
+        Assert.Equal(("check.cs", "publish.cs"), (defined.Check, defined.Publish));
         BuildRelease build = new()
         {
             JobId = "build1",
@@ -44,8 +47,6 @@ public sealed class ActionTests
             ProductName = "app",
             LineId = "l1",
             Version = "2.0.0",
-            CheckScript = "check.cs",
-            PublishScript = "publish.cs",
             Engine = worker.Engine,
             ChangeTitles = ["Sorting works"],
             OutputFolder = worker.Folder("release"),
@@ -78,9 +79,10 @@ public sealed class ActionTests
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await Land(worker, "check.cs", "Environment.Exit(1);");
+        await Land(worker, "actions.json", """{"check":{"script":"check.cs"}}""");
         string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
 
-        await worker.Send(new BuildRelease { JobId = "build1", Suite = worker.Suite, ProductId = "p1", ProductName = "app", LineId = "l1", Version = "1000.0.0", CheckScript = "check.cs", Engine = worker.Engine, OutputFolder = worker.Folder("release") });
+        await worker.Send(new BuildRelease { JobId = "build1", Suite = worker.Suite, ProductId = "p1", ProductName = "app", LineId = "l1", Version = "1000.0.0", Engine = worker.Engine, OutputFolder = worker.Folder("release") });
         WorkerEvent end = await worker.End("build1");
 
         Assert.False(end.Success);

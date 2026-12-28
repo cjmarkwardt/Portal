@@ -48,7 +48,7 @@ internal sealed class WorkJob(ISandbox sandbox, ICopyStore copies, IJobFiles job
         await copies.Abort(space, copy, preparing);
         IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, preparing);
         string prompt = await jobFiles.Attach(space, copy, job.Attachments, job.Prompt, preparing);
-        await using IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, preparing);
+        await using IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses }, preparing);
         EngineTask task = new()
         {
             Kind = EngineTaskKind.Work,

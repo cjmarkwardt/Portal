@@ -33,17 +33,13 @@ public sealed class RealWorkerTests
         try
         {
             await using Rig rig = await Rig.Create(listen: true, socket: socket);
-            await rig.Send("owner", new SaveAction
-            {
-                Action = new() { Id = "", ProductId = rig.ProductId, Name = "Publish", Script = "Publish.cs", Kind = ActionKind.Publish, IsRemote = true },
-            });
-
             string change = await rig.Report(text: "Add a greeting\nIt should say hello.");
             await Until(rig, async () => (await rig.Change(change)).Summary.Title == "Add a greeting", "the title");
             await rig.Send("developer", new SendPrompt
             {
                 ChangeId = change,
-                Text = "write hello.txt hello\nwrite Publish.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"), \"built\");",
+                Text = "write hello.txt hello\nwrite Publish.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"), \"built\");\n"
+                    + "write actions.json {\"publish\":{\"script\":\"Publish.cs\"}}",
             });
             await UntilState(rig, change, ChangeState.Ready);
 

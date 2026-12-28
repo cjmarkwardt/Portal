@@ -9,8 +9,8 @@ then still leaves a machine boundary before the server and the portal.
 - The AI's file tools work on the computer, so the copy is mounted there with `sshfs`, served from a container
   that holds only that folder and has no network. A link the AI makes can lead nowhere else.
 - A run gets a fresh container, and secrets are given only to runs.
-- A product's Setup script makes a container image, reused until the script changes. Downloaded packages are
-  cached for each product.
+- A product's Setup script (from its `actions.json`) makes a container image, reused until the script changes.
+  Downloaded packages are cached for each product.
 - Each suite has a disk image in its folder, attached to the machine and formatted btrfs, so that copies share
   what they have not altered whatever the drive's own file system.
 

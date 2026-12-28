@@ -108,7 +108,7 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Actions", "Cycles", "Downloads", "Permissions", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Downloads", "Permissions", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
         Assert.Equal(productUrl, place.Current);
     }
@@ -144,7 +144,6 @@ public sealed class PlacesTests
         {
             Id = "r",
             ProductId = "p",
-            ActionId = "a",
             ActionName = "Deploy",
             User = new() { Id = "u", Name = "Ada" },
             Target = "main",
@@ -159,7 +158,7 @@ public sealed class PlacesTests
 
         Assert.Equal("Deploy", place.Title);
         Assert.Equal(["Portal", "Dev", "Tools", "Editor"], place.Trail.Select(link => link.Text));
-        Assert.Equal($"{productUrl}?tab=actions", place.Up?.Url);
+        Assert.Equal(productUrl, place.Up?.Url);
         Assert.Empty(place.Menu);
     }
 

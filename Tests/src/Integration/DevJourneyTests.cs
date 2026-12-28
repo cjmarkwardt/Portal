@@ -109,11 +109,7 @@ public sealed class DevJourneyTests
         await work.Release(work.LibraryLine);
 
         string app = await dev.Admin.Report(work.App, work.AppLine, "Build the module");
-        await dev.Admin.Send(new SaveAction
-        {
-            Action = new() { Id = string.Empty, ProductId = work.App, Name = "Publish", Script = "Publish.cs", Kind = ActionKind.Publish, IsRemote = true },
-        });
-        await dev.Admin.Work(app, $"write Publish.cs File.Copy(@\"{module}\", Path.Combine(Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"));");
+        await dev.Admin.Work(app, $"write Publish.cs File.Copy(@\"{module}\", Path.Combine(Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"));\nwrite actions.json {{\"publish\":{{\"script\":\"Publish.cs\"}}}}");
         await dev.Admin.Merge(app);
         ReleaseView release = await work.Release(work.AppLine);
         Assert.Equal("app.dll", Assert.Single(release.Files).Name);
@@ -174,27 +170,23 @@ public sealed class DevJourneyTests
         await using DevPortal dev = await DevPortal.Start();
         Workspace work = await Workspace.Create(dev);
         string change = await dev.Admin.Report(work.Library, work.LibraryLine, "Two steps");
-        string action = (await dev.Admin.Send(new SaveAction
-        {
-            Action = new() { Id = string.Empty, ProductId = work.Library, Name = "Show", Script = "Show.cs", Kind = ActionKind.Custom, IsRemote = true, RoleIds = [await work.Role("Developer")] },
-        })).Id;
         DevUser developer = await work.Member("developer@example.test", "Developer");
 
         await developer.Send(new SendPrompt
         {
             ChangeId = change,
-            Text = "write Show.cs Console.WriteLine(File.Exists(\"second.txt\") ? \"both\" : \"first only\");\nwrite first.txt 1\nsleep 4",
+            Text = "write Show.cs Console.WriteLine(File.Exists(\"second.txt\") ? \"both\" : \"first only\");\nwrite first.txt 1\nwrite actions.json {\"actions\":[{\"name\":\"Show\",\"script\":\"Show.cs\",\"server\":true}]}\nsleep 4",
         });
         await developer.Send(new SendPrompt { ChangeId = change, Text = "sleep 8\nwrite second.txt 2", Queue = true });
 
         // The checkpoint after the first prompt can be run while the second is worked on.
         await developer.Until(async () => (await developer.Change(change)).CheckpointTime is not null, () => "the first checkpoint");
-        RunInfo run = await Run(developer, action, change);
+        RunInfo run = await Run(developer, work.Library, "Show", change);
         Assert.Contains("first only", run.Output);
 
         await developer.Reach(change, ChangeState.Ready);
         Assert.Empty((await developer.Change(change)).Queued);
-        Assert.Contains("both", (await Run(developer, action, change)).Output);
+        Assert.Contains("both", (await Run(developer, work.Library, "Show", change)).Output);
     }
 
     [Fact]
@@ -218,9 +210,9 @@ public sealed class DevJourneyTests
         Assert.Contains("after.txt", files);
     }
 
-    private static async Task<RunInfo> Run(DevUser user, string action, string change)
+    private static async Task<RunInfo> Run(DevUser user, string product, string action, string change)
     {
-        string id = (await user.Send(new RunAction { ActionId = action, ChangeId = change })).Id;
+        string id = (await user.Send(new RunAction { ProductId = product, Name = action, ChangeId = change })).Id;
         RunInfo run = await user.Send(new GetRun { RunId = id });
         await user.Until(async () => (run = await user.Send(new GetRun { RunId = id })).State is RunState.Succeeded or RunState.Failed, () => "the action");
         Assert.True(run.State == RunState.Succeeded, run.Output);

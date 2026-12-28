@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="options">How the worker was started.</param>
 /// <param name="host">This computer.</param>
 /// <param name="large">Keeps large files.</param>
-internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILargeFiles large) : ISandbox
+/// <param name="reader">Finds the Setup script.</param>
+internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILargeFiles large, IActionsReader reader) : ISandbox
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
 
@@ -32,14 +33,14 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILarge
             await host.Shell("if [ \"$(cat \"$2.from\" 2>/dev/null)\" != \"$1\" ] || [ ! -d \"$2\" ]; then chmod -R u+w \"$2\" 2>/dev/null; rm -rf \"$2\"; cp -a --reflink=auto \"$1\" \"$2\" && chmod -R a-w \"$2\" && printf '%s' \"$1\" > \"$2.from\"; fi", [used.Folder, $"{spec.Copy.Root}/{used.Name.AsName()}"], cancellation);
         }
 
-        string? problem = spec.SetupScript is null ? null : await Setup(spec.Space, spec.Copy.ProductId, spec.Copy.Name, spec.Copy.Root, [.. spec.Uses.Select(used => used.Name)], spec.SetupScript, cancellation);
+        string? problem = await Prepare(spec.Space, spec.Copy.ProductId, spec.Copy.Name, spec.Copy.Root, [.. spec.Uses.Select(used => used.Name)], cancellation);
         return new DirectEnvironment(spec.Copy.Root, problem);
     }
 
     /// <inheritdoc />
     public async Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
     {
-        if (run.SetupScript is not null && await Setup(run.Space, run.ProductId, run.Name, run.Folder, run.Uses, run.SetupScript, cancellation) is { } problem)
+        if (await Prepare(run.Space, run.ProductId, run.Name, run.Folder, run.Uses, cancellation) is { } problem)
         {
             return new CommandResult { ExitCode = 1, Error = $"Setup failed: {problem}" };
         }
@@ -85,6 +86,14 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILarge
     /// <inheritdoc />
     public ValueTask DisposeAsync()
         => ValueTask.CompletedTask;
+
+    private async Task<string?> Prepare(SuiteSpace space, string productId, string name, string folder, IReadOnlyList<string> uses, CancellationToken cancellation)
+    {
+        ActionsFile actions = await reader.Read(host, Path.Combine(folder, name), cancellation);
+        return actions.Setup is { } script ? await Setup(space, productId, name, folder, uses, script, cancellation)
+            : actions.Problem is { } wrong ? $"actions.json: {wrong}"
+            : null;
+    }
 
     // Setup installs on this computer here, so it runs once for each version of the script.
     private async Task<string?> Setup(SuiteSpace space, string productId, string name, string folder, IReadOnlyList<string> uses, string script, CancellationToken cancellation)

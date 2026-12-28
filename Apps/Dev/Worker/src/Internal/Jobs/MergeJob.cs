@@ -78,7 +78,7 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
         MergeState merge = await copies.Merge(space, copy, title, job.Credits, preparing);
         EngineOutcome outcome;
 
-        await using (IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, preparing))
+        await using (IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses }, preparing))
         {
             EngineTask task = new()
             {

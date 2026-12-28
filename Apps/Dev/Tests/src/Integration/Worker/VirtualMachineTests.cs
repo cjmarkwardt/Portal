@@ -145,10 +145,11 @@ public sealed class VirtualMachineTests
         string work = worker.Folder("actions");
         await File.WriteAllTextAsync(Path.Combine(work, "setup.cs"), setup);
         await File.WriteAllTextAsync(Path.Combine(work, "action.cs"), action);
+        await File.WriteAllTextAsync(Path.Combine(work, "actions.json"), """{"setup":{"script":"setup.cs"}}""");
         await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeId = "c4", Folder = work });
         string output = worker.Folder("out");
 
-        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c4"), Script = "action.cs", SetupScript = "setup.cs", LineName = "app", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
+        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c4"), Script = "action.cs", LineName = "app", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
         WorkerEvent end = await worker.End("run1");
 
         string printed = string.Concat(worker.Events.Where(item => item.JobId == "run1" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
@@ -159,7 +160,7 @@ public sealed class VirtualMachineTests
         // Setup gets no secrets.
         Assert.Equal("installed by setup ", await File.ReadAllTextAsync(Path.Combine(output, "made.txt")));
 
-        StartJob job = worker.Work("c4", "run cat /usr/local/share/dev-setup-marker > marker.txt") with { SetupScript = "setup.cs" };
+        StartJob job = worker.Work("c4", "run cat /usr/local/share/dev-setup-marker > marker.txt");
         await worker.Send(job);
         Assert.Equal(WorkerEventKind.Completed, (await worker.End(job.JobId)).Kind);
         Assert.StartsWith("installed by setup", await worker.Text(worker.Change("c4"), "marker.txt"));

@@ -27,9 +27,6 @@ internal sealed record ProductData
     /// <summary>Default engine.</summary>
     public string? DefaultEngineId { get; set; }
 
-    /// <summary>Actions.</summary>
-    public List<ActionData> Actions { get; set; } = [];
-
     /// <summary>Secrets.</summary>
     public List<SecretData> Secrets { get; set; } = [];
 

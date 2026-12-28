@@ -23,9 +23,6 @@ public sealed record RunScript : IRequest<Done>
     /// <summary>The script.</summary>
     public required string Script { get; init; }
 
-    /// <summary>The Setup script.</summary>
-    public string? SetupScript { get; init; }
-
     /// <summary>The line's name.</summary>
     public required string LineName { get; init; }
 

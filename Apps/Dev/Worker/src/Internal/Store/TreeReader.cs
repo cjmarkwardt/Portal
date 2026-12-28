@@ -40,13 +40,6 @@ internal interface ITreeReader
     /// <returns>The patch.</returns>
     Task<TextResult> Patch(SuiteSpace space, GetPatch request, CancellationToken cancellation = default);
 
-    /// <summary>Finds the single-file C# scripts of a state.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">Which state.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>Their paths.</returns>
-    Task<ScriptList> Scripts(SuiteSpace space, ListScripts request, CancellationToken cancellation = default);
-
     /// <summary>Writes the files of a state into a folder of this computer.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="tree">The state.</param>
@@ -271,35 +264,6 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
     }
 
     /// <inheritdoc />
-    public async Task<ScriptList> Scripts(SuiteSpace space, ListScripts request, CancellationToken cancellation = default)
-    {
-        string commit = await repositories.Resolve(space, request.Tree, cancellation);
-        string directory = space.Repository(request.Tree.ProductId);
-        string[] names = (await git.Run(space, new GitCall { Directory = directory, Arguments = ["ls-tree", "-r", "-z", "--name-only", commit] }, cancellation)).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        CommandResult marked = await git.Try(space, new GitCall { Directory = directory, Arguments = ["grep", "-l", "-z", "-e", "^#:", "-e", "^#!", commit, "--", "*.cs"] }, cancellation);
-        HashSet<string> directives = [.. marked.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry[(entry.IndexOf(':', StringComparison.Ordinal) + 1)..])];
-        HashSet<string> projects = [.. names.Where(name => name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)).Select(Folder)];
-
-        bool IsInProject(string path)
-        {
-            for (string folder = Folder(path); ; folder = Folder(folder))
-            {
-                if (projects.Contains(folder))
-                {
-                    return true;
-                }
-
-                if (folder.Length == 0)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return new ScriptList { Paths = [.. names.Where(name => name.EndsWith(".cs", StringComparison.Ordinal) && (directives.Contains(name) || !IsInProject(name) || Folder(name).Split('/')[^1] is "Scripts" or "Actions"))] };
-    }
-
-    /// <inheritdoc />
     public async Task Export(SuiteSpace space, TreeRef tree, string destination, CancellationToken cancellation = default)
     {
         string commit = await repositories.Resolve(space, tree, cancellation);
@@ -389,7 +353,4 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
         // A cut through a character leaves one replacement character at the end, which does not make it binary.
         return text.AsSpan(0, Math.Max(0, text.Length - 3)).Contains('\uFFFD') ? null : text;
     }
-
-    private string Folder(string path)
-        => path.LastIndexOf('/') is >= 0 and int slash ? path[..slash] : "";
 }

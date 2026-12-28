@@ -65,8 +65,8 @@ public static class PermissionKeys
     /// <summary>The key suite-labels.</summary>
     public static readonly string SuiteLabels = "suite-labels";
 
-    /// <summary>The key manage-actions.</summary>
-    public static readonly string ManageActions = "manage-actions";
+    /// <summary>Set a product's secrets. The key is the one ticks and cells are stored under.</summary>
+    public static readonly string ManageSecrets = "manage-actions";
 
     /// <summary>The key manage-members.</summary>
     public static readonly string ManageMembers = "manage-members";
@@ -106,7 +106,4 @@ public static class PermissionKeys
 
     /// <summary>The start of the key of an engine's row.</summary>
     public static readonly string Engine = "engine:";
-
-    /// <summary>The start of the key of a custom action's row.</summary>
-    public static readonly string Action = "action:";
 }

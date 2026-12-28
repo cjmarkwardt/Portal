@@ -3,20 +3,20 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Requests about actions, secrets and runs.</summary>
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
-/// <param name="access">The permissions.</param>
-/// <param name="editor">The tables.</param>
-/// <param name="lines">What permissions must not break.</param>
 /// <param name="actions">The runs.</param>
 /// <param name="people">The users.</param>
-internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access, ITableEditor editor, ILineRules lines, IActions actions, IPeople people) : IHandlers
+/// <param name="worker">Reads what actions files define.</param>
+internal sealed class ActionHandlers(IStore store, IGuard guard, IActions actions, IPeople people, IWorkerClient worker) : IHandlers
 {
     private readonly Regex variable = new(@"^[A-Za-z_][A-Za-z0-9_]{0,99}\z");
+
+    private readonly TimeSpan readLimit = TimeSpan.FromSeconds(30);
 
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
-        rpc.Run<SaveAction, IdResult>(Save);
-        rpc.Do<RemoveAction>(Remove);
+        rpc.Add<GetActions, ActionList>(List);
+        rpc.Add<RunAction, IdResult>(Run);
         rpc.Do<SaveSecret>(SaveSecret);
         rpc.Do<RemoveSecret>((request, caller) =>
         {
@@ -26,44 +26,33 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access,
                 throw DevException.Missing("The secret");
             }
         });
-        rpc.Run<RunAction, IdResult>(Run);
         rpc.Run<GetRun, RunInfo>((request, caller) =>
         {
             foreach (SuiteState suite in store.Suites)
             {
                 if (suite.Runs.Find(request.RunId) is { } run && actions.MaySee(suite, run, caller.Id))
                 {
-                    return Info(suite, run, caller);
+                    return Info(run, caller);
                 }
             }
 
-            throw DevException.Missing("The run");
-        });
-        rpc.Run<ListRuns, RunList>((request, caller) =>
-        {
-            (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
-            return new()
-            {
-                Runs = [.. suite.Runs.Where(run => run.ProductId == product.Id && actions.MaySee(suite, run, caller.Id))
-                    .OrderByDescending(run => run.Time).Select(run => Info(suite, run, caller))],
-            };
+            throw new DevException("That run is no longer kept: finished runs are forgotten after an hour.");
         });
     }
 
     private ProductRef Managed(string productId, Caller caller)
     {
         ProductRef item = guard.Product(productId, caller);
-        guard.Require(item.Suite, caller, PermissionKeys.ManageActions, item.Product);
+        guard.Require(item.Suite, caller, PermissionKeys.ManageSecrets, item.Product);
         guard.Active(item.Suite, item.Product);
         return item;
     }
 
-    private RunInfo Info(SuiteState suite, RunData run, Caller caller)
+    private RunInfo Info(RunData run, Caller caller)
         => new()
         {
             Id = run.Id,
             ProductId = run.ProductId,
-            ActionId = run.ActionId,
             ActionName = run.ActionName,
             User = people.Person(run.UserId),
             Target = run.Target,
@@ -74,123 +63,92 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access,
             Files = [.. run.Files.Select(file => new RunFile { Name = file.Name, Size = file.Size, Url = $"{caller.AppUrl.TrimEnd('/')}/api/runs/{run.Id}/files/{Uri.EscapeDataString(file.Name)}" })],
         };
 
-    private IdResult Save(SaveAction request, Caller caller)
+    private async Task<ActionList> List(GetActions request, Caller caller, CancellationToken cancellation = default)
     {
-        ActionInfo info = request.Action;
-        (SuiteState suite, ProductData product) = Managed(info.ProductId, caller);
-        string userId = caller.Require().Id;
-        string name = info.Name.Trim();
-        ActionData? action = product.Actions.FirstOrDefault(item => item.Id == info.Id);
-        if (info.Id.Length > 0 && action is null)
-        {
-            throw DevException.Missing("The action");
-        }
-
-        if (name.Length is 0 or > 60 || product.Actions.Any(other => other != action && other.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new DevException("An action needs a name of its own, of up to 60 characters.");
-        }
-
-        if (!Paths.IsSafe(info.Script) || !info.Script.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new DevException("A script is a .cs file of the product.");
-        }
-
-        if (info.Kind != ActionKind.Custom && product.Actions.Any(other => other != action && other.Kind == info.Kind))
-        {
-            throw new DevException($"A product has one {info.Kind} action.");
-        }
-
-        bool isNew = action is null;
-        action ??= new() { Id = Ids.New() };
-        action.Name = name;
-        action.Script = info.Script;
-        action.Kind = info.Kind;
-
-        // The special actions prepare and build on the server.
-        action.IsRemote = info.Kind != ActionKind.Custom || info.IsRemote;
-        if (isNew)
-        {
-            product.Actions.Add(action);
-        }
-
-        string key = PermissionKeys.Action + action.Id;
-        if (action.Kind != ActionKind.Custom)
-        {
-            foreach (string cell in product.Cells.Keys.Where(cell => cell.EndsWith("|" + key, StringComparison.Ordinal)).ToList())
+        (ReadActions? read, bool canRun) = await store.Run(
+            () =>
             {
-                product.Cells.Remove(cell);
-            }
+                (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+                guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
 
-            return new() { Id = action.Id };
-        }
-
-        IReadOnlyList<string> ladder = access.Ladder(suite.Data);
-        if (isNew)
-        {
-            // A new action is ticked for owners and those who manage actions, then for whoever is named.
-            string? manager = ladder.Skip(2).FirstOrDefault(column => column != Roles.Owner && access.Granted(suite.Data, product, column, PermissionKeys.ManageActions));
-            if (manager is not null)
-            {
-                foreach (string column in ladder.Skip(access.Rank(suite.Data, manager)).Where(column => column != Roles.Owner))
+                // A change nothing has worked on yet, or one that is done with, has no checkpoint to run on.
+                if (request.ChangeId is not null && request.LineId is null && request.ReleaseId is null
+                    && suite.Changes.Find(request.ChangeId) is { } change && change.ProductId == product.Id
+                    && (!change.HasCopy || change.State is ChangeState.Merged or ChangeState.Released))
                 {
-                    product.Cells[Roles.Cell(column, key)] = CellState.Enabled;
+                    return ((ReadActions?)null, false);
                 }
-            }
+
+                ActionTarget target = actions.Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
+                return (new ReadActions { Suite = suite.Ref, Tree = target.Tree }, caller.Id is not null && product.State == LifeState.Active && suite.Data.State == LifeState.Active);
+            },
+            cancellation);
+        if (read is null)
+        {
+            return new();
         }
 
-        Allow(suite, product, userId, key, info.RoleIds, isNew);
-        lines.Check(suite);
-        return new() { Id = action.Id };
+        ActionsFile file;
+        try
+        {
+            file = await Read(read, cancellation);
+        }
+        catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return new() { Problem = "The actions could not be read just now." };
+        }
+
+        ActionInfo? Special(ActionKind kind, string? script)
+            => script is null ? null : new() { Name = kind.ToString(), Script = script, Kind = kind, IsRemote = true };
+
+        return new()
+        {
+            Actions = [.. new[] { Special(ActionKind.Setup, file.Setup), Special(ActionKind.Check, file.Check), Special(ActionKind.Publish, file.Publish) }.OfType<ActionInfo>(),
+                .. file.Actions.Select(action => new ActionInfo { Name = action.Name, Script = action.Script, Kind = ActionKind.Custom, IsRemote = action.IsRemote })],
+            Problem = file.Problem is { } wrong ? $"actions.json: {wrong}" : null,
+            CanRun = canRun,
+        };
     }
 
-    // Brings an action's row to the roles named, by the same edits and limits as in the table.
-    private void Allow(SuiteState suite, ProductData product, string userId, string key, IReadOnlyList<string> wanted, bool isNew)
+    private async Task<ActionsFile> Read(ReadActions read, CancellationToken cancellation = default)
     {
-        SuiteData data = suite.Data;
-        List<string> ladder = [.. access.Ladder(data).Where(column => column != Roles.Owner)];
-        bool Granted(string column)
-            => access.Granted(data, product, column, key);
-        void Set(string column, CellState state)
-            => editor.SetProduct(suite, product, userId, column, key, state);
-
-        string? lowest = ladder.Skip(2).FirstOrDefault(wanted.Contains);
-        int from = lowest is null ? ladder.Count : ladder.IndexOf(lowest);
-
-        // Naming roles for a new action only adds to those who manage actions.
-        if (!isNew && from > 2 && ladder.Take(from).LastOrDefault(Granted) is not null)
-        {
-            Set(ladder[from - 1], CellState.Disabled);
-        }
-
-        if (lowest is not null && !Granted(lowest))
-        {
-            Set(lowest, CellState.Enabled);
-        }
-
-        foreach (string side in data.Roles.Where(role => role.IsSide && (role.ProductId is null || role.ProductId == product.Id)).Select(role => role.Id))
-        {
-            if (wanted.Contains(side) && !Granted(side))
-            {
-                Set(side, CellState.Enabled);
-            }
-            else if (!isNew && !wanted.Contains(side) && product.Cells.ContainsKey(Roles.Cell(side, key)))
-            {
-                Set(side, CellState.Inherit);
-            }
-        }
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(readLimit);
+        return await worker.Send(read, limit.Token);
     }
 
-    private void Remove(RemoveAction request, Caller caller)
+    private (SuiteState Suite, ProductData Product, string UserId) Runner(RunAction request, Caller caller)
     {
-        (SuiteState _, ProductData product) = Managed(request.ProductId, caller);
-        ActionData action = product.Actions.FirstOrDefault(item => item.Id == request.ActionId) ?? throw DevException.Missing("The action");
-        product.Actions.Remove(action);
-        product.Secrets.ForEach(secret => secret.ActionIds.Remove(action.Id));
-        foreach (string cell in product.Cells.Keys.Where(cell => cell.EndsWith("|" + PermissionKeys.Action + action.Id, StringComparison.Ordinal)).ToList())
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        string userId = caller.Require().Id;
+        return actions.MayRun(suite, product, userId) ? (suite, product, userId) : throw DevException.Forbidden("Running actions needs seeing the files.");
+    }
+
+    private async Task<IdResult> Run(RunAction request, Caller caller, CancellationToken cancellation = default)
+    {
+        ReadActions read = await store.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, _) = Runner(request, caller);
+                return new ReadActions { Suite = suite.Ref, Tree = actions.Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId).Tree };
+            },
+            cancellation);
+        ActionsFile file = await Read(read, cancellation);
+        if (file.Problem is { } wrong)
         {
-            product.Cells.Remove(cell);
+            throw new DevException($"actions.json: {wrong}");
         }
+
+        ActionEntry action = file.Actions.FirstOrDefault(item => item.Name.Equals(request.Name, StringComparison.OrdinalIgnoreCase)) ?? throw DevException.Missing("The action");
+
+        // What may be done is asked again, since reading takes a while.
+        return await store.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, string userId) = Runner(request, caller);
+                return new IdResult { Id = actions.Run(suite, product, action, userId, request).Id };
+            },
+            cancellation);
     }
 
     private void SaveSecret(SaveSecret request, Caller caller)
@@ -214,30 +172,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access,
             secret.Value = request.Value;
         }
 
-        secret.ActionIds = [.. request.ActionIds.Where(id => product.Actions.Any(action => action.Id == id && action.IsRemote && action.Kind != ActionKind.Setup))];
-    }
-
-    private IdResult Run(RunAction request, Caller caller)
-    {
-        foreach (SuiteState suite in store.Suites)
-        {
-            foreach (ProductData product in suite.Products.Where(product => access.Sees(suite.Data, caller.Id, product)))
-            {
-                if (product.Actions.FirstOrDefault(item => item.Id == request.ActionId) is not { } action)
-                {
-                    continue;
-                }
-
-                string userId = caller.Require().Id;
-                if (!actions.MayRun(suite, product, action, userId))
-                {
-                    throw DevException.Forbidden("You may not run that action.");
-                }
-
-                return new() { Id = actions.Run(suite, action, product, userId, request).Id };
-            }
-        }
-
-        throw DevException.Missing("The action");
+        // Setup is given none: what it installs is kept and shared by later environments.
+        secret.Actions = [.. request.Actions.Select(name => name.Trim()).Where(name => name.Length is > 0 and <= 60 && !name.Equals(nameof(ActionKind.Setup), StringComparison.OrdinalIgnoreCase)).Take(100)];
     }
 }

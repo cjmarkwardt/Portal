@@ -5,8 +5,11 @@ namespace Markwardt.Portal.Dev.Shared;
 /// </summary>
 public sealed record RunAction : IRequest<IdResult>
 {
-    /// <summary>The action.</summary>
-    public required string ActionId { get; init; }
+    /// <summary>The product.</summary>
+    public required string ProductId { get; init; }
+
+    /// <summary>The action's name in the <c>actions.json</c> of what it runs on.</summary>
+    public required string Name { get; init; }
 
     /// <summary>On the newest state of a line.</summary>
     public string? LineId { get; init; }

@@ -7,10 +7,11 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="repositories">The repositories.</param>
 /// <param name="copies">The copies.</param>
 /// <param name="reader">Reads states.</param>
+/// <param name="actions">Reads the actions of states.</param>
 /// <param name="backups">Backs up and restores.</param>
 /// <param name="queue">The jobs.</param>
 /// <param name="engine">Holds conversations.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IBackupStore backups, IJobQueue queue, IEngine engine) : IRequestGroup
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IJobQueue queue, IEngine engine) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -29,7 +30,11 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<SearchTree, SearchHits>(async (request, cancellation) => await reader.Search(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<DiffChange, ChangedFiles>(async (request, cancellation) => await reader.Diff(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<GetPatch, TextResult>(async (request, cancellation) => await reader.Patch(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<ListScripts, ScriptList>(async (request, cancellation) => await reader.Scripts(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<ReadActions, ActionsFile>(async (request, cancellation) =>
+        {
+            SuiteSpace space = await Open(request.Suite, cancellation);
+            return await actions.Read(space, request.Tree.ProductId, await repositories.Resolve(space, request.Tree, cancellation), cancellation);
+        });
         routes.Add<ExportSources, SourceManifest>(async (request, cancellation) => await reader.Export(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ZipTree>(async (request, cancellation) => await reader.Zip(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<BackUpSuite>(async (request, cancellation) => await backups.BackUp(await Open(request.Suite, cancellation), request.Destination, cancellation));

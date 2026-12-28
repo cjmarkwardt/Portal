@@ -95,9 +95,6 @@ public sealed record ChangeView
     /// <summary>Whether it has altered files the viewer may see.</summary>
     public bool HasFiles { get; init; } = false;
 
-    /// <summary>Custom actions the viewer may run on the checkpoint.</summary>
-    public IReadOnlyList<ActionInfo> Actions { get; init; } = [];
-
     /// <summary>A warning that another unmerged change alters the same binary or large file, which cannot be merged.</summary>
     public string? ConflictWarning { get; init; }
 

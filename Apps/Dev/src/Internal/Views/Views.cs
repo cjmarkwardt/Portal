@@ -53,14 +53,6 @@ internal interface IViews
     /// <returns>The result.</returns>
     ReleaseSummary Release(SuiteState suite, ReleaseData release);
 
-    /// <summary>An action.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="product">The product.</param>
-    /// <param name="action">The action.</param>
-    /// <param name="caller">Who asks.</param>
-    /// <returns>The result.</returns>
-    ActionInfo Action(SuiteState suite, ProductData product, ActionData action, Caller caller);
-
     /// <summary>Attached files.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="ids">The ids.</param>
@@ -80,10 +72,9 @@ internal interface IViews
 /// <param name="briefs">The engines of changes.</param>
 /// <param name="limits">The engine limits.</param>
 /// <param name="releases">The releases.</param>
-/// <param name="actions">The actions.</param>
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, IActions actions, TimeProvider time, IAddresses addresses) : IViews
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, TimeProvider time, IAddresses addresses) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -262,9 +253,6 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             CompatibilityWarning = change.CompatibilityWarning,
             ConflictWarning = Has(PermissionKeys.SeeFiles) ? Conflicts(suite, change) : null,
             HasFiles = change.HasFiles && Has(PermissionKeys.SeeFiles),
-            Actions = change.HasCopy && change.State is not (ChangeState.Merged or ChangeState.Released)
-                ? [.. product.Actions.Where(action => actions.MayRun(suite, product, action, viewer)).Select(action => Action(suite, product, action, caller))]
-                : [],
         };
     }
 
@@ -280,23 +268,6 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             Time = release.Time,
             State = release.State,
             IsRetired = release.IsRetired,
-        };
-
-    /// <inheritdoc />
-    public ActionInfo Action(SuiteState suite, ProductData product, ActionData action, Caller caller)
-        => new()
-        {
-            Id = action.Id,
-            ProductId = product.Id,
-            Name = action.Name,
-            Script = action.Script,
-            Kind = action.Kind,
-            IsRemote = action.IsRemote,
-            RoleIds = access.Has(suite.Data, caller.Id, PermissionKeys.ManageActions, product) && action.Kind == ActionKind.Custom
-                ? [.. access.Ladder(suite.Data).Concat(suite.Data.Roles.Where(role => role.IsSide && (role.ProductId is null || role.ProductId == product.Id)).Select(role => role.Id))
-                    .Where(column => column != Roles.Owner && access.Granted(suite.Data, product, column, PermissionKeys.Action + action.Id))]
-                : [],
-            CanRun = actions.MayRun(suite, product, action, caller.Id),
         };
 
     /// <inheritdoc />

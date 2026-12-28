@@ -9,11 +9,11 @@ internal sealed record RunData
     /// <summary>The product.</summary>
     public string ProductId { get; set; } = "";
 
-    /// <summary>The action.</summary>
-    public string ActionId { get; set; } = "";
-
     /// <summary>Its name.</summary>
     public string ActionName { get; set; } = "";
+
+    /// <summary>The script's path in the product.</summary>
+    public string Script { get; set; } = "";
 
     /// <summary>Who ran it.</summary>
     public string UserId { get; set; } = "";
@@ -24,14 +24,14 @@ internal sealed record RunData
     /// <summary>On the server.</summary>
     public bool IsRemote { get; set; }
 
-    /// <summary>Run on a release.</summary>
-    public bool IsReleaseRun { get; set; }
-
     /// <summary>When.</summary>
     public DateTimeOffset Time { get; set; }
 
     /// <summary>Where it is.</summary>
     public RunState State { get; set; }
+
+    /// <summary>When it finished, after which it is soon forgotten.</summary>
+    public DateTimeOffset? Ended { get; set; }
 
     /// <summary>What it printed.</summary>
     public string Output { get; set; } = "";

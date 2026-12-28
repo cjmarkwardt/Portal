@@ -26,9 +26,6 @@ internal sealed record ActionRun
     /// <summary>The path of the script in the product.</summary>
     public required string Script { get; init; }
 
-    /// <summary>The path of the Setup script in the product.</summary>
-    public string? SetupScript { get; init; }
-
     /// <summary>The line's name.</summary>
     public string LineName { get; init; } = "";
 

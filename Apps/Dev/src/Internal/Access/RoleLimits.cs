@@ -46,7 +46,6 @@ internal sealed class RoleLimits(IAccess access) : IRoleLimits
                 .Concat(data.Engines.Where(engine => !engine.IsLocal).Select(engine => PermissionKeys.Engine + engine.Id))
                 .All(key => !access.Granted(data, null, roleId, key) || access.Has(data, userId, key))
             && suite.Products.All(product => access.Definitions.Where(definition => definition.IsProduct).Select(definition => definition.Key)
-                .Concat(product.Actions.Select(action => PermissionKeys.Action + action.Id))
                 .All(key => !access.Granted(data, product, roleId, key) || access.Has(data, userId, key, product)));
     }
 

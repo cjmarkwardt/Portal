@@ -7,24 +7,16 @@ namespace Markwardt.Portal.Dev;
 /// <param name="views">The views.</param>
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
-internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IViews views, TimeProvider time, IAddresses addresses) : IHandlers
+/// <param name="store">The state.</param>
+/// <param name="worker">Reads what actions files define.</param>
+internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IViews views, TimeProvider time, IAddresses addresses, IStore store, IWorkerClient worker) : IHandlers
 {
+    private readonly TimeSpan readLimit = TimeSpan.FromSeconds(10);
+
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
-        rpc.Run<PreviewRelease, ReleasePreview>((request, caller) =>
-        {
-            LineRef item = guard.Line(request.LineId, caller);
-            guard.Require(item.Suite, caller, PermissionKeys.ManageReleases, item.Product);
-            ReleasePreview preview = releases.Preview(item.Suite, item.Line);
-
-            // What the viewer may not see of other products is not offered or named.
-            return preview with
-            {
-                Links = [.. preview.Links.Where(link => Sees(item.Suite, caller, link.ProductId))],
-                OtherLinks = [.. preview.OtherLinks.Where(link => Sees(item.Suite, caller, link.ProductId))],
-            };
-        });
+        rpc.Add<PreviewRelease, ReleasePreview>(Preview);
         rpc.Run<MakeRelease, IdResult>((request, caller) =>
         {
             LineRef item = guard.Line(request.LineId, caller);
@@ -81,6 +73,58 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
                 throw DevException.Missing("The token");
             }
         });
+    }
+
+    private async Task<ReleasePreview> Preview(PreviewRelease request, Caller caller, CancellationToken cancellation = default)
+    {
+        (ReleasePreview preview, ReadActions read) = await store.Run(
+            () =>
+            {
+                LineRef item = guard.Line(request.LineId, caller);
+                guard.Require(item.Suite, caller, PermissionKeys.ManageReleases, item.Product);
+                ReleasePreview found = releases.Preview(item.Suite, item.Line);
+
+                // What the viewer may not see of other products is not offered or named.
+                return (found with
+                {
+                    Links = [.. found.Links.Where(link => Sees(item.Suite, caller, link.ProductId))],
+                    OtherLinks = [.. found.OtherLinks.Where(link => Sees(item.Suite, caller, link.ProductId))],
+                }, new ReadActions { Suite = item.Suite.Ref, Tree = new() { ProductId = item.Product.Id, LineId = item.Line.Id } });
+            },
+            cancellation);
+
+        ActionsFile file;
+        try
+        {
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            limit.CancelAfter(readLimit);
+            file = await worker.Send(read, limit.Token);
+        }
+        catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            // Only warnings come of it, and the build reads the file itself.
+            return preview;
+        }
+
+        List<string> warnings = [];
+        if (file.Problem is { } wrong)
+        {
+            warnings.Add($"The release would fail on actions.json: {wrong}");
+        }
+        else
+        {
+            if (file.Check is null)
+            {
+                warnings.Add("There is no check action, so the release is not checked.");
+            }
+
+            if (file.Publish is null)
+            {
+                warnings.Add("There is no publish action, so the release has no files.");
+            }
+        }
+
+        return preview with { Warnings = [.. warnings, .. preview.Warnings] };
     }
 
     private bool Sees(SuiteState suite, Caller caller, string productId)

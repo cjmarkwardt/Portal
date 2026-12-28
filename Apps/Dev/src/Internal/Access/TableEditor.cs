@@ -144,11 +144,8 @@ internal sealed class TableEditor(IAccess access) : ITableEditor
     public void SetProduct(SuiteState suite, ProductData product, string userId, string roleId, string key, CellState state)
     {
         SuiteData data = suite.Data;
-        bool isAction = key.StartsWith(PermissionKeys.Action, StringComparison.Ordinal);
-        bool isRow = isAction
-            ? product.Actions.Any(action => action.Kind == ActionKind.Custom && PermissionKeys.Action + action.Id == key)
-            : access.Definitions.Any(item => item.Key == key && item.IsProduct);
-        bool mayEdit = access.Has(data, userId, PermissionKeys.EditPermissions, product) || (isAction && access.Has(data, userId, PermissionKeys.ManageActions, product));
+        bool isRow = access.Definitions.Any(item => item.Key == key && item.IsProduct);
+        bool mayEdit = access.Has(data, userId, PermissionKeys.EditPermissions, product);
         if (!mayEdit)
         {
             throw DevException.Forbidden("You may not change this table.");
@@ -223,7 +220,7 @@ internal sealed class TableEditor(IAccess access) : ITableEditor
         string below = access.Ladder(data)[access.Rank(data, role.Id) - 1];
         foreach (ProductData product in suite.Products)
         {
-            foreach (string key in ProductKeys(product).Where(key => access.Disabled(data, product, below, key)))
+            foreach (string key in ProductKeys().Where(key => access.Disabled(data, product, below, key)))
             {
                 product.Cells[Roles.Cell(role.Id, key)] = CellState.Disabled;
             }
@@ -297,13 +294,12 @@ internal sealed class TableEditor(IAccess access) : ITableEditor
         return chosenId;
     }
 
-    private IEnumerable<string> ProductKeys(ProductData product)
-        => access.Definitions.Where(item => item.IsProduct).Select(item => item.Key)
-            .Concat(product.Actions.Where(action => action.Kind == ActionKind.Custom).Select(action => PermissionKeys.Action + action.Id));
+    private IEnumerable<string> ProductKeys()
+        => access.Definitions.Where(item => item.IsProduct).Select(item => item.Key);
 
     private Dictionary<string, bool> Grants(SuiteState suite, ProductData product)
         => Columns(suite.Data, product.Id)
-            .SelectMany(column => ProductKeys(product).Select(key => (Cell: Roles.Cell(column, key), Granted: access.Granted(suite.Data, product, column, key))))
+            .SelectMany(column => ProductKeys().Select(key => (Cell: Roles.Cell(column, key), Granted: access.Granted(suite.Data, product, column, key))))
             .ToDictionary(item => item.Cell, item => item.Granted);
 
     private void Write(SuiteData suite, ProductData product, string roleId, string key, CellState state, bool isSide)
