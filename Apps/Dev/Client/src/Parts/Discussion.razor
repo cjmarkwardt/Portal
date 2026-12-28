@@ -20,7 +20,7 @@
                     <span class="muted"><When Time="comment.Time" /></span>
                     @if (comment.File is not null)
                     {
-                        <a class="chip" href="changes/@View.Summary.Id?tab=files"><Icon Name="file" /><code>@comment.File@(comment.Line is { } line ? $":{line}" : null)</code></a>
+                        <a class="chip" href="@($"{View.Summary.Address}?tab=files")"><Icon Name="file" /><code>@comment.File@(comment.Line is { } line ? $":{line}" : null)</code></a>
                     }
                     @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || CanPrompt))
                     {

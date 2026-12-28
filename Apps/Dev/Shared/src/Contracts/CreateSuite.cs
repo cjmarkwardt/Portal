@@ -8,6 +8,9 @@ public sealed record CreateSuite : IRequest<IdResult>
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>The identifier for its address, or empty for a generated one.</summary>
+    public string UrlId { get; init; } = "";
+
     /// <summary>The folder to store it in.</summary>
     public required string Location { get; init; }
 

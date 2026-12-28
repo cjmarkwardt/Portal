@@ -49,6 +49,8 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     private readonly int kept = 7;
     private readonly string[] copied = ["releases", "attachments", "runs"];
 
+    private sealed record Named(string Suite, Dictionary<string, (string UrlId, int NextNumber)> Products);
+
     /// <inheritdoc />
     public IReadOnlyList<string> List(string backupLocation, string suiteId)
     {
@@ -159,7 +161,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         await one.WaitAsync(cancellation);
         try
         {
-            (SuiteRef reference, string source, string location, int hours) = await store.Run(
+            (SuiteRef reference, string source, string location, int hours, Named named) = await store.Run(
                 () =>
                 {
                     SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
@@ -173,7 +175,8 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                         throw DevException.Missing("The backup");
                     }
 
-                    return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours);
+                    return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours,
+                        new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))));
                 },
                 cancellation);
             await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
@@ -186,6 +189,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                     Settle(suite);
                     suite.Data.BackupLocation = location;
                     suite.Data.BackupHours = hours;
+                    Keep(suite, named);
                 },
                 cancellation);
         }
@@ -233,13 +237,17 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
 
             await worker.Send(new RestoreSuiteData { Suite = read.Ref, Source = folder }, cancellation);
             await store.Run(() => store.Global.Suites.Add(new() { Id = suiteId, Location = target }), cancellation);
-            await store.Reload(suiteId, cancellation);
+            bool isRenamed = await store.Reload(suiteId, cancellation);
             await store.Run(
                 () =>
                 {
                     SuiteState suite = store.Suite(suiteId)!;
                     Settle(suite);
                     suite.Data.Invites.Clear();
+                    if (isRenamed)
+                    {
+                        notifier.Notify([user.Id], $"{suite.Data.Name}: new URL ID", "Another suite has its old one now.", $"suites/{suite.Id}");
+                    }
                 },
                 cancellation);
             return suiteId;
@@ -247,6 +255,25 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         finally
         {
             one.Release();
+        }
+    }
+
+    // Addresses are of now, not of when the backup was made, and a number once given is not given again.
+    private void Keep(SuiteState suite, Named named)
+    {
+        suite.Data.UrlId = named.Suite;
+        HashSet<string> used = [.. named.Products.Values.Select(product => product.UrlId)];
+        foreach (ProductData product in suite.Products)
+        {
+            if (named.Products.TryGetValue(product.Id, out (string UrlId, int NextNumber) kept))
+            {
+                product.UrlId = kept.UrlId;
+                product.NextNumber = Math.Max(product.NextNumber, kept.NextNumber);
+            }
+            else if (used.Contains(product.UrlId))
+            {
+                product.UrlId = Ids.New();
+            }
         }
     }
 

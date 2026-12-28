@@ -12,6 +12,19 @@ whole. The schema is one table, so it only ever grows.
 
 Secrets and engine API keys are stored as they are in the suite's records, so its backups hold them.
 
+## Addresses
+
+Records refer to each other by permanent identifiers (GUIDs). Addresses are readable, each inside the one above:
+`suites/<id>/products/<id>`, then `changes/<number>`, `lines/<major.minor>` (`lines/main` when rolling) or
+`releases/<version>`. Suites and products have a URL ID that whoever may set them up or create them chooses and
+changes (generated when left empty): a suite's is unique on the server, a product's within its suite. Changes are
+numbered per product, and no number is used twice.
+
+A renamed ID is not kept: old links stop working, or open whatever takes it next. So what is stored or given to
+other programs (notices, invites, downloads, the release API) uses the permanent identifiers, and an address made
+of those (`changes/<guid>`) always works and is replaced by the readable one. A version that was tried more than
+once opens the attempt that came out, else the newest; the others keep their `releases/<guid>` address.
+
 ## Talking to the worker
 
 A request that belongs to a change of state is saved with it and sent afterwards, in order, so a worker that is
@@ -49,6 +62,9 @@ A backup is a folder holding the suite's repositories as ordinary bare git repos
 files, its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
 last, so a folder that has them is whole. The newest seven are kept. A suite without a backup folder has none.
 
+Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup gets a new
+URL ID, with a notice, if another suite has its old one.
+
 ## Choosing folders
 
 Browsers give a page neither the server's folders nor the path of anything picked in their own dialog, so the
@@ -62,6 +78,9 @@ as they can: folders on the way only for passing through, and nothing recursive 
 `Client/` is a Blazor WebAssembly app. It sends requests as JSON to `api/rpc/<request>`, with the records of
 `Shared/` compiled into both sides, and waits on a number that moves with every change to know when to read
 again. Every rule is enforced by the module.
+
+The addresses of suites and what is in them all lead to one page (`Entity`), which asks the module what the
+address names and shows that, at its readable address.
 
 The sidebar follows where the viewer is: Portal, Dev, suite, product, line, change, each inside the one before.
 It lists the levels above, then the current one with its menu and, on a suite, a search box. Releases, runs

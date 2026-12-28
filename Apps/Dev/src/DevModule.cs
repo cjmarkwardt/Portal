@@ -17,6 +17,8 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<ITableEditor, TableEditor>();
         services.AddSingleton<ILineRules, LineRules>();
         services.AddSingleton<IRoleLimits, RoleLimits>();
+        services.AddSingleton<IUrlIds, UrlIds>();
+        services.AddSingleton<IAddresses, Addresses>();
         services.AddSingleton<IGuard, Guard>();
         services.AddSingleton<IAttachments, Attachments>();
         services.AddSingleton<IInvites, Invites>();
@@ -45,6 +47,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRpc, Rpc>();
         services.AddSingleton<IHandlers, DevHandlers>();
         services.AddSingleton<IHandlers, SuiteHandlers>();
+        services.AddSingleton<IHandlers, AddressHandlers>();
         services.AddSingleton<IHandlers, MemberHandlers>();
         services.AddSingleton<IHandlers, TableHandlers>();
         services.AddSingleton<IHandlers, EngineHandlers>();

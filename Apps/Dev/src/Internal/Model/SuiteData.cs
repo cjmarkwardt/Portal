@@ -60,6 +60,6 @@ internal sealed record SuiteData
     /// <summary>The default effort.</summary>
     public string? DefaultEffort { get; set; }
 
-    /// <summary>The number of the last change.</summary>
-    public int NextNumber { get; set; }
+    /// <summary>What the suite's address names it by.</summary>
+    public string UrlId { get; set; } = "";
 }

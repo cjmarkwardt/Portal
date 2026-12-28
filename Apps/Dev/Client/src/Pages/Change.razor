@@ -1,4 +1,3 @@
-@page "/changes/{Id}"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null && product is not null)
@@ -41,7 +40,7 @@
         }
         @if (view.DuplicateOf is { } original)
         {
-            <div class="card notice"><Icon Name="copy" /><span class="grow">Duplicate of <a href="changes/@original.ChangeId">#@original.Number @original.Title</a></span></div>
+            <div class="card notice"><Icon Name="copy" /><span class="grow">Duplicate of <a href="@original.Address">#@original.Number @original.Title</a></span></div>
         }
         @if (view.CancelReason is not null)
         {
@@ -132,10 +131,10 @@
         view = next;
 
         // The section to start on goes into the address, so that what arrives later does not move the viewer.
-        if (Tab is null && Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == $"changes/{id}")
+        if (Tab is null && Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == next.Summary.Address)
         {
             string first = next.Comments.Count == 0 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
-            Navigation.NavigateTo($"changes/{id}?tab={first}", replace: true);
+            Navigation.NavigateTo($"{next.Summary.Address}?tab={first}", replace: true);
         }
 
         if (next.Summary.Unread && Session.User is not null)
@@ -148,6 +147,6 @@
     {
         string where = comment.File is null ? string.Empty : $"On {comment.File}{(comment.Line is { } line ? $", line {line}" : string.Empty)}:\n\n";
         await Do(new SavePrompt { ChangeId = Id, Text = where + comment.Text, AttachmentIds = [.. comment.Attachments.Select(file => file.Id)] });
-        Navigation.NavigateTo($"changes/{Id}?tab=work");
+        Navigation.NavigateTo($"{view!.Summary.Address}?tab=work");
     }
 }

@@ -18,10 +18,10 @@ else
             @foreach (ChangeSummary change in group)
             {
                 <li @key="change.Id">
-                    <a href="changes/@change.Id" class="item change@(change.Unread ? " unread" : string.Empty)">
+                    <a href="@change.Address" class="item change@(change.Unread ? " unread" : string.Empty)">
                         <span class="change-name">
                             <StateIcon State="change.State" />
-                            <span class="number">#@change.Number</span>
+                            <span class="number">@(ShowProduct ? $"{change.ProductName} " : null)#@change.Number</span>
                             <span class="item-title">@change.Title</span>
                         </span>
                         <span class="item-meta">
@@ -30,11 +30,7 @@ else
                             {
                                 <span class="badge warn">@(change.IsPausing ? "Pausing" : "Resumes")</span>
                             }
-                            @if (ShowProduct)
-                            {
-                                <span class="chip">@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
-                            }
-                            else if (ShowLine && change.LineName is not null && change.LineName != change.ProductName)
+                            @if ((ShowProduct || ShowLine) && change.LineName is not null && change.LineName != change.ProductName)
                             {
                                 <span class="chip">@change.LineName</span>
                             }

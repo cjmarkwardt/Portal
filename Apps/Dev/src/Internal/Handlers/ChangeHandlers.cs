@@ -93,7 +93,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         machine.Title(suite, change);
         notifier.Notify(
             suite.Data.Members.Keys.Where(id => id != user.Id && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
-            $"#{change.Number} {change.Title}",
+            $"{product.Name} #{change.Number} {change.Title}",
             $"Reported in {product.Name} by {people.Person(user.Id).Name}",
             $"changes/{change.Id}");
         return new() { Id = change.Id };

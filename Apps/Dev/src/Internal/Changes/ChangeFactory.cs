@@ -26,7 +26,7 @@ internal sealed class ChangeFactory(TimeProvider time) : IChangeFactory
         ChangeData change = new()
         {
             Id = Ids.New(),
-            Number = ++suite.Data.NextNumber,
+            Number = ++product.NextNumber,
             ProductId = product.Id,
             LineId = lineId,
             Title = title.Length <= 80 ? title : title[..80] + "...",

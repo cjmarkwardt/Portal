@@ -29,9 +29,10 @@ internal interface IViews
     ChangeView ChangePage(ChangeRef item, Caller caller);
 
     /// <summary>A release in a list.</summary>
+    /// <param name="suite">The suite.</param>
     /// <param name="release">The release.</param>
     /// <returns>The result.</returns>
-    ReleaseSummary Release(ReleaseData release);
+    ReleaseSummary Release(SuiteState suite, ReleaseData release);
 
     /// <summary>An action.</summary>
     /// <param name="suite">The suite.</param>
@@ -62,7 +63,8 @@ internal interface IViews
 /// <param name="releases">The releases.</param>
 /// <param name="actions">The actions.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, IActions actions, TimeProvider time) : IViews
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, IActions actions, TimeProvider time, IAddresses addresses) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -73,6 +75,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
         return new()
         {
             Id = line.Id,
+            Address = addresses.Line(suite, line),
             ProductId = line.ProductId,
             Name = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Major = line.Major,
@@ -94,9 +97,12 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
         {
             Id = change.Id,
             Number = change.Number,
+            Address = addresses.Change(suite, change),
             SuiteId = suite.Id,
             ProductId = product.Id,
             ProductName = product.Name,
+            ProductAddress = addresses.Product(suite, product),
+            LineAddress = line is null ? null : addresses.Line(suite, line),
             LineId = change.LineId,
             LineName = line is null ? null : product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Title = change.Title,
@@ -190,7 +196,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             AutoMerge = change.AutoMerge,
             DiscussionLocked = change.DiscussionLocked,
             CancelReason = change.CancelReason,
-            DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? new() { ChangeId = original.Id, Number = original.Number, Title = original.Title } : null,
+            DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? new() { ChangeId = original.Id, Number = original.Number, Title = original.Title, Address = addresses.Change(suite, original) } : null,
             FailureReason = change.FailureReason,
             QueuePosition = position,
             Activity = job?.Activity is { Length: > 0 } activity ? activity
@@ -199,7 +205,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
                 : null,
             Related = [.. suite.Changes.Where(other => other.Id != change.Id && (other.OriginalId ?? other.Id) == family && other.LineId is not null)
                 .OrderBy(other => other.Number)
-                .Select(other => new ReplicatedChange { ChangeId = other.Id, Number = other.Number, LineName = Line(suite, suite.Lines.Find(other.LineId)!).Name, State = other.State })],
+                .Select(other => new ReplicatedChange { ChangeId = other.Id, Number = other.Number, Address = addresses.Change(suite, other), LineName = Line(suite, suite.Lines.Find(other.LineId)!).Name, State = other.State })],
             Credits = [.. change.CreditIds.Select(people.Person).OrderBy(person => person.Name)],
             ReleaseVersion = suite.Releases.Find(change.ReleaseId)?.Version,
             Report = change.Report,
@@ -213,10 +219,11 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
     }
 
     /// <inheritdoc />
-    public ReleaseSummary Release(ReleaseData release)
+    public ReleaseSummary Release(SuiteState suite, ReleaseData release)
         => new()
         {
             Id = release.Id,
+            Address = addresses.Release(suite, release),
             ProductId = release.ProductId,
             LineId = release.LineId,
             Version = release.Version,

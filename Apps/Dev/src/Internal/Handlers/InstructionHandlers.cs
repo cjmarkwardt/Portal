@@ -4,7 +4,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="views">The views.</param>
-internal sealed class InstructionHandlers(IGuard guard, IAccess access, IViews views) : IHandlers
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class InstructionHandlers(IGuard guard, IAccess access, IViews views, IAddresses addresses) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -54,6 +55,7 @@ internal sealed class InstructionHandlers(IGuard guard, IAccess access, IViews v
                 LineId = item.Line.Id,
                 ProductId = item.Product.Id,
                 Name = item.Product.Kind == ProductKind.Rolling ? item.Product.Name : $"{item.Product.Name} {views.Line(suite, item.Line).Name}",
+                Address = addresses.Line(suite, item.Line),
                 Major = item.Line.Major,
                 CanSwitch = access.Has(data, caller.Id, PermissionKeys.SwitchInstructions, item.Product),
             })],

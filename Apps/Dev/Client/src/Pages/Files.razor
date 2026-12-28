@@ -1,4 +1,3 @@
-@page "/files"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     <PageHead Title="Files">
@@ -135,20 +134,24 @@
     private bool contents;
     private bool source;
 
+    /// <summary>Gets or sets the address of these files within Dev.</summary>
+    [Parameter, EditorRequired]
+    public string Address { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the product.</summary>
-    [SupplyParameterFromQuery(Name = "product")]
+    [Parameter]
     public string? ProductId { get; set; }
 
     /// <summary>Gets or sets the line.</summary>
-    [SupplyParameterFromQuery(Name = "line")]
+    [Parameter]
     public string? LineId { get; set; }
 
     /// <summary>Gets or sets the release.</summary>
-    [SupplyParameterFromQuery(Name = "release")]
+    [Parameter]
     public string? ReleaseId { get; set; }
 
     /// <summary>Gets or sets the change.</summary>
-    [SupplyParameterFromQuery(Name = "change")]
+    [Parameter]
     public string? ChangeId { get; set; }
 
     /// <summary>Gets or sets the folder shown.</summary>
@@ -228,13 +231,8 @@
 
     private string Link(string folder, string? file)
     {
-        string url = LineId is not null ? $"files?product={ProductId}&line={LineId}" : ReleaseId is not null ? $"files?product={ProductId}&release={ReleaseId}" : $"files?product={ProductId}&change={ChangeId}";
-        if (folder.Length > 0)
-        {
-            url += $"&path={Uri.EscapeDataString(folder)}";
-        }
-
-        return file is null ? url : $"{url}&file={Uri.EscapeDataString(file)}";
+        string[] query = [.. new[] { ("path", folder), ("file", file) }.Where(pair => !string.IsNullOrEmpty(pair.Item2)).Select(pair => $"{pair.Item1}={Uri.EscapeDataString(pair.Item2!)}")];
+        return query.Length == 0 ? Address : $"{Address}?{string.Join('&', query)}";
     }
 
     private async Task Find()

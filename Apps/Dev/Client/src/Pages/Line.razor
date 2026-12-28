@@ -1,4 +1,3 @@
-@page "/lines/{Id}"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (line is not null && product is not null)
@@ -79,7 +78,7 @@
                     <ul class="list">
                         @foreach (UsedLine used in line.Uses)
                         {
-                            <li @key="used.LineId"><a class="item" href="lines/@used.LineId"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : "Main line")</span></a></li>
+                            <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : "Main line")</span></a></li>
                         }
                     </ul>
                 </div>
@@ -116,7 +115,7 @@
                                 <th>Change</th>
                                 @foreach (LineSummary column in line.TableLines)
                                 {
-                                    <th @key="column.Id"><a href="lines/@column.Id">@column.Name</a></th>
+                                    <th @key="column.Id"><a href="@column.Address">@column.Name</a></th>
                                 }
                             </tr>
                         </thead>
@@ -124,7 +123,7 @@
                             @foreach (LinesTableRow row in line.Table)
                             {
                                 <tr @key="row.ChangeId">
-                                    <th scope="row"><a href="changes/@row.ChangeId">@row.Title</a></th>
+                                    <th scope="row"><a href="@row.Address">@row.Title</a></th>
                                     @foreach (HistoryMode cell in row.Cells)
                                     {
                                         <td class="@(cell is HistoryMode.Merged or HistoryMode.Released ? "good" : "muted")">@Word(cell)</td>
@@ -198,7 +197,7 @@
 
     private bool Active => line?.State == LifeState.Active;
 
-    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Kind = product.Kind, State = product.State, Lines = product.Lines };
+    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
 
     private IEnumerable<IGrouping<string, UsedLine>> Offered => line!.Uses.Concat(line.CanUse).DistinctBy(used => used.LineId).GroupBy(used => used.ProductId);
 

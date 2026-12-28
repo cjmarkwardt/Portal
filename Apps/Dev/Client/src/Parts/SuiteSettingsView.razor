@@ -57,6 +57,10 @@
             </div>
         </form>
     }
+    @if (Suite.Can.May(PermissionKeys.SuiteSettings))
+    {
+        <UrlIdEditor Value="@Suite.UrlId" Address="@Suite.Address" Save="SetUrlId" />
+    }
     @if (Suite.Can.May(PermissionKeys.RetireSuite) || Suite.Can.May(PermissionKeys.DeleteSuite))
     {
         <div class="setting">
@@ -160,6 +164,8 @@
             saveError = error.Message;
         }
     }
+
+    private async Task<string> SetUrlId(string urlId) => (await Do(new SetSuiteUrlId { SuiteId = Suite.Id, UrlId = urlId })).Text;
 
     private async Task Delete()
     {

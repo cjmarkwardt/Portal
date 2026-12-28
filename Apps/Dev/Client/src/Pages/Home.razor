@@ -34,7 +34,7 @@
             @foreach (SuiteSummary suite in suites)
             {
                 <li @key="suite.Id">
-                    <a class="item" href="suites/@suite.Id">
+                    <a class="item" href="@suite.Address">
                         <span class="mark"><Icon Name="suite" /></span>
                         <span class="item-text">
                             <span class="item-title">@suite.Name</span>
@@ -74,6 +74,8 @@
     <FormDialog Title="New suite" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
         <label for="suite-name">Name</label>
         <input id="suite-name" type="text" @bind="name" maxlength="80" required />
+        <label for="suite-url">URL ID (optional)</label>
+        <input id="suite-url" type="text" @bind="urlId" maxlength="40" />
         <FolderPicker Label="Folder to store it in" @bind-Value="location" />
         <FolderPicker Label="Backup folder (optional)" @bind-Value="backup" Required="false" />
     </FormDialog>
@@ -93,6 +95,7 @@
     private bool creating;
     private bool restoring;
     private string name = string.Empty;
+    private string urlId = string.Empty;
     private string location = string.Empty;
     private string backup = string.Empty;
 
@@ -123,6 +126,7 @@
     private void New()
     {
         name = string.Empty;
+        urlId = string.Empty;
         location = string.Empty;
         backup = string.Empty;
         creating = true;
@@ -137,7 +141,7 @@
 
     private async Task Create()
     {
-        IdResult made = await Api.Send(new CreateSuite { Name = name, Location = location, BackupLocation = backup });
+        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup });
         Navigation.NavigateTo($"suites/{made.Id}");
     }
 

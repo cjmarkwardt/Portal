@@ -2,13 +2,26 @@ namespace Markwardt.Portal.Dev.Tests;
 
 public sealed class PlacesTests
 {
+    private readonly string suiteUrl = "suites/tools";
+
+    private readonly string productUrl = "suites/tools/products/editor";
+
+    private readonly string lineUrl = "suites/tools/products/editor/lines/2.0";
+
+    private readonly string changeUrl = "suites/tools/products/editor/changes/4";
+
     private readonly Mock<IDevApi> api = new();
+
+    private readonly Mock<IAddressBook> addresses = new();
 
     private readonly Session signedIn = new() { PortalUrl = "https://portal.test/", SignInUrl = "https://portal.test/login", User = new() { Id = "u", Name = "Ada", Email = "ada@example.test" } };
 
     public PlacesTests()
     {
-        Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", State = LifeState.Active }] });
+        Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", Address = suiteUrl, State = LifeState.Active }] });
+        Names(suiteUrl, AddressKind.Suite, "s");
+        Names(productUrl, AddressKind.Product, "p");
+        Names(changeUrl, AddressKind.Change, "c");
     }
 
     [Fact]
@@ -37,13 +50,13 @@ public sealed class PlacesTests
     {
         Answer<GetSuite, SuiteView>(Suite(false, PermissionKeys.Resources));
 
-        Place place = await Find("suites/s?tab=resources", signedIn);
+        Place place = await Find($"{suiteUrl}?tab=resources", signedIn);
 
         Assert.Equal("Tools", place.Title);
         Assert.Equal("s", place.SuiteId);
         Assert.Equal(["Portal", "Dev"], place.Trail.Select(link => link.Text));
         Assert.Equal(["Overview", "Changes", "Resources"], place.Menu.Select(link => link.Text));
-        Assert.Equal("suites/s?tab=resources", place.Current);
+        Assert.Equal($"{suiteUrl}?tab=resources", place.Current);
     }
 
     [Fact]
@@ -51,15 +64,15 @@ public sealed class PlacesTests
     {
         Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]));
 
-        Place place = await Find("changes/c?tab=work", signedIn);
+        Place place = await Find($"{changeUrl}?tab=work", signedIn);
 
         Assert.Equal("#4 Faster start", place.Title);
-        Assert.Equal(["./", "suites/s", "products/p", "lines/l"], place.Trail.Skip(1).Select(link => link.Url));
+        Assert.Equal(["./", suiteUrl, productUrl, lineUrl], place.Trail.Skip(1).Select(link => link.Url));
         Assert.Equal(["Portal", "Dev", "Tools", "Editor", "2.0"], place.Trail.Select(link => link.Text));
         Assert.Equal(["Discussion", "AI work", "Files", "Download zip"], place.Menu.Select(link => link.Text));
         Assert.True(place.Menu[^1].Download);
-        Assert.Equal("changes/c?tab=work", place.Current);
-        Assert.Equal(("Editor 2.0", "lines/l"), (place.Up?.Text, place.Up?.Url));
+        Assert.Equal($"{changeUrl}?tab=work", place.Current);
+        Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Null(place.SuiteId);
     }
 
@@ -67,23 +80,24 @@ public sealed class PlacesTests
     public async Task AChangeWithoutALineGoesUpToItsProduct()
     {
         ChangeView change = Change([]);
-        Answer<GetChange, ChangeView>(change with { Summary = change.Summary with { LineId = null, LineName = null } });
+        Answer<GetChange, ChangeView>(change with { Summary = change.Summary with { LineId = null, LineName = null, LineAddress = null } });
 
-        Place place = await Find("changes/c", signedIn);
+        Place place = await Find(changeUrl, signedIn);
 
-        Assert.Equal("products/p", place.Up?.Url);
+        Assert.Equal(productUrl, place.Up?.Url);
     }
 
     [Fact]
     public async Task TheFilesOfAChangeAreShownAsPartOfIt()
     {
         Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]));
+        Names($"{changeUrl}/files", AddressKind.Change, "c", true);
 
-        Place place = await Find("files?product=p&change=c&path=src&file=src%2Fa.cs", signedIn);
+        Place place = await Find($"{changeUrl}/files?path=src&file=src%2Fa.cs", signedIn);
 
         Assert.Equal("#4 Faster start", place.Title);
-        Assert.Equal("files?product=p&change=c", place.Current);
-        Assert.Equal(("#4 Faster start", "changes/c"), (place.Up?.Text, place.Up?.Url));
+        Assert.Equal($"{changeUrl}/files", place.Current);
+        Assert.Equal(("#4 Faster start", changeUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Contains(place.Menu, link => link.Url == place.Current);
     }
 
@@ -109,7 +123,7 @@ public sealed class PlacesTests
 
         Assert.Equal("Deploy", place.Title);
         Assert.Equal(["Portal", "Dev", "Tools", "Editor"], place.Trail.Select(link => link.Text));
-        Assert.Equal("products/p?tab=actions", place.Up?.Url);
+        Assert.Equal($"{productUrl}?tab=actions", place.Up?.Url);
         Assert.Empty(place.Menu);
     }
 
@@ -118,7 +132,7 @@ public sealed class PlacesTests
     {
         api.Setup(server => server.Send(It.IsAny<GetProduct>(), It.IsAny<CancellationToken>())).ThrowsAsync(new DevError("No such product."));
 
-        Place place = await Find("products/p", signedIn);
+        Place place = await Find(productUrl, signedIn);
 
         Assert.Equal("Dev", place.Title);
         Assert.Null(place.Current);
@@ -126,17 +140,21 @@ public sealed class PlacesTests
     }
 
     private Task<Place> Find(string address, Session session)
-        => new Places(api.Object).Find(address, session);
+        => new Places(api.Object, addresses.Object).Find(address, session);
+
+    private void Names(string path, AddressKind kind, string id, bool isFiles = false)
+        => addresses.Setup(book => book.Find(path, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ResolvedAddress { Kind = kind, Id = id, SuiteId = "s", Path = path, IsFiles = isFiles });
 
     private void Answer<TRequest, TResponse>(TResponse response)
         where TRequest : IRequest<TResponse>
         => api.Setup(server => server.Send(It.Is<IRequest<TResponse>>(request => request is TRequest), It.IsAny<CancellationToken>())).ReturnsAsync(response);
 
     private SuiteView Suite(bool member, params string[] can)
-        => new() { Id = "s", Name = "Tools", State = LifeState.Active, IsMember = member, Can = [.. can] };
+        => new() { Id = "s", Name = "Tools", Address = suiteUrl, UrlId = "tools", State = LifeState.Active, IsMember = member, Can = [.. can] };
 
     private ProductView Product()
-        => new() { Id = "p", SuiteId = "s", Name = "Editor", Kind = ProductKind.Maintained, State = LifeState.Active, Defaults = new(), ApiUrl = string.Empty };
+        => new() { Id = "p", SuiteId = "s", Name = "Editor", Address = productUrl, UrlId = "editor", Kind = ProductKind.Maintained, State = LifeState.Active, Defaults = new(), ApiUrl = string.Empty };
 
     private ChangeView Change(IReadOnlyList<string> can)
         => new()
@@ -145,6 +163,9 @@ public sealed class PlacesTests
             {
                 Id = "c",
                 Number = 4,
+                Address = changeUrl,
+                ProductAddress = productUrl,
+                LineAddress = lineUrl,
                 SuiteId = "s",
                 ProductId = "p",
                 ProductName = "Editor",

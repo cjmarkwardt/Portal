@@ -1,0 +1,44 @@
+@* What names a suite or a product in its address, and changing it. *@
+@inject NavigationManager Navigation
+<div class="setting">
+    <div>
+        <h2>URL ID</h2>
+        <p class="muted">@Address</p>
+    </div>
+    <div class="card">
+        <input id="url-id" type="text" aria-label="URL ID" @bind="typed" @bind:event="oninput" maxlength="40" />
+        <div class="row foot">
+            <Act Text="Change URL ID" Class="quiet" Disabled="@(typed.Trim() == shown)" Run="Change"
+                 Confirm="Links using the old address will stop working, or open something else if this ID is used again." />
+        </div>
+    </div>
+</div>
+
+@code {
+    private string shown = string.Empty;
+    private string typed = string.Empty;
+
+    /// <summary>Gets or sets the identifier used now.</summary>
+    [Parameter, EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the address it is part of.</summary>
+    [Parameter, EditorRequired]
+    public string Address { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what changes it, giving the new address.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<string>> Save { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (shown != Value)
+        {
+            shown = typed = Value;
+        }
+    }
+
+    private async Task Change()
+        => Navigation.NavigateTo($"{await Save(typed)}?tab=settings", replace: true);
+}

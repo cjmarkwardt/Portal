@@ -1,0 +1,88 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>
+/// The readable addresses of things within Dev, each inside the one above it. Only within <see cref="IStore.Run{T}" />.
+/// What is stored or given to other programs uses permanent identifiers instead, so that renaming breaks none of it.
+/// </summary>
+internal interface IAddresses
+{
+    /// <summary>A suite's.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <returns>The path.</returns>
+    string Suite(SuiteState suite);
+
+    /// <summary>A product's.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <returns>The path.</returns>
+    string Product(SuiteState suite, ProductData product);
+
+    /// <summary>A change's, by its number.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <returns>The path.</returns>
+    string Change(SuiteState suite, ChangeData change);
+
+    /// <summary>A line's, by its version.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="line">The line.</param>
+    /// <returns>The path.</returns>
+    string Line(SuiteState suite, LineData line);
+
+    /// <summary>A release's, by its version, unless that version's address opens another.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="release">The release.</param>
+    /// <returns>The path.</returns>
+    string Release(SuiteState suite, ReleaseData release);
+
+    /// <summary>What names a line below its product.</summary>
+    /// <param name="product">The product.</param>
+    /// <param name="line">The line.</param>
+    /// <returns>The part of the path.</returns>
+    string LineName(ProductData product, LineData line);
+
+    /// <summary>The release a version's address opens: the one that came out, else the newest attempt.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="version">The version.</param>
+    /// <returns>The release, or null.</returns>
+    ReleaseData? Shown(SuiteState suite, string productId, string version);
+}
+
+/// <inheritdoc />
+internal sealed class Addresses : IAddresses
+{
+    /// <inheritdoc />
+    public string Suite(SuiteState suite)
+        => $"suites/{suite.Data.UrlId}";
+
+    /// <inheritdoc />
+    public string Product(SuiteState suite, ProductData product)
+        => $"{Suite(suite)}/products/{product.UrlId}";
+
+    /// <inheritdoc />
+    public string Change(SuiteState suite, ChangeData change)
+        => $"{Product(suite, suite.Products.Find(change.ProductId)!)}/changes/{change.Number}";
+
+    /// <inheritdoc />
+    public string Line(SuiteState suite, LineData line)
+    {
+        ProductData product = suite.Products.Find(line.ProductId)!;
+        return $"{Product(suite, product)}/lines/{LineName(product, line)}";
+    }
+
+    /// <inheritdoc />
+    public string Release(SuiteState suite, ReleaseData release)
+        => Shown(suite, release.ProductId, release.Version)?.Id == release.Id
+            ? $"{Product(suite, suite.Products.Find(release.ProductId)!)}/releases/{release.Version}"
+            : $"releases/{release.Id}";
+
+    /// <inheritdoc />
+    public string LineName(ProductData product, LineData line)
+        => product.Kind == ProductKind.Rolling ? "main" : $"{line.Major}.{line.Minor}";
+
+    /// <inheritdoc />
+    public ReleaseData? Shown(SuiteState suite, string productId, string version)
+        => suite.Releases.Where(release => release.ProductId == productId && release.Version == version)
+            .OrderByDescending(release => release.IsPublished).ThenByDescending(release => release.Time).FirstOrDefault();
+}

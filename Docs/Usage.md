@@ -159,6 +159,10 @@ in a dialog. Dev uses them as the portal's account, which is normally kept out o
 for a folder it may not use, the page shows commands to run on the server, which let the account in with access
 lists (package `acl`, on a drive that supports them).
 
+A suite or product is found at the **URL ID** you give it, or a generated one, such as
+`suites/orchard/products/harvest`, and each product numbers its changes from 1. Change a URL ID under the suite's or
+product's **Settings**; links using the old one then stop working.
+
 People install its runner from **Computers**, which shows the command for Linux and for Windows.
 
 Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names

@@ -81,7 +81,8 @@ internal interface IReleases
 /// <param name="notifier">The notifications.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IEngineLimits limits, IPeople people, INotifier notifier, IAccess access, TimeProvider time) : IReleases
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IEngineLimits limits, IPeople people, INotifier notifier, IAccess access, TimeProvider time, IAddresses addresses) : IReleases
 {
     private readonly int outputLimit = 200_000;
 
@@ -137,7 +138,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
             ReleaseData? latest = Latest(suite, other.Id, used.Id);
             if (latest is null || suite.Changes.Any(change => change.LineId == used.Id && change.State == ChangeState.Merged && change.ReleaseId is null))
             {
-                releaseFirst.Add(new() { ProductId = other.Id, ProductName = other.Name, LineId = used.Id, LineName = LineName(other, used) });
+                releaseFirst.Add(new() { ProductId = other.Id, ProductName = other.Name, LineId = used.Id, LineName = LineName(other, used), Address = addresses.Line(suite, used) });
             }
             else
             {
@@ -169,7 +170,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         return new()
         {
             Version = $"{first}.{second}.{third}",
-            Changes = [.. pending.Select(change => new ReleasedChange { ChangeId = change.Id, Number = change.Number, Title = change.Title })],
+            Changes = [.. pending.Select(change => new ReleasedChange { ChangeId = change.Id, Number = change.Number, Title = change.Title, Address = addresses.Change(suite, change) })],
             Links = links,
             OtherLinks = [.. suite.Releases
                 .Where(release => release.IsPublished && !release.IsRetired && release.ProductId != product.Id && links.All(link => link.ProductId != release.ProductId))
@@ -378,7 +379,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         {
             // The worker keeps what it fixed under the job's ID, so the change's diff is found by it.
             Id = item.JobId,
-            Number = ++suite.Data.NextNumber,
+            Number = ++suite.Products.Find(release.ProductId)!.NextNumber,
             ProductId = release.ProductId,
             LineId = release.LineId,
             Title = title.Length <= 100 ? title : title[..100],

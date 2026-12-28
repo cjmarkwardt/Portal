@@ -1,0 +1,98 @@
+@* Where suites and what is in them are: finds what the address names and shows it, at its readable address. *@
+@page "/suites/{*Path}"
+@page "/products/{*Path}"
+@page "/lines/{*Path}"
+@page "/changes/{*Path}"
+@page "/releases/{*Path}"
+@implements IDisposable
+@inject IAddressBook Addresses
+@inject NavigationManager Navigation
+<Loading Loaded="@(found is not null)" Problem="@problem">
+    @switch (found)
+    {
+        case { IsFiles: true }:
+            <Files @key="found.Path" Address="@found.Path" ProductId="@found.ProductId"
+                   LineId="@Only(AddressKind.Line)" ReleaseId="@Only(AddressKind.Release)" ChangeId="@Only(AddressKind.Change)" />
+            break;
+        case { Kind: AddressKind.Suite }:
+            <Suite @key="found.Id" Id="@found.Id" />
+            break;
+        case { Kind: AddressKind.Product }:
+            <Product @key="found.Id" Id="@found.Id" />
+            break;
+        case { Kind: AddressKind.Line }:
+            <Line @key="found.Id" Id="@found.Id" />
+            break;
+        case { Kind: AddressKind.Change }:
+            <Change @key="found.Id" Id="@found.Id" />
+            break;
+        case { Kind: AddressKind.Release }:
+            <Release @key="found.Id" Id="@found.Id" />
+            break;
+    }
+</Loading>
+
+@code {
+    private ResolvedAddress? found;
+    private string? problem;
+    private string? shown;
+
+    /// <summary>Gets or sets the rest of the address, which the route gives. The whole of it is read instead.</summary>
+    [Parameter]
+    public string? Path { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Navigation.LocationChanged -= Moved;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += Moved;
+        await Follow();
+    }
+
+    private void Moved(object? sender, LocationChangedEventArgs args)
+        => InvokeAsync(Follow);
+
+    // What the last address showed stays until the next is known, so that the same thing is not started over.
+    private async Task Follow()
+    {
+        string address = Navigation.ToBaseRelativePath(Navigation.Uri);
+        int end = address.IndexOfAny(['?', '#']);
+        string path = (end < 0 ? address : address[..end]).TrimEnd('/');
+        if (path == shown || path.Split('/')[0] is not ("suites" or "products" or "lines" or "changes" or "releases"))
+        {
+            return;
+        }
+
+        shown = path;
+        try
+        {
+            ResolvedAddress next = await Addresses.Find(path);
+            if (shown != path)
+            {
+                return;
+            }
+
+            (found, problem, shown) = (next, null, next.Path);
+            if (next.Path != path)
+            {
+                Navigation.NavigateTo(next.Path + (end < 0 ? string.Empty : address[end..]), replace: true);
+            }
+        }
+        catch (DevError error)
+        {
+            if (shown != path)
+            {
+                return;
+            }
+
+            (found, problem, shown) = (null, error.Message, null);
+        }
+
+        StateHasChanged();
+    }
+
+    private string? Only(AddressKind kind) => found!.Kind == kind ? found.Id : null;
+}

@@ -116,9 +116,9 @@
 
     private void Find()
     {
-        if (place?.SuiteId is { } suite && wanted.Trim().Length > 0)
+        if (place is { SuiteId: not null } && wanted.Trim().Length > 0)
         {
-            Navigation.NavigateTo($"suites/{suite}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
+            Navigation.NavigateTo($"{place.Url}?tab=search&q={Uri.EscapeDataString(wanted.Trim())}");
         }
     }
 }

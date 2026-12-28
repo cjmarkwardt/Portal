@@ -1,4 +1,3 @@
-@page "/releases/{Id}"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null && product is not null)
@@ -76,7 +75,7 @@
                         <ul class="list">
                             @foreach (ReleasedChange change in view.Changes)
                             {
-                                <li @key="change.ChangeId"><a class="item" href="changes/@change.ChangeId"><StateIcon State="ChangeState.Released" /><span class="number">#@change.Number</span><span class="item-title">@change.Title</span></a></li>
+                                <li @key="change.ChangeId"><a class="item" href="@change.Address"><StateIcon State="ChangeState.Released" /><span class="number">#@change.Number</span><span class="item-title">@change.Title</span></a></li>
                             }
                         </ul>
                     </div>

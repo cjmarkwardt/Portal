@@ -14,6 +14,15 @@ public sealed record ProductView
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>What its address names it by.</summary>
+    public required string UrlId { get; init; }
+
+    /// <summary>Whether the viewer may change the URL ID.</summary>
+    public bool CanSetUrlId { get; init; } = false;
+
     /// <summary>The kind.</summary>
     public required ProductKind Kind { get; init; }
 

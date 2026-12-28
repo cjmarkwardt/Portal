@@ -14,6 +14,9 @@ public sealed record LineSummary
     /// <summary>Such as 1.2, or the product's name for a rolling one.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
     /// <summary>The major number of a maintained line.</summary>
     public int? Major { get; init; }
 

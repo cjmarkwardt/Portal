@@ -11,6 +11,7 @@ builder.Services.AddScoped(_ =>
 });
 builder.Services.AddScoped<IDevApi, DevApi>();
 builder.Services.AddScoped<IDevState, DevState>();
+builder.Services.AddScoped<IAddressBook, AddressBook>();
 builder.Services.AddScoped<IPlaces, Places>();
 builder.Services.AddScoped<IMarkdown, MarkdownRenderer>();
 builder.Services.AddScoped<IDevScripts, DevScripts>();

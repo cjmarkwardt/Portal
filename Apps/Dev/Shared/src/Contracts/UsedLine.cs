@@ -16,4 +16,7 @@ public sealed record UsedLine
 
     /// <summary>Its name.</summary>
     public required string LineName { get; init; }
+
+    /// <summary>The line's address.</summary>
+    public required string Address { get; init; }
 }

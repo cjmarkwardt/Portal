@@ -11,6 +11,9 @@ public sealed record CreateProduct : IRequest<IdResult>
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>The identifier for its address, or empty for a generated one.</summary>
+    public string UrlId { get; init; } = "";
+
     /// <summary>The kind.</summary>
     public required ProductKind Kind { get; init; }
 }

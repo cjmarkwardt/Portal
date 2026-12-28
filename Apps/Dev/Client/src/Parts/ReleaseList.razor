@@ -8,7 +8,7 @@ else
         @foreach (ReleaseSummary release in Releases)
         {
             <li @key="release.Id">
-                <a class="item" href="releases/@release.Id">
+                <a class="item" href="@release.Address">
                     <Icon Name="release" />
                     <span class="item-title">@release.Version</span>
                     @if (release.State != RunState.Succeeded)

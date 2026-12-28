@@ -60,7 +60,7 @@
                         @foreach (InstructionLine line in view.Lines)
                         {
                             <tr @key="line.LineId">
-                                <th scope="row"><a href="lines/@line.LineId">@line.Name</a></th>
+                                <th scope="row"><a href="@line.Address">@line.Name</a></th>
                                 @foreach (Instruction item in view.Items)
                                 {
                                     <td @key="(item.Id, attempt)">

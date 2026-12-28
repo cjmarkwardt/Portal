@@ -11,6 +11,12 @@ public sealed record SuiteView
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>What its address names it by.</summary>
+    public required string UrlId { get; init; }
+
     /// <summary>Whether in use.</summary>
     public required LifeState State { get; init; }
 

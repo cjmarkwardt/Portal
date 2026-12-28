@@ -11,6 +11,9 @@ public sealed record ReplicatedChange
     /// <summary>Its number.</summary>
     public required int Number { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
     /// <summary>Its line.</summary>
     public required string LineName { get; init; }
 

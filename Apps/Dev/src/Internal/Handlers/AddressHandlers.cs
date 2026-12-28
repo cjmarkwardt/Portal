@@ -1,0 +1,102 @@
+namespace Markwardt.Portal.Dev;
+
+/// <summary>Finds what an address of the web app names, for a viewer who may see it.</summary>
+/// <param name="store">The state.</param>
+/// <param name="guard">Finds things.</param>
+/// <param name="access">The permissions.</param>
+/// <param name="addresses">The readable addresses.</param>
+/// <param name="invites">The invite links.</param>
+internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access, IAddresses addresses, IInvites invites) : IHandlers
+{
+    /// <inheritdoc />
+    public void Register(IRpc rpc)
+        => rpc.Add<ResolveAddress, ResolvedAddress>(async (request, caller, cancellation) =>
+        {
+            await invites.Sync(cancellation);
+            return await store.Run(() => Resolve(request.Path, caller), cancellation);
+        });
+
+    // Every part takes the permanent identifier too, so that no address made of those ever stops working.
+    private ResolvedAddress Resolve(string path, Caller caller)
+    {
+        List<string> parts = [.. path.Split('/', StringSplitOptions.RemoveEmptyEntries)];
+
+        // Only at these depths, as a suite or a product may itself be named "files".
+        bool isFiles = parts.Count is 3 or 7 && parts[^1] == "files";
+        if (isFiles)
+        {
+            parts.RemoveAt(parts.Count - 1);
+        }
+
+        ResolvedAddress found = parts switch
+        {
+            ["suites", string suite] when !isFiles => Suite(Visible(suite, caller)),
+            ["suites", string suite, "products", string product] when !isFiles => Product(Named(Visible(suite, caller), product, caller).Product.Id, caller),
+            ["suites", string suite, "products", string product, "changes", string number] => Change(ChangeId(Named(Visible(suite, caller), product, caller), number), caller),
+            ["suites", string suite, "products", string product, "lines", string name] => Line(LineId(Named(Visible(suite, caller), product, caller), name), caller),
+            ["suites", string suite, "products", string product, "releases", string version] => Release(ReleaseId(Named(Visible(suite, caller), product, caller), version), caller),
+            ["products", string id] when !isFiles => Product(id, caller),
+            ["lines", string id] => Line(id, caller),
+            ["changes", string id] => Change(id, caller),
+            ["releases", string id] => Release(id, caller),
+            _ => throw DevException.Missing("The page"),
+        };
+        return isFiles ? found with { IsFiles = true, Path = $"{found.Path}/files" } : found;
+    }
+
+    // A portal admin also sees the suites they could make themselves an owner of.
+    private SuiteState Visible(string name, Caller caller)
+        => (store.Suites.FirstOrDefault(suite => suite.Data.UrlId == name) ?? store.Suite(name)) is { } found
+            && (caller.User?.IsAdmin == true || access.SeesSuite(found, caller.Id))
+            ? found
+            : throw DevException.Missing("The suite");
+
+    private ProductRef Named(SuiteState suite, string name, Caller caller)
+        => (suite.Products.FirstOrDefault(product => product.UrlId == name) ?? suite.Products.Find(name)) is { } found
+            ? guard.Product(found.Id, caller)
+            : throw DevException.Missing("The product");
+
+    private string ChangeId(ProductRef item, string name)
+    {
+        ChangeData? change = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
+            ? item.Suite.Changes.FirstOrDefault(change => change.ProductId == item.Product.Id && change.Number == number)
+            : item.Suite.Changes.Find(name);
+        return change?.ProductId == item.Product.Id ? change.Id : throw DevException.Missing("The change");
+    }
+
+    private string LineId(ProductRef item, string name)
+        => item.Suite.Lines.FirstOrDefault(line => line.ProductId == item.Product.Id && (addresses.LineName(item.Product, line) == name || line.Id == name))?.Id
+            ?? throw DevException.Missing("The line");
+
+    private string ReleaseId(ProductRef item, string name)
+        => (addresses.Shown(item.Suite, item.Product.Id, name) ?? item.Suite.Releases.Find(name)) is { } release && release.ProductId == item.Product.Id
+            ? release.Id
+            : throw DevException.Missing("The release");
+
+    private ResolvedAddress Suite(SuiteState suite)
+        => new() { Kind = AddressKind.Suite, Id = suite.Id, SuiteId = suite.Id, Path = addresses.Suite(suite) };
+
+    private ResolvedAddress Product(string id, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(id, caller);
+        return new() { Kind = AddressKind.Product, Id = product.Id, SuiteId = suite.Id, ProductId = product.Id, Path = addresses.Product(suite, product) };
+    }
+
+    private ResolvedAddress Line(string id, Caller caller)
+    {
+        (SuiteState suite, ProductData product, LineData line) = guard.Line(id, caller);
+        return new() { Kind = AddressKind.Line, Id = line.Id, SuiteId = suite.Id, ProductId = product.Id, Path = addresses.Line(suite, line) };
+    }
+
+    private ResolvedAddress Change(string id, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(id, caller);
+        return new() { Kind = AddressKind.Change, Id = change.Id, SuiteId = suite.Id, ProductId = product.Id, Path = addresses.Change(suite, change) };
+    }
+
+    private ResolvedAddress Release(string id, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ReleaseData release) = guard.Release(id, caller);
+        return new() { Kind = AddressKind.Release, Id = release.Id, SuiteId = suite.Id, ProductId = product.Id, Path = addresses.Release(suite, release) };
+    }
+}

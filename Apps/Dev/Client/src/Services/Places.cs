@@ -15,7 +15,8 @@ internal interface IPlaces
 
 /// <inheritdoc />
 /// <param name="api">The server.</param>
-internal sealed class Places(IDevApi api) : IPlaces
+/// <param name="addresses">What addresses name.</param>
+internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 {
     /// <inheritdoc />
     public async Task<Place> Find(string address, Session session, CancellationToken cancellation = default)
@@ -33,13 +34,8 @@ internal sealed class Places(IDevApi api) : IPlaces
         {
             return path switch
             {
-                ["suites", string id] => await Suite(id, tab, session, cancellation),
-                ["products", string id] => await Product(id, tab, session, cancellation),
-                ["lines", string id] => await Line(id, tab, session, cancellation),
-                ["changes", string id] => await Change(id, tab, session, cancellation),
-                ["releases", string id] => await Release(id, session, cancellation),
+                ["suites" or "products" or "lines" or "changes" or "releases", _, ..] => await Entity(string.Join('/', path), tab, session, cancellation),
                 ["runs", string id] => await Run(id, session, cancellation),
-                ["files"] => await Files(query, session, cancellation),
                 _ => Module(path.FirstOrDefault(), session),
             };
         }
@@ -48,6 +44,21 @@ internal sealed class Places(IDevApi api) : IPlaces
             // The page says what is wrong; the way back up stays.
             return Module(path.FirstOrDefault(), session);
         }
+    }
+
+    private async Task<Place> Entity(string path, string? tab, Session session, CancellationToken cancellation = default)
+    {
+        ResolvedAddress found = await addresses.Find(path, cancellation);
+        string? section = found.IsFiles ? null : tab;
+        Place place = found.Kind switch
+        {
+            AddressKind.Suite => await Suite(found.Id, section, session, cancellation),
+            AddressKind.Product => await Product(found.Id, section, session, cancellation),
+            AddressKind.Line => await Line(found.Id, section, session, cancellation),
+            AddressKind.Change => await Change(found.Id, section, session, cancellation),
+            _ => await Release(found.Id, session, cancellation),
+        };
+        return found.IsFiles ? Files(found, place) : place;
     }
 
     private Place Module(string? section, Session session)
@@ -82,7 +93,7 @@ internal sealed class Places(IDevApi api) : IPlaces
     private async Task<Place> Suite(string id, string? tab, Session session, CancellationToken cancellation = default)
     {
         SuiteView suite = await api.Send(new GetSuite { SuiteId = id }, cancellation);
-        string url = $"suites/{id}";
+        string url = suite.Address;
         IReadOnlyList<string> can = suite.Can;
         bool member = suite.IsMember;
         List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }, new("Changes", $"{url}?tab=changes") { Icon = "list" }];
@@ -132,7 +143,7 @@ internal sealed class Places(IDevApi api) : IPlaces
     private async Task<Place> Product(string id, string? tab, Session session, CancellationToken cancellation = default)
     {
         ProductView product = await api.Send(new GetProduct { ProductId = id }, cancellation);
-        string url = $"products/{id}";
+        string url = product.Address;
         bool changes = product.Can.Contains(PermissionKeys.SeeChanges);
         bool files = product.Can.Contains(PermissionKeys.SeeFiles);
         List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }];
@@ -144,7 +155,7 @@ internal sealed class Places(IDevApi api) : IPlaces
         // The newest line comes first, and its files stand for the product's.
         if (files && product.Lines.Count > 0)
         {
-            menu.Add(new("Files", $"files?product={id}&line={product.Lines[0].Id}") { Icon = "folder" });
+            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder" });
         }
 
         if (product.Actions.Count > 0 || product.Can.Contains(PermissionKeys.ManageActions) || files)
@@ -179,7 +190,7 @@ internal sealed class Places(IDevApi api) : IPlaces
     {
         LineView line = await api.Send(new GetLine { LineId = id }, cancellation);
         ProductView product = await api.Send(new GetProduct { ProductId = line.Line.ProductId }, cancellation);
-        string url = $"lines/{id}";
+        string url = line.Line.Address;
         bool changes = line.Can.Contains(PermissionKeys.SeeChanges);
         List<HeaderLink> menu = [];
         if (changes)
@@ -209,7 +220,7 @@ internal sealed class Places(IDevApi api) : IPlaces
 
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
-            menu.Add(new("Files", $"files?product={product.Id}&line={id}") { Icon = "folder", Group = "Code" });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
             menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
@@ -219,7 +230,7 @@ internal sealed class Places(IDevApi api) : IPlaces
             Title = LineName(line.Line.Name, line.ProductName),
             Icon = "line",
             Url = url,
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, $"products/{product.Id}") { Icon = "product" }],
+            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Menu = menu,
             Current = section == "changes" ? url : $"{url}?tab={section}",
         };
@@ -229,7 +240,7 @@ internal sealed class Places(IDevApi api) : IPlaces
     {
         ChangeView view = await api.Send(new GetChange { ChangeId = id }, cancellation);
         ChangeSummary change = view.Summary;
-        string url = $"changes/{id}";
+        string url = change.Address;
         List<HeaderLink> menu =
         [
             new("Discussion", $"{url}?tab=discussion") { Icon = "message", Count = view.Comments.Count },
@@ -242,15 +253,15 @@ internal sealed class Places(IDevApi api) : IPlaces
 
         if (view.Can.Contains(PermissionKeys.SeeFiles) && change.LineId is not null)
         {
-            menu.Add(new("Files", $"files?product={change.ProductId}&change={id}") { Icon = "folder", Group = "Code" });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
             menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
         HeaderLink? up = null;
-        List<HeaderLink> trail = [.. Above(session), await SuiteLink(change.SuiteId, cancellation), new(change.ProductName, $"products/{change.ProductId}") { Icon = "product" }];
-        if (change.LineId is not null)
+        List<HeaderLink> trail = [.. Above(session), await SuiteLink(change.SuiteId, cancellation), new(change.ProductName, change.ProductAddress) { Icon = "product" }];
+        if (change.LineAddress is not null)
         {
-            trail.Add(new(LineName(change.LineName ?? "Line", change.ProductName), $"lines/{change.LineId}") { Icon = "line" });
+            trail.Add(new(LineName(change.LineName ?? "Line", change.ProductName), change.LineAddress) { Icon = "line" });
             up = UpToLine(trail[^1], change.ProductName);
         }
 
@@ -271,22 +282,22 @@ internal sealed class Places(IDevApi api) : IPlaces
         ReleaseView view = await api.Send(new GetRelease { ReleaseId = id }, cancellation);
         ReleaseSummary release = view.Summary;
         ProductView product = await api.Send(new GetProduct { ProductId = release.ProductId }, cancellation);
-        string url = $"releases/{id}";
+        string url = release.Address;
         List<HeaderLink> menu = [new("Release", url) { Icon = "release" }];
         if (view.Can.Contains(PermissionKeys.SeeFiles))
         {
-            menu.Add(new("Files", $"files?product={product.Id}&release={id}") { Icon = "folder", Group = "Code" });
+            menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
             menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
-        string name = product.Lines.FirstOrDefault(item => item.Id == release.LineId)?.Name ?? "Line";
-        HeaderLink line = new(LineName(name, product.Name), $"lines/{release.LineId}") { Icon = "line" };
+        LineSummary? own = product.Lines.FirstOrDefault(item => item.Id == release.LineId);
+        HeaderLink line = new(LineName(own?.Name ?? "Line", product.Name), own?.Address ?? $"lines/{release.LineId}") { Icon = "line" };
         return new()
         {
             Title = release.Version,
             Icon = "release",
             Url = url,
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, $"products/{product.Id}") { Icon = "product" }, line],
+            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }, line],
             Up = UpToLine(line, product.Name),
             Menu = menu,
             Current = url,
@@ -302,23 +313,19 @@ internal sealed class Places(IDevApi api) : IPlaces
             Title = run.ActionName,
             Icon = "play",
             Url = $"runs/{id}",
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, $"products/{product.Id}") { Icon = "product" }],
-            Up = new("Actions", $"products/{product.Id}?tab=actions") { Icon = "actions" },
+            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
+            Up = new("Actions", $"{product.Address}?tab=actions") { Icon = "actions" },
         };
     }
 
     // Files are those of a line, a release or a change, and are shown as part of it.
-    private async Task<Place> Files(Dictionary<string, string> query, Session session, CancellationToken cancellation = default)
+    private Place Files(ResolvedAddress found, Place place)
     {
-        (string kind, Place place) = query.TryGetValue("change", out string? change) ? ("change", await Change(change, null, session, cancellation))
-            : query.TryGetValue("release", out string? release) ? ("release", await Release(release, session, cancellation))
-            : query.TryGetValue("line", out string? line) ? ("line", await Line(line, null, session, cancellation))
-            : (string.Empty, Module("files", session));
         HeaderLink own = new(place.Title, place.Url) { Icon = place.Icon };
-        return kind.Length == 0 ? place : place with
+        return place with
         {
-            Current = $"files?product={query.GetValueOrDefault("product")}&{kind}={query[kind]}",
-            Up = kind == "line" ? UpToLine(own, place.Trail[^1].Text) : own,
+            Current = found.Path,
+            Up = found.Kind == AddressKind.Line ? UpToLine(own, place.Trail[^1].Text) : own,
         };
     }
 
@@ -332,7 +339,8 @@ internal sealed class Places(IDevApi api) : IPlaces
     private async Task<HeaderLink> SuiteLink(string id, CancellationToken cancellation = default)
     {
         SuiteList suites = await api.Send(new ListSuites(), cancellation);
-        return new(suites.Suites.FirstOrDefault(suite => suite.Id == id)?.Name ?? "Suite", $"suites/{id}") { Icon = "suite" };
+        SuiteSummary? found = suites.Suites.FirstOrDefault(suite => suite.Id == id);
+        return new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" };
     }
 
     // Away from the levels around it, a version alone does not say of which product it is.

@@ -14,6 +14,9 @@ public sealed record InstructionLine
     /// <summary>Product and line.</summary>
     public required string Name { get; init; }
 
+    /// <summary>The line's address.</summary>
+    public required string Address { get; init; }
+
     /// <summary>The major number.</summary>
     public int? Major { get; init; }
 

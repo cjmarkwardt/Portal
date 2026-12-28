@@ -1,4 +1,3 @@
-@page "/suites/{Id}"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
@@ -33,7 +32,7 @@
         </PageHead>
         @if (suite.BackupWarning is not null)
         {
-            <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@suite.BackupWarning</span><a class="button quiet" href="suites/@Id?tab=settings">Settings</a></div>
+            <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@suite.BackupWarning</span><a class="button quiet" href="@($"{suite.Address}?tab=settings")">Settings</a></div>
         }
 
         @switch (Active)
@@ -89,7 +88,7 @@
                                 @foreach (ProductSummary product in suite.Products)
                                 {
                                     <li class="with-links" @key="product.Id">
-                                        <a class="item" href="products/@product.Id">
+                                        <a class="item" href="@product.Address">
                                             <span class="mark"><Icon Name="product" /></span>
                                             <span class="item-text">
                                                 <span class="item-title">@product.Name</span>
@@ -103,11 +102,11 @@
                                         <span class="links">
                                             @foreach (LineSummary line in product.Lines.Take(4))
                                             {
-                                                <a class="chip" href="lines/@line.Id" title="@($"Board of {(line.Name == product.Name ? product.Name : $"{product.Name} {line.Name}")}")" @key="line.Id"><Icon Name="columns" />@(line.Name == product.Name ? "Board" : line.Name)</a>
+                                                <a class="chip" href="@line.Address" title="@($"Board of {(line.Name == product.Name ? product.Name : $"{product.Name} {line.Name}")}")" @key="line.Id"><Icon Name="columns" />@(line.Name == product.Name ? "Board" : line.Name)</a>
                                             }
                                             @if (product.Lines.Count > 4)
                                             {
-                                                <a class="chip" href="products/@product.Id">+@(product.Lines.Count - 4)</a>
+                                                <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
                                             }
                                         </span>
                                     </li>
@@ -141,6 +140,8 @@
     <FormDialog Title="New product" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
         <label for="product-name">Name</label>
         <input id="product-name" type="text" @bind="name" maxlength="40" required />
+        <label for="product-url">URL ID (optional)</label>
+        <input id="product-url" type="text" @bind="urlId" maxlength="40" />
         <label for="product-kind">Kind</label>
         <select id="product-kind" @bind="kind">
             <option value="@ProductKind.Rolling">Rolling: one line, date versions</option>
@@ -159,6 +160,7 @@
     private bool creating;
     private bool reporting;
     private string name = string.Empty;
+    private string urlId = string.Empty;
     private ProductKind kind = ProductKind.Rolling;
 
     /// <summary>Gets or sets the suite.</summary>
@@ -193,13 +195,14 @@
     private void New()
     {
         name = string.Empty;
+        urlId = string.Empty;
         kind = ProductKind.Rolling;
         creating = true;
     }
 
     private async Task Create()
     {
-        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = kind });
+        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = kind, UrlId = urlId });
         Navigation.NavigateTo($"products/{made.Id}");
     }
 }

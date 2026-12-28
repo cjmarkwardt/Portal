@@ -813,7 +813,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         ProductData product = suite.Products.Find(change.ProductId)!;
         IEnumerable<string> users = change.TrackerIds.Except(change.UntrackerIds)
             .Where(id => id != actorId && access.Has(suite.Data, id, PermissionKeys.SeeChanges, product));
-        notifier.Notify(users, $"#{change.Number} {change.Title}", text, $"changes/{change.Id}");
+        notifier.Notify(users, $"{product.Name} #{change.Number} {change.Title}", text, $"changes/{change.Id}");
     }
 
     private void StartNext(SuiteState suite, ChangeData change)

@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="releases">The releases.</param>
 /// <param name="views">The views.</param>
 /// <param name="time">The clock.</param>
-internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IViews views, TimeProvider time) : IHandlers
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IViews views, TimeProvider time, IAddresses addresses) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -114,13 +115,13 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         string url = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}/{release.Version}/files/";
         return new()
         {
-            Summary = views.Release(release),
+            Summary = views.Release(suite, release),
             ProductName = product.Name,
             Can = access.Can(suite.Data, caller.Id, product),
             Notes = release.Notes,
             Highlights = release.Highlights,
             Changes = !Has(PermissionKeys.SeeChanges) ? [] : [.. release.ChangeIds.Select(suite.Changes.Find).OfType<ChangeData>()
-                .OrderBy(change => change.Number).Select(change => new ReleasedChange { ChangeId = change.Id, Number = change.Number, Title = change.Title })],
+                .OrderBy(change => change.Number).Select(change => new ReleasedChange { ChangeId = change.Id, Number = change.Number, Title = change.Title, Address = addresses.Change(suite, change) })],
             Files = !release.IsPublished || release.IsRetired || !Has(PermissionKeys.Download) ? []
                 : [.. release.Files.Select(file => new ReleaseFile { Name = file.Name, Size = file.Size, Sha256 = file.Sha256, Url = url + Uri.EscapeDataString(file.Name) })],
             Links = [.. release.Links.Where(link => Sees(suite, caller, link.ProductId))],

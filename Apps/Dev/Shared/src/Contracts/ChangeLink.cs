@@ -11,6 +11,9 @@ public sealed record ChangeLink
     /// <summary>Its number.</summary>
     public required int Number { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
     /// <summary>Its title.</summary>
     public required string Title { get; init; }
 }

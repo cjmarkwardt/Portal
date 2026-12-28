@@ -49,8 +49,8 @@ internal interface IStore
     /// <summary>Reads a suite's records again, after its database was replaced.</summary>
     /// <param name="id">The suite.</param>
     /// <param name="cancellation">Cancels the read.</param>
-    /// <returns>A task.</returns>
-    Task Reload(string id, CancellationToken cancellation = default);
+    /// <returns>Whether its URL ID was taken by another meanwhile and has been replaced.</returns>
+    Task<bool> Reload(string id, CancellationToken cancellation = default);
 
     /// <summary>Waits until there is something newer than a version, or a while.</summary>
     /// <param name="after">The version seen.</param>
@@ -63,9 +63,10 @@ internal interface IStore
 /// <inheritdoc />
 /// <param name="portal">The portal, for the data folder.</param>
 /// <param name="database">The databases.</param>
+/// <param name="urlIds">The URL IDs.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Store(IPortal portal, IDatabase database, TimeProvider time, ILogger<Store> logger) : IStore
+internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, TimeProvider time, ILogger<Store> logger) : IStore
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, SuiteState> suites = [];
@@ -176,18 +177,23 @@ internal sealed class Store(IPortal portal, IDatabase database, TimeProvider tim
     }
 
     /// <inheritdoc />
-    public async Task Reload(string id, CancellationToken cancellation = default)
+    public async Task<bool> Reload(string id, CancellationToken cancellation = default)
     {
         await gate.WaitAsync(cancellation);
         try
         {
+            bool isTaken = false;
             if (global.Suites.Find(id) is { } entry)
             {
                 SuiteState suite = new(entry.Id, entry.Location);
                 await database.Load(suite.File, suite.All, cancellation);
                 suites[id] = suite;
+                isTaken = urlIds.Settle(suite, suites.Values);
+                await Save();
                 Bump();
             }
+
+            return isTaken;
         }
         finally
         {
@@ -231,6 +237,13 @@ internal sealed class Store(IPortal portal, IDatabase database, TimeProvider tim
             suites[entry.Id] = suite;
         }
 
+        foreach (SuiteState suite in suites.Values)
+        {
+            urlIds.Settle(suite, suites.Values);
+        }
+
+        // Saved at once: what is rolled back later goes back to what is stored.
+        await Save();
         isLoaded = true;
     }
 

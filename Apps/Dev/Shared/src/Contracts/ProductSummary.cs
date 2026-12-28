@@ -11,6 +11,9 @@ public sealed record ProductSummary
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
     /// <summary>The kind.</summary>
     public required ProductKind Kind { get; init; }
 

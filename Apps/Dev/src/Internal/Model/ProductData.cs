@@ -12,6 +12,12 @@ internal sealed record ProductData
     /// <summary>The kind.</summary>
     public ProductKind Kind { get; set; }
 
+    /// <summary>What the product's address names it by.</summary>
+    public string UrlId { get; set; } = "";
+
+    /// <summary>The number of the newest change, so that none is used twice.</summary>
+    public int NextNumber { get; set; }
+
     /// <summary>Whether in use.</summary>
     public LifeState State { get; set; }
 

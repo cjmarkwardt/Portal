@@ -11,7 +11,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="folders">The suite folders.</param>
 /// <param name="backups">The backups.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ITableEditor editor, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker) : IHandlers
+/// <param name="urlIds">The URL IDs.</param>
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ITableEditor editor, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -28,6 +30,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         });
         rpc.Add<CreateSuite, IdResult>(Create);
         rpc.Do<SetSuiteState>(SetState);
+        rpc.Run<SetSuiteUrlId, TextResult>(SetUrlId);
         rpc.Add<DeleteSuite, Done>(Delete);
         rpc.Run<GetSuiteSettings, SuiteSettings>(Settings);
         rpc.Do<SaveSuiteSettings>(SaveSettings);
@@ -98,6 +101,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             Id = suite.Id,
             Name = suite.Data.Name,
+            Address = addresses.Suite(suite),
             State = suite.Data.State,
             Products = suite.Products.Count(product => access.Sees(suite.Data, viewer, product)),
             OpenChanges = open.Count,
@@ -128,11 +132,14 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             Id = suite.Id,
             Name = data.Name,
+            Address = addresses.Suite(suite),
+            UrlId = data.UrlId,
             State = data.State,
             Products = [.. seen.Select(product => new ProductSummary
             {
                 Id = product.Id,
                 Name = product.Name,
+                Address = addresses.Product(suite, product),
                 Kind = product.Kind,
                 State = product.State,
                 LatestVersion = releases.Latest(suite, product.Id)?.Version,
@@ -181,10 +188,13 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         string id = await store.Run(
             () =>
             {
+                // Before the folder is made, which a refusal would leave behind.
+                string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value));
                 string location = folders.Prepare(request.Location, name);
                 SuiteState suite = store.Create(Ids.New(), location);
                 SuiteData data = suite.Data;
                 data.Name = name;
+                data.UrlId = urlId;
                 data.StatusMinutes = 5;
                 data.BackupHours = 24;
                 data.BackupLocation = folders.Backup(request.BackupLocation, location);
@@ -316,6 +326,13 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         }
     }
 
+    private TextResult SetUrlId(SetSuiteUrlId request, Caller caller)
+    {
+        SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
+        suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && other.Data.UrlId == value));
+        return new() { Text = addresses.Suite(suite) };
+    }
+
     private void RequireLabel(SuiteState suite, Caller caller, string? productId)
     {
         if (productId is null)
@@ -402,15 +419,15 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             if (Matches(product.Name))
             {
-                results.Add(new() { Kind = "product", Title = product.Name, Url = $"products/{product.Id}" });
+                results.Add(new() { Kind = "product", Title = product.Name, Url = addresses.Product(suite, product) });
             }
 
             results.AddRange(views.Lines(suite, product.Id).Where(line => Matches($"{product.Name} {line.Name}"))
-                .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = $"lines/{line.Id}" }));
+                .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = line.Address }));
             results.AddRange(suite.Releases
                 .Where(release => release.ProductId == product.Id && release.IsPublished
                     && (Matches($"{product.Name} {release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))
-                .Select(release => new SearchResult { Kind = "release", Title = $"{product.Name} {release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = $"releases/{release.Id}" }));
+                .Select(release => new SearchResult { Kind = "release", Title = $"{product.Name} {release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = addresses.Release(suite, release) }));
             if (!access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
             {
                 continue;
@@ -422,7 +439,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                     .Select(Snippet).FirstOrDefault(found => found is not null);
                 if (snippet is not null || Matches(change.Title) || text == $"#{change.Number}")
                 {
-                    results.Add(new() { Kind = "change", Title = $"#{change.Number} {change.Title}", Text = snippet, Url = $"changes/{change.Id}" });
+                    results.Add(new() { Kind = "change", Title = $"{product.Name} #{change.Number} {change.Title}", Text = snippet, Url = addresses.Change(suite, change) });
                 }
             }
         }

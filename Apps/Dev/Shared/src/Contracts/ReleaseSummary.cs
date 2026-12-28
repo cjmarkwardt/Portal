@@ -17,6 +17,9 @@ public sealed record ReleaseSummary
     /// <summary>The version.</summary>
     public required string Version { get; init; }
 
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
+
     /// <summary>When.</summary>
     public required DateTimeOffset Time { get; init; }
 

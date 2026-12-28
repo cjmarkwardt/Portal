@@ -8,8 +8,11 @@ public sealed record ChangeSummary
     /// <summary>The identifier.</summary>
     public required string Id { get; init; }
 
-    /// <summary>Its number in the suite.</summary>
+    /// <summary>Its number in the product.</summary>
     public required int Number { get; init; }
+
+    /// <summary>Its address within Dev.</summary>
+    public required string Address { get; init; }
 
     /// <summary>The suite.</summary>
     public required string SuiteId { get; init; }
@@ -20,11 +23,17 @@ public sealed record ChangeSummary
     /// <summary>The product's name.</summary>
     public required string ProductName { get; init; }
 
+    /// <summary>The product's address.</summary>
+    public required string ProductAddress { get; init; }
+
     /// <summary>The line.</summary>
     public string? LineId { get; init; }
 
     /// <summary>The line's name.</summary>
     public string? LineName { get; init; }
+
+    /// <summary>The line's address.</summary>
+    public string? LineAddress { get; init; }
 
     /// <summary>The title.</summary>
     public required string Title { get; init; }

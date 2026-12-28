@@ -1,4 +1,3 @@
-@page "/products/{Id}"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (product is not null)
@@ -56,6 +55,10 @@
                 }
                 <LabelEditor Heading="Product labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
                              CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
+                @if (product.CanSetUrlId)
+                {
+                    <UrlIdEditor Value="@product.UrlId" Address="@product.Address" Save="SetUrlId" />
+                }
                 @if (product.Can.May(PermissionKeys.RetireProducts) || product.Can.May(PermissionKeys.DeleteProducts))
                 {
                     <div class="setting">
@@ -95,7 +98,7 @@
                             @foreach (LineSummary line in product.Lines)
                             {
                                 <li class="with-links" @key="line.Id">
-                                    <a class="item" href="lines/@line.Id">
+                                    <a class="item" href="@line.Address">
                                         <span class="mark"><Icon Name="line" /></span>
                                         <span class="item-text">
                                             <span class="item-title">@(line.Name == product.Name ? "Main line" : line.Name)</span>
@@ -122,7 +125,7 @@
                         {
                             <div class="section-head">
                                 <h2>Recent changes</h2>
-                                <a href="products/@Id?tab=changes">All changes</a>
+                                <a href="@($"{product.Address}?tab=changes")">All changes</a>
                             </div>
                             <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
                         }
@@ -165,7 +168,7 @@
 
     private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
 
-    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Kind = product.Kind, State = product.State, Lines = product.Lines };
+    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
 
     /// <inheritdoc />
     protected override void Reset()
@@ -204,6 +207,8 @@
         IdResult made = await Api.Send(new CreateLine { ProductId = Id, Major = major });
         Navigation.NavigateTo($"lines/{made.Id}");
     }
+
+    private async Task<string> SetUrlId(string urlId) => (await Do(new SetProductUrlId { ProductId = Id, UrlId = urlId })).Text;
 
     private async Task Delete()
     {

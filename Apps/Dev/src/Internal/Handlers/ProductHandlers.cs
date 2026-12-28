@@ -12,7 +12,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="time">The clock.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time) : IHandlers
+/// <param name="urlIds">The URL IDs.</param>
+/// <param name="addresses">The readable addresses.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses) : IHandlers
 {
     private readonly Regex productName = new(@"^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9_-])?\z");
 
@@ -22,6 +24,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Add<CreateProduct, IdResult>(Create);
         rpc.Add<GetProduct, ProductView>(Product);
         rpc.Do<SetProductState>(SetState);
+        rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
         rpc.Do<DeleteProduct>(Delete);
         rpc.Do<SaveProductDefaults>(Defaults);
         rpc.Add<CreateLine, IdResult>(CreateLine);
@@ -51,7 +54,21 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             throw new DevException("A product needs a name of its own, of up to 40 letters, digits, spaces, dots, hyphens and underscores, as it names a folder.");
         }
 
+        // Refused now, before a repository is made for it.
+        UrlId(suite, request);
+
         return suite;
+    }
+
+    private string UrlId(SuiteState suite, CreateProduct request)
+        => urlIds.Choose(request.UrlId, string.Empty, value => suite.Products.Any(product => product.UrlId == value));
+
+    private TextResult SetUrlId(SetProductUrlId request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        guard.Require(suite, caller, PermissionKeys.CreateProducts);
+        product.UrlId = urlIds.Choose(request.UrlId, product.UrlId, value => suite.Products.Any(other => other.Id != product.Id && other.UrlId == value));
+        return new() { Text = addresses.Product(suite, product) };
     }
 
     private async Task<IdResult> Create(CreateProduct request, Caller caller, CancellationToken cancellation = default)
@@ -64,7 +81,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             () =>
             {
                 SuiteState suite = Creating(request, caller);
-                suite.Products.Add(new() { Id = productId, Name = request.Name.Trim(), Kind = request.Kind });
+                suite.Products.Add(new() { Id = productId, Name = request.Name.Trim(), Kind = request.Kind, UrlId = UrlId(suite, request) });
                 LineData line = new() { Id = lineId, ProductId = productId, Created = time.GetUtcNow() };
                 if (request.Kind == ProductKind.Maintained)
                 {
@@ -125,12 +142,15 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Id = product.Id,
             SuiteId = suite.Id,
             Name = product.Name,
+            Address = addresses.Product(suite, product),
+            UrlId = product.UrlId,
+            CanSetUrlId = access.Has(suite.Data, caller.Id, PermissionKeys.CreateProducts),
             Kind = product.Kind,
             State = product.State,
             Can = access.Can(suite.Data, caller.Id, product),
             Lines = views.Lines(suite, product.Id),
             Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || release.IsPublished))
-                .OrderByDescending(release => release.Time).Select(views.Release)],
+                .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Actions = [.. product.Actions.Where(action => managesActions || actions.MayRun(suite, product, action, caller.Id) || (action.Kind != ActionKind.Custom && Has(PermissionKeys.SeeFiles)))
                 .OrderBy(action => action.Kind).ThenBy(action => action.Name).Select(action => views.Action(suite, product, action, caller))],
             Cycles = !changes ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
@@ -351,7 +371,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     private UsedLine Used(SuiteState suite, LineData line)
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
-        return new() { ProductId = product.Id, ProductName = product.Name, LineId = line.Id, LineName = views.Line(suite, line).Name };
+        return new() { ProductId = product.Id, ProductName = product.Name, LineId = line.Id, LineName = views.Line(suite, line).Name, Address = addresses.Line(suite, line) };
     }
 
     private LineView Line(GetLine request, Caller caller)
@@ -380,7 +400,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 Unreleased = In(ChangeState.Merged),
             },
             Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (seesChanges || release.IsPublished))
-                .OrderByDescending(release => release.Time).Select(views.Release)],
+                .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Uses = [.. line.Uses.Select(suite.Lines.Find).OfType<LineData>()
                 .Where(used => access.Sees(suite.Data, caller.Id, suite.Products.Find(used.ProductId)!))
                 .Select(used => Used(suite, used))],
@@ -398,6 +418,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 {
                     Title = family.Original.Title,
                     ChangeId = family.Original.Id,
+                    Address = addresses.Change(suite, family.Original),
                     Cells = [.. table.Select(column => Cell(suite, family.Members, column))],
                 })],
         };
