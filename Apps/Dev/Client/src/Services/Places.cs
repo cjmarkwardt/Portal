@@ -280,7 +280,6 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         if (view.Can.Contains(PermissionKeys.SeeFiles) && change.LineId is not null)
         {
             menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
-            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Download = true });
         }
 
         HeaderLink? up = null;

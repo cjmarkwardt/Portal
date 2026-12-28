@@ -126,9 +126,9 @@ a.chip:hover{border-color:var(--line-strong);background:var(--card);color:var(--
 .more-back{position:fixed;inset:0;z-index:5}
 .more-menu{position:absolute;top:calc(100% + .3rem);right:0;z-index:6;visibility:hidden;width:0;height:0;overflow:hidden}
 .more.open .more-menu{visibility:visible;width:max-content;min-width:12rem;max-width:18rem;height:auto;padding:.35rem;background:var(--card);border-radius:.6rem;box-shadow:var(--raised)}
-.more-menu>button,.more-menu>.act>button{display:flex;justify-content:flex-start;gap:.6rem;width:100%;min-height:2rem;margin:0;padding:.3rem .6rem;border:0;border-radius:.35rem;background:none;color:var(--text);font-size:14px;font-weight:400;text-align:left}
-:is(.more-menu>button,.more-menu>.act>button):hover:not(:disabled){background:var(--hover)}
-:is(.more-menu>button,.more-menu>.act>button)>.icon{color:var(--muted)}
+.more-menu>a,.more-menu>button,.more-menu>.act>button{display:flex;align-items:center;justify-content:flex-start;text-decoration:none;gap:.6rem;width:100%;min-height:2rem;margin:0;padding:.3rem .6rem;border:0;border-radius:.35rem;background:none;color:var(--text);font-size:14px;font-weight:400;text-align:left}
+:is(.more-menu>a,.more-menu>button,.more-menu>.act>button):hover:not(:disabled){background:var(--hover)}
+:is(.more-menu>a,.more-menu>button,.more-menu>.act>button)>.icon{color:var(--muted)}
 :is(.more-menu>button,.more-menu>.act>button).danger,:is(.more-menu>button,.more-menu>.act>button).danger>.icon{color:var(--bad)}
 .more-menu button[aria-pressed]::after{content:"";flex:none;width:1.85rem;height:1.1rem;margin-left:auto;border-radius:1rem;background:radial-gradient(circle .4rem at .55rem 50%,#fff 98%,transparent) var(--line-strong);transition:background-color .15s}
 .more-menu button[aria-pressed=true]::after{background:radial-gradient(circle .4rem at 1.3rem 50%,#fff 98%,transparent) var(--fill)}
@@ -305,7 +305,7 @@ button.chip:hover:not(:disabled){border-color:var(--line-strong);background:var(
 main:has(.workspace)>*{flex:none}
 main:has(.workspace) .page-head{margin-bottom:.55rem}
 main:has(.workspace) .card.notice{margin:0 0 .6rem}
-.shell:has(.workspace) nav.menu a[href*="?tab="]{display:none}
+.shell:has(.workspace) nav.menu :is(a[href*="?tab="],a[href$="/files"]){display:none}
 main>.workspace{display:grid;grid-template-columns:minmax(14rem,var(--talk-2,1fr)) minmax(14rem,var(--work-2,1.2fr));grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:24rem;border:1px solid var(--line);border-radius:.7rem;overflow:hidden;background:var(--bg);position:relative}
 main>.workspace.with-files{grid-template-columns:minmax(14rem,var(--files-3,1.5fr)) minmax(14rem,var(--talk-3,.9fr)) minmax(14rem,var(--work-3,1.1fr))}
 .workspace>.change-main{display:contents}
@@ -500,7 +500,7 @@ h1{font-size:1.3rem}
 .board{grid-auto-flow:row;grid-auto-columns:auto}
 .board>section{min-height:0}
 .board>section.empty{display:none}
-.more-menu>button,.more-menu>.act>button{min-height:2.6rem;font-size:15px}
+.more-menu>a,.more-menu>button,.more-menu>.act>button{min-height:2.6rem;font-size:15px}
 .more-button.ghost{min-height:2.2rem!important;min-width:2.2rem}
 button.small,.button.small{min-height:2.2rem!important}
 .section-head button:not(.small,.link,.more-button),.composer-bar :is(button,.button){min-height:2.4rem}

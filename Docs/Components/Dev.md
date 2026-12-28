@@ -112,8 +112,8 @@ because the place changes before a page has read what it shows, and the rest of 
 
 A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
-between them, whose widths the browser keeps as shares of the window; the sidebar then leaves
-out the entries that would only pick one of them. The files pane lists what was altered or everything there is,
+between them, whose widths the browser keeps as shares of the window; the sidebar then shows
+no entries, since each would only pick what a pane shows already. The files pane lists what was altered or everything there is,
 beside the diff or file chosen. The AI's work opens on what was said last, the discussion on the report. The
 change's facts are behind a button, as a further column where the window is wider still and sliding over the
 panes otherwise; its labels also stand beside its state. A narrow window shows one section at a time, picked by

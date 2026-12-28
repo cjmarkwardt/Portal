@@ -3,7 +3,10 @@
 @inject NavigationManager Navigation
 
 <More>
-    <Act Text="@(Summary.Tracked ? "Untrack" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+    @if (Session.User is not null)
+    {
+        <Act Text="@(Summary.Tracked ? "Untrack" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+    }
     @if (CanRename)
     {
         <button type="button" @onclick="Renaming"><Icon Name="edit" />Rename</button>
@@ -19,6 +22,10 @@
              Run="@(() => Auto(View.AutoComplete, !View.AutoMerge))" />
     }
     <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
+    @if (CanDownload)
+    {
+        <a href="@($"{DevRoutes.Zip}?product={Summary.ProductId}&change={Summary.Id}")" download><Icon Name="download" />Download Zip</a>
+    }
     @if (CanReplicate)
     {
         <button type="button" @onclick="Replicating"><Icon Name="copy" />Replicate</button>
@@ -142,6 +149,8 @@
     private bool CanRename => Active && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
 
     private bool CanAutomate => Active && !Finished;
+
+    private bool CanDownload => Can(PermissionKeys.SeeFiles) && Summary.LineId is not null;
 
     private IEnumerable<LineSummary> OtherLines => Product.Lines.Where(line => line.Id != Summary.LineId);
 

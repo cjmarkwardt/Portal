@@ -24,7 +24,8 @@
                 {
                     <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
                 }
-                @if (Session.User is not null)
+                @* A visitor finds only the download there. *@
+                @if (Session.User is not null || CanBrowse)
                 {
                     <ChangeMore @key="Id" View="view" Product="product" Session="Session" Page="this" />
                 }
