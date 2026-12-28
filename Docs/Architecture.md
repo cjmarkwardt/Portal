@@ -72,9 +72,11 @@ A change needs a header of the web app's own and an `Origin` that is the page's,
 send. The few pages that answer a browser directly, such as a module's host saying it is stopped, are plain
 HTML built by an interpolated-string handler that encodes every value.
 
-Desktop and phone get the same markup, laid out by style alone. From 48rem wide the menu is a sidebar and
-cards sit in two columns where there is room; below that the menu is a tab bar at the bottom, and tables
-marked `stack` become labelled rows, so each of their cells carries a `data-label`.
+Desktop and phone get the same markup, laid out by style alone. From 48rem wide the menu is a sidebar, hidden
+until opened, and cards sit in two columns where there is room; below that the menu is a tab bar at the bottom,
+and tables marked `stack` become labelled rows, so each of their cells carries a `data-label`. Whether the
+sidebar is open is kept in a cookie of the domain that the portal and its modules share, because they are
+separate origins and would otherwise each remember their own.
 
 ## Updates by replacing one file
 

@@ -1,6 +1,12 @@
-@* The frame of a page of the portal or a module: a sidebar on a desktop, a header and a tab bar on a phone. *@
-<div class="shell@(Menu.Count > 0 ? " tabs" : string.Empty)">
-    <header class="top">
+@* The frame of a page of the portal or a module: a sidebar that opens on a desktop, a header and a tab bar on a phone. *@
+@implements IAsyncDisposable
+@inject IJSRuntime Script
+<div class="@Layout">
+    <button type="button" class="sidebar-toggle" aria-expanded="@(open ? "true" : "false")" aria-controls="sidebar"
+            aria-label="@(open ? "Hide sidebar" : "Show sidebar")" title="@(open ? "Hide sidebar" : "Show sidebar")" @onclick="Toggle">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+    </button>
+    <header class="top" id="sidebar">
         <a class="brand" href="@HomeUrl">@Title</a>
         @if (Menu.Count > 0)
         {
@@ -53,6 +59,11 @@
 </div>
 
 @code {
+    private IJSObjectReference? stored;
+    private bool open;
+
+    private string Layout => $"shell{(Menu.Count > 0 ? " tabs" : string.Empty)}{(open ? " open" : string.Empty)}";
+
     /// <summary>Gets or sets the name shown at the top.</summary>
     [Parameter]
     public string Title { get; set; } = "Portal";
@@ -108,4 +119,31 @@
     /// <summary>Gets or sets the page.</summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (stored is not null)
+        {
+            await stored.DisposeAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        // The file keeps its name from version to version, so a copy a browser still holds would miss what is new in it.
+        string address = $"./_content/Markwardt.Portal.Modules.Ui/shell.js?v={typeof(PortalShell).Assembly.ManifestModule.ModuleVersionId:N}";
+        stored = await Script.InvokeAsync<IJSObjectReference>("import", address);
+        open = await stored.InvokeAsync<bool>("isOpen");
+    }
+
+    private async Task Toggle()
+    {
+        open = !open;
+        if (stored is not null)
+        {
+            await stored.InvokeVoidAsync("setOpen", open);
+        }
+    }
 }

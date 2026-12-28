@@ -24,7 +24,7 @@ public sealed class ClientTests
         {
             Browser browser = origin == portal.Url ? visitor : admin;
             await browser.Get($"{origin}/");
-            foreach ((string path, string type) in new (string, string)[] { ("_framework/blazor.webassembly.js", "text/javascript"), ("_framework/dotnet.js", "text/javascript"), ("_content/Markwardt.Portal.Modules.Ui/portal.css", "text/css") })
+            foreach ((string path, string type) in new (string, string)[] { ("_framework/blazor.webassembly.js", "text/javascript"), ("_framework/dotnet.js", "text/javascript"), ("_content/Markwardt.Portal.Modules.Ui/portal.css", "text/css"), ("_content/Markwardt.Portal.Modules.Ui/shell.js", "text/javascript") })
             {
                 using HttpResponseMessage file = await browser.Http.GetAsync($"{origin}/{path}");
                 Assert.True(file.StatusCode == HttpStatusCode.OK, $"{origin}/{path}: {file.StatusCode}");
