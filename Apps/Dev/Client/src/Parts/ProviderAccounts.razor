@@ -1,0 +1,155 @@
+@* Installing and signing in the server's Claude and Codex, all from the page. *@
+@implements IDisposable
+@inject IDevApi Api
+@if (error is not null)
+{
+    <p class="bad" role="alert">@error</p>
+}
+@if (providers is null)
+{
+    <p class="muted">@(error is null ? "Checking..." : "Unknown.")</p>
+}
+else
+{
+    @foreach (ProviderState state in providers)
+    {
+        <div class="provider" @key="state.Provider">
+            <div class="spread">
+                <h3>@state.Provider</h3>
+                <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed in" : state.IsInstalled ? "Not signed in" : "Not installed")</span>
+            </div>
+            @if (state.Account is not null)
+            {
+                <p class="muted small">@state.Account</p>
+            }
+            @if (state.Problem is not null)
+            {
+                <p class="bad" role="alert">@state.Problem</p>
+            }
+            @if (state.SignInUrl is not null)
+            {
+                <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open the sign-in page</a></p>
+                @if (state.SignInCode is not null)
+                {
+                    <label>Enter this code there</label>
+                    <CopyText Text="@state.SignInCode" />
+                    <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
+                    <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the sign-in</p>
+                }
+                @if (state.NeedsCode)
+                {
+                    <label for="provider-code">Code from that page</label>
+                    <div class="row nowrap">
+                        <input id="provider-code" type="text" class="grow" autocomplete="off" @bind="code" @bind:event="oninput" />
+                        <Act Text="Finish" Disabled="@(code.Trim().Length == 0)" Run="@(() => Take(ProviderAction.SendCode, state.Provider))" />
+                    </div>
+                }
+            }
+            <div class="row foot">
+                @if (state.IsInstalling)
+                {
+                    <span class="activity"><span class="spinner" aria-hidden="true"></span>Installing</span>
+                }
+                else if (!state.IsInstalled)
+                {
+                    <Act Text="Install" Run="@(() => Take(ProviderAction.Install, state.Provider))" />
+                }
+                else if (state.SignInUrl is not null)
+                {
+                    <Act Text="Cancel" Class="quiet" Run="@(() => Take(ProviderAction.Cancel, state.Provider))" />
+                }
+                else if (state.IsSignedIn)
+                {
+                    <Act Text="Sign out" Class="quiet" Confirm="@($"Sign {state.Provider} out? Its engines stop working until it is signed in again.")" Run="@(() => Take(ProviderAction.SignOut, state.Provider))" />
+                }
+                else
+                {
+                    <Act Text="Sign in" Run="@(() => Take(ProviderAction.SignIn, state.Provider))" />
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+    private IReadOnlyList<ProviderState>? providers;
+    private string code = string.Empty;
+    private string? error;
+    private bool isPolling;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => _ = Check();
+
+    // An install, and a sign-in finished on the provider's page, end by themselves.
+    private bool IsWaiting => providers?.Any(state => state.IsInstalling || state.SignInCode is not null) == true;
+
+    private async Task Check()
+    {
+        try
+        {
+            await Take(ProviderAction.Check, ProviderKind.Claude);
+        }
+        catch (DevError problem)
+        {
+            error = problem.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task Take(ProviderAction action, ProviderKind provider)
+    {
+        ProviderList list = await Api.Send(new ManageProviders { Action = action, Provider = provider, Code = action == ProviderAction.SendCode ? code.Trim() : null }, gone.Token);
+        providers = list.Providers;
+        error = null;
+        if (action != ProviderAction.Check)
+        {
+            code = string.Empty;
+        }
+
+        StateHasChanged();
+        if (IsWaiting && !isPolling)
+        {
+            _ = Poll();
+        }
+    }
+
+    private async Task Poll()
+    {
+        isPolling = true;
+        try
+        {
+            while (IsWaiting)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), gone.Token);
+                providers = (await Api.Send(new ManageProviders(), gone.Token)).Providers;
+                StateHasChanged();
+            }
+        }
+        catch (DevError problem)
+        {
+            error = problem.Message;
+            StateHasChanged();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            isPolling = false;
+        }
+    }
+}

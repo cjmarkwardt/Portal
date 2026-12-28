@@ -150,7 +150,7 @@ public sealed class WorkTests
     }
 
     [Fact]
-    public async Task ModelAndEffortComeFromTheChangeThenTheProductThenTheSuiteAsTheEngineAllows()
+    public async Task ModelAndEffortComeFromThePromptElseTheEnginesDefaultsAsItAllows()
     {
         await using Rig rig = await Rig.Create();
         EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
@@ -158,16 +158,14 @@ public sealed class WorkTests
         await rig.Send("owner", new SaveEngine
         {
             SuiteId = rig.SuiteId,
-            Engine = engine with { Models = [new() { Name = "big", Efforts = ["low", "high"] }, new() { Name = "small", Efforts = ["low"] }] },
+            Engine = engine with { Models = [new() { Name = "small", Efforts = ["low"] }, new() { Name = "big", Efforts = ["low", "high"] }], DefaultModel = "big", DefaultEffort = "high" },
         });
-        await rig.Send("owner", new SaveSuiteDefaults { SuiteId = rig.SuiteId, Defaults = new() { EngineId = engine.Id, Model = "big", Effort = "low" } });
-        await rig.Send("owner", new SaveProductDefaults { ProductId = rig.ProductId, Defaults = new() { Effort = "high" } });
 
-        (_, StartJob product) = await Working(rig);
+        (_, StartJob usual) = await Working(rig);
         string other = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = other, Text = "Fix it.", Model = "small" });
 
-        Assert.Equal(("big", "high"), (product.Engine.Model, product.Engine.Effort));
+        Assert.Equal(("big", "high"), (usual.Engine.Model, usual.Engine.Effort));
         Assert.Equal(("small", "low"), (rig.Job(other).Engine.Model, rig.Job(other).Engine.Effort));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = other, Text = "More.", Model = "unknown" }));
     }

@@ -84,6 +84,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly IEngineLimits limits;
     private readonly ILineRules lines;
     private readonly IWorkerClient worker;
+    private readonly IComputerModels models;
     private readonly TimeProvider time;
 
     /// <summary>Creates it.</summary>
@@ -99,8 +100,9 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="limits">The engine limits.</param>
     /// <param name="lines">The line rules.</param>
     /// <param name="worker">The worker.</param>
+    /// <param name="models">What computers are asked of their providers.</param>
     /// <param name="time">The clock.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IEngineLimits limits, ILineRules lines, IWorkerClient worker, TimeProvider time)
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IEngineLimits limits, ILineRules lines, IWorkerClient worker, IComputerModels models, TimeProvider time)
     {
         this.store = store;
         this.pairing = pairing;
@@ -114,6 +116,7 @@ internal sealed class RunnerService : IRunnerService
         this.limits = limits;
         this.lines = lines;
         this.worker = worker;
+        this.models = models;
         this.time = time;
     }
 
@@ -168,12 +171,14 @@ internal sealed class RunnerService : IRunnerService
             long version = store.Version;
             (List<RunnerJob> found, string platform) = await store.Run(() => (Deliver(computerId), Computer(computerId).Platform), cancellation);
             string latest = downloads.Version(platform);
+            IReadOnlyList<ModelQuery> asked = models.Take(computerId);
 
-            if (found.Count > 0 || time.GetUtcNow() >= until)
+            if (found.Count > 0 || asked.Count > 0 || time.GetUtcNow() >= until)
             {
                 return new()
                 {
                     Jobs = found,
+                    ModelQueries = asked,
                     Version = latest.Length > 0 ? latest : request.Version,
                     DownloadUrl = $"{appUrl.TrimEnd('/')}/{DevRoutes.RunnerDownload}{platform}",
                 };

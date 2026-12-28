@@ -12,15 +12,17 @@ public sealed class EngineRouterTests
     [InlineData(false, ProviderKind.Claude, false)]
     public async Task TheStandInTakesEverythingWhenItIsOn(bool isOn, ProviderKind provider, bool isStandIn)
     {
-        await Router(isOn).Models(provider, null, null);
+        ListProviderModels request = new() { Provider = provider };
 
-        standIn.Verify(item => item.Models(provider, null, null, default), isStandIn ? Times.Once() : Times.Never());
-        live.Verify(item => item.Models(provider, null, null, default), isStandIn ? Times.Never() : Times.Once());
+        await Router(isOn).Models(request);
+
+        standIn.Verify(item => item.Models(request, default), isStandIn ? Times.Once() : Times.Never());
+        live.Verify(item => item.Models(request, default), isStandIn ? Times.Never() : Times.Once());
     }
 
     [Fact]
     public void TheStandInIsNotThereOutsideTests()
-        => Assert.Throws<WorkerException>(() => { _ = Router(false).Models(ProviderKind.StandIn, null, null); });
+        => Assert.Throws<WorkerException>(() => { _ = Router(false).Models(new() { Provider = ProviderKind.StandIn }); });
 
     private EngineRouter Router(bool isStandIn)
         => new(new WorkerOptions { Socket = "s", Data = "d", IsDirect = true, IsStandIn = isStandIn }, live.Object, standIn.Object);

@@ -8,13 +8,13 @@ namespace Markwardt.Portal.Dev;
 /// <param name="views">The views.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker) : IHandlers
+/// <param name="computers">Asks computers for their models.</param>
+internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker, IComputerModels computers) : IHandlers
 {
     private readonly string[] signInHelp =
     [
-        "Claude: on the server, as the user the portal runs as, run claude and sign in with /login.",
-        "Codex: on the server, as that user, run codex login.",
-        "For a local engine, sign in the same way on your own computer, or give an API key.",
+        "The server's Claude and Codex are installed and signed in under Dev's settings.",
+        "For a local engine, sign in on your own computer with claude or codex, or give an API key.",
     ];
 
     /// <inheritdoc />
@@ -27,42 +27,62 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         {
             SuiteState suite = guard.Suite(request.SuiteId, caller);
             guard.Require(suite, caller, PermissionKeys.ManageEngines);
-            if (!suite.Data.Engines.Any(engine => engine.Id == request.Defaults.EngineId && !engine.IsLocal))
+            if (!suite.Data.Engines.Any(engine => engine.Id == request.EngineId && !engine.IsLocal))
             {
                 throw new DevException("A suite needs one of the server's engines as its default.");
             }
 
-            suite.Data.DefaultEngineId = request.Defaults.EngineId;
-            suite.Data.DefaultModel = request.Defaults.Model;
-            suite.Data.DefaultEffort = request.Defaults.Effort;
+            suite.Data.DefaultEngineId = request.EngineId;
         });
         rpc.Add<ListModels, ModelList>(Models);
     }
 
     private async Task<ModelList> Models(ListModels request, Caller caller, CancellationToken cancellation = default)
     {
-        string? apiKey = await store.Run(
+        (string? apiKey, Computer? computer) = await store.Run(
             () =>
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
-
-                // An address is one the server will call, so only those who manage its engines name one.
-                if (request.Server is not null || !access.Has(suite.Data, caller.Id, PermissionKeys.AddEngines))
-                {
-                    guard.Require(suite, caller, PermissionKeys.ManageEngines);
-                }
-
                 EngineData? engine = suite.Data.Engines.FirstOrDefault(item => item.Id == request.EngineId);
                 if (engine is not null)
                 {
                     RequireManaged(suite, caller, engine);
                 }
 
-                return Key(engine?.Provider == request.Provider ? engine : null, request.ApiKey);
+                Computer? on = null;
+                if (request.ComputerId is not null)
+                {
+                    if (engine is null)
+                    {
+                        guard.Require(suite, caller, PermissionKeys.AddEngines);
+                    }
+
+                    on = views.Computer(Own(request.ComputerId, caller));
+                }
+                else if (request.Server is not null || !access.Has(suite.Data, caller.Id, PermissionKeys.AddEngines))
+                {
+                    // An address is one the server will call, so only those who manage its engines name one.
+                    guard.Require(suite, caller, PermissionKeys.ManageEngines);
+                }
+
+                // A saved key only goes where its engine runs.
+                return (Key(engine?.Provider == request.Provider && engine.IsLocal == (on is not null) ? engine : null, request.ApiKey), on);
             },
             cancellation);
-        return await worker.Send(new ListProviderModels { Provider = request.Provider, ApiKey = apiKey, Server = request.Server }, cancellation);
+        return await Offer(new() { Provider = request.Provider, ApiKey = apiKey, Server = request.Server }, computer, cancellation);
     }
+
+    // The server's worker answers for the server, and a computer's runner for that computer.
+    private Task<ModelList> Offer(ListProviderModels request, Computer? computer, CancellationToken cancellation = default)
+        => computer switch
+        {
+            null => worker.Send(request, cancellation),
+            { IsOnline: false } => Task.FromResult(new ModelList { Problem = $"{computer.Name} is not online." }),
+            _ => computers.Ask(computer.Id, new() { Id = Ids.New(), Provider = request.Provider, ApiKey = request.ApiKey, Server = request.Server, Place = computer.Name }, cancellation),
+        };
+
+    private ComputerData Own(string? computerId, Caller caller)
+        => store.Global.Computers.Find(computerId ?? "") is { } own && own.UserId == caller.Id ? own : throw new DevException("Choose one of your computers.");
 
     private async Task<EnginesView> Engines(GetEngines request, Caller caller, CancellationToken cancellation = default)
     {
@@ -136,6 +156,8 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
                         UsesApiKey = engine.ApiKey is not null,
                         Server = canManage ? engine.Server : null,
                         Models = engine.Models,
+                        DefaultModel = engine.DefaultModel,
+                        DefaultEffort = engine.DefaultEffort,
                         LimitPercent = engine.LimitPercent,
                         LimitTokens = engine.LimitTokens,
                         LimitPeriodHours = engine.LimitPeriodHours,
@@ -143,7 +165,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
                         CanManage = canManage,
                     };
                 })],
-            Defaults = new() { EngineId = data.DefaultEngineId, Model = data.DefaultModel, Effort = data.DefaultEffort },
+            DefaultEngineId = data.DefaultEngineId,
             CanManage = manages,
             CanAddLocal = access.Has(data, userId, PermissionKeys.AddEngines),
             Computers = [.. store.Global.Computers.Where(computer => computer.UserId == userId && computer.IsIsolationReady).Select(views.Computer)],
@@ -153,20 +175,29 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
 
     private async Task<IdResult> Save(SaveEngine request, Caller caller, CancellationToken cancellation = default)
     {
-        ListProviderModels? ask = await store.Run(() => Unchecked(request, caller), cancellation);
-        IReadOnlyList<ModelOption> offered = ask is null ? [] : (await worker.Send(ask, cancellation)).Models;
+        (ListProviderModels Request, Computer? On)? ask = await store.Run(() => Unchecked(request, caller), cancellation);
+        ModelList offered = ask is { } question ? await Offer(question.Request, question.On, cancellation) : new();
         return await store.Run(() => Save(request, caller, offered), cancellation);
     }
 
     // What to ask the provider before an engine is saved: nothing unless a model of Claude or Codex, or one of its efforts, is new.
-    private ListProviderModels? Unchecked(SaveEngine request, Caller caller)
+    private (ListProviderModels Request, Computer? On)? Unchecked(SaveEngine request, Caller caller)
     {
         (_, EngineData? engine) = Saving(request, caller);
         ProviderKind provider = engine?.Provider ?? request.Engine.Provider;
-        return IsListed(provider) && request.Engine.Models.Any(model => Saved(engine, model) is null)
-            ? new() { Provider = provider, ApiKey = Key(engine, request.Engine.ApiKey) }
-            : null;
+        EngineData? kept = Kept(engine, request.Engine);
+        if (!IsListed(provider) || request.Engine.Models.All(model => Saved(kept, model) is not null))
+        {
+            return null;
+        }
+
+        bool isLocal = engine?.IsLocal ?? request.Engine.IsLocal;
+        return (new() { Provider = provider, ApiKey = Key(engine, request.Engine.ApiKey) }, isLocal ? views.Computer(Own(request.Engine.ComputerId, caller)) : null);
     }
+
+    // What was saved of a local engine holds for the computer it was read from, not for another.
+    private EngineData? Kept(EngineData? engine, EngineInfo info)
+        => engine is { IsLocal: true } && engine.ComputerId != info.ComputerId ? null : engine;
 
     private (SuiteState Suite, EngineData? Engine) Saving(SaveEngine request, Caller caller)
     {
@@ -214,10 +245,10 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
     private ModelOption? Saved(EngineData? engine, ModelOption model)
         => engine?.Models.FirstOrDefault(item => item.Name == model.Name && item.Efforts.Count == model.Efforts.Count && !item.Efforts.Except(model.Efforts).Any());
 
-    private ModelOption Offered(ProviderKind provider, ModelOption model, IReadOnlyList<ModelOption> offered)
+    private ModelOption Offered(ProviderKind provider, ModelOption model, ModelList offered)
     {
-        ModelOption found = offered.FirstOrDefault(item => item.Name == model.Name)
-            ?? throw new DevException(offered.Count == 0 ? $"The models of {provider} could not be read." : $"{provider} does not offer the model {model.Name}.");
+        ModelOption found = offered.Models.FirstOrDefault(item => item.Name == model.Name)
+            ?? throw new DevException(offered.Models.Count == 0 ? offered.Problem ?? $"The models of {provider} could not be read." : $"{provider} does not offer the model {model.Name}.");
         if (model.Efforts.Except(found.Efforts).FirstOrDefault() is { } effort)
         {
             throw new DevException($"The model {model.Name} does not offer the effort {effort}.");
@@ -226,7 +257,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         return model.Efforts.Count == 0 ? found : found with { Efforts = [.. found.Efforts.Where(model.Efforts.Contains)] };
     }
 
-    private IdResult Save(SaveEngine request, Caller caller, IReadOnlyList<ModelOption> offered)
+    private IdResult Save(SaveEngine request, Caller caller, ModelList offered)
     {
         (SuiteState suite, EngineData? engine) = Saving(request, caller);
         SuiteData data = suite.Data;
@@ -244,7 +275,7 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
 
         if (isLocal && engine?.ComputerId != info.ComputerId)
         {
-            ComputerData computer = store.Global.Computers.Find(info.ComputerId) is { } own && own.UserId == user.Id ? own : throw new DevException("Choose one of your computers.");
+            ComputerData computer = Own(info.ComputerId, caller);
             if (!computer.IsIsolationReady)
             {
                 throw new DevException($"Set up isolation on {computer.Name} first. {computer.IsolationProblem}".Trim());
@@ -261,10 +292,24 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             throw new DevException("The provider of an engine cannot be changed. Add another engine.");
         }
 
+        EngineData? kept = Kept(engine, info);
         IReadOnlyList<ModelOption> models = IsListed(engine.Provider)
-            ? [.. info.Models.Select(model => Saved(engine, model) ?? Offered(engine.Provider, model, offered))]
+            ? [.. info.Models.Select(model => Saved(kept, model) ?? Offered(engine.Provider, model, offered))]
             : info.Models;
+        ModelOption? preferred = info.DefaultModel is null ? models.FirstOrDefault() : models.FirstOrDefault(model => model.Name == info.DefaultModel);
+        if (info.DefaultModel is not null && preferred is null)
+        {
+            throw new DevException("The default model has to be one of the engine's.");
+        }
+
+        if (info.DefaultEffort is not null && preferred?.Efforts.Contains(info.DefaultEffort) != true)
+        {
+            throw new DevException("The default effort has to be one the default model allows.");
+        }
+
         engine.Name = name;
+        engine.DefaultModel = info.DefaultModel;
+        engine.DefaultEffort = info.DefaultEffort;
         engine.ComputerId = isLocal ? info.ComputerId : null;
         engine.ApiKey = Key(engine, info.ApiKey);
         engine.Server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();

@@ -54,12 +54,6 @@ internal sealed record SuiteData
     /// <summary>The default engine.</summary>
     public string? DefaultEngineId { get; set; }
 
-    /// <summary>The default model.</summary>
-    public string? DefaultModel { get; set; }
-
-    /// <summary>The default effort.</summary>
-    public string? DefaultEffort { get; set; }
-
     /// <summary>What the suite's address names it by.</summary>
     public string UrlId { get; set; } = "";
 }

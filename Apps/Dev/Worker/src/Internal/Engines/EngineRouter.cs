@@ -13,8 +13,8 @@ internal sealed class EngineRouter(WorkerOptions options, IEngine live, IEngine 
         => For(task.Engine.Provider).Open(task, sink, cancellation);
 
     /// <inheritdoc />
-    public Task<ModelList> Models(ProviderKind provider, string? apiKey, string? server, CancellationToken cancellation = default)
-        => For(provider).Models(provider, apiKey, server, cancellation);
+    public Task<ModelList> Models(ListProviderModels request, CancellationToken cancellation = default)
+        => For(request.Provider).Models(request, cancellation);
 
     /// <inheritdoc />
     public Task<EngineUsage> Usage(EngineSpec engine, CancellationToken cancellation = default)

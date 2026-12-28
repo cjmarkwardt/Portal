@@ -30,6 +30,12 @@ internal sealed record EngineData
     /// <summary>Allowed models.</summary>
     public List<ModelOption> Models { get; set; } = [];
 
+    /// <summary>The model it runs when none is named.</summary>
+    public string? DefaultModel { get; set; }
+
+    /// <summary>The effort it runs at when none is named.</summary>
+    public string? DefaultEffort { get; set; }
+
     /// <summary>Share of subscription windows.</summary>
     public double? LimitPercent { get; set; }
 

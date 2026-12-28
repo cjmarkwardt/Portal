@@ -61,6 +61,16 @@
         </div>
     </div>
 
+    <div class="setting" id="providers">
+        <div>
+            <h2>AI providers</h2>
+            <p class="muted">The server's engines use these sign-ins.</p>
+        </div>
+        <div class="card">
+            <ProviderAccounts />
+        </div>
+    </div>
+
     @if (settings is not null)
     {
         <form @onsubmit="Save">

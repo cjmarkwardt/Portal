@@ -22,15 +22,19 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
     private readonly IPrompter prompter;
 
+    private readonly IProviderCli cli;
+
     /// <summary>Makes the engine.</summary>
     /// <param name="options">How the worker was started.</param>
     /// <param name="files">Keeps which session belongs to which change.</param>
     /// <param name="settings">Says how images are made.</param>
-    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings)
+    /// <param name="cli">The providers' tools.</param>
+    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli)
     {
         this.options = options;
         this.files = files;
         this.settings = settings;
+        this.cli = cli;
         prompter = new Prompter(Path.Combine(options.Data, "liveai"));
         settings.Changed += Configure;
         Configure();
@@ -108,14 +112,33 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     }
 
     /// <inheritdoc />
-    public async Task<ModelList> Models(ProviderKind provider, string? apiKey, string? server, CancellationToken cancellation = default)
+    public async Task<ModelList> Models(ListProviderModels request, CancellationToken cancellation = default)
     {
+        ProviderKind provider = request.Provider;
         if (provider == ProviderKind.Local)
         {
-            return new ModelList { Models = [.. (await LocalSetup.ListModels(server is null ? null : new Uri(server), cancellation)).Select(name => new ModelOption { Name = name })] };
+            IReadOnlyList<string> names = await LocalSetup.ListModels(request.Server is null ? null : new Uri(request.Server), cancellation);
+            return new ModelList
+            {
+                Models = [.. names.Select(name => new ModelOption { Name = name })],
+                Problem = names.Count > 0 ? null : $"No model server with models is found on {request.Place}.",
+            };
         }
 
-        IReadOnlyList<PromptModelChoice> choices = await prompter.ListModels(Setup(new EngineSpec { EngineId = "list", Provider = provider, ApiKey = apiKey }, null), cancellation);
+        string command = cli.Find(provider == ProviderKind.Claude ? "claude" : "codex");
+        if (await cli.Problem(provider, command, request.ApiKey, request.Place, cancellation) is { } problem)
+        {
+            return new ModelList { Problem = problem };
+        }
+
+        IReadOnlyList<PromptModelChoice> choices = await prompter.ListModels(Setup(new EngineSpec { EngineId = "list", Provider = provider, ApiKey = request.ApiKey }, null), cancellation);
+
+        // Live AI gives a list of its own when Claude cannot be asked, which is told apart by naming no version.
+        if (provider == ProviderKind.Claude && choices.All(choice => choice.Versions.All(version => version.Number is null)))
+        {
+            return new ModelList { Problem = $"The models of Claude could not be read on {request.Place}." };
+        }
+
         List<ModelOption> models = [];
 
         foreach (PromptModelChoice choice in choices)
@@ -194,20 +217,13 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         };
         prompter.Environment = new PromptEnvironment
         {
-            ClaudeCommand = Command("claude"),
-            CodexCommand = Command("codex"),
-            LocalCommand = Command("opencode"),
+            ClaudeCommand = cli.Find("claude"),
+            CodexCommand = cli.Find("codex"),
+            LocalCommand = cli.Find("opencode"),
             ImageGeneration = images,
             ToolProcesses = this
         };
     }
-
-    // A service does not get the PATH of its user's shell, which is where the tools usually are.
-    private string Command(string name)
-        => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(':')
-            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin"))
-            .Select(folder => Path.Combine(folder, name))
-            .FirstOrDefault(File.Exists) ?? name;
 
     private string Checksum(string text)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

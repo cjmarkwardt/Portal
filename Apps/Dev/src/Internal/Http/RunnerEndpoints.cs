@@ -4,7 +4,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="web">The shared handling.</param>
 /// <param name="runners">The runners.</param>
 /// <param name="downloads">The runner packages.</param>
-internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads) : IEndpoints
+/// <param name="models">Takes the answers to what computers were asked.</param>
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IComputerModels models) : IEndpoints
 {
     private readonly long requestLimit = 16L * 1024 * 1024;
     private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
@@ -62,6 +63,10 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 break;
             case nameof(ReportJob):
                 await runners.Report(computerId, await Read<ReportJob>(context), cancellation);
+                response = new Done();
+                break;
+            case nameof(ReportModels):
+                models.Answer(computerId, await Read<ReportModels>(context));
                 response = new Done();
                 break;
             case nameof(FinishJob):

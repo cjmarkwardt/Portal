@@ -21,7 +21,7 @@
                         <h3>
                             <Icon Name="engine" />
                             @engine.Name
-                            @if (engine.Id == view.Defaults.EngineId)
+                            @if (engine.Id == view.DefaultEngineId)
                             {
                                 <span class="badge accent">Default</span>
                             }
@@ -40,6 +40,10 @@
                     </div>
                     <p class="muted small">
                         @engine.Provider · @(engine.UsesApiKey ? "API key" : engine.Provider == ProviderKind.Local ? "Local models" : "Subscription")
+                        @if ((engine.Models.FirstOrDefault(model => model.Name == engine.DefaultModel) ?? engine.Models.FirstOrDefault()) is { } usual)
+                        {
+                            <span> · @usual.Name@(usual.EffortFor(engine.DefaultEffort) is { } level ? $", {level}" : string.Empty)</span>
+                        }
                         @if (engine.Owner is not null)
                         {
                             <span> · of <Who Person="engine.Owner" /></span>
@@ -69,8 +73,8 @@
 
         @if (view.Engines.Any(engine => !engine.IsLocal))
         {
-            <DefaultsEditor Engines="view.Engines" Defaults="view.Defaults" CanEdit="view.CanManage"
-                            Save="@(defaults => Do(new SaveSuiteDefaults { SuiteId = SuiteId, Defaults = defaults }))" />
+            <DefaultsEditor Engines="view.Engines" Saved="@view.DefaultEngineId" CanEdit="view.CanManage"
+                            Save="@(engineId => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engineId! }))" />
         }
 
         @if (personal is { Rows.Count: > 0 })
@@ -119,6 +123,10 @@
                 {
                     <p>@help</p>
                 }
+                @if (Session.CanManageDev)
+                {
+                    <p><a href="settings">Settings</a></p>
+                }
             </div>
         </details>
     }
@@ -142,7 +150,7 @@
             }
             else
             {
-                <select id="engine-computer" @bind="computerId">
+                <select id="engine-computer" @bind="computerId" @bind:after="Placed">
                     @foreach (Computer computer in view.Computers)
                     {
                         <option value="@computer.Id">@computer.Name</option>
@@ -173,7 +181,7 @@
         <label>Models</label>
         @if (IsListed)
         {
-            <ModelChoices Offered="offered" Chosen="chosen" />
+            <ModelChoices Offered="offered" Chosen="chosen" Saved="editing.Models" Changed="StateHasChanged" />
             @if (isReading)
             {
                 <p class="muted">Loading models...</p>
@@ -181,6 +189,10 @@
             else if (unread is not null)
             {
                 <p class="bad" role="alert">@unread</p>
+                @if (!isLocal && Session.CanManageDev)
+                {
+                    <p><a href="settings">Set up in Settings</a></p>
+                }
                 <button type="button" class="quiet" @onclick="Read">Retry</button>
             }
         }
@@ -195,9 +207,29 @@
                 </div>
             }
             <button type="button" class="quiet" @onclick="() => models.Add(new())">Add model</button>
-            @if (!isLocal)
+            @if (!isLocal || computerId.Length > 0)
             {
                 <Act Text="Fetch models" Class="quiet" Run="Fetch" />
+            }
+        }
+        @if (Preferred is { } preferred)
+        {
+            <label for="engine-default-model">Default model</label>
+            <select id="engine-default-model" value="@preferred.Name" @onchange="args => defaultModel = (string)args.Value!">
+                @foreach (ModelOption model in Usable)
+                {
+                    <option value="@model.Name">@model.Name</option>
+                }
+            </select>
+            @if (preferred.Efforts.Count > 0)
+            {
+                <label for="engine-default-effort">Default effort</label>
+                <select id="engine-default-effort" value="@preferred.EffortFor(defaultEffort)" @onchange="args => defaultEffort = (string)args.Value!">
+                    @foreach (string effort in preferred.Efforts)
+                    {
+                        <option value="@effort">@effort</option>
+                    }
+                </select>
             }
         }
         @if (UsesKey)
@@ -228,6 +260,8 @@
     private PermissionTable? personal;
     private EngineInfo? editing;
     private string name = string.Empty;
+    private string? defaultModel;
+    private string? defaultEffort;
     private string apiKey = string.Empty;
     private string server = string.Empty;
     private string computerId = string.Empty;
@@ -247,6 +281,12 @@
 
     // Claude and Codex say which models they have; those of a local server are written by hand.
     private bool IsListed => provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    // The models the engine would have if saved now, and the one it would run when none is named.
+    private IReadOnlyList<ModelOption> Usable => IsListed ? chosen : [.. models.Where(row => row.Name.Trim().Length > 0)
+        .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })];
+
+    private ModelOption? Preferred => Usable.FirstOrDefault(model => model.Name == defaultModel) ?? Usable.FirstOrDefault();
 
     private string? GivenKey => apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null;
 
@@ -270,6 +310,8 @@
     {
         editing = engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude, IsLocal = !view!.CanManage };
         name = editing.Name;
+        defaultModel = editing.DefaultModel;
+        defaultEffort = editing.DefaultEffort;
         provider = editing.Provider;
         isLocal = editing.IsLocal;
         computerId = editing.ComputerId ?? (view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty);
@@ -311,14 +353,16 @@
         offered = [];
         unread = null;
         isReading = IsListed;
-        if (!IsListed || editing is null)
+        // A local engine's models are its computer's, so without one there are none to ask for.
+        if (!IsListed || editing is null || (isLocal && computerId.Length == 0))
         {
+            isReading = false;
             return;
         }
 
         try
         {
-            ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, EngineId = editing.Id.Length > 0 ? editing.Id : null, ApiKey = GivenKey });
+            ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, EngineId = editing.Id.Length > 0 ? editing.Id : null, ApiKey = GivenKey, ComputerId = isLocal ? computerId : null });
             if (mine != asked)
             {
                 return;
@@ -327,7 +371,7 @@
             offered = list.Models;
             if (offered.Count == 0)
             {
-                unread = "The provider lists no models.";
+                unread = list.Problem ?? "The provider lists no models.";
             }
             else if (isNew)
             {
@@ -351,17 +395,31 @@
         StateHasChanged();
     }
 
-    private void Placed()
+    // Where an engine runs says which provider is asked.
+    private async Task Placed()
     {
         if (isLocal && computerId.Length == 0)
         {
             computerId = view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty;
         }
+
+        if (editing is { Id.Length: 0 } && IsListed)
+        {
+            chosen.Clear();
+            isNew = true;
+        }
+
+        await Read();
     }
 
     private async Task Fetch()
     {
-        ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, Server = provider == ProviderKind.Local && server.Length > 0 ? server : null });
+        ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, Server = server.Length > 0 ? server : null, ComputerId = isLocal ? computerId : null });
+        if (list.Models.Count == 0 && list.Problem is { } problem)
+        {
+            throw new DevError(problem);
+        }
+
         models.Clear();
         models.AddRange(list.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
         StateHasChanged();
@@ -387,8 +445,9 @@
                 ComputerId = isLocal ? computerId : null,
                 ApiKey = provider == ProviderKind.Local ? null : apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null,
                 Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
-                Models = IsListed ? [.. chosen] : [.. models.Where(row => row.Name.Trim().Length > 0)
-                    .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })],
+                Models = [.. Usable],
+                DefaultModel = Preferred?.Name,
+                DefaultEffort = Preferred?.EffortFor(defaultEffort),
                 LimitPercent = UsesKey ? null : limitPercent,
                 LimitTokens = UsesKey ? limitTokens : null,
                 LimitPeriodHours = period,

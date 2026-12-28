@@ -35,6 +35,12 @@ public sealed record EngineInfo
     /// <summary>The models and efforts allowed.</summary>
     public IReadOnlyList<ModelOption> Models { get; init; } = [];
 
+    /// <summary>The model it runs when none is named, or null for the first.</summary>
+    public string? DefaultModel { get; init; }
+
+    /// <summary>The effort it runs at when none is named, or null for medium.</summary>
+    public string? DefaultEffort { get; init; }
+
     /// <summary>The largest share of a subscription's windows.</summary>
     public double? LimitPercent { get; init; }
 

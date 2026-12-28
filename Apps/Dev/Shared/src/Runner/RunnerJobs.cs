@@ -8,6 +8,9 @@ public sealed record RunnerJobs
     /// <summary>New jobs.</summary>
     public IReadOnlyList<RunnerJob> Jobs { get; init; } = [];
 
+    /// <summary>What Dev wants to know of this computer's providers.</summary>
+    public IReadOnlyList<ModelQuery> ModelQueries { get; init; } = [];
+
     /// <summary>The runner version Dev offers, which the runner updates itself to.</summary>
     public required string Version { get; init; }
 

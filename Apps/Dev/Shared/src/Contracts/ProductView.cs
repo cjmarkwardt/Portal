@@ -44,8 +44,8 @@ public sealed record ProductView
     /// <summary>Its change cycles.</summary>
     public IReadOnlyList<CycleInfo> Cycles { get; init; } = [];
 
-    /// <summary>Its AI defaults.</summary>
-    public required AiDefaults Defaults { get; init; }
+    /// <summary>The engine it uses when none is named, or null for the suite's.</summary>
+    public string? DefaultEngineId { get; init; }
 
     /// <summary>Download tokens, for those who manage releases.</summary>
     public IReadOnlyList<DownloadToken> Tokens { get; init; } = [];

@@ -13,7 +13,7 @@ public sealed class LiveAiEngineTests
             DataFiles files = new(options);
             Mock<ISettingsStore> settings = new();
             settings.Setup(item => item.Current).Returns(new WorkerSettings());
-            await using LiveAiEngine engine = new(options, files, settings.Object);
+            await using LiveAiEngine engine = new(options, files, settings.Object, new ProviderCli());
 
             await Open(engine, "first");
             StoredSession? first = files.Read<StoredSession>("sessions/c1/first.json");

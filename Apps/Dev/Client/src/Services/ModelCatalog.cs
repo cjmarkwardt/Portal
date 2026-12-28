@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Client;
 
 /// <summary>
-/// Picking an engine's models from those its provider offers, listed as families, each with its versions.
+/// An engine's models as a list of those its provider offers, each switched on or off.
 /// </summary>
 internal static class ModelCatalog
 {
@@ -12,31 +12,26 @@ internal static class ModelCatalog
         public IReadOnlyList<ModelOption> Newest()
             => [.. offered.Where(option => option.Version is null)];
 
-        /// <summary>Gets the model to add next: a family that is not there yet, else a version that is not.</summary>
-        /// <param name="chosen">What is there.</param>
-        /// <returns>The model, or null when all are there.</returns>
-        public ModelOption? Next(IReadOnlyList<ModelOption> chosen)
-            => offered.Where(option => chosen.All(other => other.Name != option.Name))
-                .OrderBy(option => chosen.Any(other => other.Family == option.Family))
-                .ThenBy(option => option.Version is not null)
-                .FirstOrDefault();
-
-        /// <summary>Gets the model a family is switched to: its newest when not there yet, else its first version that is not.</summary>
-        /// <param name="chosen">What is there.</param>
-        /// <param name="family">The family.</param>
-        /// <returns>The model, or null when all of the family are there.</returns>
-        public ModelOption? Next(IReadOnlyList<ModelOption> chosen, string family)
-            => offered.Where(option => option.Family == family).FirstOrDefault(option => chosen.All(other => other.Name != option.Name));
-
-        /// <summary>Gets another model in place of one, keeping the efforts it has of those chosen; all of them when all were.</summary>
-        /// <param name="previous">The model replaced.</param>
-        /// <param name="next">The model offered in its place.</param>
-        /// <returns>The model.</returns>
-        public ModelOption Switch(ModelOption previous, ModelOption next)
+        /// <summary>Gets what can be switched, family by family in the provider's order: what it offers, and what the engine has beside it.</summary>
+        /// <param name="kept">The engine's models, which stay listed when the provider has them no more.</param>
+        /// <returns>The models.</returns>
+        public IReadOnlyList<ModelOption> Listed(IReadOnlyList<ModelOption> kept)
         {
-            bool hadAll = offered.FirstOrDefault(option => option.Name == previous.Name) is not { } old || old.Efforts.All(previous.Efforts.Contains);
-            IReadOnlyList<string> kept = [.. next.Efforts.Where(previous.Efforts.Contains)];
-            return hadAll || kept.Count == 0 ? next : next with { Efforts = kept };
+            List<ModelOption> all = [.. offered, .. kept.Where(model => offered.All(option => option.Name != model.Name)).DistinctBy(model => model.Name)];
+            List<string> families = [.. all.Select(model => model.Family).Distinct()];
+            return [.. all.OrderBy(model => families.IndexOf(model.Family))];
+        }
+
+        /// <summary>Gets the engine's models with one switched on, at all its efforts, or off.</summary>
+        /// <param name="chosen">The models switched on.</param>
+        /// <param name="model">The model, as listed.</param>
+        /// <param name="isOn">Whether the engine is to have it.</param>
+        /// <returns>The models switched on, as listed.</returns>
+        public IReadOnlyList<ModelOption> Enable(IReadOnlyList<ModelOption> chosen, ModelOption model, bool isOn)
+        {
+            List<string> order = [.. offered.Listed(chosen).Select(option => option.Name)];
+            IEnumerable<ModelOption> others = chosen.Where(other => other.Name != model.Name);
+            return [.. (isOn ? others.Append(model) : others).OrderBy(option => order.IndexOf(option.Name) is >= 0 and int at ? at : order.Count)];
         }
 
         /// <summary>Gets a model with an effort allowed or not, in the order the provider has them.</summary>

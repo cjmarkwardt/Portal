@@ -36,6 +36,11 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             RequireSettings(caller);
             return await worker.Send(new SetUpIsolation(), cancellation);
         });
+        rpc.Add<ManageProviders, ProviderList>(async (request, caller, cancellation) =>
+        {
+            RequireSettings(caller);
+            return await worker.Send(new RunProviderAction { Action = request.Action, Provider = request.Provider, Code = request.Code }, cancellation);
+        });
         rpc.Run<ListFolders, FolderListing>((request, caller) =>
         {
             RequireFolders(caller);

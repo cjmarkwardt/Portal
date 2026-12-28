@@ -50,14 +50,12 @@ internal interface IBriefs
     /// <returns>The engine, or null.</returns>
     EngineData? EngineOf(SuiteState suite, ChangeData change);
 
-    /// <summary>The model and effort of a piece of work: what is asked, or the level above, as the engine allows.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="product">The product.</param>
+    /// <summary>The model and effort of a piece of work: what is asked, else the engine's default, as the engine allows.</summary>
     /// <param name="engine">The engine.</param>
     /// <param name="model">The model asked for.</param>
     /// <param name="effort">The effort asked for.</param>
     /// <returns>The model and effort.</returns>
-    (string? Model, string? Effort) Settings(SuiteState suite, ProductData product, EngineData engine, string? model, string? effort);
+    (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort);
 }
 
 /// <inheritdoc />
@@ -154,17 +152,17 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
             : DefaultEngine(suite, suite.Products.Find(change.ProductId)!);
 
     /// <inheritdoc />
-    public (string? Model, string? Effort) Settings(SuiteState suite, ProductData product, EngineData engine, string? model, string? effort)
+    public (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort)
     {
-        model ??= product.DefaultModel ?? suite.Data.DefaultModel;
-        effort ??= product.DefaultEffort ?? suite.Data.DefaultEffort;
         if (engine.Models.Count == 0)
         {
             return (model, effort);
         }
 
-        ModelOption option = engine.Models.FirstOrDefault(item => item.Name == model) ?? engine.Models[0];
-        return (option.Name, option.Efforts.Count == 0 || (effort is not null && option.Efforts.Contains(effort)) ? effort : option.Efforts[0]);
+        ModelOption option = engine.Models.FirstOrDefault(item => item.Name == model)
+            ?? engine.Models.FirstOrDefault(item => item.Name == engine.DefaultModel)
+            ?? engine.Models[0];
+        return (option.Name, option.Efforts.Count == 0 ? effort : option.EffortFor(effort, engine.DefaultEffort));
     }
 
     private EngineData? Find(SuiteState suite, string? engineId)

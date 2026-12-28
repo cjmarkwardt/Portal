@@ -54,9 +54,9 @@
             case "settings":
                 @if (engines is not null)
                 {
-                    <DefaultsEditor @key="Id" Engines="engines.Engines" Defaults="product.Defaults" IsProduct="true"
+                    <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId" IsProduct="true"
                                     CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
-                                    Save="@(defaults => Do(new SaveProductDefaults { ProductId = Id, Defaults = defaults }))" />
+                                    Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
                 }
                 <LabelEditor Heading="Product labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
                              CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />

@@ -211,12 +211,13 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### AI settings
 
-- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex these are picked from what the provider lists, never typed, and a model runs its newest version unless one is chosen. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
+- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex every model and version the provider lists is switched on or off, never typed or taken from a built-in list; a local engine's are listed by the provider on its computer. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
+- The server's Claude and Codex are installed, signed in and signed out from Dev's settings, without a terminal.
 - A local engine is managed only by whoever added it, and starts as theirs alone.
 - Adding a local engine requires setting up isolation on that computer.
 - A local engine works only on changes of products whose files its adder can see, since its work puts them on their computer.
 - A suite is created with a default remote engine, so that the module's own work always has one.
-- A suite and each product can define a default engine, which is a remote one, model and effort. A change can define a default model and effort, and each prompt that starts work can name its own. What is not defined comes from the level above.
+- Each engine has its own default model and effort, among those it allows. A suite and each product can define a default engine, which is a remote one. A change can define a default model and effort, and each prompt that starts work can name its own; what neither does comes from the engine.
 - Only those who may use a change's engine can run prompts in it. The module has no further rule about who spends a subscription.
 - AI work the module does on its own uses the default engine, a subscription included. A merge is such work, so whoever merges needs no permission to use an engine.
 - A change is locked to the first engine it is prompted with, and its engine only alters by moving it. It can only be moved while it is not working, and is locked until the move is done.
@@ -301,7 +302,7 @@ A new suite's ticks, where Owner has everything and Anyone and Signed in have no
 | Create products | | | | | Add products to the suite. |
 | Retire products | | | | x | Take a product out of use, which stops its releases being downloaded, and restore it. |
 | Delete products | | | | x | Permanently delete a retired product. |
-| Manage engines | | | | x | Add, change and remove the server's engines, set their usage limits and choose default engines, models and efforts. In a product's table, only that product's defaults. |
+| Manage engines | | | | x | Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default. |
 | Edit suite settings | | | | | Owners only. Set status updates, set up backups and restore from them. |
 | Retire suite | | | | | Owners only. Take the whole suite out of use and restore it. |
 | Delete suite | | | | | Owners only. Permanently delete a retired suite. Its backups are left. |

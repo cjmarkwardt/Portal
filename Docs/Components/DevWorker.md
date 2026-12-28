@@ -32,10 +32,15 @@ message of a run but the last is a status update, and the last is its summary. A
 means the work failed. A conversation belongs to one change and engine; moving a change to another engine passes
 a summary on.
 
-The models of a Claude or Codex engine are picked from what the provider lists, a family at its newest version or
-kept at one version, and so are their efforts. The module refuses a new one the provider does not list, while what
-was saved stays when the provider retires it. A local engine's are listed with the server's sign-in, since a
-person's computer is not asked. Models of a local server are written by hand.
+The server's Claude and Codex are set up from Dev's settings, by whoever may set up Dev, so nobody needs a
+terminal as the portal's user. The worker runs the providers' own installers, which put the tools in its home
+folder, and their own sign-in commands: Claude's gives a page and waits for the code that page shows, Codex's gives
+a page and a one-time code (device sign-in, which works from any machine's browser).
+
+An engine of Claude or Codex has models switched on from the list its provider gives: each family at its newest
+version or kept at one, with efforts the provider names. Only the provider where the engine runs is asked, and only
+when its tool is there and signed in (or has a key), since otherwise at most a list built into it can be had; the
+dialog then says why. Models of a local server are written by hand.
 
 Secrets are masked in everything a script prints, including one split between two pieces of output.
 

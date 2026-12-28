@@ -1,11 +1,11 @@
-@* The default engine, model and effort of a suite or a product. *@
+@* The default engine of a suite or a product. Its model and effort are the engine's own. *@
 <div class="setting">
     <div>
-        <h2>AI defaults</h2>
+        <h2>Default engine</h2>
     </div>
     <div class="card">
         <label for="default-engine">Engine</label>
-        <select id="default-engine" value="@engineId" disabled="@(!CanEdit)" @onchange="args => Edit(() => { engineId = (string)args.Value!; model = string.Empty; effort = string.Empty; })">
+        <select id="default-engine" value="@engineId" disabled="@(!CanEdit)" @onchange="args => Edit((string)args.Value!)">
             @if (IsProduct)
             {
                 <option value="">From the suite</option>
@@ -17,72 +17,53 @@
         </select>
         @if (CanEdit)
         {
-            <ModelPicker Prefix="default" Models="Models" Model="@model" ModelChanged="value => Edit(() => model = value)"
-                         Effort="@effort" EffortChanged="value => Edit(() => effort = value)" />
             <div class="row foot"><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></div>
-        }
-        else
-        {
-            <p class="muted">Model: @(model.Length > 0 ? model : "default"), effort: @(effort.Length > 0 ? effort : "default")</p>
         }
     </div>
 </div>
 
 @code {
     private string engineId = string.Empty;
-    private string model = string.Empty;
-    private string effort = string.Empty;
     private bool dirty;
 
     /// <summary>Gets or sets the engines.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<EngineInfo> Engines { get; set; } = [];
 
-    /// <summary>Gets or sets what is saved.</summary>
+    /// <summary>Gets or sets the saved engine, null where the suite's is taken.</summary>
     [Parameter, EditorRequired]
-    public AiDefaults Defaults { get; set; } = default!;
+    public string? Saved { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether these are a product's, which may leave all to the suite.</summary>
+    /// <summary>Gets or sets a value indicating whether this is a product's, which may leave it to the suite.</summary>
     [Parameter]
     public bool IsProduct { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether they can be changed.</summary>
+    /// <summary>Gets or sets a value indicating whether it can be changed.</summary>
     [Parameter]
     public bool CanEdit { get; set; }
 
-    /// <summary>Gets or sets what saves them.</summary>
+    /// <summary>Gets or sets what saves it.</summary>
     [Parameter, EditorRequired]
-    public Func<AiDefaults, Task> Save { get; set; } = default!;
-
-    private IReadOnlyList<ModelOption> Models
-        => engineId.Length > 0 ? Engines.FirstOrDefault(engine => engine.Id == engineId)?.Models ?? []
-            : [.. Engines.Where(engine => !engine.IsLocal).SelectMany(engine => engine.Models).DistinctBy(option => option.Name)];
+    public Func<string?, Task> Save { get; set; } = default!;
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
         if (!dirty)
         {
-            engineId = Defaults.EngineId ?? string.Empty;
-            model = Defaults.Model ?? string.Empty;
-            effort = Defaults.Effort ?? string.Empty;
+            engineId = Saved ?? string.Empty;
         }
     }
 
-    private void Edit(Action apply)
+    private void Edit(string chosen)
     {
-        apply();
+        engineId = chosen;
         dirty = true;
     }
 
     private async Task Submit()
     {
-        await Save(new AiDefaults
-        {
-            EngineId = engineId.Length == 0 ? null : engineId,
-            Model = model.Length == 0 ? null : model,
-            Effort = effort.Length == 0 ? null : effort,
-        });
+        await Save(engineId.Length > 0 ? engineId : null);
         dirty = false;
     }
 }

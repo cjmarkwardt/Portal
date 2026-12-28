@@ -23,6 +23,8 @@ internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner 
 {
     private readonly ConcurrentDictionary<string, (CancellationTokenSource Cancel, Task Work)> active = new();
 
+    private readonly List<Task> answering = [];
+
     /// <inheritdoc />
     public async Task Run(CancellationToken cancellation = default)
     {
@@ -50,6 +52,9 @@ internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner 
                     await Take(job, cancellation);
                 }
 
+                answering.RemoveAll(answer => answer.IsCompleted);
+                answering.AddRange(jobs.ModelQueries.Select(query => Task.Run(() => Answer(query, cancellation), CancellationToken.None)));
+
                 if (active.IsEmpty && await updater.Update(jobs.Version, jobs.DownloadUrl, cancellation))
                 {
                     return;
@@ -67,6 +72,8 @@ internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner 
             await cancel.CancelAsync();
             await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+
+        await Task.WhenAll(answering).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private async Task<(bool Ready, string? Problem)> Isolation(CancellationToken cancellation)
@@ -100,6 +107,31 @@ internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner 
                 CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 active[job.Id] = (cancel, Task.Run(() => Carry(job, cancel), CancellationToken.None));
                 break;
+        }
+    }
+
+    // Dev asks what this computer's providers offer, for the local engines set up on it.
+    private async Task Answer(ModelQuery query, CancellationToken cancellation)
+    {
+        ModelList models;
+        try
+        {
+            models = OperatingSystem.IsWindows()
+                ? new() { Problem = "Local engines run on Linux only." }
+                : await worker.Send(new ListProviderModels { Provider = query.Provider, ApiKey = query.ApiKey, Server = query.Server, Place = query.Place }, cancellation);
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
+        {
+            models = new() { Problem = exception.Message };
+        }
+
+        try
+        {
+            await client.Send(new ReportModels { QueryId = query.Id, Models = models }, cancellation);
+        }
+        catch (HttpRequestException exception)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
         }
     }
 

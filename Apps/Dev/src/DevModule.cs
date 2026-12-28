@@ -43,6 +43,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IBrowser, Browser>();
         services.AddSingleton<IPairing, Pairing>();
         services.AddSingleton<IRunnerDownloads, RunnerDownloads>();
+        services.AddSingleton<IComputerModels, ComputerModels>();
         services.AddSingleton<IRunnerService, RunnerService>();
         services.AddSingleton<IScheduler, Scheduler>();
         services.AddSingleton<IRpc, Rpc>();

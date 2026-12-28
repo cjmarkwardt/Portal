@@ -456,7 +456,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
             engine = null;
         }
 
-        (string? model, string? effort) = engine is null ? (null, null) : briefs.Settings(suite, product, engine, null, null);
+        (string? model, string? effort) = engine is null ? (null, null) : briefs.Settings(engine, null, null);
         release.EngineId = engine?.Id;
         release.JobId = Ids.New();
         ActionData? check = product.Actions.FirstOrDefault(action => action.Kind == ActionKind.Check);

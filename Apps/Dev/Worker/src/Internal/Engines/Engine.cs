@@ -13,12 +13,10 @@ internal interface IEngine : IAsyncDisposable
     Task<IEngineSession> Open(EngineTask task, IEngineSink sink, CancellationToken cancellation = default);
 
     /// <summary>Gets the models a provider offers.</summary>
-    /// <param name="provider">The provider.</param>
-    /// <param name="apiKey">A key.</param>
-    /// <param name="server">The model server of local models.</param>
+    /// <param name="request">The provider and how to ask it.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The models.</returns>
-    Task<ModelList> Models(ProviderKind provider, string? apiKey, string? server, CancellationToken cancellation = default);
+    /// <returns>The models, or why there are none.</returns>
+    Task<ModelList> Models(ListProviderModels request, CancellationToken cancellation = default);
 
     /// <summary>Gets the usage windows of an engine's subscription.</summary>
     /// <param name="engine">The engine.</param>

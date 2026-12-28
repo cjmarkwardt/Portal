@@ -42,9 +42,11 @@ internal static class WorkerHost
             services.AddSingleton<IIsolation, Isolation>();
         }
 
+        services.AddSingleton<IProviderCli, ProviderCli>();
+        services.AddSingleton<IProviderAccounts, ProviderAccounts>();
         services.AddSingleton<IEngine>(provider => new EngineRouter(
             options,
-            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>()),
+            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>()),
             new StandInEngine(provider.GetRequiredService<IDataFiles>())));
         services.AddSingleton<IEventLog, EventLog>();
         services.AddSingleton<IJobFiles, JobFiles>();

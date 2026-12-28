@@ -12,3 +12,6 @@ have. Actions run in them with the user's rights.
 
 For a local engine it runs the same worker the server does, isolated the same way, brings the change's files to
 it and sends what the AI altered back to Dev. This needs Linux; on Windows the runner only runs actions.
+
+The models of a local engine are those of the computer's providers. A question about them, with any API key it
+needs, waits in memory until the runner takes it with a poll and answers from its worker.

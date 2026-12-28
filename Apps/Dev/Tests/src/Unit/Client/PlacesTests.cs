@@ -191,7 +191,7 @@ public sealed class PlacesTests
         => new() { Id = "s", Name = "Tools", Address = suiteUrl, UrlId = "tools", State = LifeState.Active, IsMember = member, Can = [.. can] };
 
     private ProductView Product()
-        => new() { Id = "p", SuiteId = "s", Name = "Editor", Address = productUrl, UrlId = "editor", Kind = ProductKind.Maintained, State = LifeState.Active, Defaults = new(), ApiUrl = string.Empty };
+        => new() { Id = "p", SuiteId = "s", Name = "Editor", Address = productUrl, UrlId = "editor", Kind = ProductKind.Maintained, State = LifeState.Active, ApiUrl = string.Empty };
 
     private ProductView Rolling(params string[] can)
         => Product() with { Kind = ProductKind.Rolling, Can = [.. can], Lines = [new() { Id = "l", ProductId = "p", Name = "Editor", Address = productUrl }] };

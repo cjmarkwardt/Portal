@@ -150,7 +150,7 @@ internal sealed class Access : IAccess
             Define(PermissionKeys.CreateProducts, "Create products", 0, false, "Add products to the suite."),
             Define(PermissionKeys.RetireProducts, "Retire products", 0, true, "Take a product out of use, which stops its releases being downloaded, and restore it."),
             Define(PermissionKeys.DeleteProducts, "Delete products", 0, true, "Permanently delete a retired product."),
-            Define(PermissionKeys.ManageEngines, "Manage engines", 0, true, "Add, change and remove the server's engines, set their usage limits and choose default engines, models and efforts. In a product's table, only that product's defaults."),
+            Define(PermissionKeys.ManageEngines, "Manage engines", 0, true, "Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default."),
             Define(PermissionKeys.EditRoles, "Edit roles and permissions", 0, false, "Owners only. Add, order and remove roles and tick what they may do in the suite.", true),
             Define(PermissionKeys.SuiteSettings, "Edit suite settings", 0, false, "Owners only. Set status updates, set up backups and restore from them.", true),
             Define(PermissionKeys.RetireSuite, "Retire suite", 0, false, "Owners only. Take the whole suite out of use and restore it.", true),

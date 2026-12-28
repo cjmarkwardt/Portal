@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// The models a provider offers on the server.
+/// The models a provider offers where the worker runs.
 /// </summary>
 public sealed record ListProviderModels : IRequest<ModelList>
 {
@@ -13,4 +13,7 @@ public sealed record ListProviderModels : IRequest<ModelList>
 
     /// <summary>The model server of local models.</summary>
     public string? Server { get; init; }
+
+    /// <summary>What a problem calls the machine the worker runs on.</summary>
+    public string Place { get; init; } = "the server";
 }

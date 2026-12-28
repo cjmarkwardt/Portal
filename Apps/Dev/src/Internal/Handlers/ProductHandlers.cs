@@ -169,7 +169,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 IsPaused = cycle.IsPaused,
                 Problem = cycle.Problem,
             })],
-            Defaults = new() { EngineId = product.DefaultEngineId, Model = product.DefaultModel, Effort = product.DefaultEffort },
+            DefaultEngineId = product.DefaultEngineId,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
             Secrets = !managesActions ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, ActionIds = [.. secret.ActionIds] })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
@@ -301,14 +301,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.ManageEngines, product);
-        if (request.Defaults.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id && !engine.IsLocal))
+        if (request.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id && !engine.IsLocal))
         {
             throw new DevException("A default engine is one of the server's.");
         }
 
-        product.DefaultEngineId = request.Defaults.EngineId;
-        product.DefaultModel = request.Defaults.Model;
-        product.DefaultEffort = request.Defaults.Effort;
+        product.DefaultEngineId = request.EngineId;
     }
 
     private (SuiteState Suite, ProductData Product, LineData From, int Major, int Minor) Branching(CreateLine request, Caller caller)

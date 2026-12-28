@@ -312,7 +312,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
 
         EngineData engine = briefs.EngineOf(suite, change)!;
-        (string? nextModel, string? nextEffort) = briefs.Settings(suite, suite.Products.Find(change.ProductId)!, engine, model, effort);
+        (string? nextModel, string? nextEffort) = briefs.Settings(engine, model, effort);
         if ((nextModel, nextEffort) == (job.Model, job.Effort))
         {
             return;
@@ -429,7 +429,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
                 continue;
             }
 
-            (string? model, string? effort) = briefs.Settings(suite, product, engine, null, null);
+            (string? model, string? effort) = briefs.Settings(engine, null, null);
             JobData job = new()
             {
                 Id = Ids.New(),
@@ -547,7 +547,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
-        (string? model, string? effort) = briefs.Settings(suite, product, engine, null, null);
+        (string? model, string? effort) = briefs.Settings(engine, null, null);
         JobData job = new()
         {
             Id = Ids.New(),
@@ -865,7 +865,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
 
         CancelTitle(suite, change);
-        (string? model, string? effort) = briefs.Settings(suite, suite.Products.Find(change.ProductId)!, engine, request.Model ?? change.Model, request.Effort ?? change.Effort);
+        (string? model, string? effort) = briefs.Settings(engine, request.Model ?? change.Model, request.Effort ?? change.Effort);
         bool hasSession = change.SessionEngineIds.Contains(engine.Id);
         JobData job = new()
         {
@@ -905,7 +905,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
 
     private void Summarize(SuiteState suite, ChangeData change, EngineData engine, string userId, bool byNew)
     {
-        (string? model, string? effort) = briefs.Settings(suite, suite.Products.Find(change.ProductId)!, engine, null, null);
+        (string? model, string? effort) = briefs.Settings(engine, null, null);
         JobData job = new()
         {
             Id = Ids.New(),

@@ -13,7 +13,7 @@ internal sealed class StandInEngine(IDataFiles files) : IEngine
         => Task.FromResult<IEngineSession>(new StandInSession(task, sink, files, $"standin/{task.ChangeId.AsId()}/{task.Engine.EngineId.AsId()}.json"));
 
     /// <inheritdoc />
-    public Task<ModelList> Models(ProviderKind provider, string? apiKey, string? server, CancellationToken cancellation = default)
+    public Task<ModelList> Models(ListProviderModels request, CancellationToken cancellation = default)
         => Task.FromResult(new ModelList { Models = [new ModelOption { Name = model, Efforts = ["low", "high"] }] });
 
     /// <inheritdoc />

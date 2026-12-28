@@ -9,7 +9,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="sandbox">Measures suites.</param>
 /// <param name="queue">The jobs.</param>
 /// <param name="speech">Dictation.</param>
-internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech) : IRequestGroup
+/// <param name="accounts">The providers' installs and sign-ins.</param>
+internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech, IProviderAccounts accounts) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -17,7 +18,8 @@ internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolati
         routes.Add<Configure>((request, cancellation) => settings.Set(request.Settings, cancellation));
         routes.Add<CheckIsolation, IsolationSetup>((_, cancellation) => isolation.Check(cancellation));
         routes.Add<SetUpIsolation, IsolationSetup>((_, cancellation) => isolation.SetUp(cancellation));
-        routes.Add<ListProviderModels, ModelList>((request, cancellation) => engine.Models(request.Provider, request.ApiKey, request.Server, cancellation));
+        routes.Add<ListProviderModels, ModelList>(engine.Models);
+        routes.Add<RunProviderAction, ProviderList>(accounts.Run);
         routes.Add<GetUsage, EngineUsage>((request, cancellation) => engine.Usage(request.Engine, cancellation));
         routes.Add<Transcribe, TextResult>(async (request, cancellation) => new TextResult { Text = await speech.Transcribe(request.AudioPath, cancellation) });
         routes.Add<GetSuiteResources, ResourceUse>(async (request, cancellation) =>

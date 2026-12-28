@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// The models a provider offers on the server.
+/// The models a provider offers, on the server or on one of the person's computers.
 /// </summary>
 public sealed record ListModels : IRequest<ModelList>
 {
@@ -19,4 +19,7 @@ public sealed record ListModels : IRequest<ModelList>
 
     /// <summary>A key to use instead of the saved one; empty for the subscription, null for what the engine has.</summary>
     public string? ApiKey { get; init; }
+
+    /// <summary>The computer of a local engine, whose provider is asked, or null for the server.</summary>
+    public string? ComputerId { get; init; }
 }

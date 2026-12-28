@@ -26,20 +26,21 @@ public sealed class ModelCatalogTests
         => Assert.Equal(["opus", "haiku"], offered.Newest().Select(model => model.Name));
 
     [Fact]
-    public void AddingTakesANewFamilyBeforeAnotherVersion()
+    public void WhatTheEngineHasStaysListedWithItsFamily()
     {
-        Assert.Equal("haiku", offered.Next([offered[0]])!.Name);
-        Assert.Equal("opus 5.6", offered.Next([offered[0], offered[3]])!.Name);
-        Assert.Null(offered.Next(offered));
-        Assert.Equal("opus 5.6", offered.Next([offered[0]], "opus")!.Name);
+        IReadOnlyList<ModelOption> listed = offered.Listed([new() { Name = "opus 3" }, offered[0], new() { Name = "old" }]);
+
+        Assert.Equal(["opus", "opus 5.6", "opus 4.5", "opus 3", "haiku", "old"], listed.Select(model => model.Name));
     }
 
     [Fact]
-    public void SwitchingKeepsAChoiceOfEffortsButNotAllOfThem()
+    public void ModelsAreSwitchedOnAndOffInTheListedOrder()
     {
-        Assert.Equal(["low", "medium", "high"], offered.Switch(offered[2], offered[1]).Efforts);
-        Assert.Equal(["high"], offered.Switch(offered[1] with { Efforts = ["medium", "high"] }, offered[2]).Efforts);
-        Assert.Equal(["low", "high"], offered.Switch(offered[1] with { Efforts = ["medium"] }, offered[2]).Efforts);
+        IReadOnlyList<ModelOption> chosen = offered.Enable([offered[3]], offered[1], true);
+
+        Assert.Equal(["opus 5.6", "haiku"], chosen.Select(model => model.Name));
+        Assert.Equal(offered[1].Efforts, chosen[0].Efforts);
+        Assert.Equal(["haiku"], offered.Enable(chosen, chosen[0], false).Select(model => model.Name));
     }
 
     [Fact]
