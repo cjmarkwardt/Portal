@@ -51,16 +51,24 @@ internal sealed class FileMount(string folder, IMachine host) : IFileMount
         _ = client.StandardError.ReadToEndAsync(closing.Token);
         long started = Stopwatch.GetTimestamp();
 
-        while (!IsMounted())
+        try
         {
-            if (client.HasExited || serving.HasExited || Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(60))
+            while (!IsMounted())
             {
-                string said = serving.HasExited ? await complaints : "";
-                await DisposeAsync();
-                throw new WorkerException($"The files of the virtual machine could not be mounted. {said}".Trim());
-            }
+                if (client.HasExited || serving.HasExited || Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(60))
+                {
+                    string said = serving.HasExited ? await complaints : "";
+                    await DisposeAsync();
+                    throw new WorkerException($"The files of the virtual machine could not be mounted. {said}".Trim());
+                }
 
-            await Task.Delay(100, cancellation);
+                await Task.Delay(100, cancellation);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            await DisposeAsync();
+            throw;
         }
     }
 

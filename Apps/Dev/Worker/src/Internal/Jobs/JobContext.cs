@@ -11,6 +11,9 @@ internal interface IJobContext : IEngineSink
     /// <summary>Gets whether it was asked to pause, and how.</summary>
     PauseMode? Pausing { get; }
 
+    /// <summary>Gets what is cancelled by a pause that comes before the AI has a conversation, so that what only prepares for it stops at once.</summary>
+    CancellationToken Halted { get; }
+
     /// <summary>Gets whether it was cancelled, after which nothing is reported.</summary>
     bool IsCancelled { get; }
 
@@ -65,6 +68,8 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
 
     private readonly Lock gate = new();
 
+    private readonly CancellationTokenSource halting = new();
+
     private readonly StringBuilder buffered = new();
 
     private readonly List<SendToJob> waiting = [];
@@ -85,6 +90,9 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
 
     /// <inheritdoc />
     public bool IsCancelled { get; private set; }
+
+    /// <inheritdoc />
+    public CancellationToken Halted => halting.Token;
 
     /// <inheritdoc />
     public Task Report(WorkerEventKind kind, string text = "", string? commit = null)
@@ -227,16 +235,22 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
     public async Task Pause(bool hard, CancellationToken cancellation = default)
     {
         IEngineSession? current;
+        bool isBefore;
 
         lock (gate)
         {
             Pausing = hard || Pausing == PauseMode.Hard ? PauseMode.Hard : PauseMode.Soft;
             current = session;
+            isBefore = current is null && !isDetached;
         }
 
         if (current is not null)
         {
             await current.Pause(hard, cancellation);
+        }
+        else if (isBefore)
+        {
+            await halting.CancelAsync();
         }
     }
 

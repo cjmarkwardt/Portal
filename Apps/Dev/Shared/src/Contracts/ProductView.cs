@@ -56,9 +56,6 @@ public sealed record ProductView
     /// <summary>The release API of the product.</summary>
     public required string ApiUrl { get; init; }
 
-    /// <summary>Single-file scripts that could be actions, for those who manage them.</summary>
-    public IReadOnlyList<string> Scripts { get; init; } = [];
-
     /// <summary>The major number a new major line would get.</summary>
     public int NextMajor { get; init; } = 0;
 }

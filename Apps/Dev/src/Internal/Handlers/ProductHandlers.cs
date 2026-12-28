@@ -22,7 +22,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     public void Register(IRpc rpc)
     {
         rpc.Add<CreateProduct, IdResult>(Create);
-        rpc.Add<GetProduct, ProductView>(Product);
+        rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
+        rpc.Add<GetProductScripts, ProductScripts>(Scripts);
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
         rpc.Do<DeleteProduct>(Delete);
@@ -100,7 +101,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         return new() { Id = productId };
     }
 
-    private async Task<ProductView> Product(GetProduct request, Caller caller, CancellationToken cancellation = default)
+    private async Task<ProductScripts> Scripts(GetProductScripts request, Caller caller, CancellationToken cancellation = default)
     {
         ListScripts? list = await store.Run(
             () =>
@@ -123,14 +124,14 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             }
             catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
             {
-                // The page shows without the list of scripts while the worker is away.
+                // The action is typed by hand while the worker is away.
             }
         }
 
-        return await store.Run(() => Page(request.ProductId, caller, scripts), cancellation);
+        return new() { Paths = scripts };
     }
 
-    private ProductView Page(string productId, Caller caller, IReadOnlyList<string> scripts)
+    private ProductView Page(string productId, Caller caller)
     {
         (SuiteState suite, ProductData product) = guard.Product(productId, caller);
         bool Has(string key)
@@ -172,7 +173,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
             Secrets = !managesActions ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, ActionIds = [.. secret.ActionIds] })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
-            Scripts = scripts,
             NextMajor = suite.Lines.Where(line => line.ProductId == product.Id).Select(line => line.Major ?? 0).DefaultIfEmpty(0).Max() + 1,
         };
     }

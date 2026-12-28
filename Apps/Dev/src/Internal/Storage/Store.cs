@@ -32,7 +32,7 @@ internal interface IStore
     /// <returns>A task.</returns>
     Task Run(Action action, CancellationToken cancellation = default);
 
-    /// <summary>Does something once the change under way is saved, outside the lock.</summary>
+    /// <summary>Does something once the change under way is saved, outside the lock; the same thing only once.</summary>
     /// <param name="action">What to do.</param>
     void Defer(Func<CancellationToken, Task> action);
 
@@ -159,7 +159,12 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
 
     /// <inheritdoc />
     public void Defer(Func<CancellationToken, Task> action)
-        => deferred.Add(action);
+    {
+        if (!deferred.Contains(action))
+        {
+            deferred.Add(action);
+        }
+    }
 
     /// <inheritdoc />
     public SuiteState Create(string id, string location)

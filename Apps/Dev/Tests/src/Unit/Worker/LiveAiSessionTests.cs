@@ -112,6 +112,27 @@ public sealed class LiveAiSessionTests
         prompt.Verify(item => item.Interrupt(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [Fact]
+    public async Task AHardPauseDoesNotWaitForAnAiThatDoesNotStop()
+    {
+        LiveAiSession session = Session();
+        TaskCompletionSource sent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        prompt.Setup(item => item.Interrupt(It.IsAny<CancellationToken>())).Returns(new TaskCompletionSource<bool>().Task);
+        prompt.Setup(item => item.Send(It.IsAny<object>(), It.IsAny<Markwardt.LiveAi.PromptSendOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                Emit(Working());
+                sent.SetResult();
+                return Task.CompletedTask;
+            });
+        Task<EngineOutcome> run = session.Run("work", []);
+        await sent.Task;
+
+        await session.Pause(true).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(EngineOutcomeKind.Paused, (await run.WaitAsync(TimeSpan.FromSeconds(10))).Kind);
+    }
+
     private LiveAiSession Session(string? history = null)
         => new(prompt.Object, sink.Object, history, false, () => Task.CompletedTask);
 

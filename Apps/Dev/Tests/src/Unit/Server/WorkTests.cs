@@ -32,6 +32,25 @@ public sealed class WorkTests
     }
 
     [Fact]
+    public async Task AWorkerSlowWithOneThingHoldsUpNeitherRequestsNorAPause()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob _) = await Working(rig);
+        string other = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = other, Text = "Fix that too." });
+        TaskCompletionSource held = new();
+        rig.Worker.Held[typeof(SendToJob)] = held.Task;
+        TimeSpan soon = TimeSpan.FromSeconds(10);
+
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Also this." }).WaitAsync(soon);
+        await rig.Send("developer", new PauseWork { ChangeId = other, Mode = PauseMode.Hard }).WaitAsync(soon);
+
+        Assert.Equal(rig.Job(other).JobId, Assert.Single(rig.Worker.Of<PauseJob>()).JobId);
+        Assert.Equal(ChangeState.Working, (await rig.Change(change).WaitAsync(soon)).Summary.State);
+        held.SetResult();
+    }
+
+    [Fact]
     public async Task APromptTheEndedWorkNoLongerTakesRunsNext()
     {
         await using Rig rig = await Rig.Create();

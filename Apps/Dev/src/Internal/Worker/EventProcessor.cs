@@ -58,7 +58,7 @@ internal sealed class EventProcessor : IEventProcessor
     /// <inheritdoc />
     public async Task Pump(CancellationToken cancellation = default)
     {
-        await outbox.Flush(cancellation);
+        await outbox.Deliver(cancellation);
         long after = await store.Run(() => store.Global.Meta.EventsAfter, cancellation);
         WorkerEvents events = await worker.Send(new GetEvents { After = after }, cancellation);
         foreach (WorkerEvent item in events.Events.OrderBy(item => item.Number))

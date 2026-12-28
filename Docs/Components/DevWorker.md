@@ -11,6 +11,10 @@ change never run together, merges into one line happen one after another, and lo
 are kept on disk: AI work cut off by a restart continues its conversation, while a script, which may already have
 published something, is reported as failed instead of run again.
 
+A pause while a job still prepares its environment (which the first run in a new suite or with a new setup script
+spends minutes on) stops it at once; a virtual machine being started is left to finish. A hard pause of the AI
+interrupts it, and ends its program if it has not stopped within seconds.
+
 ## Repositories
 
 Each product is a bare repository with a branch for each line and unmerged change. A change's copy is a folder of

@@ -25,6 +25,11 @@ internal interface IOutbox
     /// <param name="cancellation">Cancels the sending.</param>
     /// <returns>A task.</returns>
     Task Flush(CancellationToken cancellation = default);
+
+    /// <summary>Sends what waits, waiting only a moment for it: a worker that is slow to take it holds nobody up, and the sending goes on.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>A task.</returns>
+    Task Deliver(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -33,7 +38,14 @@ internal interface IOutbox
 /// <param name="logger">The log.</param>
 internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox> logger) : IOutbox
 {
+    private readonly TimeSpan patience = TimeSpan.FromMilliseconds(500);
+
     private readonly SemaphoreSlim sending = new(1, 1);
+
+    // Pauses have a turn of their own: what the worker is slow to take must not hold them back.
+    private readonly SemaphoreSlim hurrying = new(1, 1);
+
+    private readonly HashSet<string> inFlight = [];
 
     /// <inheritdoc />
     public Func<OutboxData, string, CancellationToken, Task>? Rejected { get; set; }
@@ -51,27 +63,59 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
             ChangeId = changeId,
             Joined = joined,
         });
-        store.Defer(Flush);
+        store.Defer(Deliver);
     }
 
     /// <inheritdoc />
     public bool Withdraw(string jobId)
     {
         List<OutboxData> found = [.. store.Global.Outbox.Where(item => item.JobId == jobId)];
+
+        if (found.Any(item => inFlight.Contains(item.Id)))
+        {
+            return false;
+        }
+
         found.ForEach(item => store.Global.Outbox.Remove(item.Id));
         return found.Count > 0;
     }
 
     /// <inheritdoc />
+    public async Task Deliver(CancellationToken cancellation = default)
+        => await Task.WhenAny(Attempt(), Task.Delay(patience, cancellation));
+
+    /// <inheritdoc />
     public async Task Flush(CancellationToken cancellation = default)
     {
-        List<(OutboxData Item, string Error)> refused = [];
-        await sending.WaitAsync(cancellation);
+        await Flush(hurrying, true, cancellation);
+        await Flush(sending, false, cancellation);
+
+        // A pause that had to wait for its job to be handed over is due now.
+        await Flush(hurrying, true, cancellation);
+    }
+
+    private async Task Attempt()
+    {
         try
         {
-            while (await store.Run(() => store.Global.Outbox.OrderBy(item => item.Order).FirstOrDefault(), cancellation) is { } next)
+            await Flush(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "What is queued for the worker could not be sent.");
+        }
+    }
+
+    private async Task Flush(SemaphoreSlim turn, bool isHurried, CancellationToken cancellation = default)
+    {
+        List<(OutboxData Item, string Error)> refused = [];
+        await turn.WaitAsync(cancellation);
+        try
+        {
+            while (await store.Run(() => Take(isHurried), cancellation) is { } next)
             {
                 string? error = null;
+                bool isAway = false;
                 try
                 {
                     await Send(next, cancellation);
@@ -83,12 +127,18 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                 }
                 catch (DevException)
                 {
-                    break;
+                    isAway = true;
                 }
 
                 await store.Run(
                     () =>
                     {
+                        inFlight.Remove(next.Id);
+                        if (isAway)
+                        {
+                            return;
+                        }
+
                         store.Global.Outbox.Remove(next.Id);
                         if (next.JobId is not null && error is null && store.Suites.Select(suite => suite.Jobs.Find(next.JobId)).FirstOrDefault(job => job is not null) is { } job)
                         {
@@ -96,6 +146,11 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                         }
                     },
                     cancellation);
+                if (isAway)
+                {
+                    break;
+                }
+
                 if (error is not null && (next.JobId is not null || next.Joined is not null))
                 {
                     refused.Add((next, error));
@@ -104,7 +159,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         }
         finally
         {
-            sending.Release();
+            turn.Release();
         }
 
         foreach ((OutboxData item, string error) in refused)
@@ -114,6 +169,30 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                 await rejected(item, error, cancellation);
             }
         }
+    }
+
+    private OutboxData? Take(bool isHurried)
+    {
+        OutboxData? next = store.Global.Outbox.Where(item => IsHurried(item) == isHurried).OrderBy(item => item.Order).FirstOrDefault();
+
+        if (next is not null)
+        {
+            inFlight.Add(next.Id);
+        }
+
+        return next;
+    }
+
+    // A pause goes ahead of everything, except the request that starts its own job.
+    private bool IsHurried(OutboxData item)
+    {
+        if (item.Type != nameof(PauseJob))
+        {
+            return false;
+        }
+
+        string jobId = JsonSerializer.Deserialize<PauseJob>(item.Json, DevJson.Options)!.JobId;
+        return !store.Global.Outbox.Any(other => other.JobId == jobId);
     }
 
     private Task Send(OutboxData item, CancellationToken cancellation = default)

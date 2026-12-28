@@ -34,7 +34,8 @@ releases, uses and instructions. What only maintained products can do, such as r
 ## Talking to the worker
 
 A request that belongs to a change of state is saved with it and sent afterwards, in order, so a worker that is
-away or restarting gets it when it is back. What happens to a job comes back as numbered events that the module
+away or restarting gets it when it is back. Nobody waits long for a worker that is slow to take one, a pause goes
+ahead of all but the start of its own job, and pages ask the worker nothing they can be shown without. What happens to a job comes back as numbered events that the module
 asks for. After a restart of either side the module compares the jobs it expects with the ones the worker holds,
 and starts again what was lost.
 

@@ -17,6 +17,10 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
     // Some models write the line although there is nothing they cannot do, such as "CANNOT: none".
     private readonly Regex nothing = new(@"^[*`<]*(none|nothing|n/?a|no|-)?[*`>.]*(\s*\(.*\))?\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private readonly TimeSpan patience = TimeSpan.FromSeconds(2);
+
+    private readonly TaskCompletionSource cut = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private readonly Lock gate = new();
 
     private TaskCompletionSource? finished;
@@ -65,7 +69,14 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
 
         try
         {
-            await done.Task.WaitAsync(cancellation);
+            await Task.WhenAny(done.Task, cut.Task).WaitAsync(cancellation);
+
+            // An interrupted AI usually ends at once. One that does not is not waited for: closing the session ends it.
+            if (!done.Task.IsCompleted)
+            {
+                await Task.WhenAny(done.Task, Task.Delay(patience, cancellation));
+                cancellation.ThrowIfCancellationRequested();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -91,7 +102,8 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
 
         if (hard)
         {
-            await session.Interrupt(cancellation);
+            cut.TrySetResult();
+            await Task.WhenAny(session.Interrupt(cancellation), Task.Delay(patience, cancellation));
         }
         else
         {

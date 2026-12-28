@@ -101,7 +101,7 @@ public sealed class ReleaseFlowTests
         string change = await rig.Report();
         await live.Work(change, "write note.txt x");
         await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new RunAction { ActionId = action, LineId = rig.LineId }));
-        Assert.Contains("Say.cs", (await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Scripts);
+        Assert.Contains("Say.cs", (await rig.Send("owner", new GetProductScripts { ProductId = rig.ProductId })).Paths);
 
         async Task<RunInfo> Run(RunAction request)
         {

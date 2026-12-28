@@ -13,13 +13,22 @@ internal sealed class WorkJob(ISandbox sandbox, ICopyStore copies, IJobFiles job
     public async Task<WorkerEvent> Run(IJobContext context, CancellationToken cancellation = default)
     {
         StartJob job = context.Record.Work!;
-        return job.Kind is JobKind.Title or JobKind.Summary ? await Write(context, job, cancellation) : await Work(context, job, cancellation);
+        using CancellationTokenSource preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellation, context.Halted);
+
+        try
+        {
+            return job.Kind is JobKind.Title or JobKind.Summary ? await Write(context, job, preparing.Token, cancellation) : await Work(context, job, preparing.Token, cancellation);
+        }
+        catch (Exception) when (context.Halted.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            return context.End(WorkerEventKind.Paused);
+        }
     }
 
-    private async Task<WorkerEvent> Write(IJobContext context, StartJob job, CancellationToken cancellation)
+    private async Task<WorkerEvent> Write(IJobContext context, StartJob job, CancellationToken preparing, CancellationToken cancellation = default)
     {
         EngineTask task = new() { Kind = job.Kind == JobKind.Title ? EngineTaskKind.Title : EngineTaskKind.Summary, ChangeId = job.ChangeId, Engine = job.Engine, Instructions = job.Instructions, History = job.History };
-        await using IEngineSession session = await engine.Open(task, context, cancellation);
+        await using IEngineSession session = await engine.Open(task, context, preparing);
         await context.Attach(session, cancellation);
 
         if (context.Pausing is not null)
@@ -31,14 +40,15 @@ internal sealed class WorkJob(ISandbox sandbox, ICopyStore copies, IJobFiles job
         return context.End(outcome);
     }
 
-    private async Task<WorkerEvent> Work(IJobContext context, StartJob job, CancellationToken cancellation)
+    private async Task<WorkerEvent> Work(IJobContext context, StartJob job, CancellationToken preparing, CancellationToken cancellation = default)
     {
-        SuiteSpace space = await sandbox.Open(job.Suite, cancellation);
-        ChangeCopy copy = await copies.Ensure(space, job.ChangeId, job.Product, cancellation);
-        await copies.Abort(space, copy, cancellation);
-        IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, cancellation);
-        string prompt = await jobFiles.Attach(space, copy, job.Attachments, job.Prompt, cancellation);
-        await using IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, cancellation);
+        // A virtual machine being started is left to finish starting; the job only stops waiting for it.
+        SuiteSpace space = await sandbox.Open(job.Suite, cancellation).WaitAsync(preparing);
+        ChangeCopy copy = await copies.Ensure(space, job.ChangeId, job.Product, preparing);
+        await copies.Abort(space, copy, preparing);
+        IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, preparing);
+        string prompt = await jobFiles.Attach(space, copy, job.Attachments, job.Prompt, preparing);
+        await using IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, preparing);
         EngineTask task = new()
         {
             Kind = EngineTaskKind.Work,
@@ -53,7 +63,7 @@ internal sealed class WorkJob(ISandbox sandbox, ICopyStore copies, IJobFiles job
 
         EngineOutcome outcome;
 
-        await using (IEngineSession session = await engine.Open(task, context, cancellation))
+        await using (IEngineSession session = await engine.Open(task, context, preparing))
         {
             if (context.Pausing is not null)
             {

@@ -21,19 +21,28 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
 
         // Merges into one line are one after another, so each is checked against what is really there.
         SemaphoreSlim queue = queues.GetOrAdd($"{job.Suite.Id}/{job.Product.ProductId}/{job.Product.LineId}", _ => new SemaphoreSlim(1, 1));
-        await queue.WaitAsync(cancellation);
+        using CancellationTokenSource preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellation, context.Halted);
 
         try
         {
-            SuiteSpace space = await sandbox.Open(job.Suite, cancellation);
-            ChangeCopy copy = await copies.Ensure(space, job.ChangeId, job.Product, cancellation);
+            await queue.WaitAsync(preparing.Token);
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return context.End(WorkerEventKind.Paused);
+        }
+
+        try
+        {
+            SuiteSpace space = await sandbox.Open(job.Suite, cancellation).WaitAsync(preparing.Token);
+            ChangeCopy copy = await copies.Ensure(space, job.ChangeId, job.Product, preparing.Token);
             bool isLanded = false;
 
             try
             {
                 for (int attempt = 0; attempt < tries; attempt++)
                 {
-                    (WorkerEvent end, bool isMoved) = await Attempt(context, job, space, copy, cancellation);
+                    (WorkerEvent end, bool isMoved) = await Attempt(context, job, space, copy, preparing.Token, cancellation);
 
                     if (!isMoved)
                     {
@@ -52,20 +61,24 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
                 }
             }
         }
+        catch (Exception) when (context.Halted.IsCancellationRequested && !cancellation.IsCancellationRequested)
+        {
+            return context.End(WorkerEventKind.Paused);
+        }
         finally
         {
             queue.Release();
         }
     }
 
-    private async Task<(WorkerEvent End, bool IsMoved)> Attempt(IJobContext context, StartJob job, SuiteSpace space, ChangeCopy copy, CancellationToken cancellation)
+    private async Task<(WorkerEvent End, bool IsMoved)> Attempt(IJobContext context, StartJob job, SuiteSpace space, ChangeCopy copy, CancellationToken preparing, CancellationToken cancellation = default)
     {
         string title = job.Title.Length > 0 ? job.Title : "Merge a change";
-        IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, cancellation);
-        MergeState merge = await copies.Merge(space, copy, title, job.Credits, cancellation);
+        IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, preparing);
+        MergeState merge = await copies.Merge(space, copy, title, job.Credits, preparing);
         EngineOutcome outcome;
 
-        await using (IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, cancellation))
+        await using (IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy, Uses = uses, SetupScript = job.SetupScript }, preparing))
         {
             EngineTask task = new()
             {
@@ -78,7 +91,7 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
                 History = job.History,
                 Conflicts = [.. merge.Conflicts.Except(merge.Chosen)]
             };
-            await using IEngineSession session = await engine.Open(task, context, cancellation);
+            await using IEngineSession session = await engine.Open(task, context, preparing);
             await context.Attach(session, cancellation);
             string prompt = Prompt(job, copy, merge);
             outcome = new EngineOutcome { Kind = EngineOutcomeKind.Failed };

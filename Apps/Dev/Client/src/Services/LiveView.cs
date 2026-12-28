@@ -6,7 +6,9 @@ namespace Markwardt.Portal.Dev.Client;
 /// </summary>
 public abstract class LiveView : ComponentBase, IDisposable
 {
-    private Task? current;
+    private TaskCompletionSource next = new();
+
+    private bool isLoading;
 
     private bool again;
 
@@ -48,16 +50,18 @@ public abstract class LiveView : ComponentBase, IDisposable
     }
 
     /// <summary>Loads again and shows it.</summary>
-    /// <returns>When it is loaded.</returns>
+    /// <returns>When a loading that began after this call is shown, not waiting for those that later changes ask for.</returns>
     public Task Reload()
     {
-        if (current is { IsCompleted: false })
+        Task shownThen = next.Task;
+        again = true;
+        if (!isLoading)
         {
-            again = true;
-            return current;
+            // What goes wrong is carried by the task returned.
+            _ = Run();
         }
 
-        return current = Run();
+        return shownThen;
     }
 
     /// <inheritdoc />
@@ -104,9 +108,12 @@ public abstract class LiveView : ComponentBase, IDisposable
 
     private async Task Run()
     {
-        do
+        isLoading = true;
+        while (again && !disposed)
         {
             again = false;
+            TaskCompletionSource loading = next;
+            next = new();
             try
             {
                 await State.Load();
@@ -126,13 +133,24 @@ public abstract class LiveView : ComponentBase, IDisposable
             {
                 Problem = error.Message;
             }
-        }
-        while (again && !disposed);
+            catch (Exception exception)
+            {
+                isLoading = false;
+                loading.TrySetException(exception);
+                throw;
+            }
 
-        if (!disposed)
-        {
-            StateHasChanged();
+            // Shown after each loading: changes can keep arriving faster than they are loaded, such as while the AI works.
+            if (!disposed)
+            {
+                StateHasChanged();
+            }
+
+            loading.TrySetResult();
         }
+
+        isLoading = false;
+        next.TrySetResult();
     }
 
     private void Refresh()

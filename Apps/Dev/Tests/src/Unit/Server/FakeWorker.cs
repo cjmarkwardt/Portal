@@ -17,6 +17,9 @@ internal sealed class FakeWorker : IWorkerClient
         [typeof(Checkpoint)] = _ => new CheckpointResult { Commit = "checkpoint", HasChanges = true },
     };
 
+    /// <summary>What the worker is slow with: requests of the type are only answered once its task ends.</summary>
+    public Dictionary<Type, Task> Held { get; } = [];
+
     /// <summary>The requests of one type.</summary>
     public IReadOnlyList<T> Of<T>()
     {
@@ -47,9 +50,18 @@ internal sealed class FakeWorker : IWorkerClient
             }
 
             Requests.Add(request);
-            return Task.FromResult(Answers.TryGetValue(request.GetType(), out Func<object, object>? answer)
-                ? (TResponse)answer(request)
-                : (TResponse)Activator.CreateInstance(typeof(TResponse))!);
+            return Held.TryGetValue(request.GetType(), out Task? held) ? Later(held, () => Answer(request)) : Task.FromResult(Answer(request));
         }
+    }
+
+    private TResponse Answer<TResponse>(IRequest<TResponse> request)
+        => Answers.TryGetValue(request.GetType(), out Func<object, object>? answer)
+            ? (TResponse)answer(request)
+            : (TResponse)Activator.CreateInstance(typeof(TResponse))!;
+
+    private async Task<TResponse> Later<TResponse>(Task held, Func<TResponse> answer)
+    {
+        await held;
+        return answer();
     }
 }

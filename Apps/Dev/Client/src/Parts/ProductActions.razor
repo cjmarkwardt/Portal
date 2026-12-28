@@ -111,7 +111,7 @@
         <label for="action-script">Script (.cs file of the product)</label>
         <input id="action-script" type="text" list="scripts" @bind="script" required />
         <datalist id="scripts">
-            @foreach (string path in Product.Scripts)
+            @foreach (string path in scripts)
             {
                 <option value="@path"></option>
             }
@@ -166,6 +166,7 @@
     private readonly HashSet<string> allowed = [];
     private readonly HashSet<string> secretActions = [];
     private IReadOnlyList<RunInfo> runs = [];
+    private IReadOnlyList<string> scripts = [];
     private IReadOnlyList<RoleInfo> roles = [];
     private ActionInfo? editing;
     private string lineId = string.Empty;
@@ -241,6 +242,17 @@
         }
 
         editing = action ?? new ActionInfo { Id = string.Empty, ProductId = Product.Id, Name = string.Empty, Script = string.Empty, Kind = ActionKind.Custom, IsRemote = true };
+        StateHasChanged();
+
+        // Only suggestions, from the worker, which may take a while: the dialog is not held back by them.
+        try
+        {
+            scripts = (await Api.Send(new GetProductScripts { ProductId = Product.Id })).Paths;
+        }
+        catch (DevError)
+        {
+            scripts = [];
+        }
     }
 
     private async Task Save()
