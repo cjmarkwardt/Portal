@@ -98,7 +98,7 @@ public sealed class PlacesTests
 
         Assert.Equal("#4 Faster start", place.Title);
         Assert.Equal($"{changeUrl}/files", place.Current);
-        Assert.Equal(("#4 Faster start", changeUrl), (place.Up?.Text, place.Up?.Url));
+        Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Contains(place.Menu, link => link.Url == place.Current);
     }
 
@@ -131,7 +131,7 @@ public sealed class PlacesTests
         Place place = await Find(lineUrl, signedIn);
 
         Assert.Equal(["Board", "Releases", "Uses", "Files", "Download Zip"], place.Menu.Select(link => link.Text));
-        Assert.Equal(["Download Zip"], place.Corner?.Select(link => link.Text));
+        Assert.Equal(["Uses", "Files", "Download Zip"], place.Corner?.Select(link => link.Text));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class PlacesTests
 
         Assert.Equal(["Board", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Release API", "Members", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
-        Assert.Equal(["Cycles", "Release API", "Members", "Settings", "Download Zip"], place.Corner?.Select(link => link.Text));
+        Assert.Equal(["Uses", "Files", "Cycles", "Release API", "Members", "Settings", "Download Zip"], place.Corner?.Select(link => link.Text));
         Assert.Equal(productUrl, place.Current);
     }
 

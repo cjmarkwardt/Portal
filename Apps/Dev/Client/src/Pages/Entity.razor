@@ -10,10 +10,6 @@
 <Loading Loaded="@(found is not null)" Problem="@problem">
     @switch (found)
     {
-        case { IsFiles: true }:
-            <Files @key="found.Path" Address="@found.Path" ProductId="@found.ProductId"
-                   LineId="@Only(AddressKind.Line)" ReleaseId="@Only(AddressKind.Release)" ChangeId="@Only(AddressKind.Change)" />
-            break;
         case { Kind: AddressKind.Suite }:
             <Suite @key="found.Id" Id="@found.Id" />
             break;
@@ -21,7 +17,7 @@
             <Product @key="found.Id" Id="@found.Id" />
             break;
         case { Kind: AddressKind.Line }:
-            <Line @key="found.Id" Id="@found.Id" Tab="@Tab" />
+            <Line @key="found.Id" Id="@found.Id" Tab="@(found.IsFiles ? TabUnder : Tab)" />
             break;
         case { Kind: AddressKind.Change }:
             <Change @key="found.Id" Id="@found.Id" />
@@ -30,12 +26,22 @@
             <Release @key="found.Id" Id="@found.Id" />
             break;
     }
+    @if (found is { IsFiles: true })
+    {
+        <Panel Title="Files" OnClose="CloseFiles">
+            <Files @key="found.Path" Address="@found.Path" ProductId="@found.ProductId"
+                   LineId="@Only(AddressKind.Line)" ReleaseId="@Only(AddressKind.Release)" ChangeId="@Only(AddressKind.Change)" />
+        </Panel>
+    }
 </Loading>
 
 @code {
     private ResolvedAddress? found;
     private string? problem;
     private string? shown;
+
+    // Where the files were opened from, which stays behind them and is where closing them goes back to.
+    private string under = string.Empty;
 
     /// <summary>Gets or sets the rest of the address, which the route gives. The whole of it is read instead.</summary>
     [Parameter]
@@ -65,6 +71,11 @@
         string address = Navigation.ToBaseRelativePath(Navigation.Uri);
         int end = address.IndexOfAny(['?', '#']);
         string path = (end < 0 ? address : address[..end]).TrimEnd('/');
+        if (!path.EndsWith("/files", StringComparison.Ordinal))
+        {
+            under = address;
+        }
+
         if (path == shown || path.Split('/')[0] is not ("suites" or "products" or "lines" or "changes" or "releases"))
         {
             return;
@@ -97,6 +108,15 @@
 
         StateHasChanged();
     }
+
+    private string Base => found!.Path[..found.Path.LastIndexOf("/files", StringComparison.Ordinal)];
+
+    private bool CameFromBase => under == Base || under.StartsWith($"{Base}?", StringComparison.Ordinal);
+
+    private string? TabUnder => CameFromBase && under.EndsWith("?tab=changes", StringComparison.Ordinal) ? "changes" : null;
+
+    private void CloseFiles()
+        => Navigation.NavigateTo(CameFromBase ? under : Base, replace: true);
 
     private string? Only(AddressKind kind) => found!.Kind == kind ? found.Id : null;
 }

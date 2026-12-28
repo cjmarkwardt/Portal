@@ -26,12 +26,6 @@ public sealed record SuiteView
     /// <summary>What the viewer may do in the suite.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 
-    /// <summary>Reports with no line yet.</summary>
-    public IReadOnlyList<ChangeSummary> Unassigned { get; init; } = [];
-
-    /// <summary>What waits for the viewer.</summary>
-    public IReadOnlyList<ChangeSummary> Waiting { get; init; } = [];
-
     /// <summary>All labels the viewer can see.</summary>
     public IReadOnlyList<Label> Labels { get; init; } = [];
 

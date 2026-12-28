@@ -3,7 +3,6 @@
     @if (view is not null)
     {
         <div class="section-head">
-            <h2>Instructions <span class="count">@view.Items.Count</span></h2>
             @if (view.CanEdit)
             {
                 <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>

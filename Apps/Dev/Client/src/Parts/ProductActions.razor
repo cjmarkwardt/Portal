@@ -57,6 +57,12 @@ else
     </div>
 }
 
+@if (running is { } started)
+{
+    <Panel Title="@started.Name" OnClose="() => running = null">
+        <Markwardt.Portal.Dev.Client.Pages.Run Id="@started.Id" InPanel="true" />
+    </Panel>
+}
 @if (chosen is not null)
 {
     <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && computerId.Length == 0)">
@@ -89,6 +95,7 @@ else
 @code {
     private ActionList? list;
     private ActionInfo? chosen;
+    private (string Id, string Name)? running;
     private IReadOnlyList<Computer>? computers;
     private string computerId = string.Empty;
 
@@ -124,6 +131,7 @@ else
     {
         list = null;
         chosen = null;
+        running = null;
     }
 
     /// <inheritdoc />
@@ -162,6 +170,6 @@ else
             ChangeId = ChangeId,
             ComputerId = chosen.IsRemote ? null : computerId,
         });
-        Navigation.NavigateTo($"runs/{made.Id}");
+        running = (made.Id, chosen.Name);
     }
 }

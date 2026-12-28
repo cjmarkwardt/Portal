@@ -12,22 +12,29 @@ export function setOpen(open) {
     document.cookie = `${name}=${open ? "open" : "closed"}; path=/; max-age=31536000; samesite=lax${shared}`;
 }
 
-// Where the keyboard was before each open dialog, the innermost last.
-const before = [];
+// The open dialogs and where the keyboard was before each, the innermost last.
+const dialogs = [];
 
 export function enterDialog(panel) {
-    before.push(document.activeElement);
+    dialogs.push({ panel, before: document.activeElement });
     // On a touch screen the first field would bring up the keyboard over the dialog.
     const field = matchMedia("(pointer: coarse)").matches ? null : panel.querySelector(".dialog-body :is(input, textarea, select):not(:disabled, [type=checkbox], [type=file])");
     (field ?? panel).focus();
 }
 
 export function leaveDialog() {
-    const last = before.pop();
+    const last = dialogs.pop()?.before;
     if (last?.isConnected) {
         last.focus();
     }
 }
+
+// A focused element that is disabled or removed leaves the keyboard on the page, where Escape would miss the dialog.
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && event.target === document.body) {
+        dialogs.at(-1)?.panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+});
 
 // A menu that opened over the page closes once something in it is followed.
 document.addEventListener("click", event => event.target.closest?.("[popover] a")?.closest("[popover]").hidePopover());

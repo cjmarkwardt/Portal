@@ -15,14 +15,18 @@
             <Icon Name="search" />
             <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
         </label>
-        <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
-            <option value="">Unfinished</option>
-            <option value="all">All States</option>
-            @foreach (ChangeState item in Enum.GetValues<ChangeState>())
-            {
-                <option value="@item.ToString()">@item</option>
-            }
-        </select>
+        @* A board's columns are the states. *@
+        @if (Results is null)
+        {
+            <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
+                <option value="">Unfinished</option>
+                <option value="all">All States</option>
+                @foreach (ChangeState item in Enum.GetValues<ChangeState>())
+                {
+                    <option value="@item.ToString()">@item</option>
+                }
+            </select>
+        }
         @if (!ProductOnly)
         {
             <select class="@Set(product)" aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
@@ -60,9 +64,16 @@
     </div>
 }
 <Loading Loaded="Loaded" Problem="@Problem">
-    <div class="card flush">
-        <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" Grouped="true" Empty="@(Filtered ? "No change matches" : "No unfinished changes")" />
-    </div>
+    @if (Results is not null)
+    {
+        @Results(this)
+    }
+    else
+    {
+        <div class="card flush">
+            <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" Grouped="true" Empty="@(Filtered ? "No change matches" : "No unfinished changes")" />
+        </div>
+    }
 </Loading>
 
 @code {
@@ -77,6 +88,10 @@
     /// <summary>Gets or sets a heading over the list; with one, the filters stay hidden until asked for beside it.</summary>
     [Parameter]
     public string? Title { get; set; }
+
+    /// <summary>Gets or sets what shows the changes found, in place of the list.</summary>
+    [Parameter]
+    public RenderFragment<SuiteChanges>? Results { get; set; }
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -101,7 +116,11 @@
 
     private IReadOnlyList<LineSummary> Lines => Suite.Products.FirstOrDefault(item => item.Id == product)?.Lines ?? [];
 
-    private bool Filtered => text.Length + line.Length + state.Length + label.Length > 0 || (!ProductOnly && product.Length > 0);
+    /// <summary>Gets the changes that match, the finished ones with them.</summary>
+    internal IReadOnlyList<ChangeSummary> Found => changes;
+
+    /// <summary>Gets a value indicating whether a filter is set.</summary>
+    internal bool Filtered => text.Length + line.Length + (Results is null ? state.Length : 0) + label.Length > 0 || (!ProductOnly && product.Length > 0);
 
     /// <inheritdoc />
     protected override void Reset()
@@ -117,7 +136,7 @@
             SuiteId = Suite.Id,
             ProductId = product.Length == 0 ? null : product,
             LineId = LineId ?? (line.Length == 0 ? null : line),
-            State = Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
+            State = Results is null && Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
             LabelId = label.Length == 0 ? null : label,
             Text = text.Length == 0 ? null : text,
         })).Changes;

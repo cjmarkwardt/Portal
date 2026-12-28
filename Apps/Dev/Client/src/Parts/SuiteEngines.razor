@@ -3,7 +3,6 @@
     @if (view is not null)
     {
         <div class="section-head">
-            <h2>Engines <span class="count">@view.Engines.Count</span></h2>
             @if (view.CanManage || view.CanAddLocal)
             {
                 <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>

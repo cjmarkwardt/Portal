@@ -2,7 +2,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (line is not null && product is not null)
     {
-        <PageHead Title="@(line.Kind == ProductKind.Rolling ? line.ProductName : $"{line.ProductName} {line.Line.Name}")">
+        <PageHead ShowsPath="true" Title="@(line.Kind == ProductKind.Rolling ? line.ProductName : line.Line.Name)">
             <Badges>
                 @if (line.Kind == ProductKind.Rolling)
                 {
@@ -25,21 +25,17 @@
                         <a href="@($"{BoardAddress}?tab=changes")" aria-current="@(Listing ? "page" : null)"><Icon Name="list" />List</a>
                     </nav>
                 }
-                @if (Desktop && line.Can.May(PermissionKeys.SeeFiles))
-                {
-                    <a class="button quiet" href="@($"{line.Line.Address}/files")"><Icon Name="folder" />Files</a>
-                }
-                @if (line.Can.May(PermissionKeys.ManageReleases) && Active)
-                {
-                    <button type="button" class="quiet" @onclick="() => releasing = true"><Icon Name="release" />Release@(line.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>
-                }
                 @if (line.Can.May(PermissionKeys.Report) && Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
                 @if (Desktop)
                 {
-                    <SectionMenu />
+                    <SectionMenu ChildContent="@(CanRelease ? ReleaseEntry : null)" />
+                }
+                else if (CanRelease)
+                {
+                    <More>@ReleaseEntry</More>
                 }
             </Actions>
         </PageHead>
@@ -63,10 +59,6 @@
                     {
                         <section>@Releases</section>
                     }
-                    @if (line.Uses.Count > 0 || CanChangeUses)
-                    {
-                        <section>@Uses</section>
-                    }
                     @if (instructions is { Items.Count: > 0 } && instructions.Lines.Any(item => item.LineId == Id))
                     {
                         <section>@Instructions</section>
@@ -80,9 +72,6 @@
             {
                 case "changes" when line.Can.May(PermissionKeys.SeeChanges):
                     @Changes
-                    break;
-                case "uses":
-                    @Uses
                     break;
                 case "instructions":
                     @Instructions
@@ -110,46 +99,21 @@
 {
     <ReleaseDialog LineId="@Id" OnClose="() => releasing = false" />
 }
-@if (choosing)
+@if (Sheet is not null && line is not null)
 {
-    <FormDialog Title="Uses" OnSubmit="SaveUses" OnClose="() => choosing = false">
-        @foreach (IGrouping<string, UsedLine> group in Offered)
-        {
-            UsedLine first = group.First();
-            @* A rolling product's line is named after it, and leaves nothing to choose but whether it is used. *@
-            @if (first.LineName == first.ProductName)
-            {
-                <label class="check" @key="group.Key">
-                    <input type="checkbox" checked="@(uses.GetValueOrDefault(group.Key, string.Empty).Length > 0)"
-                           @onchange="args => uses[group.Key] = args.Value is true ? first.LineId : string.Empty" />
-                    @first.ProductName
-                </label>
-            }
-            else
-            {
-                <label for="uses-@group.Key" @key="group.Key">@first.ProductName</label>
-                <select id="uses-@group.Key" value="@uses.GetValueOrDefault(group.Key, string.Empty)" @onchange="args => uses[group.Key] = (string)args.Value!">
-                    <option value="">Not Used</option>
-                    @foreach (UsedLine used in group)
-                    {
-                        <option value="@used.LineId">@used.LineName</option>
-                    }
-                </select>
-            }
-        }
-    </FormDialog>
+    <Panel Title="Uses" OnClose="Close">
+        <LineUses Line="line" CanChange="CanChangeUses" Save="@(used => Do(new SetLineUses { LineId = Id, UsedLineIds = used }))" />
+    </Panel>
 }
 
 @code {
-    private readonly Dictionary<string, string> uses = [];
     private LineView? line;
     private ProductView? product;
     private SuiteView? suite;
     private InstructionsView? instructions;
-    private IReadOnlyList<Label> labels = [];
     private bool reporting;
     private bool releasing;
-    private bool choosing;
+    private bool listed;
     private string? refusal;
     private int attempt;
 
@@ -169,13 +133,21 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
+    // What a panel shows over the page.
+    private string? Sheet => Tab == "uses" ? Tab : null;
+
+    // What the page shows: under a panel, what it showed before.
+    private string? Behind => Sheet is null ? Tab : listed ? "changes" : null;
+
     // Whoever may not see the changes starts on the releases.
-    private string Section => Tab ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
+    private string Section => Behind ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
 
     private bool Active => line?.State == LifeState.Active;
 
     // The changes are had as a board, or as a list of all of them, finished ones too.
-    private bool Listing => Tab == "changes" && line?.Can.May(PermissionKeys.SeeChanges) == true;
+    private bool Listing => Behind == "changes" && line?.Can.May(PermissionKeys.SeeChanges) == true;
+
+    private bool CanRelease => line is not null && line.Can.May(PermissionKeys.ManageReleases) && Active;
 
     // A rolling product is its line.
     private string BoardAddress => line!.Kind == ProductKind.Rolling ? product!.Address : line.Line.Address;
@@ -184,11 +156,14 @@
 
     private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
 
-    private IEnumerable<IGrouping<string, UsedLine>> Offered => line!.Uses.Concat(line.CanUse).DistinctBy(used => used.LineId).GroupBy(used => used.ProductId);
-
-    private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns
-        => [("Open", ChangeState.Open, line!.Changes.Open), ("In Progress", ChangeState.Working, line.Changes.InProgress), ("Ready", ChangeState.Ready, line.Changes.Ready),
-            ("Complete", ChangeState.Complete, line.Changes.Complete), ("Unreleased", ChangeState.Merged, line.Changes.Unreleased)];
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (Sheet is null)
+        {
+            listed = Tab == "changes";
+        }
+    }
 
     /// <inheritdoc />
     protected override void Reset()
@@ -199,7 +174,6 @@
         instructions = null;
         reporting = false;
         releasing = false;
-        choosing = false;
     }
 
     /// <inheritdoc />
@@ -217,63 +191,40 @@
             instructions = null;
         }
 
-        labels = around.Labels;
         suite = around;
         product = owner;
         line = next;
     }
 
-    // A maintained line's list is of that line alone; a rolling product's has what has no line yet too.
+    private RenderFragment ReleaseEntry
+        => @<button type="button" @onclick="() => releasing = true"><Icon Name="release" />Release@(line!.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>;
+
+    // The board and the list share the search and filters. A maintained line has its own changes alone; a rolling
+    // product's has what has no line yet too.
     private RenderFragment Changes
         => @<text>
-            @if (!Listing)
+            @if (suite is not null)
             {
-                @Board
-            }
-            else if (suite is not null)
-            {
-                <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" />
+                <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" Title="Changes"
+                              LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" Results="@(Listing ? null : Board)" />
             }
         </text>;
 
-    private RenderFragment Board
-        => @<text>
+    private RenderFragment<SuiteChanges> Board
+        => list => @<text>
             <div class="board">
-                @foreach ((string title, ChangeState state, IReadOnlyList<ChangeSummary> changes) in Columns)
+                @foreach ((string title, ChangeState state, IReadOnlyList<ChangeSummary> changes) in Columns(list.Found))
                 {
                     <section class="@(changes.Count == 0 ? "empty" : null)" @key="title">
                         <h2><StateIcon State="state" />@title <span class="count">@changes.Count</span></h2>
-                        <ChangeList Changes="changes" Labels="labels" ShowProduct="false" Cards="true" Empty="@null" />
+                        <ChangeList Changes="changes" Labels="suite!.Labels" ShowProduct="false" Cards="true" Empty="@null" />
                     </section>
                 }
             </div>
-            @if (Columns.All(column => column.Changes.Count == 0))
+            @if (Columns(list.Found).All(column => column.Changes.Count == 0))
             {
-                <Blank Icon="change" Text="Nothing to do" />
+                <Blank Icon="change" Text="@(list.Filtered ? "No change matches" : "Nothing to do")" />
             }
-        </text>;
-
-    private RenderFragment Uses
-        => @<text>
-            <div class="section-head">
-                <h2>Uses <span class="count">@line!.Uses.Count</span></h2>
-                @if (CanChangeUses)
-                {
-                    <button type="button" class="quiet" @onclick="Using">Change</button>
-                }
-            </div>
-            <div class="card flush">
-                @if (line.Uses.Count == 0)
-                {
-                    <Blank Icon="link" Text="Uses no other product" />
-                }
-                <ul class="list">
-                    @foreach (UsedLine used in line.Uses)
-                    {
-                        <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : null)</span></a></li>
-                    }
-                </ul>
-            </div>
         </text>;
 
     private RenderFragment Instructions
@@ -309,18 +260,22 @@
             </div>
         </text>;
 
-    private void Using()
+    // Released and cancelled changes are on the list only.
+    private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns(IReadOnlyList<ChangeSummary> found)
     {
-        uses.Clear();
-        foreach (UsedLine used in line!.Uses)
-        {
-            uses[used.ProductId] = used.LineId;
-        }
-
-        choosing = true;
+        IReadOnlyList<ChangeSummary> In(params ChangeState[] states) => [.. found.Where(change => states.Contains(change.State))];
+        return
+        [
+            ("Open", ChangeState.Open, In(ChangeState.Open)),
+            ("In Progress", ChangeState.Working, In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed)),
+            ("Ready", ChangeState.Ready, In(ChangeState.Ready)),
+            ("Complete", ChangeState.Complete, In(ChangeState.Complete, ChangeState.Merging)),
+            ("Unreleased", ChangeState.Merged, In(ChangeState.Merged)),
+        ];
     }
 
-    private async Task SaveUses() => await Do(new SetLineUses { LineId = Id, UsedLineIds = [.. uses.Values.Where(value => value.Length > 0)] });
+    private void Close()
+        => Navigation.NavigateTo(listed ? $"{BoardAddress}?tab=changes" : BoardAddress, replace: true);
 
     private async Task Switch(Instruction item, bool on)
     {

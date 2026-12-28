@@ -12,9 +12,9 @@
                 <option value="@engine.Id">@engine.Name</option>
             }
         </select>
-        @if (CanEdit)
+        @if (refusal is not null)
         {
-            <div class="row foot"><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></div>
+            <p class="bad" role="alert">@refusal</p>
         }
     </div>
 </div>
@@ -22,6 +22,11 @@
 @code {
     private string engineId = string.Empty;
     private bool dirty;
+    private string? refusal;
+
+    /// <summary>Gets or sets the panel whose button saves it.</summary>
+    [CascadingParameter]
+    public Panel? Panel { get; set; }
 
     /// <summary>Gets or sets the engines.</summary>
     [Parameter, EditorRequired]
@@ -48,6 +53,15 @@
         }
     }
 
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (CanEdit)
+        {
+            Panel?.Holds(this, dirty, Submit);
+        }
+    }
+
     private void Edit(string chosen)
     {
         engineId = chosen;
@@ -56,7 +70,17 @@
 
     private async Task Submit()
     {
-        await Save(engineId.Length > 0 ? engineId : null);
-        dirty = false;
+        refusal = null;
+        try
+        {
+            await Save(engineId.Length > 0 ? engineId : null);
+            dirty = false;
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+
+        StateHasChanged();
     }
 }

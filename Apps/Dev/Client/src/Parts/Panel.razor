@@ -1,0 +1,97 @@
+@* A large panel over the page of a level, for what is not on the page itself, which stays behind it as it was. *@
+<CascadingValue Value="this" IsFixed="true">
+    <Dialog Title="@Title" Wide="true" OnClose="Leave">
+        <div class="panel-body">@ChildContent</div>
+        <div class="panel-foot">
+            @if (Unsaved)
+            {
+                <span class="muted">Unsaved changes</span>
+            }
+            <button type="button" class="quiet" @onclick="Leave">Close</button>
+            @if (forms.Count > 0)
+            {
+                <button type="button" disabled="@(!Unsaved || saving)" @onclick="Save">Save</button>
+            }
+        </div>
+    </Dialog>
+</CascadingValue>
+@if (leaving)
+{
+    <Dialog Title="Discard Changes" OnClose="() => leaving = false">
+        <p>What is not saved is lost.</p>
+        <div class="row end">
+            <button type="button" class="quiet" @onclick="() => leaving = false">Keep Editing</button>
+            <button type="button" class="danger" @onclick="Discard">Discard</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    private readonly Dictionary<object, (bool Unsaved, Func<Task> Save)> forms = [];
+    private bool leaving;
+    private bool saving;
+
+    /// <summary>Gets or sets the heading.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Gets or sets the content.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private bool Unsaved => forms.Values.Any(form => form.Unsaved);
+
+    /// <summary>Takes in a form of the content, which the panel's button then saves.</summary>
+    /// <param name="form">The form.</param>
+    /// <param name="unsaved">Whether it holds what is not saved.</param>
+    /// <param name="save">What saves it.</param>
+    internal void Holds(object form, bool unsaved, Func<Task> save)
+    {
+        bool news = !forms.TryGetValue(form, out (bool Unsaved, Func<Task> Save) held) || held.Unsaved != unsaved;
+        forms[form] = (unsaved, save);
+        if (news)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task Save()
+    {
+        saving = true;
+        try
+        {
+            foreach ((bool unsaved, Func<Task> save) in forms.Values.ToList())
+            {
+                if (unsaved)
+                {
+                    await save();
+                }
+            }
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task Leave()
+    {
+        if (Unsaved)
+        {
+            leaving = true;
+            return;
+        }
+
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Discard()
+    {
+        leaving = false;
+        await OnClose.InvokeAsync();
+    }
+}

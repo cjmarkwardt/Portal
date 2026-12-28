@@ -24,7 +24,6 @@
         {
             <p class="bad" role="alert">@refusal</p>
         }
-        <div class="row foot"><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></div>
     </div>
 </div>
 
@@ -33,6 +32,10 @@
     private string releases = string.Empty;
     private string? refusal;
     private bool dirty;
+
+    /// <summary>Gets or sets the panel whose button saves it.</summary>
+    [CascadingParameter]
+    public Panel? Panel { get; set; }
 
     /// <summary>Gets or sets the saved source access, null where the suite's is taken.</summary>
     [Parameter, EditorRequired]
@@ -64,6 +67,10 @@
         }
     }
 
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+        => Panel?.Holds(this, dirty, Submit);
+
     private void EditSource(string chosen)
     {
         source = chosen;
@@ -88,5 +95,7 @@
         {
             refusal = error.Message;
         }
+
+        StateHasChanged();
     }
 }

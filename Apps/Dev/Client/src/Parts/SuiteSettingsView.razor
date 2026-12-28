@@ -4,6 +4,10 @@
         @if (settings is not null)
         {
             <form class="contents" @onsubmit="Save">
+                @if (saveError is not null)
+                {
+                    <p class="bad" role="alert">@saveError</p>
+                }
                 <div class="setting">
                     <div>
                         <h2>General</h2>
@@ -71,13 +75,6 @@
                         }
                     </div>
                 </div>
-                <div class="save-bar@(dirty ? " dirty" : string.Empty)">
-                    @if (saveError is not null)
-                    {
-                        <span class="bad" role="alert">@saveError</span>
-                    }
-                    <button type="submit" disabled="@(!dirty)">Save</button>
-                </div>
             </form>
         }
         @if (Suite.Can.May(PermissionKeys.SuiteSettings))
@@ -141,6 +138,10 @@
     private Role source;
     private bool isPublic;
 
+    /// <summary>Gets or sets the panel whose button saves the settings.</summary>
+    [CascadingParameter]
+    public Panel? Panel { get; set; }
+
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public SuiteView Suite { get; set; } = default!;
@@ -174,6 +175,19 @@
             isPublic = settings.IsPublic;
             hours = settings.BackupHours;
             backupLocation = settings.BackupLocation;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (settings is not null)
+        {
+            Panel?.Holds(this, dirty, async () =>
+            {
+                await Save();
+                StateHasChanged();
+            });
         }
     }
 

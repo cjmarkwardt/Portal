@@ -5,8 +5,9 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (run is not null)
     {
-        <PageHead Title="@run.ActionName">
-            <Badges>
+        @if (InPanel)
+        {
+            <div class="row">
                 <span class="badge @run.State.Style">
                     @if (run.State == RunState.Running)
                     {
@@ -14,14 +15,32 @@
                     }
                     @run.State
                 </span>
-            </Badges>
-            <About>
                 <span>On @run.Target</span>
                 <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
                 <Who Person="run.User" Pictured="true" />
                 <When Time="run.Time" />
-            </About>
-        </PageHead>
+            </div>
+        }
+        else
+        {
+            <PageHead Title="@run.ActionName">
+                <Badges>
+                    <span class="badge @run.State.Style">
+                        @if (run.State == RunState.Running)
+                        {
+                            <span class="spinner" aria-hidden="true"></span>
+                        }
+                        @run.State
+                    </span>
+                </Badges>
+                <About>
+                    <span>On @run.Target</span>
+                    <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
+                    <Who Person="run.User" Pictured="true" />
+                    <When Time="run.Time" />
+                </About>
+            </PageHead>
+        }
         @if (!Unfinished)
         {
             <p class="muted">Forgotten an hour after it ended.</p>
@@ -59,6 +78,10 @@
     /// <summary>Gets or sets the run.</summary>
     [Parameter]
     public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether it is shown in a panel, which has the name.</summary>
+    [Parameter]
+    public bool InPanel { get; set; }
 
     /// <inheritdoc />
     protected override string Key => Id;

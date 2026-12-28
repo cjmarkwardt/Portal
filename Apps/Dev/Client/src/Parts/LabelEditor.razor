@@ -1,6 +1,9 @@
 @* The labels of a suite or of a product. *@
 <div class="section-head">
-    <h2>@Heading <span class="count">@Labels.Count</span></h2>
+    @if (Heading is not null)
+    {
+        <h2>@Heading <span class="count">@Labels.Count</span></h2>
+    }
     @if (CanEdit)
     {
         <span class="row">
@@ -88,7 +91,7 @@
 
     /// <summary>Gets or sets the heading.</summary>
     [Parameter]
-    public string Heading { get; set; } = "Labels";
+    public string? Heading { get; set; }
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]

@@ -6,7 +6,6 @@
         <div class="@(invited ? "split" : null)">
             <section>
                 <div class="section-head">
-                    <h2>Members <span class="count">@view.Members.Count</span></h2>
                     @if (ProductId is null && view.CanManage)
                     {
                         <div class="actions">

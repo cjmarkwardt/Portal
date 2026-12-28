@@ -211,7 +211,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation)],
             Menu = menu,
-            Corner = Corner(menu, url, "changes", "releases", "uses", "instructions"),
+            Corner = Corner(menu, url, "changes", "releases", "instructions"),
             // Whoever may not see the changes of a rolling product starts on its releases.
             Current = tab is null or "overview" || (tab == "changes" && line is not null) ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
@@ -259,7 +259,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Menu = menu,
-            Corner = Corner(menu, url, "releases", "uses", "instructions"),
+            Corner = Corner(menu, url, "releases", "instructions"),
             Current = section == "changes" ? url : $"{url}?tab={section}",
         };
     }
@@ -355,23 +355,15 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         };
     }
 
-    // The page of a level shows its own overview, the given tabs and the way to its files; downloads go last.
+    // The page of a level shows its own overview and the given tabs; downloads go last.
     private IReadOnlyList<HeaderLink> Corner(IReadOnlyList<HeaderLink> menu, string url, params string[] shown)
     {
         HashSet<string> own = [url, .. shown.Select(tab => $"{url}?tab={tab}")];
-        return [.. menu.Where(link => !own.Contains(link.Url) && !link.Url.EndsWith("/files", StringComparison.Ordinal)).OrderBy(link => link.Download)];
+        return [.. menu.Where(link => !own.Contains(link.Url)).OrderBy(link => link.Download)];
     }
 
-    // Files are those of a line, a release or a change, and are shown as part of it.
-    private Place Files(ResolvedAddress found, Place place)
-    {
-        HeaderLink own = new(place.Title, place.Url) { Icon = place.Icon };
-        return place with
-        {
-            Current = found.Path,
-            Up = place.Icon == "line" ? UpToLine(own, place.Trail[^1].Text) : own,
-        };
-    }
+    // Files are those of a line, a release or a change, and are shown in a panel over its page.
+    private Place Files(ResolvedAddress found, Place place) => place with { Current = found.Path };
 
     // The levels above a suite.
     private IReadOnlyList<HeaderLink> Above(Session session)

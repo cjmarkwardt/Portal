@@ -158,29 +158,37 @@ The addresses of suites and what is in them all lead to one page (`Entity`), whi
 address names and shows that, at its readable address.
 
 The sidebar follows where the viewer is: Portal, Dev, suite, product, line (of a maintained product), change, each
-inside the one before. A button above the current one's name lists the levels above. Releases, runs and files are
-shown inside the level they belong to. What each level has is worked out from the address alone (`Places`), apart
+inside the one before. A button above the current one's name lists the levels above. Releases and runs are shown
+inside the level they belong to. What each level has is worked out from the address alone (`Places`), apart
 from the page.
 
 A phone lists the level's sections along the bottom and shows one at a time. A window wide enough for the sidebar
 has the room to show a suite, product or line at once, so their pages are full width, with what belongs together side
-by side: a suite its products, changes and what waits for the viewer; a maintained product its lines, changes
-and releases; a line its board, releases, uses and instructions. The rest, which is managed rather than
-watched, is in a menu in the page's corner (`SectionMenu`), and the sidebar then lists no sections. A page from that
-menu goes back up to the level's own.
+by side: a suite its products and changes; a maintained product its lines, changes and releases; a line its board,
+releases and instructions. The rest, which is managed rather than watched, is in a menu in the page's corner
+(`SectionMenu`), and the sidebar then lists no sections.
+
+What that menu opens (members, engines, settings, a line's uses, the files of a line, release or change, and so on)
+is a large popup (`Panel`) over the page it was opened from, not a page of its own, so closing it loses no place. It
+still has its own address (`?tab=` or `/files`), so links, the back button and a phone's sections reach it. A screen
+whose edits are saved together registers them with its panel, which then has the one Save button and asks before
+throwing unsaved edits away. Other screens save each action as it is made. Releases and changes are things rather
+than screens, so they stay pages.
 
 A control has one place. What belongs to one line (its files, actions, zip and instructions) is on the line's page,
 and lines are made and retired in the product's list, so no page repeats another's control, and an empty list has no
 button of its own beside the one above it.
 
 A line's changes are had as a board or as a list of all of them, finished ones too, by a switch at the top of the
-page, on any window. A maintained product's list of lines has a switch of the same kind, between active and retired, and
-choosers elsewhere offer only active ones.
+page, on any window. Both are searched and filtered alike, except that a board's columns are the states. A maintained
+product's list of lines has a switch of the same kind, between active and retired, and choosers elsewhere offer only
+active ones.
 
-Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and
-its actions. Only what is done next is a button there; the rest is in a menu beside them (`More`). A file view
-or a run goes up to what it belongs to rather than to the level around it. The link is a component of its own,
-because the place changes before a page has read what it shows, and the rest of the head must not render between.
+Every page starts with the same head (`PageHead`): the way up, what it is with its state, and its actions. On a
+product or line the way up is the path from the suite, each part a link (`TitlePath`), and elsewhere it is an arrow
+to the level above. Only what is done next is a button there; the rest is in a menu beside them (`More`). The way up
+is a component of its own, because the place changes before a page has read what it shows, and the rest of the head
+must not render between.
 
 A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
@@ -198,7 +206,6 @@ A file is shown as it reads (`FileView`): markdown with its diagrams and the pic
 pictures and SVGs as pictures, each with its source a click away where it is text. A picture from anywhere else
 stays a link, since loading it would tell its host who reads the page.
 
-A phone starts a suite with what waits for the viewer, and a line or a rolling product with its board, since that is
-what each is opened for.
+A phone starts a line or a rolling product with its board, since that is what it is opened for.
 
 Notifications use browser push, so they arrive with the page closed.

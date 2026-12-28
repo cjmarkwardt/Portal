@@ -3,8 +3,17 @@
     <div class="page-title">
         @* Kept together, so that a long name wraps beside the arrow rather than under it. *@
         <div class="page-name">
-            <UpLink To="Up" />
-            <h1>@Title @Name</h1>
+            @if (!ShowsPath)
+            {
+                <UpLink To="Up" />
+            }
+            <h1>
+                @if (ShowsPath)
+                {
+                    <TitlePath />
+                }
+                @Title @Name
+            </h1>
         </div>
         @if (Badges is not null)
         {
@@ -25,6 +34,10 @@
     /// <summary>Gets or sets where the way up leads, where that is not the level above the place.</summary>
     [Parameter]
     public HeaderLink? Up { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the levels up to the suite come before the name, in place of the arrow.</summary>
+    [Parameter]
+    public bool ShowsPath { get; set; }
 
     /// <summary>Gets or sets what the page is about.</summary>
     [Parameter]

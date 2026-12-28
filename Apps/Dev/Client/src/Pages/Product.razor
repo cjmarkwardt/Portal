@@ -3,11 +3,11 @@
     @if (product is not null && BoardLine is { } board)
     {
         @* A rolling product is its one line, so its own page has the line's board, releases, uses and instructions. *@
-        <Line @key="board" Id="@board" Tab="@Tab" />
+        <Line @key="board" Id="@board" Tab="@(Sheet is null ? Tab : null)" />
     }
     else if (product is not null)
     {
-        <PageHead Title="@product.Name" Up="@(Desktop && Section != "overview" ? new HeaderLink(product.Name, product.Address) : null)">
+        <PageHead ShowsPath="true" Title="@product.Name">
             <Badges>
                 <Tip Text="@(product.Kind == ProductKind.Rolling ? "Versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
                 @if (product.State == LifeState.Retired)
@@ -16,7 +16,7 @@
                 }
             </Badges>
             <Actions>
-                @if (Section is "overview" or "changes" && product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
+                @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
@@ -35,6 +35,61 @@
                     <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
                 }
                 break;
+            default:
+                @if (Desktop)
+                {
+                    <div class="dash">
+                        <div class="dash-side">
+                            @LinesHead
+                            @Lines
+                        </div>
+                        @if (product.Can.May(PermissionKeys.SeeChanges))
+                        {
+                            <div class="dash-extra after">
+                                @Releases
+                            </div>
+                            <div class="dash-main">
+                                @if (suite is not null)
+                                {
+                                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="dash-main">
+                                @Releases
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="split">
+                        <section>
+                            @LinesHead
+                            @Lines
+                            @if (product.Can.May(PermissionKeys.SeeChanges))
+                            {
+                                <h2>Recent Changes</h2>
+                                <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
+                            }
+                        </section>
+                        <aside>
+                            @Releases
+                        </aside>
+                    </div>
+                }
+                break;
+        }
+    }
+</Loading>
+
+@if (product is not null && Sheet is not null)
+{
+    <Panel @key="Sheet" Title="@SheetTitle" OnClose="Close">
+        @switch (Sheet)
+        {
             case "cycles":
                 <ProductCycles @key="Id" Product="product" Do="@(request => Do(request))" SaveOne="@(request => Do(request))" />
                 break;
@@ -103,55 +158,9 @@
                     }
                 </div>
                 break;
-            default:
-                @if (Desktop)
-                {
-                    <div class="dash">
-                        <div class="dash-side">
-                            @LinesHead
-                            @Lines
-                        </div>
-                        @if (product.Can.May(PermissionKeys.SeeChanges))
-                        {
-                            <div class="dash-extra after">
-                                @Releases
-                            </div>
-                            <div class="dash-main">
-                                @if (suite is not null)
-                                {
-                                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
-                                }
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="dash-main">
-                                @Releases
-                            </div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="split">
-                        <section>
-                            @LinesHead
-                            @Lines
-                            @if (product.Can.May(PermissionKeys.SeeChanges))
-                            {
-                                <h2>Recent Changes</h2>
-                                <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
-                            }
-                        </section>
-                        <aside>
-                            @Releases
-                        </aside>
-                    </div>
-                }
-                break;
         }
-    }
-</Loading>
+    </Panel>
+}
 
 @if (reporting && product is not null)
 {
@@ -182,7 +191,12 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
-    private string Active => Tab ?? "overview";
+    // What a panel shows over the page.
+    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" ? Tab : null;
+
+    private string SheetTitle => Sheet switch { "cycles" => "Cycles", "downloads" => "Release API", "members" => "Members", _ => "Settings" };
+
+    private string Active => Sheet is null ? Tab ?? "overview" : "overview";
 
     // On a desktop the overview lists the changes too.
     private string Section => Desktop && Active == "changes" ? "overview" : Active;
@@ -215,13 +229,13 @@
             changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id })).Changes : [];
         }
 
-        if (Active is "changes" or "settings" || (Section == "overview" && Desktop && next.Kind == ProductKind.Maintained))
+        if (Active == "changes" || Sheet == "settings" || (Section == "overview" && Desktop && next.Kind == ProductKind.Maintained))
         {
             suite = await Api.Send(new GetSuite { SuiteId = next.SuiteId });
             labels = [.. suite.Labels.Where(label => label.ProductId == Id)];
         }
 
-        if (Active == "settings")
+        if (Sheet == "settings")
         {
             engines = await Api.Send(new GetEngines { SuiteId = next.SuiteId });
         }
@@ -346,6 +360,8 @@
         IdResult made = await Api.Send(new CreateLine { ProductId = Id, Major = major });
         Navigation.NavigateTo($"lines/{made.Id}");
     }
+
+    private void Close() => Navigation.NavigateTo(product!.Address, replace: true);
 
     private async Task<string> SetUrlId(string urlId) => (await Do(new SetProductUrlId { ProductId = Id, UrlId = urlId })).Text;
 

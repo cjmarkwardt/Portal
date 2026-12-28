@@ -1,0 +1,122 @@
+@* What a line uses of the other products of its suite, as a form for whoever may set it. *@
+@if (Offered.Count == 0 || (!CanChange && Line.Uses.Count == 0))
+{
+    <div class="card"><Blank Icon="link" Text="Uses no other product" /></div>
+}
+else if (!CanChange)
+{
+    <ul class="card list">
+        @foreach (UsedLine used in Line.Uses)
+        {
+            <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : null)</span></a></li>
+        }
+    </ul>
+}
+else
+{
+    <ul class="card list">
+        @foreach (IGrouping<string, UsedLine> group in Offered)
+        {
+            UsedLine first = group.First();
+            string value = chosen.GetValueOrDefault(group.Key, string.Empty);
+            <li class="use" @key="group.Key">
+                @* A rolling product's line is named after it, and leaves nothing to choose but whether it is used. *@
+                @if (first.LineName == first.ProductName)
+                {
+                    <label class="check">
+                        <input type="checkbox" checked="@(value.Length > 0)" @onchange="args => Choose(group.Key, args.Value is true ? first.LineId : string.Empty)" />
+                        @first.ProductName
+                    </label>
+                }
+                else
+                {
+                    <label for="uses-@group.Key">@first.ProductName</label>
+                    <select id="uses-@group.Key" value="@value" @onchange="args => Choose(group.Key, (string)args.Value!)">
+                        <option value="">Not Used</option>
+                        @foreach (UsedLine used in group)
+                        {
+                            <option value="@used.LineId">@used.LineName</option>
+                        }
+                    </select>
+                }
+                @if (group.FirstOrDefault(used => used.LineId == value) is { } picked)
+                {
+                    <a class="button ghost small" href="@picked.Address" title="@($"Open {picked.ProductName}")" aria-label="@($"Open {picked.ProductName}")"><Icon Name="forward" /></a>
+                }
+            </li>
+        }
+    </ul>
+}
+@if (refusal is not null)
+{
+    <p class="bad" role="alert">@refusal</p>
+}
+
+@code {
+    private readonly Dictionary<string, string> chosen = [];
+    private bool unsaved;
+    private string? refusal;
+
+    /// <summary>Gets or sets the panel whose button saves the choice.</summary>
+    [CascadingParameter]
+    public Panel? Panel { get; set; }
+
+    /// <summary>Gets or sets the line.</summary>
+    [Parameter, EditorRequired]
+    public LineView Line { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether the viewer may set what it uses.</summary>
+    [Parameter]
+    public bool CanChange { get; set; }
+
+    /// <summary>Gets or sets what saves the lines chosen.</summary>
+    [Parameter, EditorRequired]
+    public Func<IReadOnlyList<string>, Task> Save { get; set; } = default!;
+
+    private IReadOnlyList<IGrouping<string, UsedLine>> Offered
+        => [.. Line.Uses.Concat(Line.CanUse).DistinctBy(used => used.LineId).GroupBy(used => used.ProductId)];
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!unsaved)
+        {
+            chosen.Clear();
+            foreach (UsedLine used in Line.Uses)
+            {
+                chosen[used.ProductId] = used.LineId;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (CanChange)
+        {
+            Panel?.Holds(this, unsaved, Submit);
+        }
+    }
+
+    private void Choose(string productId, string lineId)
+    {
+        chosen[productId] = lineId;
+        unsaved = true;
+    }
+
+    private async Task Submit()
+    {
+        refusal = null;
+        try
+        {
+            await Save([.. chosen.Values.Where(value => value.Length > 0)]);
+            unsaved = false;
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+
+        StateHasChanged();
+    }
+}

@@ -1,6 +1,5 @@
 @* A product's change cycles, which start a change from the same prompt time after time. *@
 <div class="section-head">
-    <h2>Change Cycles <span class="count">@Product.Cycles.Count</span></h2>
     @if (CanEdit)
     {
         <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>

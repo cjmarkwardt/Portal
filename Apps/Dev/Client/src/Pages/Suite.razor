@@ -3,7 +3,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
-        <PageHead Title="@suite.Name" Up="@(Desktop && Section != "overview" ? new HeaderLink(suite.Name, suite.Address) : null)">
+        <PageHead Title="@suite.Name">
             <Badges>
                 @if (suite.State == LifeState.Retired)
                 {
@@ -19,7 +19,7 @@
                 {
                     <SuiteFind Url="@suite.Address" />
                 }
-                @if (Reportable.Count > 0 && Session.User is not null && Section is "overview" or "changes")
+                @if (Reportable.Count > 0 && Session.User is not null)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
@@ -48,31 +48,7 @@
         @switch (Section)
         {
             case "changes":
-                <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
-                break;
-            case "search":
-                <h2>Results For "@Q"</h2>
-                <SuiteSearch SuiteId="@Id" Text="@(Q ?? string.Empty)" />
-                break;
-            case "members":
-                <SuiteMembers @key="Id" SuiteId="@Id" />
-                break;
-            case "engines":
-                <SuiteEngines @key="Id" SuiteId="@Id" />
-                break;
-            case "instructions":
-                <SuiteInstructions @key="Id" SuiteId="@Id" />
-                break;
-            case "labels":
-                <LabelEditor Heading="Labels" SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
-                             CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
-                break;
-            case "resources":
-                <h2>Resources</h2>
-                <SuiteResources @key="Id" SuiteId="@Id" />
-                break;
-            case "settings":
-                <SuiteSettingsView @key="Id" Suite="suite" />
+                <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
                 break;
             default:
                 @if (Desktop)
@@ -88,30 +64,48 @@
                             </div>
                             @Products
                         </div>
-                        @if (HasAttention)
-                        {
-                            <div class="dash-extra">@Attention</div>
-                        }
                         <div class="dash-main">
-                            <h2>Changes</h2>
-                            <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
+                            <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
                         </div>
                     </div>
                 }
                 else
                 {
-                    <div class="@(HasAttention ? "split" : null)">
-                        <section>
-                            <h2>Products <span class="count">@suite.Products.Count</span></h2>
-                            @Products
-                        </section>
-                        @if (HasAttention)
-                        {
-                            <aside class="lead">@Attention</aside>
-                        }
-                    </div>
+                    <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                    @Products
                 }
                 break;
+        }
+
+        @if (Sheet is not null)
+        {
+            <Panel @key="Sheet" Title="@SheetTitle" OnClose="Close">
+                @switch (Sheet)
+                {
+                    case "search":
+                        <SuiteSearch SuiteId="@Id" Text="@(Q ?? string.Empty)" />
+                        break;
+                    case "members":
+                        <SuiteMembers @key="Id" SuiteId="@Id" />
+                        break;
+                    case "engines":
+                        <SuiteEngines @key="Id" SuiteId="@Id" />
+                        break;
+                    case "instructions":
+                        <SuiteInstructions @key="Id" SuiteId="@Id" />
+                        break;
+                    case "labels":
+                        <LabelEditor SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
+                                     CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
+                        break;
+                    case "resources":
+                        <SuiteResources @key="Id" SuiteId="@Id" />
+                        break;
+                    case "settings":
+                        <SuiteSettingsView @key="Id" Suite="suite" />
+                        break;
+                }
+            </Panel>
         }
     }
 </Loading>
@@ -167,14 +161,17 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
+    // What a panel shows over the page.
+    private string? Sheet => Tab is "search" or "members" or "engines" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
+
+    private string SheetTitle => Sheet switch { "search" => $"Results For \"{Q}\"", { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}", _ => string.Empty };
+
     // On a desktop the overview lists the changes too.
-    private string Section => Tab is null || (Desktop && Tab == "changes") ? "overview" : Tab;
+    private string Section => Tab == "changes" && !Desktop ? "changes" : "overview";
 
     private bool CanCreate => suite is { State: LifeState.Active } && suite.Can.May(PermissionKeys.CreateProducts);
 
     private bool HasOwnActions => suite is not null && (suite.CanTakeOwnership || suite.Assumable.Count > 0);
-
-    private bool HasAttention => suite is not null && suite.Waiting.Count + suite.Unassigned.Count > 0;
 
     private RenderFragment OwnActions
         => @<text>
@@ -219,20 +216,6 @@
             }
         </text>;
 
-    private RenderFragment Attention
-        => @<text>
-            @if (suite!.Waiting.Count > 0)
-            {
-                <h2>Waiting <span class="count">@suite.Waiting.Count</span></h2>
-                <div class="card flush narrow-list"><ChangeList Changes="suite.Waiting" Labels="suite.Labels" /></div>
-            }
-            @if (suite.Unassigned.Count > 0)
-            {
-                <h2>No Line <span class="count">@suite.Unassigned.Count</span></h2>
-                <div class="card flush narrow-list"><ChangeList Changes="suite.Unassigned" Labels="suite.Labels" /></div>
-            }
-        </text>;
-
     private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanReport)];
 
     /// <inheritdoc />
@@ -240,6 +223,8 @@
 
     /// <inheritdoc />
     protected override async Task Load() => suite = await Api.Send(new GetSuite { SuiteId = Id });
+
+    private void Close() => Navigation.NavigateTo(suite!.Address, replace: true);
 
     private async Task Assume(Role role)
     {
