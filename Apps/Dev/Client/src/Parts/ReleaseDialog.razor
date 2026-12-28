@@ -15,7 +15,7 @@
             }
             @foreach (UsedLine used in preview.ReleaseFirst)
             {
-                <p class="warn">Uses unreleased work of @used.ProductName @used.LineName. <a href="@used.Address">Release it first</a></p>
+                <p class="warn">Uses unreleased work of @used.ProductName@(used.LineName != used.ProductName ? $" {used.LineName}" : null). <a href="@used.Address">Release it first</a></p>
             }
             <h3>Changes</h3>
             @if (preview.Changes.Count == 0)

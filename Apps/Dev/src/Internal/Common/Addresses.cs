@@ -23,7 +23,7 @@ internal interface IAddresses
     /// <returns>The path.</returns>
     string Change(SuiteState suite, ChangeData change);
 
-    /// <summary>A line's, by its version.</summary>
+    /// <summary>A line's, by its version. A rolling product's line has no page of its own, so it is the product's.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="line">The line.</param>
     /// <returns>The path.</returns>
@@ -68,7 +68,7 @@ internal sealed class Addresses : IAddresses
     public string Line(SuiteState suite, LineData line)
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
-        return $"{Product(suite, product)}/lines/{LineName(product, line)}";
+        return product.Kind == ProductKind.Rolling ? Product(suite, product) : $"{Product(suite, product)}/lines/{LineName(product, line)}";
     }
 
     /// <inheritdoc />

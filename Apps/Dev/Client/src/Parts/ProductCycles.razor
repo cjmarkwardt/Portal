@@ -31,7 +31,7 @@
             }
         </div>
         <p class="muted small">
-            @Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name · every @Every(cycle.IntervalMinutes) ·
+            @(Product.Kind == ProductKind.Maintained ? $"{Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name} · " : null)every @Every(cycle.IntervalMinutes) ·
             @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
             @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
         </p>
@@ -48,13 +48,16 @@
     <FormDialog Title="Cycle" OnSubmit="Save" OnClose="() => editing = null">
         <label for="cycle-name">Name</label>
         <input id="cycle-name" type="text" @bind="name" required />
-        <label for="cycle-line">Line</label>
-        <select id="cycle-line" @bind="lineId">
-            @foreach (LineSummary line in Product.Lines)
-            {
-                <option value="@line.Id">@line.Name</option>
-            }
-        </select>
+        @if (Product.Kind == ProductKind.Maintained)
+        {
+            <label for="cycle-line">Line</label>
+            <select id="cycle-line" @bind="lineId">
+                @foreach (LineSummary line in Product.Lines)
+                {
+                    <option value="@line.Id">@line.Name</option>
+                }
+            </select>
+        }
         <label for="cycle-text">Prompt</label>
         <textarea id="cycle-text" rows="5" @bind="text" required></textarea>
         <label for="cycle-every">Every</label>

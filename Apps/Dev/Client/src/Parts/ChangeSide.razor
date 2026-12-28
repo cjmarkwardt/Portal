@@ -1,27 +1,30 @@
 @* A change's properties. *@
 
 <dl class="props">
-    <dt>Line</dt>
-    <dd>
-        @if (CanSetLine)
-        {
-            <select aria-label="Line" value="@(Summary.LineId ?? string.Empty)" @onchange="SetLine">
-                <option value="">Decide later</option>
-                @foreach (LineSummary line in Product.Lines)
-                {
-                    <option value="@line.Id">@(line.Name == Product.Name ? "Main line" : line.Name)</option>
-                }
-            </select>
-        }
-        else if (Summary.LineId is not null)
-        {
-            <a class="plain-link" href="@Summary.LineAddress">@(Summary.LineName == Summary.ProductName ? "Main line" : Summary.LineName)</a>
-        }
-        else
-        {
-            <span class="muted">None yet</span>
-        }
-    </dd>
+    @if (Product.Kind == ProductKind.Maintained)
+    {
+        <dt>Line</dt>
+        <dd>
+            @if (CanSetLine)
+            {
+                <select aria-label="Line" value="@(Summary.LineId ?? string.Empty)" @onchange="SetLine">
+                    <option value="">Decide later</option>
+                    @foreach (LineSummary line in Product.Lines)
+                    {
+                        <option value="@line.Id">@line.Name</option>
+                    }
+                </select>
+            }
+            else if (Summary.LineId is not null)
+            {
+                <a class="plain-link" href="@Summary.LineAddress">@Summary.LineName</a>
+            }
+            else
+            {
+                <span class="muted">None yet</span>
+            }
+        </dd>
+    }
     <dt>Labels</dt>
     <dd>
         <LabelChips Labels="Labels" Ids="Summary.LabelIds" />

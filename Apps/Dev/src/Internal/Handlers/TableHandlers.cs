@@ -57,9 +57,16 @@ internal sealed class TableHandlers(IGuard guard, IAccess access, ITableEditor e
         bool owns = access.IsOwner(data, userId);
         IReadOnlyList<string> columns = editor.Columns(data, product?.Id);
         List<TableRow> rows = [];
-        foreach (PermissionDefinition definition in access.Definitions.Where(definition => product is null || definition.IsProduct))
+        bool isRolling = product?.Kind == ProductKind.Rolling;
+        foreach (PermissionDefinition definition in access.Definitions.Where(definition => product is null || (definition.IsProduct && !(isRolling && definition.IsMaintainedOnly))))
         {
-            rows.Add(new() { Key = definition.Key, Name = definition.Name, Tooltip = definition.Tooltip, OwnerOnly = definition.OwnerOnly });
+            rows.Add(new()
+            {
+                Key = definition.Key,
+                Name = (isRolling ? definition.RollingName : null) ?? definition.Name,
+                Tooltip = (isRolling ? definition.RollingTooltip : null) ?? definition.Tooltip,
+                OwnerOnly = definition.OwnerOnly,
+            });
             if (definition.Key == PermissionKeys.UseEngines)
             {
                 rows.AddRange(data.Engines.Where(engine => !engine.IsLocal).Select(engine => new TableRow

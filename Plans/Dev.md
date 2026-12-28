@@ -323,11 +323,11 @@ Outside the table are only these:
 - Notifications arrive also when the page is closed.
 - The interface is Blazor WebAssembly. The portal forbids script on its own pages but not on a module's.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
-- Navigation is the suite, then its products, then each product's lines.
-- A line's page shows changes open, in progress, ready, complete and unreleased, then past releases. A Maintained product has a table of which lines have each change, following replicated changes.
+- Navigation is the suite, then its products, then a Maintained product's lines.
+- A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, then past releases. A Maintained product has a table of which lines have each change, following replicated changes.
 - The suite's page shows the reports with no line yet and what waits for the viewer.
 - Changes carry labels, suite-wide or of a product.
-- A report can name the version the problem was seen in, from which the module suggests the lines.
+- A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
 - A change's page has the discussion, the AI work thread and the changed files. A comment on a changed line of a file can become a prompt.
 - The files of a line, release or change can be browsed, searched and previewed.
 - Mermaid diagrams are drawn.

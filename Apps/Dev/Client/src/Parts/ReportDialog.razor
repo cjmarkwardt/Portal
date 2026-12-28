@@ -29,20 +29,15 @@
                     }
                 </p>
             }
+            <label for="report-line">Line</label>
+            <select id="report-line" @bind="lineId">
+                <option value="">Decide later</option>
+                @foreach (LineSummary line in chosen.Lines)
+                {
+                    <option value="@line.Id">@line.Name</option>
+                }
+            </select>
         }
-        else
-        {
-            <label for="report-version">Seen in version</label>
-            <input id="report-version" type="text" @bind="version" placeholder="Optional" />
-        }
-        <label for="report-line">Line</label>
-        <select id="report-line" @bind="lineId">
-            <option value="">Decide later</option>
-            @foreach (LineSummary line in chosen.Lines)
-            {
-                <option value="@line.Id">@line.Name</option>
-            }
-        </select>
     }
 </FormDialog>
 
@@ -77,17 +72,14 @@
     {
         productId = Products.Count > 0 ? Products[0].Id : string.Empty;
         lineId = LineId ?? string.Empty;
-        if (lineId.Length == 0 && Product is { Kind: ProductKind.Rolling, Lines: [var only] })
-        {
-            lineId = only.Id;
-        }
     }
 
     private void Chosen(ChangeEventArgs args)
     {
         productId = args.Value?.ToString() ?? string.Empty;
         suggested = [];
-        lineId = Product is { Kind: ProductKind.Rolling, Lines: [var only] } ? only.Id : string.Empty;
+        lineId = string.Empty;
+        version = string.Empty;
     }
 
     private async Task Seen(ChangeEventArgs args)

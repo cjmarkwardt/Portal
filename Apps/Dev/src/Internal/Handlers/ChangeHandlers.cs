@@ -14,7 +14,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="notifier">The notifications.</param>
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time) : IHandlers
+/// <param name="rolling">The lines nobody chooses.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -232,7 +233,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw DevException.Missing("The line");
         }
 
-        change.LineId = request.LineId;
+        change.LineId = request.LineId ?? rolling.Only(suite, product);
         machine.Touch(change, caller.Id);
     }
 

@@ -102,6 +102,43 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task ARollingProductOffersWhatItsLineDoes()
+    {
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles));
+        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
+
+        Place place = await Find(productUrl, signedIn);
+
+        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download zip", "Actions", "Cycles", "Downloads", "Permissions", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
+        Assert.Equal(productUrl, place.Current);
+    }
+
+    [Fact]
+    public async Task WhoMayNotSeeChangesStartsOnTheReleasesOfARollingProduct()
+    {
+        Answer<GetProduct, ProductView>(Rolling());
+        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
+
+        Place place = await Find(productUrl, signedIn with { User = null });
+
+        Assert.Equal(["Releases", "Uses", "Downloads"], place.Menu.Select(link => link.Text));
+        Assert.Equal($"{productUrl}?tab=releases", place.Current);
+    }
+
+    [Fact]
+    public async Task AChangeOfARollingProductGoesUpToTheProduct()
+    {
+        ChangeView change = Change([]);
+        Answer<GetChange, ChangeView>(change with { Summary = change.Summary with { LineName = "Editor", LineAddress = productUrl } });
+
+        Place place = await Find(changeUrl, signedIn);
+
+        Assert.Equal(["Portal", "Dev", "Tools", "Editor"], place.Trail.Select(link => link.Text));
+        Assert.Equal(productUrl, place.Up?.Url);
+    }
+
+    [Fact]
     public async Task ARunSitsBelowTheProductWhoseActionItIs()
     {
         Answer<GetRun, RunInfo>(new()
@@ -155,6 +192,9 @@ public sealed class PlacesTests
 
     private ProductView Product()
         => new() { Id = "p", SuiteId = "s", Name = "Editor", Address = productUrl, UrlId = "editor", Kind = ProductKind.Maintained, State = LifeState.Active, Defaults = new(), ApiUrl = string.Empty };
+
+    private ProductView Rolling(params string[] can)
+        => Product() with { Kind = ProductKind.Rolling, Can = [.. can], Lines = [new() { Id = "l", ProductId = "p", Name = "Editor", Address = productUrl }] };
 
     private ChangeView Change(IReadOnlyList<string> can)
         => new()

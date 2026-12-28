@@ -40,7 +40,7 @@
         }
         @if (view.Items.Count > 0 && view.Lines.Count > 0)
         {
-            <h2>On per line</h2>
+            <h2>@(Maintained.Count > 0 ? "On per line" : "On per product")</h2>
             <div class="card perm-card">
                 @if (refusal is not null)
                 {
@@ -49,7 +49,7 @@
                 <table class="perm">
                     <thead>
                         <tr>
-                            <th>Line</th>
+                            <th>@(Maintained.Count > 0 ? "Line" : "Product")</th>
                             @foreach (Instruction item in view.Items)
                             {
                                 <th @key="item.Id">@item.Name</th>
@@ -84,7 +84,7 @@
         <input id="instruction-name" type="text" @bind="name" maxlength="100" required />
         <label for="instruction-text">What the AI is told</label>
         <textarea id="instruction-text" rows="10" @bind="text" required></textarea>
-        <label class="check"><input type="checkbox" @bind="defaultOn" /> On for new lines</label>
+        <label class="check"><input type="checkbox" @bind="defaultOn" /> On by default</label>
         @if (Maintained.Count > 0)
         {
             <label>Future minor lines of a major</label>

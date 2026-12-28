@@ -1,10 +1,15 @@
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (product is not null)
+    @if (product is not null && BoardLine is { } board)
+    {
+        @* A rolling product is its one line, so its own page has the line's board, releases, uses and instructions. *@
+        <Line @key="board" Id="@board" />
+    }
+    else if (product is not null)
     {
         <PageHead Title="@product.Name">
             <Badges>
-                <Tip Text="@(product.Kind == ProductKind.Rolling ? "One line, versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
+                <Tip Text="@(product.Kind == ProductKind.Rolling ? "Versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
                 @if (product.State == LifeState.Retired)
                 {
                     <span class="badge warn">Retired</span>
@@ -93,7 +98,7 @@
             default:
                 <div class="split">
                     <section>
-                        <h2>@(product.Kind == ProductKind.Rolling ? "Board" : "Lines")</h2>
+                        <h2>Lines</h2>
                         <ul class="card list big">
                             @foreach (LineSummary line in product.Lines)
                             {
@@ -101,7 +106,7 @@
                                     <a class="item" href="@line.Address">
                                         <span class="mark"><Icon Name="line" /></span>
                                         <span class="item-text">
-                                            <span class="item-title">@(line.Name == product.Name ? "Main line" : line.Name)</span>
+                                            <span class="item-title">@line.Name</span>
                                             <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
                                         </span>
                                         <span class="item-end">
@@ -166,6 +171,9 @@
 
     private string Active => Tab ?? "overview";
 
+    private string? BoardLine
+        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "releases" or "uses" or "instructions" ? only.Id : null;
+
     private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
 
     private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
@@ -183,7 +191,7 @@
     protected override async Task Load()
     {
         ProductView next = await Api.Send(new GetProduct { ProductId = Id });
-        if (Active == "overview")
+        if (Active == "overview" && next.Kind == ProductKind.Maintained)
         {
             changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id })).Changes : [];
         }

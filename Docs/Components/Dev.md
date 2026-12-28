@@ -15,8 +15,7 @@ Secrets and engine API keys are stored as they are in the suite's records, so it
 ## Addresses
 
 Records refer to each other by permanent identifiers (GUIDs). Addresses are readable, each inside the one above:
-`suites/<id>/products/<id>`, then `changes/<number>`, `lines/<major.minor>` (`lines/main` when rolling) or
-`releases/<version>`. Suites and products have a URL ID that whoever may set them up or create them chooses and
+`suites/<id>/products/<id>`, then `changes/<number>`, `lines/<major.minor>` or `releases/<version>`. Suites and products have a URL ID that whoever may set them up or create them chooses and
 changes (generated when left empty): a suite's is unique on the server, a product's within its suite. Changes are
 numbered per product, and no number is used twice.
 
@@ -24,6 +23,13 @@ A renamed ID is not kept: old links stop working, or open whatever takes it next
 other programs (notices, invites, downloads, the release API) uses the permanent identifiers, and an address made
 of those (`changes/<guid>`) always works and is replaced by the readable one. A version that was tried more than
 once opens the attempt that came out, else the newest; the others keep their `releases/<guid>` address.
+
+## Rolling products
+
+A rolling product is its one line. The line is in the records like any other, but nobody sees or chooses it: its
+address is the product's (`lines/main` and `lines/<guid>` lead there), and its files are `.../products/<id>/files`.
+Its changes are always on it, including ones saved without a line. The product's page is the line's: board,
+releases, uses and instructions. What only maintained products can do, such as replicating, is left out.
 
 ## Talking to the worker
 
@@ -82,7 +88,8 @@ again. Every rule is enforced by the module.
 The addresses of suites and what is in them all lead to one page (`Entity`), which asks the module what the
 address names and shows that, at its readable address.
 
-The sidebar follows where the viewer is: Portal, Dev, suite, product, line, change, each inside the one before.
+The sidebar follows where the viewer is: Portal, Dev, suite, product, line (of a maintained product), change, each
+inside the one before.
 It lists the levels above, then the current one with its menu and, on a suite, a search box. Releases, runs
 and files are shown inside the level they belong to. The menu holds everything that only moves between views,
 so a page shows one thing with its own actions, and the address alone says which: the sidebar is worked out
@@ -95,6 +102,6 @@ because the place changes before a page has read what it shows, and the rest of 
 
 A change keeps its facts and automation in a panel beside the discussion or the AI's work, hidden behind a
 button where there is no room for both, and what is written next stays at the bottom of the window. A suite
-starts with what waits for the viewer and a line with its board, since that is what each is opened for.
+starts with what waits for the viewer, and a line or a rolling product with its board, since that is what each is opened for.
 
 Notifications use browser push, so they arrive with the page closed.

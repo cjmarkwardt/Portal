@@ -20,4 +20,13 @@ internal sealed record PermissionDefinition
 
     /// <summary>Whether only owners ever have it.</summary>
     public bool OwnerOnly { get; init; }
+
+    /// <summary>Whether it does nothing for a rolling product, whose table leaves it out.</summary>
+    public bool IsMaintainedOnly { get; init; }
+
+    /// <summary>The name in a rolling product's table, where it differs.</summary>
+    public string? RollingName { get; init; }
+
+    /// <summary>What it allows on a rolling product, which has no lines to speak of, where that reads differently.</summary>
+    public string? RollingTooltip { get; init; }
 }

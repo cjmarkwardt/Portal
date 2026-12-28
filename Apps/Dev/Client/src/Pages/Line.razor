@@ -4,6 +4,10 @@
     {
         <PageHead Title="@(line.Kind == ProductKind.Rolling ? line.ProductName : $"{line.ProductName} {line.Line.Name}")">
             <Badges>
+                @if (line.Kind == ProductKind.Rolling)
+                {
+                    <Tip Text="Versions are dates"><span class="badge">@line.Kind</span></Tip>
+                }
                 @if (line.Line.LatestVersion is not null)
                 {
                     <span class="badge" title="Latest release"><Icon Name="release" />@line.Line.LatestVersion</span>
@@ -54,7 +58,7 @@
                 </div>
                 @if (Columns.All(column => column.Changes.Count == 0))
                 {
-                    <Blank Icon="change" Text="Nothing to do on this line">
+                    <Blank Icon="change" Text="Nothing to do">
                         @if (line.Can.May(PermissionKeys.Report) && Active)
                         {
                             <button type="button" @onclick="() => reporting = true">Report</button>
@@ -78,7 +82,7 @@
                     <ul class="list">
                         @foreach (UsedLine used in line.Uses)
                         {
-                            <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : "Main line")</span></a></li>
+                            <li @key="used.LineId"><a class="item" href="@used.Address"><Icon Name="product" /><span class="item-title">@used.ProductName</span><span class="item-end">@(used.LineName != used.ProductName ? used.LineName : null)</span></a></li>
                         }
                     </ul>
                 </div>
@@ -157,14 +161,27 @@
     <FormDialog Title="Uses" OnSubmit="SaveUses" OnClose="() => choosing = false">
         @foreach (IGrouping<string, UsedLine> group in Offered)
         {
-            <label for="uses-@group.Key" @key="group.Key">@group.First().ProductName</label>
-            <select id="uses-@group.Key" value="@uses.GetValueOrDefault(group.Key, string.Empty)" @onchange="args => uses[group.Key] = (string)args.Value!">
-                <option value="">Not used</option>
-                @foreach (UsedLine used in group)
-                {
-                    <option value="@used.LineId">@used.LineName</option>
-                }
-            </select>
+            UsedLine first = group.First();
+            @* A rolling product's line is named after it, and leaves nothing to choose but whether it is used. *@
+            @if (first.LineName == first.ProductName)
+            {
+                <label class="check" @key="group.Key">
+                    <input type="checkbox" checked="@(uses.GetValueOrDefault(group.Key, string.Empty).Length > 0)"
+                           @onchange="args => uses[group.Key] = args.Value is true ? first.LineId : string.Empty" />
+                    @first.ProductName
+                </label>
+            }
+            else
+            {
+                <label for="uses-@group.Key" @key="group.Key">@first.ProductName</label>
+                <select id="uses-@group.Key" value="@uses.GetValueOrDefault(group.Key, string.Empty)" @onchange="args => uses[group.Key] = (string)args.Value!">
+                    <option value="">Not used</option>
+                    @foreach (UsedLine used in group)
+                    {
+                        <option value="@used.LineId">@used.LineName</option>
+                    }
+                </select>
+            }
         }
     </FormDialog>
 }

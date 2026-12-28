@@ -99,16 +99,19 @@
                                                 <span class="badge warn">Retired</span>
                                             }
                                         </a>
-                                        <span class="links">
-                                            @foreach (LineSummary line in product.Lines.Take(4))
-                                            {
-                                                <a class="chip" href="@line.Address" title="@($"Board of {(line.Name == product.Name ? product.Name : $"{product.Name} {line.Name}")}")" @key="line.Id"><Icon Name="columns" />@(line.Name == product.Name ? "Board" : line.Name)</a>
-                                            }
-                                            @if (product.Lines.Count > 4)
-                                            {
-                                                <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
-                                            }
-                                        </span>
+                                        @if (product.Kind == ProductKind.Maintained)
+                                        {
+                                            <span class="links">
+                                                @foreach (LineSummary line in product.Lines.Take(4))
+                                                {
+                                                    <a class="chip" href="@line.Address" title="@($"Board of {product.Name} {line.Name}")" @key="line.Id"><Icon Name="columns" />@line.Name</a>
+                                                }
+                                                @if (product.Lines.Count > 4)
+                                                {
+                                                    <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
+                                                }
+                                            </span>
+                                        }
                                     </li>
                                 }
                             </ul>
@@ -144,7 +147,7 @@
         <input id="product-url" type="text" @bind="urlId" maxlength="40" />
         <label for="product-kind">Kind</label>
         <select id="product-kind" @bind="kind">
-            <option value="@ProductKind.Rolling">Rolling: one line, date versions</option>
+            <option value="@ProductKind.Rolling">Rolling: only the newest is kept up, date versions</option>
             <option value="@ProductKind.Maintained">Maintained: major and minor lines</option>
         </select>
         <p class="muted">The kind cannot be changed.</p>

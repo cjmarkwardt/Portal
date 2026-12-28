@@ -48,13 +48,13 @@ internal sealed class LineRules(IAccess access) : ILineRules
             IReadOnlyList<LineData> closure = Closure(suite, line);
             if (closure.Any(used => used.Uses.Contains(line.Id)))
             {
-                throw new DevException($"{Name(suite, line)} would use itself through the lines it uses.");
+                throw new DevException($"{Name(suite, line)} would use itself through what it uses.");
             }
 
             string? twice = closure.Append(line).GroupBy(item => item.ProductId).FirstOrDefault(group => group.Count() > 1)?.Key;
             if (twice is not null)
             {
-                throw new DevException($"{Name(suite, line)} would get {suite.Products.Find(twice)?.Name} twice, through the lines it uses.");
+                throw new DevException($"{Name(suite, line)} would get {suite.Products.Find(twice)?.Name} twice, through what it uses.");
             }
 
             foreach (LineData used in line.Uses.Select(suite.Lines.Find).OfType<LineData>())

@@ -163,9 +163,9 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         }
 
         string? blocked = product.State == LifeState.Retired || suite.Data.State == LifeState.Retired ? "It is retired."
-            : suite.Releases.Any(release => release.LineId == line.Id && release.JobId is not null) ? "A release of this line is being made."
+            : suite.Releases.Any(release => release.LineId == line.Id && release.JobId is not null) ? "A release is already being made."
             : suite.Changes.Any(change => change.LineId == line.Id && change.State == ChangeState.Merging && change.JobId is not null) ? "A merge is under way."
-            : releaseFirst.Count > 0 ? $"Release {string.Join(" and ", releaseFirst.Select(used => $"{used.ProductName} {used.LineName}"))} first."
+            : releaseFirst.Count > 0 ? $"Release {string.Join(" and ", releaseFirst.Select(used => used.LineName == used.ProductName ? used.ProductName : $"{used.ProductName} {used.LineName}"))} first."
             : null;
         return new()
         {

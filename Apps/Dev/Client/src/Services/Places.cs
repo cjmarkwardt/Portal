@@ -141,21 +141,49 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
     }
 
     private async Task<Place> Product(string id, string? tab, Session session, CancellationToken cancellation = default)
+        => await Product(await api.Send(new GetProduct { ProductId = id }, cancellation), tab, session, cancellation);
+
+    private async Task<Place> Product(ProductView product, string? tab, Session session, CancellationToken cancellation = default)
     {
-        ProductView product = await api.Send(new GetProduct { ProductId = id }, cancellation);
         string url = product.Address;
         bool changes = product.Can.Contains(PermissionKeys.SeeChanges);
         bool files = product.Can.Contains(PermissionKeys.SeeFiles);
-        List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }];
+
+        // A rolling product is its one line, so what a line offers is here.
+        LineSummary? line = product is { Kind: ProductKind.Rolling, Lines: [var only] } ? only : null;
+        List<HeaderLink> menu = [];
+        if (line is null)
+        {
+            menu.Add(new("Overview", url) { Icon = "overview" });
+        }
+        else if (changes)
+        {
+            menu.Add(new("Board", url) { Icon = "columns" });
+        }
+
         if (changes)
         {
             menu.Add(new("Changes", $"{url}?tab=changes") { Icon = "list" });
         }
 
+        if (line is not null)
+        {
+            menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
+            menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
+            if (await IsInstructed(product.SuiteId, line.Id, cancellation))
+            {
+                menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
+            }
+        }
+
         // The newest line comes first, and its files stand for the product's.
         if (files && product.Lines.Count > 0)
         {
-            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder" });
+            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder", Group = line is null ? null : "Code" });
+            if (line is not null)
+            {
+                menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Group = "Code", Download = true });
+            }
         }
 
         if (product.Actions.Count > 0 || product.Can.Contains(PermissionKeys.ManageActions) || files)
@@ -182,7 +210,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation)],
             Menu = menu,
-            Current = tab is null or "overview" ? url : $"{url}?tab={tab}",
+            // Whoever may not see the changes of a rolling product starts on its releases.
+            Current = tab is null or "overview" ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
     }
 
@@ -190,6 +219,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
     {
         LineView line = await api.Send(new GetLine { LineId = id }, cancellation);
         ProductView product = await api.Send(new GetProduct { ProductId = line.Line.ProductId }, cancellation);
+        if (product.Kind == ProductKind.Rolling)
+        {
+            return await Product(product, tab, session, cancellation);
+        }
+
         string url = line.Line.Address;
         bool changes = line.Can.Contains(PermissionKeys.SeeChanges);
         List<HeaderLink> menu = [];
@@ -200,17 +234,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
         menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
-        try
+        if (await IsInstructed(product.SuiteId, id, cancellation))
         {
-            InstructionsView instructions = await api.Send(new GetInstructions { SuiteId = product.SuiteId }, cancellation);
-            if (instructions.Items.Count > 0 && instructions.Lines.Any(item => item.LineId == id))
-            {
-                menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
-            }
-        }
-        catch (DevError)
-        {
-            // Instructions are for members.
+            menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
         }
 
         if (line.TableLines.Count > 1 && line.Table.Count > 0)
@@ -227,7 +253,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         string section = tab ?? (changes ? "changes" : "releases");
         return new()
         {
-            Title = LineName(line.Line.Name, line.ProductName),
+            Title = line.Line.Name,
             Icon = "line",
             Url = url,
             Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
@@ -259,9 +285,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         HeaderLink? up = null;
         List<HeaderLink> trail = [.. Above(session), await SuiteLink(change.SuiteId, cancellation), new(change.ProductName, change.ProductAddress) { Icon = "product" }];
-        if (change.LineAddress is not null)
+
+        // A rolling product's line is the product itself, which the trail already has.
+        if (change.LineAddress is not null && change.LineAddress != change.ProductAddress)
         {
-            trail.Add(new(LineName(change.LineName ?? "Line", change.ProductName), change.LineAddress) { Icon = "line" });
+            trail.Add(new(change.LineName ?? "Line", change.LineAddress) { Icon = "line" });
             up = UpToLine(trail[^1], change.ProductName);
         }
 
@@ -290,15 +318,23 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
-        LineSummary? own = product.Lines.FirstOrDefault(item => item.Id == release.LineId);
-        HeaderLink line = new(LineName(own?.Name ?? "Line", product.Name), own?.Address ?? $"lines/{release.LineId}") { Icon = "line" };
+        List<HeaderLink> trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }];
+        HeaderLink? up = null;
+        if (product.Kind == ProductKind.Maintained)
+        {
+            LineSummary? own = product.Lines.FirstOrDefault(item => item.Id == release.LineId);
+            HeaderLink line = new(own?.Name ?? "Line", own?.Address ?? $"lines/{release.LineId}") { Icon = "line" };
+            trail.Add(line);
+            up = UpToLine(line, product.Name);
+        }
+
         return new()
         {
             Title = release.Version,
             Icon = "release",
             Url = url,
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }, line],
-            Up = UpToLine(line, product.Name),
+            Trail = trail,
+            Up = up,
             Menu = menu,
             Current = url,
         };
@@ -325,7 +361,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         return place with
         {
             Current = found.Path,
-            Up = found.Kind == AddressKind.Line ? UpToLine(own, place.Trail[^1].Text) : own,
+            Up = place.Icon == "line" ? UpToLine(own, place.Trail[^1].Text) : own,
         };
     }
 
@@ -343,10 +379,20 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         return new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" };
     }
 
-    // Away from the levels around it, a version alone does not say of which product it is.
-    private HeaderLink UpToLine(HeaderLink line, string product)
-        => line.Text == "Main line" ? line : line with { Text = $"{product} {line.Text}" };
+    private async Task<bool> IsInstructed(string suiteId, string lineId, CancellationToken cancellation = default)
+    {
+        try
+        {
+            InstructionsView instructions = await api.Send(new GetInstructions { SuiteId = suiteId }, cancellation);
+            return instructions.Items.Count > 0 && instructions.Lines.Any(item => item.LineId == lineId);
+        }
+        catch (DevError)
+        {
+            // Instructions are for members.
+            return false;
+        }
+    }
 
-    // A rolling product's only line is named like the product, which says nothing under it.
-    private string LineName(string line, string product) => line == product ? "Main line" : line;
+    // Away from the levels around it, a version alone does not say of which product it is.
+    private HeaderLink UpToLine(HeaderLink line, string product) => line with { Text = $"{product} {line.Text}" };
 }

@@ -422,8 +422,13 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 results.Add(new() { Kind = "product", Title = product.Name, Url = addresses.Product(suite, product) });
             }
 
-            results.AddRange(views.Lines(suite, product.Id).Where(line => Matches($"{product.Name} {line.Name}"))
-                .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = line.Address }));
+            // A rolling product's line is the product itself, found above.
+            if (product.Kind == ProductKind.Maintained)
+            {
+                results.AddRange(views.Lines(suite, product.Id).Where(line => Matches($"{product.Name} {line.Name}"))
+                    .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = line.Address }));
+            }
+
             results.AddRange(suite.Releases
                 .Where(release => release.ProductId == product.Id && release.IsPublished
                     && (Matches($"{product.Name} {release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))

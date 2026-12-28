@@ -19,6 +19,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRoleLimits, RoleLimits>();
         services.AddSingleton<IUrlIds, UrlIds>();
         services.AddSingleton<IAddresses, Addresses>();
+        services.AddSingleton<IRollingLines, RollingLines>();
         services.AddSingleton<IGuard, Guard>();
         services.AddSingleton<IAttachments, Attachments>();
         services.AddSingleton<IInvites, Invites>();

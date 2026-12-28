@@ -146,7 +146,7 @@ public sealed class AddressTests
         string third = await rig.Report();
 
         Assert.Equal((1, 1, 3), ((await rig.Change(first)).Summary.Number, (await rig.Change(elsewhere)).Summary.Number, (await rig.Change(third)).Summary.Number));
-        Assert.EndsWith("/lines/main", (await rig.Change(elsewhere)).Summary.LineAddress, StringComparison.Ordinal);
+        Assert.Equal((await rig.Change(elsewhere)).Summary.ProductAddress, (await rig.Change(elsewhere)).Summary.LineAddress);
     }
 
     [Fact]
