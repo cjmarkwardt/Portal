@@ -1,7 +1,7 @@
 @* A report of a bug, idea or task, with what its reporter may settle about it at once. *@
 @inject IDevApi Api
 @inject NavigationManager Navigation
-<FormDialog Title="Report" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" OnSubmit="Submit" OnClose="OnClose">
+<FormDialog Title="Report" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" Disabled="@(!Filled)" OnSubmit="Submit" OnClose="OnClose">
     <div class="report">
         <div>
             @if (Products.Count > 1)
@@ -14,8 +14,11 @@
                     }
                 </select>
             }
-            <label>Description</label>
-            <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Bug, idea or task" Rows="10" />
+            <label>Discussion</label>
+            <Composer SuiteId="@SuiteId" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="5" />
+            <label>Prompt</label>
+            <Composer SuiteId="@SuiteId" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="5" />
+            <p class="muted small">Fill in either or both.</p>
         </div>
         @if (HasSide)
         {
@@ -60,12 +63,16 @@
                         <ModelPicker Prefix="report" Models="Models" Engine="ChosenEngine" @bind-Model="model" @bind-Effort="effort" />
                     </div>
                     <label class="check">
-                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Lined)" @onchange="args => start = args.Value is true" />
+                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable)" @onchange="args => start = args.Value is true" />
                         Start Now
                     </label>
                     @if (!Lined)
                     {
                         <p class="muted small">Choose a line to start now.</p>
+                    }
+                    else if (!Prompted)
+                    {
+                        <p class="muted small">Write a prompt to start now.</p>
                     }
                 }
                 @if (options.CanRun)
@@ -99,11 +106,13 @@
 </FormDialog>
 
 @code {
-    private readonly List<Attachment> files = [];
+    private readonly List<Attachment> discussionFiles = [];
+    private readonly List<Attachment> promptFiles = [];
     private readonly HashSet<string> labelIds = [];
     private string productId = string.Empty;
     private string lineId = string.Empty;
-    private string text = string.Empty;
+    private string discussion = string.Empty;
+    private string prompt = string.Empty;
     private string version = string.Empty;
     private string engineId = string.Empty;
     private string model = string.Empty;
@@ -139,7 +148,13 @@
     // A rolling product has only the one line, so only a maintained one can lack a line to work on.
     private bool Lined => Product?.Kind != ProductKind.Maintained || lineId.Length > 0;
 
-    private bool Starting => start && HasEngines && Lined;
+    private bool Prompted => !string.IsNullOrWhiteSpace(prompt);
+
+    private bool Filled => Prompted || !string.IsNullOrWhiteSpace(discussion);
+
+    private bool Startable => Lined && Prompted;
+
+    private bool Starting => start && HasEngines && Startable;
 
     private EngineChoice? ChosenEngine => options.Engines.FirstOrDefault(engine => engine.Id == (engineId.Length > 0 ? engineId : options.DefaultEngineId));
 
@@ -226,8 +241,10 @@
         {
             ProductId = productId,
             LineId = lineId.Length == 0 ? null : lineId,
-            Text = text,
-            AttachmentIds = [.. files.Select(file => file.Id)],
+            Discussion = discussion,
+            DiscussionAttachmentIds = [.. discussionFiles.Select(file => file.Id)],
+            Prompt = prompt,
+            PromptAttachmentIds = [.. promptFiles.Select(file => file.Id)],
             SeenInVersion = version.Trim().Length == 0 ? null : version.Trim(),
             EngineId = HasEngines && engineId.Length > 0 ? engineId : null,
             Model = HasEngines && model.Length > 0 ? model : null,

@@ -125,7 +125,7 @@ public sealed class DescriptionTests
     public async Task AnAutoMergeGoesUnderTheRevisedTitleAndItsReplyRevisesAgain()
     {
         await using Rig rig = await Rig.Create();
-        string id = (await rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Text = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
+        string id = (await rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
 
         await rig.Complete(id, summary: "Done.\nCHANGE-TITLE: Sorting works");
         string merging = rig.Job(id, JobKind.Merge).Title;

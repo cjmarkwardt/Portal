@@ -104,7 +104,7 @@ internal sealed class Rig : IAsyncDisposable
         => Send(user, new GetChange { ChangeId = id });
 
     public async Task<string> Report(string user = "reporter", string text = "Something is wrong\nWith details.")
-        => (await Send(user, new ReportChange { ProductId = ProductId, LineId = LineId, Text = text })).Id;
+        => (await Send(user, new ReportChange { ProductId = ProductId, LineId = LineId, Discussion = text, Prompt = text })).Id;
 
     /// <summary>The work or merge job last started for a change.</summary>
     public StartJob Job(string changeId, JobKind kind = JobKind.Work)

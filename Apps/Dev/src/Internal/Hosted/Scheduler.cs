@@ -222,14 +222,13 @@ internal sealed class Scheduler : IScheduler
             return;
         }
 
-        ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, []);
+        ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, [], "", []);
         cycle.Runs++;
         cycle.LastStart = now;
         cycle.LastChangeId = change.Id;
         change.CycleId = cycle.Id;
         change.Title = $"{cycle.Name} {cycle.Runs}";
         change.HasOwnTitle = true;
-        change.Prepared.Clear();
         change.AutoComplete = cycle.AutoComplete;
         change.AutoCompleteBy = cycle.AutoComplete ? cycle.UserId : null;
         change.AutoMerge = cycle.AutoMerge;

@@ -143,7 +143,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         if (request.PromptId is null)
         {
             guard.Require(item.Suite, caller, PermissionKeys.EditPrompts, item.Product);
-            prompt = new() { Id = Ids.New(), IsFirst = item.Change.Prepared.Count == 0 && !item.Change.WorkedOn };
+            prompt = new() { Id = Ids.New() };
             item.Change.Prepared.Add(prompt);
         }
         else

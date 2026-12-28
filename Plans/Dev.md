@@ -91,6 +91,7 @@ Library (Maintained)          App (Rolling)
 ### Changes
 
 - A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
+- A report has a discussion, which is for people and starts the change's discussion, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI is told the discussion only where a prompt says it, which anyone who may edit prompts can make from it. Starting work at once takes a prompt.
 - While reporting, whoever may can choose the engine, model, effort and labels, turn on auto complete and auto merge, and start the work at once.
 - A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation.
 - It is Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
@@ -100,7 +101,7 @@ Library (Maintained)          App (Rolling)
 - The AI doing a merge has a summary of the change's conversation.
 - What a merge alters needs no approval. Anything to change afterwards is a new change.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it.
-- The reporter may edit a change's first prepared prompt. Developers may edit all of them.
+- The reporter may edit the prompt they reported a change with. Developers may edit all of them.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
 - A paused change shows whether it will resume by itself. That can be cancelled, leaving it plainly paused, and a developer can set a paused change to resume by itself on a condition, such as a time or usage.
 - A prompt is either sent, joining the current work at once, or queued, starting when that work is done. Queuing lets the change be run in between. A queued prompt, like a cycle's, is changed only by those who may run AI work.
@@ -267,7 +268,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Whoever may edit prompts may let the reporter or someone who commented edit one or all of a change's.
 - A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
 - What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its engine included.
-- What is a person's own stays theirs: their account and local engines, and, while they may report on the product, their reports, comments and the first prompt of a change they reported.
+- What is a person's own stays theirs: their account and local engines, and, while they may report on the product, their reports, comments and the prompt they reported a change with.
 - Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation, dictation and images, take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
 - Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
 - Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.

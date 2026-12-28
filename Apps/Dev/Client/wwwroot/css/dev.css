@@ -222,12 +222,12 @@ input.narrow-input{width:6rem!important}
 .report{display:grid;grid-template-columns:minmax(0,1fr);gap:0 1.5rem}
 .report>div>:first-child{margin-top:0}
 .report #report-product{max-width:none}
-.dialog .report .composer textarea{min-height:11rem;max-height:50vh;overflow-y:auto}
+.dialog .report .composer textarea{min-height:6rem;max-height:40vh;overflow-y:auto}
 .report-model{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
 .report-model label{margin-top:.75rem}
 @media (min-width:48rem){
 .report:has(>.report-side){grid-template-columns:minmax(0,1fr) 17rem}
-.dialog .report .composer textarea{min-height:20rem}
+.dialog .report .composer textarea{min-height:9rem}
 }
 textarea{field-sizing:content}
 .file{position:relative;overflow:hidden}

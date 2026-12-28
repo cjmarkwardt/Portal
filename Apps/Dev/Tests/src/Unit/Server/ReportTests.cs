@@ -3,7 +3,7 @@ namespace Markwardt.Portal.Dev.Tests;
 public sealed class ReportTests
 {
     private static ReportChange Report(Rig rig)
-        => new() { ProductId = rig.ProductId, LineId = rig.LineId, Text = "Add a readme." };
+        => new() { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Add a readme." };
 
     private static async Task<IReadOnlyList<string>> Labelled(Rig rig)
     {
@@ -152,5 +152,90 @@ public sealed class ReportTests
         Assert.Equal(Assert.Single(developer.Engines).Id, developer.DefaultEngineId);
         Assert.Equal(labels.Take(2).Order(), developer.Labels.Select(label => label.Id).Order());
         await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new GetReportOptions { ProductId = rig.ProductId }));
+    }
+
+    [Fact]
+    public async Task ADiscussionAloneLeavesNoPromptAndCannotStartWork()
+    {
+        await using Rig rig = await Rig.Create();
+        ReportChange report = Report(rig) with { Prompt = "  ", Discussion = "It crashes.\nOn start." };
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", report with { Start = true }));
+        string id = (await rig.Send("reporter", report)).Id;
+
+        ChangeView change = await rig.Change(id);
+        Assert.Equal(("It crashes.", "It crashes.\nOn start."), (change.Summary.Title, change.Report));
+        Assert.Empty(change.Prepared);
+    }
+
+    [Fact]
+    public async Task APromptAloneStartsNoDiscussionAndIsFoundByItsWords()
+    {
+        await using Rig rig = await Rig.Create();
+
+        string id = (await rig.Send("reporter", Report(rig) with { SeenInVersion = "1.2" })).Id;
+
+        ChangeView change = await rig.Change(id, "reporter");
+        Prompt prompt = Assert.Single(change.Prepared);
+        Assert.Equal(("Add a readme.", "", true, true), (change.Summary.Title, change.Report, prompt.IsFirst, prompt.CanEdit));
+        Assert.Equal("Add a readme.\n\nSeen in version 1.2.", prompt.Text);
+        Assert.Contains("Add a readme.", rig.Job(id, JobKind.Title).Prompt);
+        Assert.Single((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId, Text = "seen in version" })).Changes);
+    }
+
+    [Fact]
+    public async Task ADiscussionAndAPromptAreKeptApart()
+    {
+        await using Rig rig = await Rig.Create();
+
+        string id = (await rig.Send("developer", Report(rig) with { Discussion = "It has no readme.", Start = true })).Id;
+
+        ChangeView change = await rig.Change(id);
+        Assert.Equal(("It has no readme.", "It has no readme."), (change.Summary.Title, change.Report));
+        Assert.Equal("Add a readme.", rig.Job(id).Prompt);
+        string title = rig.Job(id, JobKind.Title).Prompt!;
+        Assert.Contains("It has no readme.", title);
+        Assert.Contains("Add a readme.", title);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReportNeedsWordsAndAPromptsFilesNeedAPrompt(bool hasFile)
+    {
+        await using Rig rig = await Rig.Create();
+        ReportChange report = Report(rig) with { Prompt = " " };
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", hasFile
+            ? report with { Discussion = "Something.", PromptAttachmentIds = ["file"] }
+            : report));
+
+        Assert.Empty((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes);
+    }
+
+    [Fact]
+    public async Task APromptAddedLaterIsNotTheReportersToEdit()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = (await rig.Send("reporter", Report(rig) with { Prompt = "", Discussion = "Broken." })).Id;
+
+        await rig.Send("developer", new SavePrompt { ChangeId = id, Text = "Fix it." });
+
+        Prompt prompt = Assert.Single((await rig.Change(id, "reporter")).Prepared);
+        Assert.Equal((false, false), (prompt.IsFirst, prompt.CanEdit));
+    }
+
+    [Fact]
+    public async Task AReplicaStartsWithTheSameDiscussionAndPrompt()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = (await rig.Send("developer", Report(rig) with { Discussion = "It has no readme." })).Id;
+        string line = (await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = 0 })).Id;
+
+        string copy = (await rig.Send("developer", new Replicate { ChangeId = id, LineId = line })).Id;
+
+        ChangeView change = await rig.Change(copy);
+        Assert.Equal("It has no readme.", change.Report);
+        Assert.Equal("Add a readme.", Assert.Single(change.Prepared).Text);
     }
 }

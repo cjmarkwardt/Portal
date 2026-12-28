@@ -250,6 +250,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             Credits = [.. change.CreditIds.Select(people.Person).OrderBy(person => person.Name)],
             ReleaseVersion = suite.Releases.Find(change.ReleaseId)?.Version,
             Report = change.Report,
+            ReportAttachments = Attachments(suite, change.ReportAttachmentIds, caller),
             CompatibilityWarning = change.CompatibilityWarning,
             ConflictWarning = Has(PermissionKeys.SeeFiles) ? Conflicts(suite, change) : null,
             HasFiles = change.HasFiles && Has(PermissionKeys.SeeFiles),

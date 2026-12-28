@@ -273,6 +273,6 @@ internal static class DevJourneyExtensions
     extension(DevUser user)
     {
         public async Task<string> Report(string product, string line, string text)
-            => (await user.Send(new ReportChange { ProductId = product, LineId = line, Text = text })).Id;
+            => (await user.Send(new ReportChange { ProductId = product, LineId = line, Discussion = text, Prompt = text })).Id;
     }
 }

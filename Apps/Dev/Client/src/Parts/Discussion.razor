@@ -1,12 +1,21 @@
 @* A change's discussion. *@
 <div class="thread">
-    @if (Report is { Length: > 0 })
+    @if (Reported)
     {
         <article class="entry boxed">
             <Avatar Person="View.Summary.Reporter" />
             <div class="entry-body">
-                <div class="entry-head"><Who Person="View.Summary.Reporter" /> <span class="muted">reported this</span></div>
+                <div class="entry-head">
+                    <Who Person="View.Summary.Reporter" /> <span class="muted">reported this</span>
+                    @if (CanPrompt && Report is { Length: > 0 })
+                    {
+                        <More Small="true">
+                            <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
+                        </More>
+                    }
+                </div>
                 <Markdown Text="@Report" />
+                <Attached Files="View.ReportAttachments" />
             </div>
         </article>
     }
@@ -66,7 +75,7 @@
     }
 </div>
 
-@if (Report is not { Length: > 0 } && View.Comments.Count == 0)
+@if (!Reported && View.Comments.Count == 0)
 {
     <Blank Icon="message" Text="No comments yet" />
 }
@@ -110,6 +119,11 @@
     public Func<Task>? OnSent { get; set; }
 
     private string? Report => View.Report;
+
+    private bool Reported => Report is { Length: > 0 } || View.ReportAttachments.Count > 0;
+
+    // The report as a comment, which is what a prompt is made from.
+    private Comment Reporting => new() { Id = string.Empty, Author = View.Summary.Reporter, Text = Report ?? string.Empty, Time = View.Summary.Updated, Attachments = View.ReportAttachments };
 
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 

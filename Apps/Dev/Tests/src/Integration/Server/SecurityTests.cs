@@ -69,14 +69,19 @@ public sealed class SecurityTests
         Assert.Contains("error", await files.Content.ReadAsStringAsync(), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task AnAttachmentIsOnlyForThoseWhoSeeWhatItIsOn()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAttachmentIsOnlyForThoseWhoSeeWhatItIsOn(bool onPrompt)
     {
         await using Rig rig = await Rig.Create(listen: true);
         using HttpClient reporter = Client(rig, "reporter");
         using HttpResponseMessage uploaded = await reporter.PostAsync($"{DevRoutes.Attachments}?suite={rig.SuiteId}&name=shot.png", new ByteArrayContent([1, 2, 3]));
         Attachment file = (await uploaded.Content.ReadFromJsonAsync<Attachment>(DevJson.Options))!;
-        await rig.Send("reporter", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Text = "See the picture.", AttachmentIds = [file.Id] });
+        ReportChange report = new() { ProductId = rig.ProductId, LineId = rig.LineId };
+        await rig.Send("reporter", onPrompt
+            ? report with { Prompt = "See the picture.", PromptAttachmentIds = [file.Id] }
+            : report with { Discussion = "See the picture.", DiscussionAttachmentIds = [file.Id] });
         using HttpClient developer = Client(rig, "developer");
         using HttpClient outsider = Client(rig, "outsider");
 

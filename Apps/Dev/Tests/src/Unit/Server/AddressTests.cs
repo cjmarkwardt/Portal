@@ -139,7 +139,7 @@ public sealed class AddressTests
 
         string first = await rig.Report();
         string second = await rig.Report();
-        string elsewhere = (await rig.Send("owner", new ReportChange { ProductId = other, LineId = line, Text = "Elsewhere." })).Id;
+        string elsewhere = (await rig.Send("owner", new ReportChange { ProductId = other, LineId = line, Discussion = "Elsewhere." })).Id;
         await rig.Send("developer", new CancelChange { ChangeId = second });
         await rig.Send("owner", new DeleteChange { ChangeId = second });
         await rig.Restart();

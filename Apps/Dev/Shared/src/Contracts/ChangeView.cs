@@ -102,4 +102,7 @@ public sealed record ChangeView
     /// What was reported, which starts the discussion.
     /// </summary>
     public string? Report { get; init; }
+
+    /// <summary>Gets the files attached to what was reported.</summary>
+    public IReadOnlyList<Attachment> ReportAttachments { get; init; } = [];
 }

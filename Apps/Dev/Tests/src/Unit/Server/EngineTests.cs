@@ -59,7 +59,7 @@ public sealed class EngineTests
 
         string change = await rig.Report();
         DevException sent = await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Text = "Another.", Start = true }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Another.", Start = true }));
 
         Assert.Equal("Add an engine to the suite to start AI work.", sent.Message);
         Assert.Empty(rig.Worker.Of<StartJob>());

@@ -3,15 +3,17 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Makes new changes; only within <see cref="IStore.Run{T}" />.</summary>
 internal interface IChangeFactory
 {
-    /// <summary>Makes an open change with its report as the first prepared prompt.</summary>
+    /// <summary>Makes an open change with what its discussion starts with and its first prepared prompt.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
     /// <param name="lineId">The line, or null to decide later, which a rolling product has nothing to decide about.</param>
     /// <param name="reporterId">Who reports it.</param>
-    /// <param name="text">The text.</param>
-    /// <param name="attachmentIds">The attached files.</param>
+    /// <param name="report">What the discussion starts with, or empty.</param>
+    /// <param name="reportAttachmentIds">The files attached to it.</param>
+    /// <param name="prompt">The first prompt, or empty for none.</param>
+    /// <param name="promptAttachmentIds">The files attached to it.</param>
     /// <returns>The result.</returns>
-    ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string text, IReadOnlyList<string> attachmentIds);
+    ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds);
 }
 
 /// <inheritdoc />
@@ -20,10 +22,10 @@ internal interface IChangeFactory
 internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling) : IChangeFactory
 {
     /// <inheritdoc />
-    public ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string text, IReadOnlyList<string> attachmentIds)
+    public ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds)
     {
         DateTimeOffset now = time.GetUtcNow();
-        string title = text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Change";
+        string title = (report.Length > 0 ? report : prompt).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Change";
         ChangeData change = new()
         {
             Id = Ids.New(),
@@ -31,7 +33,8 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling) : 
             ProductId = product.Id,
             LineId = lineId ?? rolling.Only(suite, product),
             Title = title.Length <= 80 ? title : title[..80] + "...",
-            Report = text,
+            Report = report,
+            ReportAttachmentIds = [.. reportAttachmentIds],
             ReporterId = reporterId,
             State = ChangeState.Open,
             Created = now,
@@ -39,7 +42,7 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling) : 
             CreditIds = [reporterId],
             TrackerIds = [reporterId],
             Seen = { [reporterId] = now },
-            Prepared = [new() { Id = Ids.New(), Text = text, AuthorId = reporterId, IsFirst = true, AttachmentIds = [.. attachmentIds] }],
+            Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };
         return suite.Changes.Add(change);
     }

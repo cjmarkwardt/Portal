@@ -428,7 +428,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
 
             foreach (ChangeData change in suite.Changes.Where(change => change.ProductId == product.Id).OrderByDescending(change => change.Updated))
             {
-                string? snippet = change.Comments.Select(comment => comment.Text).Concat(change.Thread.Select(entry => entry.Text)).Prepend(change.Report)
+                string? snippet = change.Comments.Select(comment => comment.Text).Concat(change.Thread.Select(entry => entry.Text))
+                    .Concat(change.Prepared.Concat(change.Queued).Select(prompt => prompt.Text)).Prepend(change.Report)
                     .Select(Snippet).FirstOrDefault(found => found is not null);
                 if (snippet is not null || Matches(change.Title) || text == $"#{change.Number}")
                 {

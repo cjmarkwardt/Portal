@@ -24,6 +24,9 @@ internal sealed record ChangeData
     /// <summary>What was reported.</summary>
     public string Report { get; set; } = "";
 
+    /// <summary>The files attached to the report.</summary>
+    public List<string> ReportAttachmentIds { get; set; } = [];
+
     /// <summary>Who reported it.</summary>
     public string ReporterId { get; set; } = "";
 

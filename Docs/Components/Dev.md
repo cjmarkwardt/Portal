@@ -48,11 +48,12 @@ One state machine moves changes, whether a person, a job's result or the schedul
 is due at a time: resuming paused work, change cycles, queued merges, releasing abandoned prompt locks and
 backups.
 
-A report can settle at once what its reporter's permissions would let them settle afterwards: engine, model,
-effort, labels, auto complete, auto merge and starting the work, which sends the report as the first prompt.
-All of it is checked before the change is made, so a refusal leaves none.
+A report is a discussion, a prompt or both, kept apart: the discussion is what people read, and the AI is sent only
+prompts. It can settle at once what its reporter's permissions would let them settle afterwards: engine, model,
+effort, labels, auto complete, auto merge and starting the work on the prompt. All of it is checked before the
+change is made, so a refusal leaves none.
 
-The AI titles and labels a change. A new one is described from its report alone, by a short job with a
+The AI titles and labels a change. A new one is described from its report and first prompt alone, by a short job with a
 conversation of its own, which runs beside any work. After that the replies of work and merges end with lines
 saying what the change now is, which are taken from the reply, so revising costs no further job and is done
 before an auto merge. What a person set is left alone, and then not asked for. Existing labels are reused; a new

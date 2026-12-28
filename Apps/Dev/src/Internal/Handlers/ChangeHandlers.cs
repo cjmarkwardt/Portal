@@ -79,9 +79,16 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         PortalUser user = caller.Require();
         guard.Require(suite, caller, PermissionKeys.Report, product);
         guard.Active(suite, product);
-        if (string.IsNullOrWhiteSpace(request.Text))
+        string discussion = request.Discussion.Trim();
+        string prompt = request.Prompt.Trim();
+        if (discussion.Length == 0 && prompt.Length == 0)
         {
-            throw new DevException("Say what it is about.");
+            throw new DevException("Say what it is about, in the discussion or the prompt.");
+        }
+
+        if (prompt.Length == 0 && request.PromptAttachmentIds.Count > 0)
+        {
+            throw new DevException("Write the prompt its files go with.");
         }
 
         if (request.LineId is not null && suite.Lines.Find(request.LineId)?.ProductId != product.Id)
@@ -89,12 +96,15 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw DevException.Missing("The line");
         }
 
-        attachments.Check(suite, user.Id, request.AttachmentIds);
+        attachments.Check(suite, user.Id, [.. request.DiscussionAttachmentIds, .. request.PromptAttachmentIds]);
 
         // Everything asked is checked before the change is made, so that a refusal leaves nothing behind.
         EngineData? engine = Settled(request, suite, product, caller);
-        string text = request.SeenInVersion is { Length: > 0 } version ? $"{request.Text.Trim()}\n\nSeen in version {version}." : request.Text.Trim();
-        ChangeData change = factory.Create(suite, product, request.LineId, user.Id, text, request.AttachmentIds);
+        // Whoever reads either of the two, the AI included, is told the version.
+        string Seen(string text)
+            => text.Length > 0 && request.SeenInVersion is { Length: > 0 } version ? $"{text}\n\nSeen in version {version}." : text;
+        prompt = Seen(prompt);
+        ChangeData change = factory.Create(suite, product, request.LineId, user.Id, Seen(discussion), request.DiscussionAttachmentIds, prompt, request.PromptAttachmentIds);
         change.LabelIds = Applicable(suite, product, request.LabelIds);
         change.OwnLabels = change.LabelIds.Count > 0 ? true : null;
         change.EngineId = engine?.Id;
@@ -106,14 +116,14 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoMergeBy = request.AutoMerge ? user.Id : null;
         if (request.Start)
         {
-            // The report is the first prepared prompt, which is sent rather than left.
+            // The first prepared prompt is sent rather than left.
             PromptData report = change.Prepared[0];
             change.Prepared.Remove(report);
             report.UserId = user.Id;
             machine.Prompt(suite, change, report, false);
         }
 
-        machine.Title(suite, change);
+        machine.Title(suite, change, prompt);
         notifier.Notify(
             suite.Data.Members.Keys.Where(id => id != user.Id && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
             $"{product.Name} #{change.Number} {change.Title}",
@@ -139,6 +149,11 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         if (choosesEngine || request.AutoComplete)
         {
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        }
+
+        if (request.Start && string.IsNullOrWhiteSpace(request.Prompt))
+        {
+            throw new DevException("Write a prompt to start work.");
         }
 
         if (request.Start && request.LineId is null && rolling.Only(suite, product) is null)
@@ -192,9 +207,15 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 && (request.State is null || change.State == request.State)
                 && (request.LabelId is null || change.LabelIds.Contains(request.LabelId))
                 && (string.IsNullOrWhiteSpace(request.Text) || change.Title.Contains(request.Text, StringComparison.OrdinalIgnoreCase)
-                    || change.Report.Contains(request.Text, StringComparison.OrdinalIgnoreCase) || $"#{change.Number}" == request.Text.Trim()));
+                    || change.Report.Contains(request.Text, StringComparison.OrdinalIgnoreCase) || Prompts(change).Any(prompt => prompt.Contains(request.Text, StringComparison.OrdinalIgnoreCase))
+                    || $"#{change.Number}" == request.Text.Trim()));
         return new() { Changes = [.. changes.OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))] };
     }
+
+    // A change can be reported with a prompt alone, so what was asked of the AI is searched as well.
+    private IEnumerable<string> Prompts(ChangeData change)
+        => change.Prepared.Concat(change.Queued).Select(prompt => prompt.Text)
+            .Concat(change.Thread.Where(entry => entry.Kind == ThreadEntryKind.Prompt).Select(entry => entry.Text));
 
     private void Comment(AddComment request, Caller caller)
     {
@@ -336,8 +357,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 (SuiteState suite, ProductData product, ChangeData source) = Replicable(request, caller);
                 PortalUser user = caller.Require();
                 PromptData? first = source.Prepared.FirstOrDefault(prompt => prompt.IsFirst);
-                ChangeData copy = factory.Create(suite, product, request.LineId, user.Id, source.Report.Length > 0 ? source.Report : source.Title,
-                    first?.AttachmentIds ?? source.Thread.FirstOrDefault(entry => entry.Kind == ThreadEntryKind.Prompt)?.AttachmentIds ?? []);
+                ThreadData? sent = source.Thread.FirstOrDefault(entry => entry.Kind == ThreadEntryKind.Prompt);
+                string asked = first?.Text ?? sent?.Text ?? (source.Report.Length > 0 ? source.Report : source.Title);
+                ChangeData copy = factory.Create(suite, product, request.LineId, user.Id, source.Report, source.ReportAttachmentIds, asked, first?.AttachmentIds ?? sent?.AttachmentIds ?? []);
                 copy.Title = source.Title;
                 copy.HasOwnTitle = true;
                 copy.LabelIds = [.. source.LabelIds];
@@ -346,7 +368,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 string diff = changes.Length <= 200_000 ? changes : changes[..200_000] + "\n[The rest of the changes is left out.]";
                 copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{diff}";
                 source.OriginalId ??= source.Id;
-                machine.Title(suite, copy);
+                machine.Title(suite, copy, asked);
                 machine.Touch(copy, user.Id);
                 return new IdResult { Id = copy.Id };
             },
