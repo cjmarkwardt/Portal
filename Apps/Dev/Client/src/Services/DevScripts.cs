@@ -48,6 +48,29 @@ internal interface IDevScripts
     /// <param name="panel">The dialog.</param>
     /// <param name="cancellation">Ends the wait.</param>
     Task HoldKeys(ElementReference panel, CancellationToken cancellation = default);
+
+    /// <summary>Tells whether the window matches a media query, now and whenever that changes.</summary>
+    /// <param name="query">The media query.</param>
+    /// <param name="changed">Takes whether it matches.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>What to dispose to stop listening.</returns>
+    Task<IAsyncDisposable> Watch(string query, Action<bool> changed, CancellationToken cancellation = default);
+
+    /// <summary>Keeps an element scrolled to its end as what is in it grows, while it is at its end.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="fromEnd">Whether to go to its end first.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task Follow(ElementReference element, bool fromEnd, CancellationToken cancellation = default);
+
+    /// <summary>Lets the panes of an element be resized by their separators, and keeps the widths chosen in this browser.</summary>
+    /// <param name="element">The element holding the panes.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task Resizable(ElementReference element, CancellationToken cancellation = default);
+
+    /// <summary>Scrolls an element to its end.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task ToEnd(ElementReference element, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -93,6 +116,26 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task HoldKeys(ElementReference panel, CancellationToken cancellation = default)
         => await Call("holdKeys", cancellation, panel);
+
+    /// <inheritdoc />
+    public async Task<IAsyncDisposable> Watch(string query, Action<bool> changed, CancellationToken cancellation = default)
+    {
+        MediaWatch watch = new(changed);
+        await watch.Start(await Module(cancellation), query, cancellation);
+        return watch;
+    }
+
+    /// <inheritdoc />
+    public async Task Follow(ElementReference element, bool fromEnd, CancellationToken cancellation = default)
+        => await Call("follow", cancellation, element, fromEnd);
+
+    /// <inheritdoc />
+    public async Task Resizable(ElementReference element, CancellationToken cancellation = default)
+        => await Call("resizable", cancellation, element);
+
+    /// <inheritdoc />
+    public async Task ToEnd(ElementReference element, CancellationToken cancellation = default)
+        => await Call("toEnd", cancellation, element);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

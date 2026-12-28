@@ -48,6 +48,21 @@ internal static class Formats
             };
     }
 
+    extension(string path)
+    {
+        /// <summary>Gets a value indicating whether the file is a markdown document.</summary>
+        public bool IsMarkdown => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Gets a value indicating whether the file is a picture, by its name.</summary>
+        public bool IsPicture => new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg" }.Any(end => path.EndsWith(end, StringComparison.OrdinalIgnoreCase));
+    }
+
+    extension(FileContent content)
+    {
+        /// <summary>Gets a value indicating whether it can be seen both as it reads and as written: a document, or a picture that is text.</summary>
+        public bool HasSource => content.Text is not null && (content.Path.IsMarkdown || content.ImageUrl is not null);
+    }
+
     extension(ChangeState state)
     {
         /// <summary>Gets the style of the state's badge.</summary>

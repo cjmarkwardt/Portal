@@ -96,13 +96,28 @@ and files are shown inside the level they belong to. The menu holds everything t
 so a page shows one thing with its own actions, and the address alone says which: the sidebar is worked out
 from it (`Places`), apart from the page.
 
-Every page starts with the same head (`PageHead`): a link up to the level above, what it is with its state, and
+Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and
 its actions. Only what is done next is a button there; the rest is in the menu beside them (`More`). A file view
 or a run goes up to what it belongs to rather than to the level around it. The link is a component of its own,
 because the place changes before a page has read what it shows, and the rest of the head must not render between.
 
-A change keeps its facts and automation in a panel beside the discussion or the AI's work, hidden behind a
-button where there is no room for both, and what is written next stays at the bottom of the window. A suite
-starts with what waits for the viewer, and a line or a rolling product with its board, since that is what each is opened for.
+A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
+filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
+between them, whose widths the browser keeps as shares of the window; the sidebar then leaves
+out the entries that would only pick one of them. The files pane lists what was altered or everything there is,
+beside the diff or file chosen. The AI's work opens on what was said last, the discussion on the report. The
+change's facts are behind a button, as a further column where the window is wider still and sliding over the
+panes otherwise; its labels also stand beside its state. A narrow window shows one section at a time, picked by
+`?tab=`. Which
+of the two it is is asked of the browser (`MediaWatch`) rather than left to the style sheet, so that only what is
+shown reads the files, and both conversations are the same components either way, so what is typed survives a
+resize.
+
+A file is shown as it reads (`FileView`): markdown with its diagrams and the pictures it takes from the same files,
+pictures and SVGs as pictures, each with its source a click away where it is text. A picture from anywhere else
+stays a link, since loading it would tell its host who reads the page.
+
+A suite starts with what waits for the viewer, and a line or a rolling product with its board, since that is what
+each is opened for.
 
 Notifications use browser push, so they arrive with the page closed.

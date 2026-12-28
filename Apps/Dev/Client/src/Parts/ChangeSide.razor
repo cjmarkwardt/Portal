@@ -94,27 +94,6 @@
     }
 </dl>
 
-@if (!Finished && Active && (Can(PermissionKeys.RunAi) || Can(PermissionKeys.Merge) || View.AutoComplete || View.AutoMerge))
-{
-    <section>
-        <h3>Automation</h3>
-        @if (Can(PermissionKeys.RunAi) || View.AutoComplete)
-        {
-            <label class="check" @key="(1, attempt)">
-                <input type="checkbox" class="switch" checked="@View.AutoComplete" disabled="@(!Can(PermissionKeys.RunAi))" @onchange="args => Auto(args.Value is true, View.AutoMerge)" />
-                Complete when ready
-            </label>
-        }
-        @if (Can(PermissionKeys.Merge) || View.AutoMerge)
-        {
-            <label class="check" @key="(2, attempt)">
-                <input type="checkbox" class="switch" checked="@View.AutoMerge" disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
-                       @onchange="args => Auto(View.AutoComplete, args.Value is true)" />
-                Merge when complete
-            </label>
-        }
-    </section>
-}
 @if (refusal is not null)
 {
     <p class="bad" role="alert">@refusal</p>
@@ -188,7 +167,6 @@
     private string effort = string.Empty;
     private string engineId = string.Empty;
     private string? refusal;
-    private int attempt;
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter, EditorRequired]
@@ -241,20 +219,6 @@
         catch (DevError error)
         {
             refusal = error.Message;
-        }
-    }
-
-    private async Task Auto(bool complete, bool merge)
-    {
-        refusal = null;
-        try
-        {
-            await Page.Do(new SetAuto { ChangeId = Summary.Id, AutoComplete = complete, AutoMerge = merge });
-        }
-        catch (DevError error)
-        {
-            refusal = error.Message;
-            attempt++;
         }
     }
 

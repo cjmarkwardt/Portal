@@ -270,7 +270,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         List<HeaderLink> menu =
         [
             new("Discussion", $"{url}?tab=discussion") { Icon = "message", Count = view.Comments.Count },
-            new("AI work", $"{url}?tab=work") { Icon = "spark" },
+            new("Work", $"{url}?tab=work") { Icon = "spark" },
         ];
         if (view.HasFiles)
         {

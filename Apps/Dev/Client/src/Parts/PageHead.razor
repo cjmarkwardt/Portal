@@ -1,8 +1,11 @@
-@* The top of a page: the way up to the level above, what it is about, and what can be done with it. *@
+@* The top of a page: the way up to the level above beside what it is about, and what can be done with it. *@
 <header class="page-head">
-    <UpLink />
     <div class="page-title">
-        <h1>@Title @Name</h1>
+        @* Kept together, so that a long name wraps beside the arrow rather than under it. *@
+        <div class="page-name">
+            <UpLink />
+            <h1>@Title @Name</h1>
+        </div>
         @if (Badges is not null)
         {
             <div class="row">@Badges</div>

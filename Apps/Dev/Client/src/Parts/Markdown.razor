@@ -21,13 +21,38 @@
     [Parameter]
     public string Text { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets what finds what to show for a picture the text takes from beside itself.</summary>
+    [Parameter]
+    public Func<string, Task<string?>>? Picture { get; set; }
+
     /// <inheritdoc />
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
-        if (rendered != Text)
+        if (rendered == Text)
         {
-            rendered = Text;
-            parts = Renderer.Render(Text);
+            return;
+        }
+
+        string text = Text;
+        rendered = text;
+        parts = Renderer.Render(text);
+        if (Picture is null)
+        {
+            return;
+        }
+
+        Dictionary<string, string> pictures = [];
+        foreach (string address in Renderer.Pictures(text))
+        {
+            if (await Picture(address) is { } shown)
+            {
+                pictures[address] = shown;
+            }
+        }
+
+        if (pictures.Count > 0 && rendered == text)
+        {
+            parts = Renderer.Render(text, pictures);
         }
     }
 }

@@ -69,7 +69,7 @@ public sealed class PlacesTests
         Assert.Equal("#4 Faster start", place.Title);
         Assert.Equal(["./", suiteUrl, productUrl, lineUrl], place.Trail.Skip(1).Select(link => link.Url));
         Assert.Equal(["Portal", "Dev", "Tools", "Editor", "2.0"], place.Trail.Select(link => link.Text));
-        Assert.Equal(["Discussion", "AI work", "Files", "Download zip"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Discussion", "Work", "Files", "Download zip"], place.Menu.Select(link => link.Text));
         Assert.True(place.Menu[^1].Download);
         Assert.Equal($"{changeUrl}?tab=work", place.Current);
         Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));

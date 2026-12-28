@@ -1,4 +1,5 @@
 @inherits LiveView
+@inject IDevScripts Scripts
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null && product is not null)
     {
@@ -7,6 +8,7 @@
             <Name><span class="number">#@change.Number</span> @change.Title</Name>
             <Badges>
                 <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
+                <LabelChips Labels="labels" Ids="change.LabelIds" />
                 @if (view.QueuePosition > 0)
                 {
                     <span class="badge">@view.QueuePosition. in queue</span>
@@ -18,7 +20,10 @@
             </Badges>
             <Actions>
                 <ChangeActions View="view" Page="this" />
-                <button type="button" class="quiet side-toggle" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
+                @if (wide == true || Section != "files")
+                {
+                    <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
+                }
                 @if (Session.User is not null)
                 {
                     <ChangeMore @key="Id" View="view" Product="product" Session="Session" Page="this" />
@@ -66,21 +71,50 @@
             </div>
         }
 
-        <div class="@Layout">
+        @* A wide window shows the files and both conversations side by side, a narrow one shows one section at a time. *@
+        <div class="@Layout" @ref="layout">
             <div class="change-main">
+                @if (wide == true && CanBrowse)
+                {
+                    <section class="pane files-pane" aria-label="Files">
+                        <ChangeBrowser @key="Id" View="view" Page="this" OnPrompt="MakePrompt" @bind-Selected="selected" />
+                    </section>
+                }
                 @* Kept while another section shows, so that what is typed stays. *@
-                <div hidden="@(Section != "discussion")">
-                    <Discussion @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
-                </div>
-                <div hidden="@(Section != "work")">
-                    <ChangeWork @key="Id" View="view" Page="this" />
-                </div>
-                @if (Section == "files")
+                <section class="pane talk-pane" aria-label="Discussion" hidden="@(wide != true && Section != "discussion")">
+                    @if (wide == true)
+                    {
+                        @if (CanBrowse)
+                        {
+                            @Separator("Resize files and discussion")
+                        }
+                        <header class="pane-head">
+                            <h2><Icon Name="message" />Discussion <span class="count">@view.Comments.Count</span></h2>
+                        </header>
+                    }
+                    <div class="pane-body" @key="Id" @ref="discussion">
+                        <Discussion View="view" Page="this" OnPrompt="MakePrompt" OnSent="() => Scripts.ToEnd(discussion)"
+                                    OnFile="@(wide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, path => selected = path) : default)" />
+                    </div>
+                </section>
+                <section class="pane work-pane" aria-label="Work" hidden="@(wide != true && Section != "work")">
+                    @if (wide == true)
+                    {
+                        @Separator("Resize discussion and work")
+                        <header class="pane-head">
+                            <h2><Icon Name="spark" />Work</h2>
+                        </header>
+                    }
+                    <div class="pane-body" @key="Id" @ref="conversation">
+                        <ChangeWork View="view" Page="this" />
+                    </div>
+                </section>
+                @if (wide == false && Section == "files")
                 {
                     <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
                 }
             </div>
-            @if (Section != "files")
+            @if (wide == true || Section != "files")
             {
                 <aside class="side">
                     <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" />
@@ -95,6 +129,13 @@
     private ProductView? product;
     private IReadOnlyList<Label> labels = [];
     private bool details;
+    private bool? wide;
+    private string? selected;
+    private string? followed;
+    private ElementReference conversation;
+    private ElementReference discussion;
+    private ElementReference layout;
+    private IAsyncDisposable? watching;
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter]
@@ -107,7 +148,15 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
-    private string? Layout => Section == "files" ? null : details ? "with-side shown" : "with-side";
+    private string Layout => wide == true
+        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(details ? " shown" : string.Empty)}"
+        : Section == "files" ? "stacked" : details ? "with-side shown" : "with-side";
+
+    private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
+
+    // Heard by the script that resizes, which takes it for the one between its pane and the pane to the left.
+    private RenderFragment Separator(string label)
+        => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
 
     private string Section => Tab is "work" or "files" ? Tab : "discussion";
 
@@ -117,7 +166,34 @@
         view = null;
         product = null;
         details = false;
+        selected = null;
     }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            watching = await Scripts.Watch("(min-width: 75rem) and (min-height: 32rem)", matches =>
+            {
+                wide = matches;
+                InvokeAsync(StateHasChanged);
+            });
+        }
+
+        // The AI's conversation opens on what was said last and the discussion on the report; both stay at their end once there.
+        if (Loaded && view is not null && followed != Id)
+        {
+            followed = Id;
+            await Scripts.Follow(conversation, true);
+            await Scripts.Follow(discussion, false);
+            await Scripts.Resizable(layout);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => _ = watching?.DisposeAsync().AsTask();
 
     /// <inheritdoc />
     protected override async Task Load()

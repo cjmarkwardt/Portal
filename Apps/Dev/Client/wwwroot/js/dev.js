@@ -131,3 +131,129 @@ export function holdKeys(panel) {
         }
     });
 }
+
+export function watch(query, target) {
+    const media = window.matchMedia(query);
+    const tell = () => target.invokeMethodAsync("Matched", media.matches);
+    media.addEventListener("change", tell);
+    tell();
+    return { stop: () => media.removeEventListener("change", tell) };
+}
+
+export function follow(element, fromEnd) {
+    if (!element) {
+        return;
+    }
+    const isAtEnd = () => element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+    let atEnd = fromEnd || isAtEnd();
+    const end = () => {
+        if (atEnd) {
+            element.scrollTop = element.scrollHeight;
+        }
+    };
+    element.addEventListener("scroll", () => atEnd = isAtEnd());
+    new MutationObserver(end).observe(element, { childList: true, subtree: true, characterData: true });
+    new ResizeObserver(end).observe(element);
+    end();
+}
+
+export function toEnd(element) {
+    if (element) {
+        element.scrollTop = element.scrollHeight;
+    }
+}
+
+// A separator sits in the pane to its right. Widths are kept as shares, so that they hold at any window size,
+// apart for two panes and for three.
+export function resizable(element) {
+    if (!element || element.dataset.resizable) {
+        return;
+    }
+    element.dataset.resizable = "true";
+    const names = { "files-pane": "files", "talk-pane": "talk", "work-pane": "work" };
+    const key = count => `dev.panes.${count}`;
+    const panes = () => [...element.querySelectorAll(".pane:not([hidden])")];
+    const name = (pane, count) => `--${names[[...pane.classList].find(type => type in names)]}-${count}`;
+
+    for (const count of [2, 3]) {
+        try {
+            const kept = JSON.parse(localStorage.getItem(key(count)) ?? "{}");
+            for (const [property, share] of Object.entries(kept)) {
+                element.style.setProperty(property, share);
+            }
+        } catch {
+            localStorage.removeItem(key(count));
+        }
+    }
+
+    // Returns what moves the separator by a distance from where it is now.
+    const grab = separator => {
+        const all = panes();
+        const at = all.indexOf(separator.parentElement);
+        const widths = all.map(pane => pane.getBoundingClientRect().width);
+        const least = 224;
+        return distance => {
+            const next = [...widths];
+            const both = widths[at - 1] + widths[at];
+            if (at < 1 || both < 2 * least) {
+                return;
+            }
+            next[at - 1] = Math.min(both - least, Math.max(least, widths[at - 1] + distance));
+            next[at] = both - next[at - 1];
+            all.forEach((pane, index) => element.style.setProperty(name(pane, all.length), `${Math.round(next[index])}fr`));
+        };
+    };
+
+    const keep = () => {
+        const all = panes();
+        const shares = all.map(pane => [name(pane, all.length), element.style.getPropertyValue(name(pane, all.length))]);
+        localStorage.setItem(key(all.length), JSON.stringify(Object.fromEntries(shares.filter(([, share]) => share))));
+    };
+
+    const reset = () => {
+        const all = panes();
+        all.forEach(pane => element.style.removeProperty(name(pane, all.length)));
+        localStorage.removeItem(key(all.length));
+    };
+
+    element.addEventListener("pointerdown", event => {
+        const separator = event.target.closest(".resizer");
+        if (!separator || event.button !== 0) {
+            return;
+        }
+        event.preventDefault();
+        separator.setPointerCapture(event.pointerId);
+        const move = grab(separator);
+        const from = event.clientX;
+        let moved = false;
+        const drag = next => {
+            moved = true;
+            move(next.clientX - from);
+        };
+        const drop = () => {
+            separator.removeEventListener("pointermove", drag);
+            separator.removeEventListener("lostpointercapture", drop);
+            if (moved) {
+                keep();
+            }
+        };
+        separator.addEventListener("pointermove", drag);
+        separator.addEventListener("lostpointercapture", drop);
+    });
+
+    element.addEventListener("dblclick", event => {
+        if (event.target.closest(".resizer")) {
+            reset();
+        }
+    });
+
+    element.addEventListener("keydown", event => {
+        const separator = event.target.closest(".resizer");
+        const step = { ArrowLeft: -32, ArrowRight: 32 }[event.key];
+        if (separator && step) {
+            event.preventDefault();
+            grab(separator)(step);
+            keep();
+        }
+    });
+}

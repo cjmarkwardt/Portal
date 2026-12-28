@@ -85,7 +85,7 @@
                 <div class="card-head">
                     <span class="with-icon"><Icon Name="file" /><strong>@File[(File.LastIndexOf('/') + 1)..]</strong> <span class="muted small">@content?.Size.Size</span></span>
                     <span class="actions">
-                        @if (IsMarkdown && content?.Text is not null)
+                        @if (content?.HasSource == true)
                         {
                             <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
                         }
@@ -96,28 +96,9 @@
                 {
                     <Blank Icon="alert" Text="@refusal" />
                 }
-                else if (content?.ImageUrl is not null)
-                {
-                    <div class="pad"><img class="shot" src="@content.ImageUrl" alt="@content.Path" /></div>
-                }
-                else if (content?.Text is not null)
-                {
-                    @if (IsMarkdown && !source)
-                    {
-                        <div class="pad"><Markdown Text="@content.Text" /></div>
-                    }
-                    else
-                    {
-                        <pre class="code">@foreach (string line in content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
-                    }
-                    @if (content.IsTruncated)
-                    {
-                        <p class="muted pad">Only the start is shown.</p>
-                    }
-                }
                 else if (content is not null)
                 {
-                    <Blank Icon="file" Text="Not a text file" />
+                    <FileView Content="content" Source="source" Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
                 }
             </div>
         }
@@ -166,8 +147,6 @@
     protected override string Key => $"{ProductId} {LineId} {ReleaseId} {ChangeId}";
 
     private string Folder => Path ?? string.Empty;
-
-    private bool IsMarkdown => File?.EndsWith(".md", StringComparison.OrdinalIgnoreCase) == true;
 
     private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
 

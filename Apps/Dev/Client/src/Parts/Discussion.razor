@@ -20,7 +20,15 @@
                     <span class="muted"><When Time="comment.Time" /></span>
                     @if (comment.File is not null)
                     {
-                        <a class="chip" href="@($"{View.Summary.Address}?tab=files")"><Icon Name="file" /><code>@comment.File@(comment.Line is { } line ? $":{line}" : null)</code></a>
+                        string at = $"{comment.File}{(comment.Line is { } line ? $":{line}" : string.Empty)}";
+                        @if (OnFile.HasDelegate)
+                        {
+                            <button type="button" class="chip" title="Show the file" @onclick="() => OnFile.InvokeAsync(comment.File)"><Icon Name="file" /><code>@at</code></button>
+                        }
+                        else
+                        {
+                            <a class="chip" href="@($"{View.Summary.Address}?tab=files")"><Icon Name="file" /><code>@at</code></a>
+                        }
                     }
                     @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || CanPrompt))
                     {
@@ -93,6 +101,14 @@
     [Parameter, EditorRequired]
     public Func<Comment, Task> OnPrompt { get; set; } = default!;
 
+    /// <summary>Gets or sets what shows a commented file beside the discussion, where there is room for both.</summary>
+    [Parameter]
+    public EventCallback<string> OnFile { get; set; }
+
+    /// <summary>Gets or sets what brings a comment just sent into view.</summary>
+    [Parameter]
+    public Func<Task>? OnSent { get; set; }
+
     private string? Report => View.Report;
 
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
@@ -105,6 +121,10 @@
         text = string.Empty;
         files.Clear();
         StateHasChanged();
+        if (OnSent is not null)
+        {
+            await OnSent();
+        }
     }
 
     private async Task SaveEdit()

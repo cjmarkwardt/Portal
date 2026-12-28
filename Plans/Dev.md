@@ -329,7 +329,7 @@ Outside the table are only these:
 - The suite's page shows the reports with no line yet and what waits for the viewer.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
-- A change's page has the discussion, the AI work thread and the changed files. A comment on a changed line of a file can become a prompt.
+- A change's page has the discussion, the AI work thread and the changed files with a browser of all its files, side by side on a wide screen and one at a time on a narrow one. A comment on a changed line of a file can become a prompt.
 - The files of a line, release or change can be browsed, searched and previewed.
 - Mermaid diagrams are drawn.
 - Memory, CPU and disk use are shown.

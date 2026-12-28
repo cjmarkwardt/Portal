@@ -1,0 +1,286 @@
+@* The files of a change beside its conversations: what it altered or everything it holds, and the file chosen from them. *@
+@inherits LiveView
+<header class="pane-head">
+    <h2><Icon Name="folder" />Files</h2>
+    <div class="segmented" role="group" aria-label="Files shown">
+        <button type="button" aria-pressed="@(Everything ? "false" : "true")" @onclick="() => Show(false)">Changed <span class="count">@changed.Count</span></button>
+        <button type="button" aria-pressed="@(Everything ? "true" : "false")" @onclick="() => Show(true)">All</button>
+    </div>
+    @if (changed.Count > 0)
+    {
+        <span class="totals"><span class="good">+@changed.Sum(file => file.Added)</span> <span class="bad">-@changed.Sum(file => file.Removed)</span></span>
+    }
+</header>
+<Loading Loaded="Loaded" Problem="@Problem">
+    <div class="browser">
+        <div class="browser-list">
+            @if (Everything)
+            {
+                <ul class="list">
+                    @if (folder.Length > 0)
+                    {
+                        <li><button type="button" class="item" title="Up a folder" @onclick="() => Open(Parent(folder))"><Icon Name="up" /><span class="item-title muted">@folder</span></button></li>
+                    }
+                    @foreach (FileEntry entry in entries)
+                    {
+                        <li @key="entry.Path">
+                            @if (entry.IsFolder)
+                            {
+                                <button type="button" class="item" @onclick="() => Open(entry.Path)">
+                                    <span class="folder-icon"><Icon Name="folder" /></span>
+                                    <span class="item-title">@entry.Name</span>
+                                    @if (changed.Any(file => file.Path.StartsWith(entry.Path + "/", StringComparison.Ordinal)))
+                                    {
+                                        <span class="item-end"><span class="dot altered" title="Has changes"></span></span>
+                                    }
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="@Item(entry.Path)" @onclick="() => Choose(entry.Path)">
+                                    <span class="file-icon"><Icon Name="file" /></span>
+                                    <span class="item-title">@entry.Name</span>
+                                    <span class="item-end">
+                                        @if (changed.FirstOrDefault(file => file.Path == entry.Path) is { } altered)
+                                        {
+                                            <span class="good">+@altered.Added</span>
+                                            <span class="bad">-@altered.Removed</span>
+                                        }
+                                    </span>
+                                </button>
+                            }
+                        </li>
+                    }
+                </ul>
+                @if (entries.Count == 0)
+                {
+                    <Blank Icon="folder" Text="Empty" />
+                }
+            }
+            else
+            {
+                <ul class="list">
+                    @foreach (ChangedFile file in changed)
+                    {
+                        <li @key="file.Path">
+                            <button type="button" class="@Item(file.Path)" title="@($"{file.Path} ({file.Status})")" @onclick="() => Choose(file.Path)">
+                                <span class="file-status is-@file.Status" aria-label="@file.Status">@char.ToUpperInvariant(file.Status[0])</span>
+                                <span class="item-text">
+                                    <span class="item-title">@Name(file.Path)</span>
+                                    @if (Parent(file.Path) is { Length: > 0 } where)
+                                    {
+                                        <span class="item-meta">@where</span>
+                                    }
+                                </span>
+                                <span class="item-end">
+                                    @if (View.Comments.Count(comment => comment.File == file.Path) is > 0 and int comments)
+                                    {
+                                        <span class="with-icon" title="Comments"><Icon Name="message" />@comments</span>
+                                    }
+                                    <span class="good">+@file.Added</span>
+                                    <span class="bad">-@file.Removed</span>
+                                </span>
+                            </button>
+                        </li>
+                    }
+                </ul>
+                @if (changed.Count == 0)
+                {
+                    <Blank Icon="diff" Text="No files changed" />
+                }
+            }
+        </div>
+        <div class="viewer">
+            @* Every diff looked at stays, so that a comment being written on one is not lost by looking at another. *@
+            @foreach (ChangedFile file in changed.Where(file => seen.Contains(file.Path)))
+            {
+                <div @key="file.Path" hidden="@(file.Path != Current || AsFile)">
+                    <div class="viewer-head">
+                        <span class="viewer-name" title="@file.Path">@file.Path</span>
+                        @if (file.Status != "deleted")
+                        {
+                            <div class="segmented" role="group" aria-label="View">
+                                <button type="button" aria-pressed="true">Diff</button>
+                                <button type="button" aria-pressed="false" @onclick="() => ShowAs(true)">File</button>
+                            </div>
+                        }
+                    </div>
+                    <Diff File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId"
+                          CanComment="CanComment" StartOpen="true" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)" />
+                </div>
+            }
+            @if (Current is null)
+            {
+                <Blank Icon="file" Text="Choose a file" />
+            }
+            else if (!ShowsDiff)
+            {
+                <div class="viewer-head">
+                    <span class="viewer-name" title="@Current">@Current</span>
+                    @if (content?.Path == Current && content?.HasSource == true)
+                    {
+                        <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
+                    }
+                    @if (changed.Any(file => file.Path == Current))
+                    {
+                        <div class="segmented" role="group" aria-label="View">
+                            <button type="button" aria-pressed="false" @onclick="() => ShowAs(false)">Diff</button>
+                            <button type="button" aria-pressed="true">File</button>
+                        </div>
+                    }
+                </div>
+                @if (refusal is not null)
+                {
+                    <Blank Icon="alert" Text="@refusal" />
+                }
+                else if (content is not null && content.Path == Current)
+                {
+                    <FileView Content="content" Source="source" Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
+                }
+            }
+        </div>
+    </div>
+</Loading>
+
+@code {
+    private readonly HashSet<string> seen = [];
+    private IReadOnlyList<ChangedFile> changed = [];
+    private IReadOnlyList<FileEntry> entries = [];
+    private FileContent? content;
+    private string? refusal;
+    private string folder = string.Empty;
+    private bool? everything;
+    private bool? asFile;
+    private bool source;
+    private string? last;
+    private string? first;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets what turns a comment into a prepared prompt.</summary>
+    [Parameter, EditorRequired]
+    public Func<Comment, Task> OnPrompt { get; set; } = default!;
+
+    /// <summary>Gets or sets the file chosen, when one is.</summary>
+    [Parameter]
+    public string? Selected { get; set; }
+
+    /// <summary>Gets or sets what hears that a file was chosen.</summary>
+    [Parameter]
+    public EventCallback<string?> SelectedChanged { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => View.Summary.Id;
+
+    // With nothing altered, the whole of it is what there is to see.
+    private bool Everything => everything ?? (Loaded && changed.Count == 0);
+
+    private string? Current => Selected ?? first;
+
+    // A picture is looked at rather than read line by line, unless it is gone or its lines were asked for.
+    private bool AsFile => asFile ?? (Current?.IsPicture == true && changed.Any(file => file.Path == Current && file.Status != "deleted"));
+
+    private bool ShowsDiff => !AsFile && changed.Any(file => file.Path == Current);
+
+    private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private bool CanComment => View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate));
+
+    private FileTarget Target => new() { ProductId = View.Summary.ProductId, ChangeId = View.Summary.Id };
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        seen.Clear();
+        changed = [];
+        entries = [];
+        content = null;
+        refusal = null;
+        folder = string.Empty;
+        everything = null;
+        asFile = null;
+        last = null;
+        first = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        changed = View.HasFiles ? (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files : [];
+        if (everything == true || (everything is null && changed.Count == 0))
+        {
+            entries = (await Api.Send(new ListFiles { Target = Target, Path = folder })).Files;
+        }
+
+        // Held from then on: a file altered later must not take the place of the one being read.
+        first ??= changed.Count > 0 ? changed[0].Path : null;
+        string? file = Current;
+        if (file != last)
+        {
+            last = file;
+            content = null;
+            refusal = null;
+            asFile = null;
+        }
+
+        if (file is null)
+        {
+            return;
+        }
+
+        if (ShowsDiff)
+        {
+            seen.Add(file);
+            return;
+        }
+
+        try
+        {
+            content = await Api.Send(new ReadFile { Target = Target, Path = file });
+            refusal = null;
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+    }
+
+    private string Item(string path) => path == Current ? "item current" : "item";
+
+    private string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
+
+    private string Parent(string path) => path.Contains('/', StringComparison.Ordinal) ? path[..path.LastIndexOf('/')] : string.Empty;
+
+    private async Task Show(bool all)
+    {
+        everything = all;
+        await Reload();
+    }
+
+    private async Task Open(string path)
+    {
+        folder = path;
+        await Reload();
+    }
+
+    private async Task Choose(string path)
+    {
+        everything = Everything;
+        await SelectedChanged.InvokeAsync(path);
+    }
+
+    private async Task ShowAs(bool file)
+    {
+        asFile = file;
+        await Reload();
+    }
+
+    private async Task Comment(string path, int line, string text, IReadOnlyList<string> attachments)
+        => await Page.Do(new AddComment { ChangeId = View.Summary.Id, Text = text, File = path, Line = line, AttachmentIds = attachments });
+}

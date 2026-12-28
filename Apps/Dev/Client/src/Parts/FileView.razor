@@ -1,0 +1,56 @@
+@* What a file holds: a picture, a document with its pictures and diagrams, or numbered lines. *@
+@inject IMarkdown Renderer
+@if (Content.ImageUrl is not null && !(Source && Content.Text is not null))
+{
+    <div class="pad"><img class="shot" src="@Content.ImageUrl" alt="@Content.Path" /></div>
+}
+else if (Content.Text is not null)
+{
+    @if (Content.Path.IsMarkdown && !Source)
+    {
+        <div class="pad"><Markdown @key="Content.Path" Text="@Content.Text" Picture="Picture" /></div>
+    }
+    else
+    {
+        <pre class="code">@foreach (string line in Content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
+    }
+    @if (Content.IsTruncated)
+    {
+        <p class="muted pad">Only the start is shown.</p>
+    }
+}
+else
+{
+    <Blank Icon="file" Text="@(Content.Path.IsPicture ? "Too large to show" : "Not a text file")" />
+}
+
+@code {
+    /// <summary>Gets or sets the file.</summary>
+    [Parameter, EditorRequired]
+    public FileContent Content { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether it is shown as written rather than as it reads.</summary>
+    [Parameter]
+    public bool Source { get; set; }
+
+    /// <summary>Gets or sets what reads another of the files, for the pictures a document takes from beside itself.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<FileContent>> Read { get; set; } = default!;
+
+    private async Task<string?> Picture(string address)
+    {
+        if (Renderer.Locate(Content.Path, address) is not { } path)
+        {
+            return null;
+        }
+
+        try
+        {
+            return (await Read(path)).ImageUrl;
+        }
+        catch (DevError)
+        {
+            return null;
+        }
+    }
+}
