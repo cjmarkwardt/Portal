@@ -88,8 +88,31 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             Suites = [.. store.Suites.Where(suite => caller.User?.IsAdmin == true || access.SeesSuite(suite, caller.Id))
                 .OrderBy(suite => suite.Data.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(suite => new SuiteSummary { Id = suite.Id, Name = suite.Data.Name, State = suite.Data.State })],
+                .Select(suite => Summary(suite, caller.Id))],
         };
+
+    private SuiteSummary Summary(SuiteState suite, string? viewer)
+    {
+        List<ChangeData> open = [.. Seen(suite, viewer).Where(change => !IsOver(change))];
+        return new()
+        {
+            Id = suite.Id,
+            Name = suite.Data.Name,
+            State = suite.Data.State,
+            Products = suite.Products.Count(product => access.Sees(suite.Data, viewer, product)),
+            OpenChanges = open.Count,
+            Waiting = open.Count(change => Waits(suite, change, viewer)),
+        };
+    }
+
+    private IEnumerable<ChangeData> Seen(SuiteState suite, string? viewer)
+    {
+        HashSet<string> products = [.. suite.Products
+            .Where(product => access.Sees(suite.Data, viewer, product) && access.Has(suite.Data, viewer, PermissionKeys.SeeChanges, product)).Select(product => product.Id)];
+        return suite.Changes.Where(change => products.Contains(change.ProductId));
+    }
+
+    private bool IsOver(ChangeData change) => change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
     private SuiteView Page(string suiteId, Caller caller)
     {
@@ -99,7 +122,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteData data = suite.Data;
         string? viewer = caller.Id;
         List<ProductData> seen = [.. suite.Products.Where(product => access.Sees(data, viewer, product)).OrderBy(product => product.Name, StringComparer.OrdinalIgnoreCase)];
-        List<ChangeData> changes = [.. suite.Changes.Where(change => seen.Any(product => product.Id == change.ProductId && access.Has(data, viewer, PermissionKeys.SeeChanges, product)))];
+        List<ChangeData> changes = [.. Seen(suite, viewer)];
         bool isMember = viewer is not null && data.Members.ContainsKey(viewer);
         return new()
         {
@@ -113,7 +136,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 Kind = product.Kind,
                 State = product.State,
                 LatestVersion = releases.Latest(suite, product.Id)?.Version,
-                OpenChanges = changes.Count(change => change.ProductId == product.Id && change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)),
+                OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
             })],
             Can = access.Can(data, viewer),

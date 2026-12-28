@@ -3,6 +3,21 @@ namespace Markwardt.Portal.Dev.Tests;
 public sealed class SuiteTests
 {
     [Fact]
+    public async Task TheListOfSuitesCountsWhatEachViewerMaySee()
+    {
+        await using Rig rig = await Rig.Create();
+        await rig.Report();
+        string cancelled = await rig.Report();
+        await rig.Send("developer", new CancelChange { ChangeId = cancelled });
+
+        SuiteSummary seen = Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
+        IReadOnlyList<SuiteSummary> unseen = (await rig.Send("outsider", new ListSuites())).Suites;
+
+        Assert.Equal((1, 1, 0), (seen.Products, seen.OpenChanges, seen.Waiting));
+        Assert.All(unseen, suite => Assert.Equal(0, suite.OpenChanges));
+    }
+
+    [Fact]
     public async Task CommentsAreEditedByTheirAuthorDeletedByModeratorsAndStoppedByALock()
     {
         await using Rig rig = await Rig.Create();

@@ -13,4 +13,13 @@ public sealed record SuiteSummary
 
     /// <summary>Whether in use.</summary>
     public required LifeState State { get; init; }
+
+    /// <summary>How many products of it the viewer sees.</summary>
+    public int Products { get; init; } = 0;
+
+    /// <summary>How many unfinished changes of it the viewer sees.</summary>
+    public int OpenChanges { get; init; } = 0;
+
+    /// <summary>How many of those wait for the viewer.</summary>
+    public int Waiting { get; init; } = 0;
 }

@@ -3,7 +3,14 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (files.Count == 0)
     {
-        <p class="muted">No files altered.</p>
+        <Blank Icon="diff" Text="No files changed" />
+    }
+    else
+    {
+        <div class="section-head">
+            <h2>@(files.Count == 1 ? "1 changed file" : $"{files.Count} changed files")</h2>
+            <span><span class="good">+@files.Sum(file => file.Added)</span> <span class="bad">-@files.Sum(file => file.Removed)</span></span>
+        </div>
     }
     @foreach (ChangedFile file in files)
     {

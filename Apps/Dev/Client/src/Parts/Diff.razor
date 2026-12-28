@@ -1,14 +1,20 @@
 @* One altered file: its diff, with the comments on its lines under them. *@
 <details class="diff" open="@(open)">
     <summary @onclick="Toggle" @onclick:preventDefault="true">
+        <Icon Name="@(open ? "down" : "forward")" />
         <span class="diff-path">@File.Path</span>
-        <span class="badge">@File.Status</span>
-        <span class="good">+@File.Added</span>
-        <span class="bad">-@File.Removed</span>
-        @if (Comments.Count > 0)
+        @if (!File.Status.Equals("modified", StringComparison.OrdinalIgnoreCase))
         {
-            <span title="Comments">💬 @Comments.Count</span>
+            <span class="badge">@File.Status</span>
         }
+        <span class="item-end">
+            @if (Comments.Count > 0)
+            {
+                <span class="with-icon" title="Comments"><Icon Name="message" />@Comments.Count</span>
+            }
+            <span class="good">+@File.Added</span>
+            <span class="bad">-@File.Removed</span>
+        </span>
     </summary>
     @if (open)
     {
@@ -50,9 +56,9 @@
                         @if (writing == number)
                         {
                             <div class="diff-comment">
-                                <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2">
+                                <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2" OnEnter="@(() => Send(number))">
+                                    <button type="button" class="ghost" @onclick="() => writing = null">Discard</button>
                                     <Act Text="Comment" Run="@(() => Send(number))" />
-                                    <button type="button" class="quiet" @onclick="() => writing = null">Discard</button>
                                 </Composer>
                             </div>
                         }
@@ -128,7 +134,7 @@
     private RenderFragment CommentView(Comment comment) => __builder =>
     {
         <div class="diff-comment">
-            <div class="entry-head"><Who Person="comment.Author" /> <span class="muted">@comment.Time.Shown@(comment.Line is { } number ? $", line {number}" : null)</span></div>
+            <div class="entry-head"><Who Person="comment.Author" Pictured="true" /> <span class="muted"><When Time="comment.Time" />@(comment.Line is { } number ? $", line {number}" : null)</span></div>
             <Markdown Text="@comment.Text" />
             <Attached Files="comment.Attachments" />
             @if (OnPrompt is not null)

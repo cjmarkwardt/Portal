@@ -1,82 +1,111 @@
 @page "/files"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    <div class="spread">
-        <h1>Files <span class="muted small">@Of</span></h1>
-        <form class="search row nowrap" role="search" @onsubmit="Find">
-            <input type="search" aria-label="Search files" placeholder="Search files" @bind="query" @bind:event="oninput" />
-            <label class="check"><input type="checkbox" @bind="contents" @bind:after="Find" /> Contents</label>
-        </form>
-    </div>
+    <PageHead Title="Files">
+        <Actions>
+            <form class="search" role="search" @onsubmit="Find">
+                <Icon Name="search" />
+                <input type="search" aria-label="Search files" placeholder="@(contents ? "Search contents" : "Search names")" @bind="query" @bind:event="oninput" />
+            </form>
+            <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
+        </Actions>
+    </PageHead>
+    <nav class="path" aria-label="Folder">
+        <a href="@Link(string.Empty, null)">@(owner?.Name ?? "Files")</a>
+        @foreach ((string name, string path) in Folders)
+        {
+            <span aria-hidden="true">/</span>
+            <a href="@Link(path, null)" @key="path">@name</a>
+        }
+        @if (File is not null)
+        {
+            <span aria-hidden="true">/</span>
+            <span class="path-file">@File[(File.LastIndexOf('/') + 1)..]</span>
+        }
+    </nav>
     <div class="files@(File is not null ? " open" : string.Empty)">
-        <div class="card file-list">
+        <div class="card flush file-list">
             @if (hits is not null)
             {
-                <div class="spread">
-                    <strong>@hits.Count found</strong>
-                    <button type="button" class="link" @onclick="() => { hits = null; query = string.Empty; }">Clear</button>
+                <div class="card-head">
+                    <span>@hits.Count found</span>
+                    <button type="button" class="ghost small" @onclick="() => { hits = null; query = string.Empty; }"><Icon Name="close" />Clear</button>
                 </div>
-                <ul class="plain">
+                @if (hits.Count == 0)
+                {
+                    <Blank Icon="search" Text="No file matches" />
+                }
+                <ul class="list">
                     @foreach (SearchHit hit in hits)
                     {
                         <li>
-                            <a href="@Link(Parent(hit.Path), hit.Path)">@hit.Path@(hit.Line is { } line ? $":{line}" : null)</a>
-                            @if (hit.Text is not null)
-                            {
-                                <code class="small muted">@hit.Text.Trim()</code>
-                            }
+                            <a class="item" href="@Link(Parent(hit.Path), hit.Path)">
+                                <Icon Name="file" />
+                                <span class="item-text">
+                                    <span class="item-title">@hit.Path@(hit.Line is { } line ? $":{line}" : null)</span>
+                                    @if (hit.Text is not null)
+                                    {
+                                        <code class="muted">@hit.Text.Trim()</code>
+                                    }
+                                </span>
+                            </a>
                         </li>
                     }
                 </ul>
             }
             else
             {
-                <div class="muted small">/@Folder</div>
-                <ul class="plain">
+                <ul class="list">
                     @if (Folder.Length > 0)
                     {
-                        <li><a href="@Link(Parent(Folder), null)">.. (up)</a></li>
+                        <li><a class="item" href="@Link(Parent(Folder), null)" title="Up a folder"><Icon Name="up" /><span class="item-title muted">..</span></a></li>
                     }
                     @foreach (FileEntry entry in entries)
                     {
-                        <li class="spread" @key="entry.Path">
-                            <a class="@(entry.Path == File ? "current" : null)" href="@(entry.IsFolder ? Link(entry.Path, null) : Link(Folder, entry.Path))">@entry.Name@(entry.IsFolder ? "/" : null)</a>
-                            @if (!entry.IsFolder)
-                            {
-                                <span class="muted small">@entry.Size.Size</span>
-                            }
+                        <li @key="entry.Path">
+                            <a class="@(entry.Path == File ? "item current" : "item")" href="@(entry.IsFolder ? Link(entry.Path, null) : Link(Folder, entry.Path))">
+                                <span class="@(entry.IsFolder ? "folder-icon" : "file-icon")"><Icon Name="@(entry.IsFolder ? "folder" : "file")" /></span>
+                                <span class="item-title">@entry.Name</span>
+                                @if (!entry.IsFolder)
+                                {
+                                    <span class="item-end">@entry.Size.Size</span>
+                                }
+                            </a>
                         </li>
                     }
                 </ul>
+                @if (entries.Count == 0)
+                {
+                    <Blank Icon="folder" Text="Empty" />
+                }
             }
         </div>
         @if (File is not null)
         {
-            <div class="card preview">
-                <div class="spread">
-                    <code>@File</code>
-                    <span>
-                        <span class="muted small">@content?.Size.Size</span>
-                        <a class="button quiet back" href="@Link(Folder, null)">Back</a>
+            <div class="card flush preview">
+                <div class="card-head">
+                    <span class="with-icon"><Icon Name="file" /><strong>@File[(File.LastIndexOf('/') + 1)..]</strong> <span class="muted small">@content?.Size.Size</span></span>
+                    <span class="actions">
+                        @if (IsMarkdown && content?.Text is not null)
+                        {
+                            <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
+                        }
+                        <a class="button ghost small" href="@Link(Folder, null)" title="Close file" aria-label="Close file"><Icon Name="close" /></a>
                     </span>
                 </div>
                 @if (refusal is not null)
                 {
-                    <p class="bad">@refusal</p>
+                    <Blank Icon="alert" Text="@refusal" />
                 }
                 else if (content?.ImageUrl is not null)
                 {
-                    <img class="shot" src="@content.ImageUrl" alt="@content.Path" />
+                    <div class="pad"><img class="shot" src="@content.ImageUrl" alt="@content.Path" /></div>
                 }
                 else if (content?.Text is not null)
                 {
-                    @if (IsMarkdown)
-                    {
-                        <label class="check"><input type="checkbox" @bind="source" /> Source</label>
-                    }
                     @if (IsMarkdown && !source)
                     {
-                        <Markdown Text="@content.Text" />
+                        <div class="pad"><Markdown Text="@content.Text" /></div>
                     }
                     else
                     {
@@ -84,12 +113,12 @@
                     }
                     @if (content.IsTruncated)
                     {
-                        <p class="muted">Only the start is shown.</p>
+                        <p class="muted pad">Only the start is shown.</p>
                     }
                 }
                 else if (content is not null)
                 {
-                    <p class="muted">Not text.</p>
+                    <Blank Icon="file" Text="Not a text file" />
                 }
             </div>
         }
@@ -139,11 +168,14 @@
 
     private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
 
-    // Whose files these are, for when the sidebar is closed.
-    private string Of
-        => $"{owner?.Name} {(LineId is not null
-            ? owner?.Lines.FirstOrDefault(line => line.Id == LineId && line.Name != owner.Name)?.Name
-            : ReleaseId is not null ? owner?.Releases.FirstOrDefault(release => release.Id == ReleaseId)?.Version : null)}";
+    private IReadOnlyList<(string Name, string Path)> Folders
+    {
+        get
+        {
+            string[] names = Folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return [.. names.Select((name, index) => (name, string.Join('/', names[..(index + 1)])))];
+        }
+    }
 
     // Files are read when the address changes, not with every change on the server.
     /// <inheritdoc />

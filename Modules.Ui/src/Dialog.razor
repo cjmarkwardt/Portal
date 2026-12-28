@@ -1,15 +1,20 @@
-@* A panel over the page, closed by its button or a press beside it. *@
-<div class="dialog-back" @onclick="OnClose">
-    <div class="dialog@(Wide ? " wide" : string.Empty)" role="dialog" aria-modal="true" aria-label="@Title" @onclick:stopPropagation="true">
+@* A panel over the page, closed by its button, Escape or a press beside it. *@
+@implements IAsyncDisposable
+@inject IJSRuntime Script
+<div class="dialog-back" @onmousedown="OnClose" @onmousedown:stopPropagation="true" @onkeydown="Key" @onkeydown:stopPropagation="true">
+    <div class="dialog@(Wide ? " wide" : string.Empty)" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1" @ref="panel" @onmousedown:stopPropagation="true">
         <div class="dialog-head">
             <h2>@Title</h2>
-            <button type="button" class="quiet" @onclick="OnClose">Close</button>
+            <button type="button" class="ghost" aria-label="Close" title="Close" @onclick="OnClose"><Icon Name="close" /></button>
         </div>
-        @ChildContent
+        <div class="dialog-body">@ChildContent</div>
     </div>
 </div>
 
 @code {
+    private ElementReference panel;
+    private IJSObjectReference? helper;
+
     /// <summary>Gets or sets the heading.</summary>
     [Parameter]
     public string Title { get; set; } = string.Empty;
@@ -25,4 +30,38 @@
     /// <summary>Gets or sets the content.</summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (helper is not null)
+        {
+            try
+            {
+                await helper.InvokeVoidAsync("leaveDialog");
+                await helper.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            helper = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+            await helper.InvokeVoidAsync("enterDialog", panel);
+        }
+    }
+
+    private async Task Key(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
 }

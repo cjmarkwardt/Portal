@@ -1,0 +1,13 @@
+@* The way to the level above. Apart from the page's head, which a new place must not render before its page has what it shows. *@
+@if (Place?.Up is { } up)
+{
+    <a class="up" href="@up.Url" title="@($"Up to {up.Text}")" aria-label="@($"Up to {up.Text}")">
+        <Icon Name="up" /><span>@up.Text</span>
+    </a>
+}
+
+@code {
+    /// <summary>Gets or sets where the viewer is.</summary>
+    [CascadingParameter]
+    internal Place? Place { get; set; }
+}

@@ -3,11 +3,11 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (use is not null)
     {
-        <div class="card">
-            <Meter Name="Memory" Value="use.MemoryBytes" Max="use.MemoryCapacity" Text="@($"{use.MemoryBytes.Size} of {use.MemoryCapacity.Size}")" />
-            <Meter Name="CPU" Value="use.CpuPercent" Max="100" Text="@($"{use.CpuPercent:0}% of {use.Cpus} CPUs")" />
-            <Meter Name="Disk" Value="use.DiskBytes" Max="use.DiskCapacity" Text="@($"{use.DiskBytes.Size} of {use.DiskCapacity.Size}")" />
-            <p>@use.RunningWork running, @use.QueuedWork waiting</p>
+        <div class="tiles">
+            <div class="card"><Meter Name="Memory" Value="use.MemoryBytes" Max="use.MemoryCapacity" Text="@($"{use.MemoryBytes.Size} of {use.MemoryCapacity.Size}")" /></div>
+            <div class="card"><Meter Name="CPU" Value="use.CpuPercent" Max="100" Text="@($"{use.CpuPercent:0}% of {use.Cpus} CPUs")" /></div>
+            <div class="card"><Meter Name="Disk" Value="use.DiskBytes" Max="use.DiskCapacity" Text="@($"{use.DiskBytes.Size} of {use.DiskCapacity.Size}")" /></div>
+            <div class="card"><div class="meter"><div class="spread"><strong>Work</strong><span class="muted">@use.RunningWork running, @use.QueuedWork waiting</span></div></div></div>
         </div>
     }
 </Loading>

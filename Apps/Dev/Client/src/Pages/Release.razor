@@ -4,97 +4,110 @@
     @if (view is not null && product is not null)
     {
         ReleaseSummary release = view.Summary;
-        <div class="spread">
-            <h1>
-                @view.ProductName @release.Version
+        <PageHead Title="@($"{view.ProductName} {release.Version}")">
+            <Badges>
                 @if (release.State != RunState.Succeeded)
                 {
-                    <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Being made" : release.State.ToString())</span>
+                    <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Building" : release.State.ToString())</span>
                 }
                 @if (release.IsRetired)
                 {
                     <span class="badge warn">Retired</span>
                 }
-            </h1>
-            <div>
-                <RunActions Actions="product.Actions" ReleaseId="@Id" />
-                @if (view.Can.May(PermissionKeys.ManageReleases))
+            </Badges>
+            <Actions>
+                @if (view.CanEditLinks)
                 {
-                    @if (release.IsRetired)
-                    {
-                        <Act Text="Restore" Confirm="@($"Build {release.Version} again from its source?")" Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = false }))" />
-                    }
-                    else if (release.State == RunState.Succeeded)
-                    {
-                        <Act Text="Retire" Class="danger" Confirm="@($"Retire {release.Version}? Its files are deleted. It can be restored by building it again.")"
-                             Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = true }))" />
-                    }
+                    <button type="button" class="quiet" @onclick="Edit"><Icon Name="edit" />Edit notes</button>
                 }
-            </div>
-        </div>
-        <p class="muted">@release.Time.Shown</p>
+                @if (CanMore)
+                {
+                    <More>
+                        <RunActions Actions="product.Actions" ReleaseId="@Id" />
+                        @if (view.Can.May(PermissionKeys.ManageReleases))
+                        {
+                            @if (release.IsRetired)
+                            {
+                                <Act Text="Restore" Icon="cycle" Confirm="@($"Build {release.Version} again from its source?")" Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = false }))" />
+                            }
+                            else if (release.State == RunState.Succeeded)
+                            {
+                                <Act Text="Retire" Icon="close" Class="danger" Confirm="@($"Retire {release.Version}? Its files are deleted. It can be restored by building it again.")"
+                                     Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = true }))" />
+                            }
+                        }
+                    </More>
+                }
+            </Actions>
+            <About>
+                <span>@release.Time.Full</span>
+                @if (view.Links.Count > 0)
+                {
+                    <span>For @string.Join(", ", view.Links.Select(link => $"{link.ProductName} {link.Version}"))</span>
+                }
+            </About>
+        </PageHead>
 
         @if (view.Failure is not null)
         {
-            <div class="card flash bad">@view.Failure</div>
+            <div class="card notice flash bad"><Icon Name="alert" /><span class="grow">@view.Failure</span></div>
         }
-        <div class="card">
-            @if (view.Highlights.Length > 0)
-            {
-                <Markdown Text="@view.Highlights" />
-            }
-            @if (view.Notes.Length > 0)
-            {
-                <Markdown Text="@view.Notes" />
-            }
-            @if (view.Links.Count > 0)
-            {
-                <p>For @string.Join(", ", view.Links.Select(link => $"{link.ProductName} {link.Version}"))</p>
-            }
-            @if (view.CanEditLinks)
-            {
-                <button type="button" class="quiet" @onclick="Edit">Edit notes and links</button>
-            }
-        </div>
-        @if (view.Files.Count > 0)
-        {
-            <div class="card">
-                <h2>Downloads</h2>
-                <table class="stack">
-                    <tbody>
+        <div class="split">
+            <section>
+                <h2>Notes</h2>
+                <div class="card">
+                    @if (view.Highlights.Length + view.Notes.Length == 0)
+                    {
+                        <p class="muted">No notes.</p>
+                    }
+                    @if (view.Highlights.Length > 0)
+                    {
+                        <Markdown Text="@view.Highlights" />
+                    }
+                    @if (view.Notes.Length > 0)
+                    {
+                        <Markdown Text="@view.Notes" />
+                    }
+                </div>
+                @if (view.Changes.Count > 0)
+                {
+                    <h2>Changes <span class="count">@view.Changes.Count</span></h2>
+                    <div class="card flush">
+                        <ul class="list">
+                            @foreach (ReleasedChange change in view.Changes)
+                            {
+                                <li @key="change.ChangeId"><a class="item" href="changes/@change.ChangeId"><StateIcon State="ChangeState.Released" /><span class="number">#@change.Number</span><span class="item-title">@change.Title</span></a></li>
+                            }
+                        </ul>
+                    </div>
+                }
+                @if (view.Output.Length > 0)
+                {
+                    <details class="output-box" open="@(release.State != RunState.Succeeded)">
+                        <summary>Build output</summary>
+                        <pre class="output">@view.Output</pre>
+                    </details>
+                }
+            </section>
+            <aside>
+                <h2>Downloads <span class="count">@view.Files.Count</span></h2>
+                <div class="card flush">
+                    @if (view.Files.Count == 0)
+                    {
+                        <Blank Icon="download" Text="No files" />
+                    }
+                    <ul class="list">
                         @foreach (ReleaseFile file in view.Files)
                         {
-                            <tr @key="file.Name">
-                                <td><a href="@file.Url" download>@file.Name</a></td>
-                                <td data-label="Size">@file.Size.Size</td>
-                                <td data-label="SHA-256"><code class="small hash">@file.Sha256</code></td>
-                            </tr>
+                            <li @key="file.Name">
+                                <a class="item" href="@file.Url" download><Icon Name="download" /><span class="item-title">@file.Name</span><span class="item-end">@file.Size.Size</span></a>
+                                <CopyText Text="@file.Sha256" Label="SHA-256" />
+                            </li>
                         }
-                    </tbody>
-                </table>
-            </div>
-        }
-        @if (view.Changes.Count > 0)
-        {
-            <div class="card">
-                <h2>Changes</h2>
-                <ul class="plain">
-                    @foreach (ReleasedChange change in view.Changes)
-                    {
-                        <li @key="change.ChangeId"><a href="changes/@change.ChangeId"><span class="muted">#@change.Number</span> @change.Title</a></li>
-                    }
-                </ul>
-            </div>
-        }
-        @if (view.Output.Length > 0)
-        {
-            <div class="card">
-                <details open="@(release.State != RunState.Succeeded)">
-                    <summary>Output</summary>
-                    <pre>@view.Output</pre>
-                </details>
-            </div>
-        }
+                    </ul>
+                </div>
+            </aside>
+        </div>
     }
 </Loading>
 
@@ -121,6 +134,10 @@
 
     /// <inheritdoc />
     protected override string Key => Id;
+
+    private bool CanMore
+        => product!.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom)
+            || (view!.Can.May(PermissionKeys.ManageReleases) && (view.Summary.IsRetired || view.Summary.State == RunState.Succeeded));
 
     /// <inheritdoc />
     protected override void Reset()

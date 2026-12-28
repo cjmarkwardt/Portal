@@ -1,37 +1,54 @@
 @page "/computers"
 @inherits LiveView
-@inject IDevScripts Scripts
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="spread">
-            <h1>Computers</h1>
-            <button type="button" @onclick="Add">Add computer</button>
-        </div>
+        <PageHead Title="Computers">
+            <Actions>
+                @if (view.Computers.Count > 0)
+                {
+                    <button type="button" @onclick="Add"><Icon Name="plus" />Add computer</button>
+                }
+            </Actions>
+        </PageHead>
         @if (pairingError is not null)
         {
             <p class="bad" role="alert">@pairingError</p>
         }
         @if (view.Computers.Count == 0)
         {
-            <p class="muted">None. Add one to run local actions and engines.</p>
-        }
-        @foreach (Computer computer in view.Computers)
-        {
-            <div class="card" @key="computer.Id">
-                <div class="spread">
-                    <h2>
-                        @computer.Name
-                        <span class="badge">@computer.Platform</span>
-                        <span class="badge @(computer.IsOnline ? "good" : null)">@(computer.IsOnline ? "Online" : "Offline")</span>
-                    </h2>
-                    <Act Text="Remove" Class="quiet" Confirm="@($"Sign {computer.Name} out?")" Run="@(() => Do(new RemoveComputer { ComputerId = computer.Id }))" />
-                </div>
-                <p class="muted small">
-                    @(computer.LastSeen is { } seen ? $"Last seen {seen.Shown}. " : "Not seen yet. ")
-                    @(computer.IsIsolationReady ? "Ready for local engines." : computer.IsolationProblem ?? "Not ready for local engines.")
-                </p>
+            <div class="card">
+                <Blank Icon="computer" Text="Add your computer to run local actions and engines on it">
+                    <button type="button" @onclick="Add">Add computer</button>
+                </Blank>
             </div>
+        }
+        else
+        {
+            <ul class="card list big">
+                @foreach (Computer computer in view.Computers)
+                {
+                    <li class="with-links" @key="computer.Id">
+                        <div class="item">
+                            <span class="mark"><Icon Name="computer" /></span>
+                            <span class="item-text">
+                                <span class="item-title">@computer.Name <span class="badge @(computer.IsOnline ? "good" : null)">@(computer.IsOnline ? "Online" : "Offline")</span></span>
+                                <span class="item-meta">
+                                    <span>@computer.Platform</span>
+                                    @if (!computer.IsOnline)
+                                    {
+                                        <span>@(computer.LastSeen is { } seen ? $"Seen {seen.Ago(DateTimeOffset.Now)}" : "Not seen yet")</span>
+                                    }
+                                    <span class="@(computer.IsIsolationReady ? null : "warn")">@(computer.IsIsolationReady ? "Ready for local engines" : computer.IsolationProblem ?? "Not ready for local engines")</span>
+                                </span>
+                            </span>
+                        </div>
+                        <span class="links">
+                            <Act Text="Remove" Class="quiet danger" Confirm="@($"Sign {computer.Name} out?")" Run="@(() => Do(new RemoveComputer { ComputerId = computer.Id }))" />
+                        </span>
+                    </li>
+                }
+            </ul>
         }
     }
 </Loading>
@@ -43,13 +60,11 @@
         {
             <p class="bad">This build of Dev has no runner to install.</p>
         }
-        <p>On Linux, run:</p>
-        <code class="link">@pairing.Command</code>
-        <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(pairing.Command))" />
-        <p>On Windows, run in PowerShell:</p>
-        <code class="link">@pairing.WindowsCommand</code>
-        <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(pairing.WindowsCommand))" />
-        <p class="muted">Works for ten minutes.</p>
+        <label>Linux</label>
+        <CopyText Text="@pairing.Command" />
+        <label>Windows, in PowerShell</label>
+        <CopyText Text="@pairing.WindowsCommand" />
+        <p class="muted small">Run one of these on the computer within ten minutes.</p>
     </Dialog>
 }
 

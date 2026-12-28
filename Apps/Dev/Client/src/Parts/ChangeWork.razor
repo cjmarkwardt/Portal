@@ -5,97 +5,134 @@
 <div class="thread">
     @foreach (ThreadEntry entry in View.Thread)
     {
-        <div class="entry @entry.Kind.ToString().ToLowerInvariant()" @key="entry.Id">
-            <div class="entry-head">
+        @if (entry.Kind == ThreadEntryKind.Status)
+        {
+            <div class="entry status" @key="entry.Id">
+                <span class="entry-mark"><span class="dot"></span></span>
+                <div class="entry-body"><Markdown Text="@entry.Text" /></div>
+                <span class="muted small"><When Time="entry.Time" /></span>
+            </div>
+        }
+        else
+        {
+            <article class="@Style(entry.Kind)" @key="entry.Id">
                 @if (entry.Kind == ThreadEntryKind.Prompt)
                 {
-                    <Who Person="entry.Author" />
+                    <Avatar Person="entry.Author" />
                 }
                 else
                 {
-                    <strong>@entry.Kind</strong>
+                    <span class="entry-mark"><Icon Name="@(entry.Kind == ThreadEntryKind.Summary ? "spark" : "info")" /></span>
                 }
-                <span class="muted">@entry.Time.Shown</span>
-                @if (entry.EngineName is not null && entry.Kind != ThreadEntryKind.Prompt)
-                {
-                    <span class="muted">@entry.EngineName</span>
-                }
-            </div>
-            <Markdown Text="@entry.Text" />
-            <Attached Files="entry.Attachments" />
+                <div class="entry-body">
+                    <div class="entry-head">
+                        @if (entry.Kind == ThreadEntryKind.Prompt)
+                        {
+                            <Who Person="entry.Author" />
+                        }
+                        else
+                        {
+                            <span class="who-name">@(entry.Kind == ThreadEntryKind.Summary ? entry.EngineName ?? "AI" : entry.Kind.ToString())</span>
+                        }
+                        <span class="muted"><When Time="entry.Time" /></span>
+                    </div>
+                    <Markdown Text="@entry.Text" />
+                    <Attached Files="entry.Attachments" />
+                </div>
+            </article>
+        }
+    }
+    @if (View.Activity is not null)
+    {
+        <div class="entry status active" role="status">
+            <span class="entry-mark"><span class="spinner" aria-hidden="true"></span></span>
+            <div class="entry-body">@(View.Activity == LastStatus ? "Working" : View.Activity)</div>
         </div>
     }
 </div>
 
-@if (View.Activity is not null)
-{
-    <p class="activity" role="status"><span class="spinner" aria-hidden="true"></span>@View.Activity</p>
-}
-
 @{ int place = 0; }
+@if (View.Queued.Count > 0)
+{
+    <h3>Queued <span class="count">@View.Queued.Count</span></h3>
+}
 @foreach (Prompt prompt in View.Queued)
 {
     place++;
     <PromptCard @key="prompt.Id" Prompt="prompt" Queued="true" Position="place" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
                 CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
 }
+@if (View.Prepared.Count > 0)
+{
+    <h3>Prepared <span class="count">@View.Prepared.Count</span></h3>
+}
 @foreach (Prompt prompt in View.Prepared)
 {
     <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
                 CanSend="CanSend" CanQueue="Working" CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
 }
+@if (View.Thread.Count + View.Queued.Count + View.Prepared.Count == 0 && View.Activity is null)
+{
+    <Blank Icon="spark" Text="@(Finished ? "No AI work was done" : "No AI work yet")" />
+}
 
 @if (NoLine && !Finished && View.Can.May(PermissionKeys.RunAi))
 {
-    <p class="muted">Choose a line to start work.</p>
+    <div class="card notice waiting"><Icon Name="line" /><span class="grow">Choose a line in the details to start work.</span></div>
 }
 
 @if (CanSend || CanSave)
 {
-    <div class="send">
-        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Tell the AI">
-            @if (CanSend)
-            {
-                @if (!Paused)
-                {
-                    <Act Text="Send" Run="@(() => Send(false))" Disabled="@Empty" />
-                }
-                @if (Working || Paused)
-                {
-                    <Act Text="Queue" Class="@(Paused ? null : "quiet")" Run="@(() => Send(true))" Disabled="@Empty" />
-                }
-            }
-            @if (CanSave)
-            {
-                <Act Text="Save for later" Class="quiet" Run="SaveForLater" Disabled="@Empty" />
-            }
-            @if (CanSend && View.Loop is null)
-            {
-                <button type="button" class="quiet" @onclick="Looping">Loop</button>
-            }
-        </Composer>
-        @if (CanSend)
+    <div class="dock">
+        @if (choosing && CanSend)
         {
-            <details class="settings">
-                <summary>@Chosen</summary>
-                <div class="row">
-                    @if (View.EngineId is null)
-                    {
-                        <div>
-                            <label for="send-engine">Engine</label>
-                            <select id="send-engine" @bind="engineId" @bind:after="Moved">
-                                <option value="">Default</option>
-                                @foreach (EngineChoice engine in View.Engines)
-                                {
-                                    <option value="@engine.Id">@engine.Name</option>
-                                }
-                            </select>
-                        </div>
-                    }
-                    <div><ModelPicker Prefix="send" Models="Models" @bind-Model="model" @bind-Effort="effort" /></div>
-                </div>
-            </details>
+            <div class="card options">
+                @if (View.EngineId is null)
+                {
+                    <div>
+                        <label for="send-engine">Engine</label>
+                        <select id="send-engine" @bind="engineId" @bind:after="Moved">
+                            <option value="">Default</option>
+                            @foreach (EngineChoice engine in View.Engines)
+                            {
+                                <option value="@engine.Id">@engine.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <ModelPicker Prefix="send" Models="Models" @bind-Model="model" @bind-Effort="effort" />
+            </div>
         }
+        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@(Working ? "Tell the AI something while it works" : "Tell the AI what to do")" Rows="2"
+                  OnEnter="@(CanSend ? () => Send(Paused) : CanSave ? SaveForLater : null)">
+            <Options>
+                @if (CanSend)
+                {
+                    <button type="button" class="ghost chosen-engine" title="Engine, model and effort" aria-expanded="@(choosing ? "true" : "false")" @onclick="() => choosing = !choosing"><span>@Chosen</span><Icon Name="down" /></button>
+                }
+            </Options>
+            <ChildContent>
+                @if (CanSend && View.Loop is null)
+                {
+                    <button type="button" class="ghost" title="Send the same prompt again and again" @onclick="Looping"><Icon Name="cycle" /><span class="wide-only">Loop</span></button>
+                }
+                @if (CanSave)
+                {
+                    <Act Text="Save" Class="@(CanSend ? "ghost" : null)" Title="Keep it as a prepared prompt" Run="SaveForLater" Disabled="@Empty" />
+                }
+                @if (CanSend)
+                {
+                    @if (Working || Paused)
+                    {
+                        <Act Text="Queue" Class="@(Paused ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
+                    }
+                    @if (!Paused)
+                    {
+                        <Act Text="Send" Icon="up" Title="Ctrl+Enter" Run="@(() => Send(false))" Disabled="@Empty" />
+                    }
+                }
+            </ChildContent>
+        </Composer>
     </div>
 }
 
@@ -121,6 +158,7 @@
     private string effort = string.Empty;
     private string loopText = string.Empty;
     private bool looping;
+    private bool choosing;
     private int interval;
     private int? most = 5;
     private DateTime? until;
@@ -170,6 +208,11 @@
         }
     }
 
+    // What the AI does is often what it said last, which needs no repeating.
+    private string? LastStatus => View.Thread.LastOrDefault() is { Kind: ThreadEntryKind.Status } entry ? entry.Text : null;
+
+    private string Style(ThreadEntryKind kind) => kind switch { ThreadEntryKind.Prompt => "entry prompted boxed", ThreadEntryKind.Summary => "entry summary", _ => "entry note" };
+
     private void Moved()
     {
         model = string.Empty;
@@ -203,6 +246,7 @@
         files.Clear();
         model = string.Empty;
         effort = string.Empty;
+        choosing = false;
         StateHasChanged();
     }
 

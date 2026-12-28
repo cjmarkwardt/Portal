@@ -1,7 +1,18 @@
-<span class="who-name">@Person.Name@if (Person.IsVerified) {<span class="verified" title="Verified" aria-label="Verified"> ✓</span>}</span>
+@if (Pictured)
+{
+    <span class="who"><Avatar Person="Person" /><span class="who-name">@Person.Name@if (Person.IsVerified) {<span class="verified" title="Verified" aria-label="Verified"> ✓</span>}</span></span>
+}
+else
+{
+    <span class="who-name">@Person.Name@if (Person.IsVerified) {<span class="verified" title="Verified" aria-label="Verified"> ✓</span>}</span>
+}
 
 @code {
     /// <summary>Gets or sets the person.</summary>
     [Parameter, EditorRequired]
     public Person Person { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether their initials are shown beside the name.</summary>
+    [Parameter]
+    public bool Pictured { get; set; }
 }

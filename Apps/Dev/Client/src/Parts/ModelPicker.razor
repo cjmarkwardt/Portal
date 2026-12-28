@@ -1,20 +1,24 @@
 @* A model and an effort among what an engine allows. *@
-<label for="@($"{Prefix}-model")">Model</label>
-<select id="@($"{Prefix}-model")" value="@Model" @onchange="ModelChosen">
-    <option value="">@Empty</option>
-    @foreach (ModelOption option in Models)
-    {
-        <option value="@option.Name">@option.Name</option>
-    }
-</select>
-<label for="@($"{Prefix}-effort")">Effort</label>
-<select id="@($"{Prefix}-effort")" value="@Effort" @onchange="args => EffortChanged.InvokeAsync((string)args.Value!)">
-    <option value="">@Empty</option>
-    @foreach (string effort in Efforts)
-    {
-        <option value="@effort">@effort</option>
-    }
-</select>
+<div>
+    <label for="@($"{Prefix}-model")">Model</label>
+    <select id="@($"{Prefix}-model")" value="@Model" @onchange="ModelChosen">
+        <option value="">@Empty</option>
+        @foreach (ModelOption option in Models)
+        {
+            <option value="@option.Name">@option.Name</option>
+        }
+    </select>
+</div>
+<div>
+    <label for="@($"{Prefix}-effort")">Effort</label>
+    <select id="@($"{Prefix}-effort")" value="@Effort" @onchange="args => EffortChanged.InvokeAsync((string)args.Value!)">
+        <option value="">@Empty</option>
+        @foreach (string effort in Efforts)
+        {
+            <option value="@effort">@effort</option>
+        }
+    </select>
+</div>
 
 @code {
     /// <summary>Gets or sets what tells the fields of one picker from another's.</summary>

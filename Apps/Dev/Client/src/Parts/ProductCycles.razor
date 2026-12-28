@@ -1,52 +1,47 @@
 @* A product's change cycles, which start a change from the same prompt time after time. *@
-<div class="card">
-    <div class="spread">
-        <h2>Change cycles</h2>
-        @if (CanEdit)
+<div class="section-head">
+    <h2>Change cycles <span class="count">@Product.Cycles.Count</span></h2>
+    @if (CanEdit)
+    {
+        <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add cycle</button>
+    }
+</div>
+@if (Product.Cycles.Count == 0)
+{
+    <div class="card"><Blank Icon="cycle" Text="No cycles: changes started from the same prompt time after time" /></div>
+}
+@foreach (CycleInfo cycle in Product.Cycles)
+{
+    <div class="card" @key="cycle.Id">
+        <div class="section-head">
+            <h3>
+                @cycle.Name
+                <span class="badge @(cycle.IsPaused ? "warn" : "good")">@(cycle.IsPaused ? "Paused" : "Running")</span>
+            </h3>
+            @if (CanEdit)
+            {
+                <div class="actions">
+                    <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Icon="@(cycle.IsPaused ? "play" : "pause")" Class="quiet small" Run="@(() => Change(new PauseCycle { ProductId = Product.Id, CycleId = cycle.Id, IsPaused = !cycle.IsPaused }))" />
+                    <More Small="true" Label="@cycle.Name">
+                        <button type="button" @onclick="() => Edit(cycle)"><Icon Name="edit" />Edit</button>
+                        <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the cycle {cycle.Name}? Its changes stay.")"
+                             Run="@(() => Change(new RemoveCycle { ProductId = Product.Id, CycleId = cycle.Id }))" />
+                    </More>
+                </div>
+            }
+        </div>
+        <p class="muted small">
+            @Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name · every @Every(cycle.IntervalMinutes) ·
+            @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
+            @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
+        </p>
+        <div class="quote">@cycle.Text</div>
+        @if (cycle.Problem is not null)
         {
-            <button type="button" @onclick="() => Edit(null)">Add cycle</button>
+            <p class="bad">@cycle.Problem</p>
         }
     </div>
-    @if (Product.Cycles.Count == 0)
-    {
-        <p class="muted">None.</p>
-    }
-    <ul class="plain">
-        @foreach (CycleInfo cycle in Product.Cycles)
-        {
-            <li @key="cycle.Id">
-                <div class="spread">
-                    <span>
-                        <strong>@cycle.Name</strong>
-                        @if (cycle.IsPaused)
-                        {
-                            <span class="badge warn">Paused</span>
-                        }
-                    </span>
-                    @if (CanEdit)
-                    {
-                        <span>
-                            <Act Text="@(cycle.IsPaused ? "Resume" : "Pause")" Class="quiet" Run="@(() => Change(new PauseCycle { ProductId = Product.Id, CycleId = cycle.Id, IsPaused = !cycle.IsPaused }))" />
-                            <button type="button" class="quiet" @onclick="() => Edit(cycle)">Edit</button>
-                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the cycle {cycle.Name}? Its changes stay.")"
-                                 Run="@(() => Change(new RemoveCycle { ProductId = Product.Id, CycleId = cycle.Id }))" />
-                        </span>
-                    }
-                </div>
-                <div class="muted small">
-                    @Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name · every @Every(cycle.IntervalMinutes) ·
-                    @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
-                    @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
-                </div>
-                <div class="quote">@cycle.Text</div>
-                @if (cycle.Problem is not null)
-                {
-                    <p class="bad">@cycle.Problem</p>
-                }
-            </li>
-        }
-    </ul>
-</div>
+}
 
 @if (editing is not null)
 {

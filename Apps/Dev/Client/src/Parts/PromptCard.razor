@@ -3,20 +3,34 @@
 @inject IDevApi Api
 @inject IDevState State
 
-<div class="prompt@(Queued ? " queued" : string.Empty)">
+<article class="prompt@(Queued ? " queued" : string.Empty)">
     <div class="entry-head">
-        <span class="badge">@(Queued ? $"Queued {Position}" : Prompt.IsFirst ? "Report" : "Prepared")</span>
+        <span class="badge@(Queued ? " accent" : null)">@(Queued ? $"{Position}. in queue" : Prompt.IsFirst ? "From the report" : "Prepared")</span>
         <Who Person="Prompt.Author" />
         @if (!editing && Prompt.LockedBy is { } holder)
         {
             <span class="warn small">@(holder.Id == Me ? "You are editing it" : $"{holder.Name} is editing")</span>
         }
+        @if (!editing && Prompt.CanEdit && (!HeldByOther || CanModerate))
+        {
+            <More Small="true">
+                @if (HeldByOther)
+                {
+                    <Act Text="Take over" Icon="edit" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
+                }
+                else
+                {
+                    <Act Text="Edit" Icon="edit" Run="@(() => Edit(false))" />
+                    <Act Text="Remove" Icon="close" Class="danger" Confirm="Remove this prompt?" Run="@(() => Page.Do(new RemovePrompt { ChangeId = ChangeId, PromptId = Prompt.Id }))" />
+                }
+            </More>
+        }
     </div>
     @if (editing)
     {
-        <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Prompt">
+        <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Prompt" OnEnter="Save">
+            <button type="button" class="ghost" @onclick="Leave">Discard</button>
             <Act Text="Save" Run="Save" />
-            <button type="button" class="quiet" @onclick="Leave">Discard</button>
         </Composer>
         @if (lost is not null)
         {
@@ -27,30 +41,18 @@
     {
         <Markdown Text="@Prompt.Text" />
         <Attached Files="Prompt.Attachments" />
-        <div class="row">
-            @if (CanSend)
-            {
-                <Act Text="Send" Run="@(() => Send(false))" />
+        @if (CanSend)
+        {
+            <div class="row end">
                 @if (CanQueue)
                 {
                     <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
                 }
-            }
-            @if (Prompt.CanEdit)
-            {
-                @if (!HeldByOther)
-                {
-                    <Act Text="Edit" Class="quiet" Run="@(() => Edit(false))" />
-                    <Act Text="Remove" Class="quiet" Confirm="Remove this prompt?" Run="@(() => Page.Do(new RemovePrompt { ChangeId = ChangeId, PromptId = Prompt.Id }))" />
-                }
-                else if (CanModerate)
-                {
-                    <Act Text="Take over" Class="quiet" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
-                }
-            }
-        </div>
+                <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
+            </div>
+        }
     }
-</div>
+</article>
 
 @code {
     private readonly List<Attachment> files = [];

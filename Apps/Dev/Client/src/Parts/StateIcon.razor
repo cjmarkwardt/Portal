@@ -1,0 +1,22 @@
+@* A change's state at a glance: outlined while it is worked towards, filled once that is reached. *@
+<svg class="state state-@State.ToString().ToLowerInvariant()" viewBox="0 0 16 16" role="img" aria-label="@State"><circle cx="8" cy="8" r="6" /><path d="@Mark" /></svg>
+
+@code {
+    /// <summary>Gets or sets the state.</summary>
+    [Parameter, EditorRequired]
+    public ChangeState State { get; set; }
+
+    private string Mark
+        => State switch
+        {
+            ChangeState.Working => "M8 4.5a3.5 3.5 0 0 1 0 7z",
+            ChangeState.Paused => "M6.5 5.8v4.4M9.5 5.8v4.4",
+            ChangeState.Ready or ChangeState.Complete => "M5.3 8.2l1.9 1.9 3.6-3.9",
+            ChangeState.Merging => "M8 10.8V5.4M5.8 7.4 8 5.2l2.2 2.2",
+            ChangeState.Merged => "M5.3 8.2l1.9 1.9 3.6-3.9",
+            ChangeState.Released => "M8 10.8V5.4M5.8 7.4 8 5.2l2.2 2.2",
+            ChangeState.Failed => "M6 6l4 4M10 6l-4 4",
+            ChangeState.Cancelled => "M5.5 8h5",
+            _ => string.Empty,
+        };
+}

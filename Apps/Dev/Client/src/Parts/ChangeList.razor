@@ -1,45 +1,57 @@
+@* Changes as rows of a list, or as the cards of a board. *@
 @if (Changes.Count == 0)
 {
     @if (Empty is not null)
     {
-        <p class="muted">@Empty</p>
+        <Blank Icon="change" Text="@Empty" />
     }
 }
 else
 {
-    <ul class="list">
-        @foreach (ChangeSummary change in Changes)
+    @foreach (IGrouping<ChangeState?, ChangeSummary> group in Changes.GroupBy(change => Grouped ? change.State : (ChangeState?)null).OrderBy(group => group.Key?.Rank))
+    {
+        @if (group.Key is { } state)
         {
-            <li @key="change.Id">
-                <a href="changes/@change.Id" class="item@(change.Unread ? " unread" : string.Empty)">
-                    <span class="item-title">
-                        <span class="muted">#@change.Number</span> @change.Title
-                    </span>
-                    <span class="item-meta">
-                        @if (ShowState)
-                        {
-                            <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
-                        }
-                        @if (ShowProduct)
-                        {
-                            <span>@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
-                        }
-                        <LabelChips Labels="Labels" Ids="change.LabelIds" />
-                        <Who Person="change.Reporter" />
-                        <span>@change.Updated.Shown</span>
-                        @if (change.Comments > 0)
-                        {
-                            <span title="Comments">💬 @change.Comments</span>
-                        }
-                        @if (change.Tracked)
-                        {
-                            <span title="Tracked">★</span>
-                        }
-                    </span>
-                </a>
-            </li>
+            <h3 class="group-head" @key="state"><StateIcon State="state" />@state <span class="count">@group.Count()</span></h3>
         }
-    </ul>
+        <ul class="@(Cards ? "cards" : "list")" @key="@($"list {group.Key}")">
+            @foreach (ChangeSummary change in group)
+            {
+                <li @key="change.Id">
+                    <a href="changes/@change.Id" class="item change@(change.Unread ? " unread" : string.Empty)">
+                        <span class="change-name">
+                            <StateIcon State="change.State" />
+                            <span class="number">#@change.Number</span>
+                            <span class="item-title">@change.Title</span>
+                        </span>
+                        <span class="item-meta">
+                            <LabelChips Labels="Labels" Ids="change.LabelIds" />
+                            @if (change.IsPausing || change.AutoResumes)
+                            {
+                                <span class="badge warn">@(change.IsPausing ? "Pausing" : "Resumes")</span>
+                            }
+                            @if (ShowProduct)
+                            {
+                                <span class="chip">@change.ProductName @(change.LineName != change.ProductName ? change.LineName : null)</span>
+                            }
+                            else if (ShowLine && change.LineName is not null && change.LineName != change.ProductName)
+                            {
+                                <span class="chip">@change.LineName</span>
+                            }
+                            <span class="item-end">
+                                @if (change.Comments > 0)
+                                {
+                                    <span class="with-icon" title="Comments"><Icon Name="message" />@change.Comments</span>
+                                }
+                                <When Time="change.Updated" />
+                                <Avatar Person="change.Reporter" />
+                            </span>
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
 }
 
 @code {
@@ -55,11 +67,19 @@ else
     [Parameter]
     public bool ShowProduct { get; set; } = true;
 
-    /// <summary>Gets or sets a value indicating whether the state is shown.</summary>
+    /// <summary>Gets or sets a value indicating whether the line is shown where the product is not.</summary>
     [Parameter]
-    public bool ShowState { get; set; } = true;
+    public bool ShowLine { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether they are listed by state, under headings.</summary>
+    [Parameter]
+    public bool Grouped { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether they are the cards of a board.</summary>
+    [Parameter]
+    public bool Cards { get; set; }
 
     /// <summary>Gets or sets what is said when there are none.</summary>
     [Parameter]
-    public string? Empty { get; set; } = "None.";
+    public string? Empty { get; set; } = "No changes";
 }

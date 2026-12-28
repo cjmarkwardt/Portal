@@ -1,26 +1,25 @@
-<div class="card">
-    <h2>Release API</h2>
-    <code class="link">@Product.ApiUrl</code>
-    <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(Product.ApiUrl))" />
-</div>
+<h2>Release API</h2>
+<div class="card"><CopyText Text="@Product.ApiUrl" /></div>
 @if (Product.Can.May(PermissionKeys.ManageReleases))
 {
-    <div class="card">
-        <div class="spread">
-            <h2>Download tokens</h2>
-            <button type="button" @onclick="() => { name = string.Empty; creating = true; }">New token</button>
-        </div>
+    <div class="section-head">
+        <h2>Download tokens <span class="count">@Product.Tokens.Count</span></h2>
+        <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New token</button>
+    </div>
+    <div class="card flush">
         @if (Product.Tokens.Count == 0)
         {
-            <p class="muted">None.</p>
+            <Blank Icon="shield" Text="No tokens" />
         }
-        <ul class="plain">
+        <ul class="list">
             @foreach (DownloadToken token in Product.Tokens)
             {
-                <li class="spread" @key="token.Id">
-                    <span>@token.Name <span class="muted">@token.Created.Shown</span></span>
-                    <Act Text="Revoke" Class="quiet" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
-                         Run="@(() => Do(new RemoveToken { ProductId = Product.Id, TokenId = token.Id }))" />
+                <li class="with-links" @key="token.Id">
+                    <div class="item"><Icon Name="shield" /><span class="item-title">@token.Name</span><span class="item-end"><When Time="token.Created" /></span></div>
+                    <span class="links">
+                        <Act Text="Revoke" Class="ghost small danger" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
+                             Run="@(() => Do(new RemoveToken { ProductId = Product.Id, TokenId = token.Id }))" />
+                    </span>
                 </li>
             }
         </ul>
@@ -37,8 +36,7 @@
 {
     <Dialog Title="Token" OnClose="() => secret = null">
         <p>Copy it now: it is not shown again.</p>
-        <code class="link">@secret</code>
-        <Act Text="Copy" Run="@(() => Scripts.Copy(secret!))" />
+        <CopyText Text="@secret" />
     </Dialog>
 }
 
@@ -58,9 +56,6 @@
     /// <summary>Gets or sets what makes a token and reloads.</summary>
     [Parameter, EditorRequired]
     public Func<CreateToken, Task<TextResult>> Make { get; set; } = default!;
-
-    [Inject]
-    private IDevScripts Scripts { get; set; } = default!;
 
     private async Task Create() => secret = (await Make(new CreateToken { ProductId = Product.Id, Name = name })).Text;
 }

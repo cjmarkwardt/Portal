@@ -1,27 +1,10 @@
 @inherits LiveView
 <div class="filters">
-    <input type="search" placeholder="Title, report or #number" aria-label="Filter by text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
-    @if (!ProductOnly)
-    {
-        <select aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
-            <option value="">All products</option>
-            @foreach (ProductSummary item in Suite.Products)
-            {
-                <option value="@item.Id">@item.Name</option>
-            }
-        </select>
-    }
-    <select aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
-        <option value="">All lines</option>
-        @foreach (ProductSummary item in Suite.Products.Where(item => item.Id == product))
-        {
-            @foreach (LineSummary one in item.Lines)
-            {
-                <option value="@one.Id">@one.Name</option>
-            }
-        }
-    </select>
-    <select aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
+    <label class="search">
+        <Icon Name="search" />
+        <input type="search" placeholder="Title, report or #number" aria-label="Filter by text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
+    </label>
+    <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
         <option value="">Unfinished</option>
         <option value="all">All states</option>
         @foreach (ChangeState item in Enum.GetValues<ChangeState>())
@@ -29,17 +12,44 @@
             <option value="@item.ToString()">@item</option>
         }
     </select>
-    <select aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
-        <option value="">All labels</option>
-        @foreach (Label item in Suite.Labels)
-        {
-            <option value="@item.Id">@item.Name</option>
-        }
-    </select>
+    @if (!ProductOnly)
+    {
+        <select class="@Set(product)" aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
+            <option value="">All products</option>
+            @foreach (ProductSummary item in Suite.Products)
+            {
+                <option value="@item.Id">@item.Name</option>
+            }
+        </select>
+    }
+    @if (Lines.Count > 1)
+    {
+        <select class="@Set(line)" aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
+            <option value="">All lines</option>
+            @foreach (LineSummary one in Lines)
+            {
+                <option value="@one.Id">@one.Name</option>
+            }
+        </select>
+    }
+    @if (Suite.Labels.Count > 0)
+    {
+        <select class="@Set(label)" aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
+            <option value="">All labels</option>
+            @foreach (Label item in Suite.Labels)
+            {
+                <option value="@item.Id">@item.Name</option>
+            }
+        </select>
+    }
+    @if (Filtered)
+    {
+        <button type="button" class="ghost" @onclick="Clear"><Icon Name="close" />Clear</button>
+    }
 </div>
 <Loading Loaded="Loaded" Problem="@Problem">
-    <div class="card">
-        <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" />
+    <div class="card flush">
+        <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" Grouped="true" Empty="@(Filtered ? "No change matches" : "No unfinished changes")" />
     </div>
 </Loading>
 
@@ -66,8 +76,11 @@
     /// <inheritdoc />
     protected override string Key => $"{Suite.Id} {ProductId}";
 
-    private IReadOnlyList<ChangeSummary> Shown
-        => state.Length > 0 ? changes : [.. changes.Where(change => change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))];
+    private IReadOnlyList<ChangeSummary> Shown => state.Length > 0 ? changes : [.. changes.Where(change => !change.State.IsOver)];
+
+    private IReadOnlyList<LineSummary> Lines => Suite.Products.FirstOrDefault(item => item.Id == product)?.Lines ?? [];
+
+    private bool Filtered => text.Length + line.Length + state.Length + label.Length > 0 || (!ProductOnly && product.Length > 0);
 
     /// <inheritdoc />
     protected override void Reset() => product = ProductId ?? string.Empty;
@@ -83,6 +96,15 @@
             LabelId = label.Length == 0 ? null : label,
             Text = text.Length == 0 ? null : text,
         })).Changes;
+
+    private string? Set(string value) => value.Length > 0 ? "set" : null;
+
+    private Task Clear()
+        => Filter(() =>
+        {
+            (text, line, state, label) = (string.Empty, string.Empty, string.Empty, string.Empty);
+            product = ProductOnly ? product : string.Empty;
+        });
 
     private async Task Filter(Action apply)
     {

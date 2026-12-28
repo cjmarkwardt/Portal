@@ -5,33 +5,44 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (run is not null)
     {
-        <h1>@run.ActionName <span class="badge @run.State.Style">@run.State</span></h1>
-        <p class="row meta">
-            <span>@run.Target</span>
-            <span class="muted">@(run.IsRemote ? "on the server" : "on a computer"), by <Who Person="run.User" />, @run.Time.Shown</span>
-        </p>
+        <PageHead Title="@run.ActionName">
+            <Badges>
+                <span class="badge @run.State.Style">
+                    @if (run.State == RunState.Running)
+                    {
+                        <span class="spinner" aria-hidden="true"></span>
+                    }
+                    @run.State
+                </span>
+            </Badges>
+            <About>
+                <span>On @run.Target</span>
+                <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
+                <Who Person="run.User" Pictured="true" />
+                <When Time="run.Time" />
+            </About>
+        </PageHead>
         @if (run.Files.Count > 0)
         {
-            <div class="card">
-                <h2>Files</h2>
-                <ul class="plain">
+            <h2>Files <span class="count">@run.Files.Count</span></h2>
+            <div class="card flush">
+                <ul class="list">
                     @foreach (RunFile file in run.Files)
                     {
-                        <li @key="file.Name"><a href="@file.Url" download>@file.Name</a> <span class="muted">@file.Size.Size</span></li>
+                        <li @key="file.Name"><a class="item" href="@file.Url" download><Icon Name="download" /><span class="item-title">@file.Name</span><span class="item-end">@file.Size.Size</span></a></li>
                     }
                 </ul>
             </div>
         }
-        <div class="card">
-            @if (run.Output.Length > 0)
-            {
-                <pre class="output">@run.Output<span id="output-end"></span></pre>
-            }
-            else
-            {
-                <p class="muted">@(Unfinished ? "Waiting..." : "No output.")</p>
-            }
-        </div>
+        <h2>Output</h2>
+        @if (run.Output.Length > 0)
+        {
+            <pre class="output">@run.Output<span id="output-end"></span></pre>
+        }
+        else
+        {
+            <div class="card"><Blank Icon="terminal" Text="@(Unfinished ? "Waiting for output" : "No output")" /></div>
+        }
     }
 </Loading>
 

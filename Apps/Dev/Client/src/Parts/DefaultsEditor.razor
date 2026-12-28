@@ -1,27 +1,31 @@
 @* The default engine, model and effort of a suite or a product. *@
-<div class="card">
-    <h2>AI defaults</h2>
-    <label for="default-engine">Engine</label>
-    <select id="default-engine" value="@engineId" disabled="@(!CanEdit)" @onchange="args => Edit(() => { engineId = (string)args.Value!; model = string.Empty; effort = string.Empty; })">
-        @if (IsProduct)
+<div class="setting">
+    <div>
+        <h2>AI defaults</h2>
+    </div>
+    <div class="card">
+        <label for="default-engine">Engine</label>
+        <select id="default-engine" value="@engineId" disabled="@(!CanEdit)" @onchange="args => Edit(() => { engineId = (string)args.Value!; model = string.Empty; effort = string.Empty; })">
+            @if (IsProduct)
+            {
+                <option value="">From the suite</option>
+            }
+            @foreach (EngineInfo engine in Engines.Where(engine => !engine.IsLocal))
+            {
+                <option value="@engine.Id">@engine.Name</option>
+            }
+        </select>
+        @if (CanEdit)
         {
-            <option value="">From the suite</option>
+            <ModelPicker Prefix="default" Models="Models" Model="@model" ModelChanged="value => Edit(() => model = value)"
+                         Effort="@effort" EffortChanged="value => Edit(() => effort = value)" />
+            <div class="row foot"><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></div>
         }
-        @foreach (EngineInfo engine in Engines.Where(engine => !engine.IsLocal))
+        else
         {
-            <option value="@engine.Id">@engine.Name</option>
+            <p class="muted">Model: @(model.Length > 0 ? model : "default"), effort: @(effort.Length > 0 ? effort : "default")</p>
         }
-    </select>
-    @if (CanEdit)
-    {
-        <ModelPicker Prefix="default" Models="Models" Model="@model" ModelChanged="value => Edit(() => model = value)"
-                     Effort="@effort" EffortChanged="value => Edit(() => effort = value)" />
-        <p><Act Text="Save" Run="Submit" Disabled="@(!dirty)" /></p>
-    }
-    else
-    {
-        <p class="muted">Model: @(model.Length > 0 ? model : "default"), effort: @(effort.Length > 0 ? effort : "default")</p>
-    }
+    </div>
 </div>
 
 @code {

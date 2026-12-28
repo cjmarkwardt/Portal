@@ -17,8 +17,10 @@ public sealed class PlacesTests
         Place place = await Find("computers", signedIn with { CanManageDev = true, Unread = 2 });
 
         Assert.Equal("Dev", place.Title);
-        Assert.Equal([new("Portal", "https://portal.test/")], place.Trail);
-        Assert.Equal(["Suites", "Computers", "Notices (2)", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal([new("Portal", "https://portal.test/") { Icon = "module" }], place.Trail);
+        Assert.Equal(place.Trail[0], place.Up);
+        Assert.Equal(["Suites", "Notices", "Computers", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(2, place.Menu[1].Count);
         Assert.Equal("computers", place.Current);
     }
 
@@ -54,10 +56,22 @@ public sealed class PlacesTests
         Assert.Equal("#4 Faster start", place.Title);
         Assert.Equal(["./", "suites/s", "products/p", "lines/l"], place.Trail.Skip(1).Select(link => link.Url));
         Assert.Equal(["Portal", "Dev", "Tools", "Editor", "2.0"], place.Trail.Select(link => link.Text));
-        Assert.Equal(["Discussion", "AI work", "Details", "Files", "Zip"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Discussion", "AI work", "Files", "Download zip"], place.Menu.Select(link => link.Text));
         Assert.True(place.Menu[^1].Download);
         Assert.Equal("changes/c?tab=work", place.Current);
+        Assert.Equal(("Editor 2.0", "lines/l"), (place.Up?.Text, place.Up?.Url));
         Assert.Null(place.SuiteId);
+    }
+
+    [Fact]
+    public async Task AChangeWithoutALineGoesUpToItsProduct()
+    {
+        ChangeView change = Change([]);
+        Answer<GetChange, ChangeView>(change with { Summary = change.Summary with { LineId = null, LineName = null } });
+
+        Place place = await Find("changes/c", signedIn);
+
+        Assert.Equal("products/p", place.Up?.Url);
     }
 
     [Fact]
@@ -69,6 +83,7 @@ public sealed class PlacesTests
 
         Assert.Equal("#4 Faster start", place.Title);
         Assert.Equal("files?product=p&change=c", place.Current);
+        Assert.Equal(("#4 Faster start", "changes/c"), (place.Up?.Text, place.Up?.Url));
         Assert.Contains(place.Menu, link => link.Url == place.Current);
     }
 
@@ -94,6 +109,7 @@ public sealed class PlacesTests
 
         Assert.Equal("Deploy", place.Title);
         Assert.Equal(["Portal", "Dev", "Tools", "Editor"], place.Trail.Select(link => link.Text));
+        Assert.Equal("products/p?tab=actions", place.Up?.Url);
         Assert.Empty(place.Menu);
     }
 

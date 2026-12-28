@@ -1,0 +1,20 @@
+@* What stands where there is nothing yet, with what would put something there. *@
+<div class="blank">
+    <Icon Name="@Icon" />
+    <p>@Text</p>
+    @ChildContent
+</div>
+
+@code {
+    /// <summary>Gets or sets the icon of what is missing.</summary>
+    [Parameter]
+    public string Icon { get; set; } = "list";
+
+    /// <summary>Gets or sets what is said.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the buttons.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

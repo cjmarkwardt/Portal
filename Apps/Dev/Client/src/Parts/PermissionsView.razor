@@ -6,8 +6,9 @@
     {
         @if (refusal is not null)
         {
-            <div class="card flash bad" role="alert">@refusal</div>
+            <div class="card notice flash bad" role="alert"><Icon Name="alert" /><span class="grow">@refusal</span></div>
         }
+        <h2>Permissions</h2>
         <div class="card perm-card">
             <table class="perm">
                 <thead>
@@ -76,66 +77,70 @@
 
         @if (ProductId is null)
         {
-            <div class="card">
+            <div class="section-head">
                 <h2>Roles</h2>
-                <p class="muted">Each has what those below it have. Highest first.</p>
-                <ul class="plain">
-                    <li>Owner</li>
+                @if (table.CanEditRoles)
+                {
+                    <button type="button" class="quiet" @onclick="() => EditRole(null)"><Icon Name="plus" />Add role</button>
+                }
+            </div>
+            <div class="card flush">
+                <ol class="list">
+                    <li><div class="item"><Icon Name="shield" /><span class="item-title">Owner</span><span class="item-end">Everything</span></div></li>
                     @foreach (RoleInfo role in Added.Reverse())
                     {
-                        <li class="spread" @key="role.Id">
-                            <span>@role.Name</span>
+                        <li class="with-links" @key="role.Id">
+                            <div class="item"><Icon Name="person" /><span class="item-title">@role.Name</span></div>
                             @if (table.CanEditRoles)
                             {
-                                <span>
-                                    <button type="button" class="quiet" @onclick="() => EditRole(role)">Edit</button>
-                                    <button type="button" class="quiet" @onclick="() => Removing(role)">Remove</button>
+                                <span class="links">
+                                    <button type="button" class="ghost small" @onclick="() => EditRole(role)">Edit</button>
+                                    <button type="button" class="ghost small danger" @onclick="() => Removing(role)">Remove</button>
                                 </span>
                             }
                         </li>
                     }
-                    <li>Signed in</li>
-                    <li>Anyone</li>
-                </ul>
-                @if (table.CanEditRoles)
-                {
-                    <button type="button" @onclick="() => EditRole(null)">Add role</button>
-                }
+                    <li><div class="item"><Icon Name="enter" /><span class="item-title">Signed in</span></div></li>
+                    <li><div class="item"><Icon Name="people" /><span class="item-title">Anyone</span></div></li>
+                </ol>
+                <p class="muted small card-foot">Highest first. Each has what those below it have.</p>
             </div>
         }
 
-        <div class="card">
-            <h2>Side roles</h2>
+        <div class="section-head">
+            <h2>Side roles <span class="count">@Sides.Count()</span></h2>
+            @if (table.CanEditSideRoles)
+            {
+                <button type="button" class="quiet" @onclick="() => EditSide(null)"><Icon Name="plus" />Add side role</button>
+            }
+        </div>
+        <div class="card flush">
             @if (!Sides.Any())
             {
-                <p class="muted">None.</p>
+                <Blank Icon="shield" Text="No side roles" />
             }
-            <ul class="plain">
+            <ul class="list">
                 @foreach (RoleInfo role in Sides)
                 {
-                    <li class="spread" @key="role.Id">
-                        <span>@role.Name <span class="muted">on @NameOf(role.BaseRoleId)@(ProductId is null && role.ProductId is not null ? ", one product" : null)</span></span>
+                    <li class="with-links" @key="role.Id">
+                        <div class="item"><Icon Name="person" /><span class="item-title">@role.Name</span><span class="muted small">on @NameOf(role.BaseRoleId)@(ProductId is null && role.ProductId is not null ? ", one product" : null)</span></div>
                         @if (table.CanEditSideRoles && role.ProductId == ProductId)
                         {
-                            <span>
-                                <button type="button" class="quiet" @onclick="() => EditSide(role)">Edit</button>
-                                <Act Text="Remove" Class="quiet" Confirm="@($"Remove the side role {role.Name}?")"
+                            <span class="links">
+                                <button type="button" class="ghost small" @onclick="() => EditSide(role)">Edit</button>
+                                <Act Text="Remove" Class="ghost small danger" Confirm="@($"Remove the side role {role.Name}?")"
                                      Run="@(() => Do(new RemoveRole { SuiteId = SuiteId, RoleId = role.Id }))" />
                             </span>
                         }
                     </li>
                 }
             </ul>
-            @if (table.CanEditSideRoles)
-            {
-                <button type="button" @onclick="() => EditSide(null)">Add side role</button>
-            }
         </div>
 
         @if (ProductId is not null && members is not null && ProductSides.Any())
         {
+            <h2>Who has the product's side roles</h2>
             <div class="card">
-                <h2>Who has the product's side roles</h2>
                 <table class="stack">
                     <tbody>
                         @foreach (Member member in members.Members)

@@ -1,68 +1,97 @@
-@* The frame of a page of the portal or a module: a sidebar that opens on a desktop, a header and a tab bar on a phone. *@
+@* The frame of a page of the portal or a module: a sidebar that is a strip of icons until opened on a desktop, a header and a tab bar on a phone. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
 <div class="@Layout">
     <button type="button" class="sidebar-toggle" aria-expanded="@(open ? "true" : "false")" aria-controls="sidebar"
-            aria-label="@(open ? "Hide sidebar" : "Show sidebar")" title="@(open ? "Hide sidebar" : "Show sidebar")" @onclick="Toggle">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+            aria-label="@(open ? "Collapse sidebar" : "Expand sidebar")" title="@(open ? "Collapse sidebar" : "Expand sidebar")" @onclick="Toggle">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM6 3v10" /></svg>
     </button>
     <header class="top" id="sidebar">
-        @if (Trail.Count > 0)
-        {
-            <nav class="trail" aria-label="Levels above">
-                @foreach (HeaderLink link in Trail)
-                {
-                    <a href="@link.Url">@link.Text</a>
-                }
-            </nav>
-        }
-        <a class="brand" href="@HomeUrl">@Title</a>
+        <div class="where">
+            @if (Trail.Count > 0)
+            {
+                <nav class="trail" aria-label="Levels above">
+                    @foreach (HeaderLink link in Trail)
+                    {
+                        <a href="@link.Url" title="@link.Text"><Icon Name="@link.Icon" /><span class="text">@link.Text</span></a>
+                    }
+                </nav>
+            }
+            <a class="brand" href="@HomeUrl" title="@Title"><Icon Name="@Icon" /><span class="text">@Title</span></a>
+        </div>
         @if (Tools is not null)
         {
             <div class="tools">@Tools</div>
         }
         @if (Menu.Count > 0)
         {
-            <nav class="menu">
-                @foreach (HeaderLink link in Menu)
+            <nav class="menu" aria-label="Sections">
+                @foreach ((HeaderLink link, string? heading) in Headed)
                 {
-                    <a href="@link.Url" download="@link.Download" aria-current="@(link.Url == Current ? "page" : null)">@link.Text</a>
+                    @if (heading is not null)
+                    {
+                        <span class="menu-group" @key="@($"group {heading}")">@heading</span>
+                    }
+                    <a href="@link.Url" download="@link.Download" title="@link.Text" aria-current="@(link.Url == Current ? "page" : null)" @key="link.Url">
+                        @if (link.Icon is null)
+                        {
+                            <span class="icon initial" aria-hidden="true">@link.Text[..Math.Min(1, link.Text.Length)]</span>
+                        }
+                        else
+                        {
+                            <Icon Name="@link.Icon" />
+                        }
+                        <span class="text">@link.Text</span>
+                        @if (link.Count is > 0)
+                        {
+                            <span class="count">@link.Count</span>
+                        }
+                    </a>
                 }
             </nav>
         }
         <div class="account">
-            @if (Apps.Count > 0)
+            @Extra
+            @if (UserName is null && SignInUrl is not null)
             {
-                <details class="apps">
-                    <summary>Modules</summary>
-                    <div>
+                <a class="account-button" href="@SignInUrl" target="@Target" title="Sign in"><Icon Name="enter" /><span class="text">Sign in</span></a>
+            }
+            @if (UserName is not null || PortalUrl is not null || Apps.Count > 0)
+            {
+                <button type="button" class="account-button" popovertarget="account-menu" title="@(UserName ?? "Modules")">
+                    @if (UserName is { Length: > 0 })
+                    {
+                        <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(UserName[0])</span>
+                    }
+                    else
+                    {
+                        <Icon Name="module" />
+                    }
+                    <span class="text">@(UserName ?? "Modules")</span>
+                </button>
+                <div id="account-menu" class="popup" popover="auto">
+                    @if (PortalUrl is not null || Apps.Count > 0)
+                    {
+                        <span class="menu-group">Modules</span>
                         @if (PortalUrl is not null)
                         {
-                            <a href="@PortalUrl" target="_top">Portal</a>
+                            <a href="@PortalUrl" target="_top"><Icon Name="module" />Portal</a>
                         }
                         @foreach (HeaderLink app in Apps)
                         {
-                            <a href="@app.Url" target="_top">@app.Text</a>
+                            <a href="@app.Url" target="_top"><Icon Name="@(app.Icon ?? "product")" />@app.Text</a>
                         }
-                    </div>
-                </details>
-            }
-            else if (PortalUrl is not null)
-            {
-                <a href="@PortalUrl" target="_top">Portal</a>
-            }
-            @Extra
-            @if (UserName is not null)
-            {
-                <a class="who" href="@UserUrl" target="@Target">@UserName</a>
-                @if (SignOutUrl is not null)
-                {
-                    <a href="@SignOutUrl" target="@Target">Sign out</a>
-                }
-            }
-            else if (SignInUrl is not null)
-            {
-                <a href="@SignInUrl" target="@Target">Sign in</a>
+                    }
+                    @if (UserName is not null)
+                    {
+                        <span class="menu-group">@UserName</span>
+                        <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
+                        @if (SignOutUrl is not null)
+                        {
+                            <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign out</a>
+                        }
+                    }
+                </div>
             }
         </div>
     </header>
@@ -75,11 +104,22 @@
     private IJSObjectReference? stored;
     private bool open;
 
-    private string Layout => $"shell{(Menu.Count > 0 ? " tabs" : string.Empty)}{(open ? " open" : string.Empty)}";
+    private string Layout => $"shell{(Menu.Count > 0 ? " tabs" : string.Empty)}{(open ? " open" : string.Empty)}{(Bare ? " bare" : string.Empty)}";
+
+    // Signing in has nothing for a sidebar to hold, which would only be an empty strip.
+    private bool Bare => Narrow && UserName is null && SignInUrl is null && PortalUrl is null && Extra is null && Tools is null && Menu.Count + Trail.Count + Apps.Count == 0;
+
+    // Each link with the heading that goes before it, which is where a group starts.
+    private IEnumerable<(HeaderLink Link, string? Heading)> Headed
+        => Menu.Select((link, index) => (link, link.Group is { } group && (index == 0 || Menu[index - 1].Group != group) ? group : null));
 
     /// <summary>Gets or sets the name shown at the top.</summary>
     [Parameter]
     public string Title { get; set; } = "Portal";
+
+    /// <summary>Gets or sets the name of the icon beside the name.</summary>
+    [Parameter]
+    public string? Icon { get; set; }
 
     /// <summary>Gets or sets where the name leads.</summary>
     [Parameter]
@@ -153,9 +193,7 @@
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        // The file keeps its name from version to version, so a copy a browser still holds would miss what is new in it.
-        string address = $"./_content/Markwardt.Portal.Modules.Ui/shell.js?v={typeof(PortalShell).Assembly.ManifestModule.ModuleVersionId:N}";
-        stored = await Script.InvokeAsync<IJSObjectReference>("import", address);
+        stored = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
         open = await stored.InvokeAsync<bool>("isOpen");
     }
 

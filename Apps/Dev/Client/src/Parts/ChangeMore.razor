@@ -1,0 +1,200 @@
+@* What is done with a change less often. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+
+<More>
+    <Act Text="@(Summary.Tracked ? "Stop tracking" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+    @if (CanRename)
+    {
+        <button type="button" @onclick="Renaming"><Icon Name="edit" />Rename</button>
+    }
+    <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
+    @if (CanReplicate)
+    {
+        <button type="button" @onclick="Replicating"><Icon Name="copy" />Replicate to a line</button>
+    }
+    @if (CanLetEdit)
+    {
+        <button type="button" @onclick="Letting"><Icon Name="people" />Prompt editors</button>
+    }
+    @if (Can(PermissionKeys.Moderate))
+    {
+        <Act Text="@(View.DiscussionLocked ? "Unlock discussion" : "Lock discussion")" Icon="shield"
+             Run="@(() => Page.Do(new LockDiscussion { ChangeId = Summary.Id, Locked = !View.DiscussionLocked }))" />
+    }
+    @if (CanCancel)
+    {
+        <button type="button" @onclick="AskCancel"><Icon Name="close" />Cancel change</button>
+    }
+    @if (CanDelete)
+    {
+        <Act Text="Delete" Icon="alert" Class="danger" Confirm="Delete the change, its discussion and its work for good?" Run="Delete" />
+    }
+</More>
+
+@if (renaming)
+{
+    <FormDialog Title="Rename" OnSubmit="Rename" OnClose="() => renaming = false">
+        <label for="change-title">Title</label>
+        <input id="change-title" type="text" @bind="title" maxlength="200" required />
+    </FormDialog>
+}
+@if (replicating)
+{
+    <FormDialog Title="Replicate" SubmitText="Replicate" OnSubmit="Replicate" OnClose="() => replicating = false">
+        <label for="replicate-line">Onto line</label>
+        <select id="replicate-line" @bind="lineId">
+            @foreach (LineSummary line in OtherLines)
+            {
+                <option value="@line.Id">@line.Name</option>
+            }
+        </select>
+    </FormDialog>
+}
+@if (letting)
+{
+    <Dialog Title="Prompt editors" OnClose="() => letting = false">
+        <label for="editor-user">Person</label>
+        <select id="editor-user" @bind="editorId">
+            @foreach (Person person in Others)
+            {
+                <option value="@person.Id">@person.Name</option>
+            }
+        </select>
+        <label for="editor-prompt">Prompts</label>
+        <select id="editor-prompt" @bind="promptId">
+            <option value="">All of this change</option>
+            @foreach (Prompt prompt in View.Prepared)
+            {
+                <option value="@prompt.Id">@(prompt.Text.Length > 50 ? $"{prompt.Text[..50]}..." : prompt.Text)</option>
+            }
+        </select>
+        <div class="row end">
+            <Act Text="Stop allowing" Class="quiet" Run="@(() => Let(false))" />
+            <Act Text="Allow" Run="@(() => Let(true))" />
+        </div>
+    </Dialog>
+}
+@if (cancelling)
+{
+    <FormDialog Title="Cancel change" SubmitText="Cancel change" Danger="true" OnSubmit="Cancel" OnClose="() => cancelling = false">
+        <label for="cancel-reason">Reason (optional)</label>
+        <textarea id="cancel-reason" rows="3" @bind="reason"></textarea>
+        @if (others.Count > 0)
+        {
+            <label for="cancel-duplicate">Duplicate of (optional)</label>
+            <select id="cancel-duplicate" @bind="duplicate">
+                <option value="">Not a duplicate</option>
+                @foreach (ChangeSummary other in others)
+                {
+                    <option value="@other.Id">#@other.Number @other.Title</option>
+                }
+            </select>
+        }
+    </FormDialog>
+}
+
+@code {
+    private bool renaming;
+    private bool replicating;
+    private bool letting;
+    private bool cancelling;
+    private IReadOnlyList<ChangeSummary> others = [];
+    private string title = string.Empty;
+    private string duplicate = string.Empty;
+    private string lineId = string.Empty;
+    private string editorId = string.Empty;
+    private string promptId = string.Empty;
+    private string reason = string.Empty;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets its product.</summary>
+    [Parameter, EditorRequired]
+    public ProductView Product { get; set; } = default!;
+
+    /// <summary>Gets or sets who is looking.</summary>
+    [Parameter, EditorRequired]
+    public Session Session { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private ChangeSummary Summary => View.Summary;
+
+    private bool Active => Product.State == LifeState.Active;
+
+    private bool Finished => Summary.State.IsOver;
+
+    private bool CanRename => Active && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
+
+    private IEnumerable<LineSummary> OtherLines => Product.Lines.Where(line => line.Id != Summary.LineId);
+
+    private bool CanReplicate => Active && Can(PermissionKeys.Replicate) && Can(PermissionKeys.SeeFiles) && OtherLines.Any();
+
+    private IEnumerable<Person> Others => new[] { Summary.Reporter }.Concat(View.Comments.Select(comment => comment.Author)).DistinctBy(person => person.Id);
+
+    private bool CanLetEdit => Can(PermissionKeys.EditPrompts) && !Finished;
+
+    private bool CanCancel => Can(PermissionKeys.Cancel) && Summary.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed;
+
+    private bool CanDelete
+        => Can(PermissionKeys.DeleteChanges) && Summary.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Working or ChangeState.Merging);
+
+    private bool Can(string key) => View.Can.May(key);
+
+    private void Renaming()
+    {
+        title = Summary.Title;
+        renaming = true;
+    }
+
+    private async Task Rename() => await Page.Do(new SetTitle { ChangeId = Summary.Id, Title = title });
+
+    private void Replicating()
+    {
+        lineId = OtherLines.First().Id;
+        replicating = true;
+    }
+
+    private async Task Replicate()
+    {
+        IdResult made = await Api.Send(new Replicate { ChangeId = Summary.Id, LineId = lineId });
+        Navigation.NavigateTo($"changes/{made.Id}");
+    }
+
+    private void Letting()
+    {
+        editorId = Summary.Reporter.Id;
+        promptId = string.Empty;
+        letting = true;
+    }
+
+    private async Task Let(bool allowed)
+    {
+        await Page.Do(new AllowPromptEditor { ChangeId = Summary.Id, UserId = editorId, PromptId = promptId.Length > 0 ? promptId : null, Allowed = allowed });
+        letting = false;
+        StateHasChanged();
+    }
+
+    private async Task AskCancel()
+    {
+        (reason, duplicate) = (string.Empty, string.Empty);
+        others = [.. (await Api.Send(new ListChanges { SuiteId = Summary.SuiteId, ProductId = Summary.ProductId })).Changes
+            .Where(other => other.Id != Summary.Id).OrderByDescending(other => other.Number)];
+        cancelling = true;
+    }
+
+    private async Task Cancel()
+        => await Page.Do(new CancelChange { ChangeId = Summary.Id, Reason = reason.Trim().Length > 0 ? reason : null, DuplicateOfId = duplicate.Length > 0 ? duplicate : null });
+
+    private async Task Delete()
+    {
+        string target = Summary.LineId is { } line ? $"lines/{line}" : $"suites/{Summary.SuiteId}";
+        await Api.Send(new DeleteChange { ChangeId = Summary.Id });
+        Navigation.NavigateTo(target);
+    }
+}

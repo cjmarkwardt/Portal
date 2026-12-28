@@ -1,30 +1,32 @@
 @* The labels of a suite or of a product. *@
-<div class="card">
-    <h2>@Heading</h2>
+<div class="section-head">
+    <h2>@Heading <span class="count">@Labels.Count</span></h2>
+    @if (CanEdit)
+    {
+        <button type="button" class="quiet" @onclick="() => Edit(null)"><Icon Name="plus" />Add label</button>
+    }
+</div>
+<div class="card flush">
     @if (Labels.Count == 0)
     {
-        <p class="muted">None.</p>
+        <Blank Icon="label" Text="No labels" />
     }
-    <ul class="plain">
+    <ul class="list">
         @foreach (Label label in Labels)
         {
-            <li class="spread" @key="label.Id">
-                <span class="label"><span class="dot" style="background:@label.Color"></span>@label.Name</span>
+            <li class="with-links" @key="label.Id">
+                <div class="item"><span class="dot" style="background:@label.Color"></span><span class="item-title">@label.Name</span></div>
                 @if (CanEdit)
                 {
-                    <span>
-                        <button type="button" class="quiet" @onclick="() => Edit(label)">Edit</button>
-                        <Act Text="Remove" Class="quiet" Confirm="@($"Remove the label {label.Name} from every change?")"
+                    <span class="links">
+                        <button type="button" class="ghost small" @onclick="() => Edit(label)">Edit</button>
+                        <Act Text="Remove" Class="ghost small danger" Confirm="@($"Remove the label {label.Name} from every change?")"
                              Run="@(() => Page.Do(new RemoveLabel { SuiteId = SuiteId, LabelId = label.Id }))" />
                     </span>
                 }
             </li>
         }
     </ul>
-    @if (CanEdit)
-    {
-        <button type="button" @onclick="() => Edit(null)">Add label</button>
-    }
 </div>
 @if (editing)
 {

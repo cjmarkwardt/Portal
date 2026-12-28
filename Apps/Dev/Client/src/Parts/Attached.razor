@@ -12,12 +12,14 @@
                     }
                     else
                     {
+                        <Icon Name="file" />
                         @file.Name
+                        <span class="muted small">@file.Size.Size</span>
                     }
                 </a>
                 @if (OnRemove.HasDelegate)
                 {
-                    <button type="button" class="link" aria-label="Remove @file.Name" @onclick="() => OnRemove.InvokeAsync(file)">&times;</button>
+                    <button type="button" class="ghost small" aria-label="Remove @file.Name" title="Remove" @onclick="() => OnRemove.InvokeAsync(file)"><Icon Name="close" /></button>
                 }
             </span>
         }

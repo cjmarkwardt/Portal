@@ -1,6 +1,6 @@
 @* A button that does something: busy while it does, with what went wrong beside it, and asking first where asked to. *@
 <span class="act">
-    <button type="button" class="@Class" disabled="@(busy || Disabled)" title="@Title" aria-pressed="@Pressed" @onclick="Clicked">@Text</button>
+    <button type="button" class="@Class" disabled="@(busy || Disabled)" title="@Title" aria-pressed="@Pressed" @onclick="Clicked">@if (busy) {<span class="spinner" aria-hidden="true"></span>} else {<Icon Name="@Icon" />}@Text</button>
     @if (error is not null)
     {
         <span class="bad" role="alert">@error</span>
@@ -11,8 +11,8 @@
     <Dialog Title="@Text" OnClose="() => asking = false">
         <p>@Confirm</p>
         <div class="row end">
-            <button type="button" class="quiet" @onclick="() => asking = false">Back</button>
-            <button type="button" class="danger" @onclick="Go">@Text</button>
+            <button type="button" class="quiet" @onclick="() => asking = false">Cancel</button>
+            <button type="button" class="@(Class?.Contains("danger", StringComparison.Ordinal) == true ? "danger" : null)" @onclick="Go">@Text</button>
         </div>
     </Dialog>
 }
@@ -37,6 +37,10 @@
     /// <summary>Gets or sets the button's style.</summary>
     [Parameter]
     public string? Class { get; set; }
+
+    /// <summary>Gets or sets the button's icon.</summary>
+    [Parameter]
+    public string? Icon { get; set; }
 
     /// <summary>Gets or sets the button's title.</summary>
     [Parameter]

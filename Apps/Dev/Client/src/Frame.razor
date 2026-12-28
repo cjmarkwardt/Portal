@@ -5,7 +5,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
-<PortalShell Title="@(place?.Title ?? "Dev")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
+<PortalShell Title="@(place?.Title ?? "Dev")" Icon="@(place?.Icon ?? "terminal")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
              Tools="@(place?.SuiteId is null ? null : Search)" Apps="@Modules"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
@@ -14,7 +14,9 @@
     }
     else if (session is not null)
     {
-        @Body
+        <CascadingValue Value="place">
+            @Body
+        </CascadingValue>
     }
     else
     {
@@ -37,6 +39,7 @@
 
     private RenderFragment Search
         => @<form class="search" role="search" @onsubmit="Find">
+            <Icon Name="search" />
             <input type="search" placeholder="Search suite" aria-label="Search suite" @bind="wanted" @bind:event="oninput" />
         </form>;
 

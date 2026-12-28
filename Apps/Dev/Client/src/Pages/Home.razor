@@ -1,44 +1,72 @@
 @page "/"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (Session.User is null)
-    {
-        <div class="card">
-            <p><a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign in</a></p>
-        </div>
-    }
-    @if (isolation is { IsReady: false })
-    {
-        <div class="card waiting">
-            Isolation is not set up, so no AI work or remote actions can run. <a href="settings">Set up</a>
-        </div>
-    }
-    <div class="spread">
-        <h1>Suites</h1>
-        <div>
+    <PageHead Title="Suites">
+        <Actions>
             @if (Session.CanCreateSuites)
             {
-                <button type="button" @onclick="New">New suite</button>
-                <button type="button" class="quiet" @onclick="() => { location = string.Empty; backup = string.Empty; restoring = true; }">Restore backup</button>
+                <button type="button" @onclick="New"><Icon Name="plus" />New suite</button>
+                <More>
+                    <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore backup</button>
+                </More>
             }
-        </div>
-    </div>
-    @if (suites.Count == 0)
+        </Actions>
+    </PageHead>
+    @if (isolation is { IsReady: false })
     {
-        <p class="muted">No suites.</p>
+        <div class="card notice waiting">
+            <Icon Name="alert" />
+            <span class="grow">Isolation is not set up, so no AI work or remote actions can run.</span>
+            <a class="button quiet" href="settings">Set up</a>
+        </div>
     }
-    <div class="tiles">
-        @foreach (SuiteSummary suite in suites)
-        {
-            <a class="card" href="suites/@suite.Id" @key="suite.Id">
-                <h2>@suite.Name</h2>
-                @if (suite.State == LifeState.Retired)
+    @if (Session.User is null)
+    {
+        <div class="card notice">
+            <Icon Name="person" />
+            <span class="grow">Sign in to see the suites you work on.</span>
+            <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign in</a>
+        </div>
+    }
+    @if (suites.Count > 0)
+    {
+        <ul class="card list big">
+            @foreach (SuiteSummary suite in suites)
+            {
+                <li @key="suite.Id">
+                    <a class="item" href="suites/@suite.Id">
+                        <span class="mark"><Icon Name="suite" /></span>
+                        <span class="item-text">
+                            <span class="item-title">@suite.Name</span>
+                            <span class="item-meta">@(suite.Products == 1 ? "1 product" : $"{suite.Products} products") · @suite.OpenChanges open</span>
+                        </span>
+                        <span class="item-end">
+                            @if (suite.State == LifeState.Retired)
+                            {
+                                <span class="badge warn">Retired</span>
+                            }
+                            @if (suite.Waiting > 0)
+                            {
+                                <span class="badge accent">@suite.Waiting waiting for you</span>
+                            }
+                            <Icon Name="forward" />
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+    else if (Session.User is not null)
+    {
+        <div class="card">
+            <Blank Icon="suite" Text="No suites yet">
+                @if (Session.CanCreateSuites)
                 {
-                    <span class="badge warn">Retired</span>
+                    <button type="button" @onclick="New">New suite</button>
                 }
-            </a>
-        }
-    </div>
+            </Blank>
+        </div>
+    }
 </Loading>
 
 @if (creating)
@@ -98,6 +126,13 @@
         location = string.Empty;
         backup = string.Empty;
         creating = true;
+    }
+
+    private void Restoring()
+    {
+        location = string.Empty;
+        backup = string.Empty;
+        restoring = true;
     }
 
     private async Task Create()

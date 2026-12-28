@@ -1,0 +1,35 @@
+@* A button with a menu of what is done less often. A dialog that something in it opens stays when the menu closes. *@
+<div class="more@(open ? " open" : string.Empty)" @onkeydown="Key">
+    @if (open)
+    {
+        <div class="more-back" @onclick="Close"></div>
+    }
+    <button type="button" class="@(Small ? "ghost" : "quiet") more-button" aria-label="@Label" title="@Label" aria-haspopup="true" aria-expanded="@(open ? "true" : "false")" @onclick="() => open = !open"><Icon Name="more" /></button>
+    <div class="more-menu" @onclick="Close">@ChildContent</div>
+</div>
+
+@code {
+    private bool open;
+
+    /// <summary>Gets or sets what the button is called.</summary>
+    [Parameter]
+    public string Label { get; set; } = "More";
+
+    /// <summary>Gets or sets a value indicating whether the button is without a border, as in a row of a list.</summary>
+    [Parameter]
+    public bool Small { get; set; }
+
+    /// <summary>Gets or sets what the menu offers.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private void Close() => open = false;
+
+    private void Key(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            open = false;
+        }
+    }
+}

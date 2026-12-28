@@ -5,25 +5,33 @@
 @inject IDevScripts Scripts
 
 <div class="composer">
-    <textarea value="@Value" @oninput="Input" placeholder="@Placeholder" aria-label="@Placeholder" rows="@Rows"></textarea>
+    <textarea value="@Value" @oninput="Input" @onkeydown="Key" placeholder="@Placeholder" aria-label="@Placeholder" rows="@Rows"></textarea>
     <Attached Files="Files" OnRemove="Remove" />
-    <div class="row">
-        <label class="button quiet file">
-            @(uploading ? "Uploading..." : "Attach")
-            <InputFile OnChange="Upload" multiple disabled="@uploading" />
-        </label>
-        @if (State.Session?.DictationAvailable == true)
-        {
-            <button type="button" class="quiet@(recording ? " recording" : string.Empty)" disabled="@transcribing" @onclick="Dictate">
-                @(recording ? "Stop" : transcribing ? "Writing..." : "Dictate")
-            </button>
-        }
-        @ChildContent
-    </div>
     @if (error is not null)
     {
         <p class="bad" role="alert">@error</p>
     }
+    <div class="composer-bar">
+        <label class="button ghost file" title="Attach files">
+            @if (uploading)
+            {
+                <span class="spinner" aria-hidden="true"></span>
+            }
+            else
+            {
+                <Icon Name="attach" />
+            }
+            <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach files" />
+        </label>
+        @if (State.Session?.DictationAvailable == true)
+        {
+            <button type="button" class="ghost@(recording ? " recording" : string.Empty)" disabled="@transcribing" title="@(recording ? "Stop" : "Dictate")" @onclick="Dictate">
+                <Icon Name="@(recording ? "pause" : "mic")" />@(recording ? "Stop" : transcribing ? "Writing..." : null)
+            </button>
+        }
+        @Options
+        <div class="actions">@ChildContent</div>
+    </div>
 </div>
 
 @code {
@@ -31,6 +39,7 @@
     private bool uploading;
     private bool recording;
     private bool transcribing;
+    private bool sending;
     private string? error;
 
     /// <summary>Gets or sets the suite, which attached files belong to.</summary>
@@ -61,6 +70,14 @@
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>Gets or sets what else is chosen beside the text.</summary>
+    [Parameter]
+    public RenderFragment? Options { get; set; }
+
+    /// <summary>Gets or sets what Ctrl+Enter does, if anything.</summary>
+    [Parameter]
+    public Func<Task>? OnEnter { get; set; }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -74,6 +91,29 @@
     {
         Value = args.Value?.ToString() ?? string.Empty;
         await ValueChanged.InvokeAsync(Value);
+    }
+
+    private async Task Key(KeyboardEventArgs args)
+    {
+        if (args.Key != "Enter" || !(args.CtrlKey || args.MetaKey) || OnEnter is null || sending || uploading || Value.Trim().Length == 0)
+        {
+            return;
+        }
+
+        error = null;
+        sending = true;
+        try
+        {
+            await OnEnter();
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+        finally
+        {
+            sending = false;
+        }
     }
 
     private async Task Upload(InputFileChangeEventArgs args)

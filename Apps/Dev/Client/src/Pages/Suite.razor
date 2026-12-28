@@ -3,30 +3,42 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
-        <h1>
-            @suite.Name
-            @if (suite.State == LifeState.Retired)
-            {
-                <span class="badge warn">Retired</span>
-            }
-            @if (suite.RoleName is not null)
-            {
-                <span class="badge">@suite.RoleName</span>
-            }
-        </h1>
+        <PageHead Title="@suite.Name">
+            <Badges>
+                @if (suite.State == LifeState.Retired)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+                @if (suite.RoleName is not null)
+                {
+                    <span class="badge">@suite.RoleName</span>
+                }
+            </Badges>
+            <Actions>
+                @if (Reportable.Count > 0 && Session.User is not null && Active is "overview" or "changes")
+                {
+                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
+                }
+                @if (Active == "overview" && suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
+                {
+                    <button type="button" class="quiet" @onclick="New">New product</button>
+                }
+                @if (suite.CanTakeOwnership && Active == "overview")
+                {
+                    <More>
+                        <Act Text="Make me an owner" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
+                    </More>
+                }
+            </Actions>
+        </PageHead>
         @if (suite.BackupWarning is not null)
         {
-            <div class="card waiting" role="alert">@suite.BackupWarning <a href="suites/@Id?tab=settings">Settings</a></div>
-        }
-        @if (suite.CanTakeOwnership)
-        {
-            <p><Act Text="Make me an owner" Class="quiet" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" /></p>
+            <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@suite.BackupWarning</span><a class="button quiet" href="suites/@Id?tab=settings">Settings</a></div>
         }
 
         @switch (Active)
         {
             case "changes":
-                <h2>Changes</h2>
                 <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
                 break;
             case "search":
@@ -57,58 +69,68 @@
                 <SuiteSettingsView @key="Id" Suite="suite" />
                 break;
             default:
-                <div class="spread">
-                    <h2>Products</h2>
-                    <div>
-                        @if (Reportable.Count > 0 && Session.User is not null)
+                <div class="@(suite.Waiting.Count + suite.Unassigned.Count > 0 ? "split" : null)">
+                    <section>
+                        <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                        @if (suite.Products.Count == 0)
                         {
-                            <button type="button" @onclick="() => reporting = true">Report</button>
+                            <div class="card">
+                                <Blank Icon="product" Text="No products yet">
+                                    @if (suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
+                                    {
+                                        <button type="button" @onclick="New">New product</button>
+                                    }
+                                </Blank>
+                            </div>
                         }
-                        @if (suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
+                        else
                         {
-                            <button type="button" class="quiet" @onclick="New">New product</button>
+                            <ul class="card list big">
+                                @foreach (ProductSummary product in suite.Products)
+                                {
+                                    <li class="with-links" @key="product.Id">
+                                        <a class="item" href="products/@product.Id">
+                                            <span class="mark"><Icon Name="product" /></span>
+                                            <span class="item-text">
+                                                <span class="item-title">@product.Name</span>
+                                                <span class="item-meta">@product.OpenChanges open · @(product.LatestVersion ?? "Not released")</span>
+                                            </span>
+                                            @if (product.State == LifeState.Retired)
+                                            {
+                                                <span class="badge warn">Retired</span>
+                                            }
+                                        </a>
+                                        <span class="links">
+                                            @foreach (LineSummary line in product.Lines.Take(4))
+                                            {
+                                                <a class="chip" href="lines/@line.Id" title="@($"Board of {(line.Name == product.Name ? product.Name : $"{product.Name} {line.Name}")}")" @key="line.Id"><Icon Name="columns" />@(line.Name == product.Name ? "Board" : line.Name)</a>
+                                            }
+                                            @if (product.Lines.Count > 4)
+                                            {
+                                                <a class="chip" href="products/@product.Id">+@(product.Lines.Count - 4)</a>
+                                            }
+                                        </span>
+                                    </li>
+                                }
+                            </ul>
                         }
-                    </div>
-                </div>
-                @if (suite.Products.Count == 0)
-                {
-                    <p class="muted">No products.</p>
-                }
-                <div class="tiles">
-                    @foreach (ProductSummary product in suite.Products)
+                    </section>
+                    @if (suite.Waiting.Count + suite.Unassigned.Count > 0)
                     {
-                        <div class="card tile" @key="product.Id">
-                            <h3><a href="products/@product.Id">@product.Name</a></h3>
-                            <p class="muted small">
-                                @product.Kind@(product.LatestVersion is null ? null : $" · {product.LatestVersion}") · @product.OpenChanges open
-                                @if (product.State == LifeState.Retired)
-                                {
-                                    <span class="badge warn">Retired</span>
-                                }
-                            </p>
-                            <p class="chips">
-                                @foreach (LineSummary line in product.Lines)
-                                {
-                                    <a class="chip" href="lines/@line.Id">@line.Name</a>
-                                }
-                            </p>
-                        </div>
+                        <aside class="lead">
+                            @if (suite.Waiting.Count > 0)
+                            {
+                                <h2>Waiting for you <span class="count">@suite.Waiting.Count</span></h2>
+                                <div class="card flush narrow-list"><ChangeList Changes="suite.Waiting" Labels="suite.Labels" /></div>
+                            }
+                            @if (suite.Unassigned.Count > 0)
+                            {
+                                <h2>No line yet <span class="count">@suite.Unassigned.Count</span></h2>
+                                <div class="card flush narrow-list"><ChangeList Changes="suite.Unassigned" Labels="suite.Labels" /></div>
+                            }
+                        </aside>
                     }
                 </div>
-                @if (suite.Unassigned.Count > 0)
-                {
-                    <div class="card">
-                        <h2>No line yet</h2>
-                        <ChangeList Changes="suite.Unassigned" Labels="suite.Labels" />
-                    </div>
-                }
-                @if (suite.Waiting.Count > 0)
-                {
-                    <div class="card">
-                        <h2>Waiting for you</h2>
-                        <ChangeList Changes="suite.Waiting" Labels="suite.Labels" />
-                    </div>
-                }
                 break;
         }
     }

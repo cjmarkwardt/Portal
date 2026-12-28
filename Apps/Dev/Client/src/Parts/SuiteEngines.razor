@@ -2,59 +2,70 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="spread">
-            <h2>Engines</h2>
+        <div class="section-head">
+            <h2>Engines <span class="count">@view.Engines.Count</span></h2>
             @if (view.CanManage || view.CanAddLocal)
             {
-                <button type="button" @onclick="() => Edit(null)">Add engine</button>
+                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add engine</button>
             }
         </div>
-        @foreach (EngineInfo engine in view.Engines)
+        @if (view.Engines.Count == 0)
         {
-            <div class="card" @key="engine.Id">
-                <div class="spread">
-                    <h3>
-                        @engine.Name
-                        <span class="badge">@engine.Provider</span>
-                        @if (engine.IsLocal)
-                        {
-                            <span class="badge">local</span>
-                        }
-                        @if (engine.Id == view.Defaults.EngineId)
-                        {
-                            <span class="badge accent">default</span>
-                        }
-                    </h3>
-                    @if (engine.CanManage)
-                    {
-                        <span>
-                            <button type="button" class="quiet" @onclick="() => Edit(engine)">Edit</button>
-                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
-                        </span>
-                    }
-                </div>
-                <p class="muted small">
-                    @if (engine.Owner is not null)
-                    {
-                        <span>Of <Who Person="engine.Owner" /> · </span>
-                    }
-                    @(engine.UsesApiKey ? "API key" : engine.Provider == ProviderKind.Local ? "Local models" : "Subscription")
-                    @if (engine.LimitPercent is { } percent)
-                    {
-                        <span> · up to @percent% of usage</span>
-                    }
-                    @if (engine.LimitTokens is { } tokens)
-                    {
-                        <span> · @tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @engine.LimitPeriodHours h</span>
-                    }
-                </p>
-                <p class="small">@string.Join(" · ", engine.Models.Select(model => model.Efforts.Count > 0 ? $"{model.Name} ({string.Join(", ", model.Efforts)})" : model.Name))</p>
-                @foreach (UsageWindow window in engine.Usage)
-                {
-                    <Meter Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}%{(window.Resets is { } resets ? $", resets {resets.Shown}" : string.Empty)}")" />
-                }
-            </div>
+            <div class="card"><Blank Icon="engine" Text="No engines" /></div>
         }
+        <div class="tiles wide">
+            @foreach (EngineInfo engine in view.Engines)
+            {
+                <div class="card" @key="engine.Id">
+                    <div class="section-head">
+                        <h3>
+                            <Icon Name="engine" />
+                            @engine.Name
+                            @if (engine.Id == view.Defaults.EngineId)
+                            {
+                                <span class="badge accent">Default</span>
+                            }
+                            @if (engine.IsLocal)
+                            {
+                                <span class="badge">Local</span>
+                            }
+                        </h3>
+                        @if (engine.CanManage)
+                        {
+                            <More Small="true" Label="@engine.Name">
+                                <button type="button" @onclick="() => Edit(engine)"><Icon Name="edit" />Edit</button>
+                                <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                            </More>
+                        }
+                    </div>
+                    <p class="muted small">
+                        @engine.Provider · @(engine.UsesApiKey ? "API key" : engine.Provider == ProviderKind.Local ? "Local models" : "Subscription")
+                        @if (engine.Owner is not null)
+                        {
+                            <span> · of <Who Person="engine.Owner" /></span>
+                        }
+                        @if (engine.LimitPercent is { } percent)
+                        {
+                            <span> · up to @percent% of usage</span>
+                        }
+                        @if (engine.LimitTokens is { } tokens)
+                        {
+                            <span> · @tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @engine.LimitPeriodHours h</span>
+                        }
+                    </p>
+                    @foreach (UsageWindow window in engine.Usage)
+                    {
+                        <Meter Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}%{(window.Resets is { } resets ? $", resets {resets.Shown}" : string.Empty)}")" />
+                    }
+                    <p class="chips">
+                        @foreach (ModelOption model in engine.Models)
+                        {
+                            <span class="chip" title="@(model.Efforts.Count > 0 ? $"Efforts: {string.Join(", ", model.Efforts)}" : null)" @key="model.Name">@model.Name</span>
+                        }
+                    </p>
+                </div>
+            }
+        </div>
 
         @if (view.Engines.Any(engine => !engine.IsLocal))
         {
@@ -64,9 +75,9 @@
 
         @if (personal is { Rows.Count: > 0 })
         {
+            <h2>Who may use my engines</h2>
             <div class="card perm-card">
-                <h2>Who may use my engines</h2>
-                <p class="muted">Nothing ticked: only you.</p>
+                <p class="muted small pad">Nothing ticked: only you.</p>
                 <table class="perm">
                     <thead>
                         <tr>
@@ -101,13 +112,15 @@
             </div>
         }
 
-        <div class="card">
-            <h2>Signing in a subscription</h2>
-            @foreach (string help in view.SignInHelp)
-            {
-                <p class="small">@help</p>
-            }
-        </div>
+        <details class="output-box">
+            <summary>Signing in a subscription</summary>
+            <div class="card">
+                @foreach (string help in view.SignInHelp)
+                {
+                    <p>@help</p>
+                }
+            </div>
+        </details>
     }
 </Loading>
 
@@ -163,7 +176,7 @@
             <div class="row nowrap" @key="row">
                 <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
                 <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, comma separated" @bind="row.Efforts" />
-                <button type="button" class="quiet" aria-label="Remove model" @onclick="() => models.Remove(row)">&times;</button>
+                <button type="button" class="ghost" aria-label="Remove model" title="Remove" @onclick="() => models.Remove(row)"><Icon Name="close" /></button>
             </div>
         }
         <button type="button" class="quiet" @onclick="() => models.Add(new())">Add model</button>

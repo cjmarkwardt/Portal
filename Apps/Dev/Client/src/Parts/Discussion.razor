@@ -2,60 +2,77 @@
 <div class="thread">
     @if (Report is { Length: > 0 })
     {
-        <div class="entry">
-            <div class="entry-head"><Who Person="View.Summary.Reporter" /> <span class="muted">reported</span></div>
-            <Markdown Text="@Report" />
-        </div>
+        <article class="entry boxed">
+            <Avatar Person="View.Summary.Reporter" />
+            <div class="entry-body">
+                <div class="entry-head"><Who Person="View.Summary.Reporter" /> <span class="muted">reported this</span></div>
+                <Markdown Text="@Report" />
+            </div>
+        </article>
     }
     @foreach (Comment comment in View.Comments)
     {
-        <div class="entry" @key="comment.Id">
-            <div class="entry-head">
-                <Who Person="comment.Author" />
-                <span class="muted">@comment.Time.Shown</span>
-                @if (comment.File is not null)
-                {
-                    <code class="small">@comment.File@(comment.Line is { } line ? $":{line}" : null)</code>
-                }
-            </div>
-            @if (editingId == comment.Id)
-            {
-                <textarea rows="4" aria-label="Comment" @bind="edited" @bind:event="oninput"></textarea>
-                <Act Text="Save" Run="SaveEdit" />
-                <button type="button" class="quiet" @onclick="() => editingId = null">Discard</button>
-            }
-            else
-            {
-                <Markdown Text="@comment.Text" />
-                <Attached Files="comment.Attachments" />
-                <div class="row entry-actions">
-                    @if (comment.CanEdit)
+        <article class="entry boxed" @key="comment.Id">
+            <Avatar Person="comment.Author" />
+            <div class="entry-body">
+                <div class="entry-head">
+                    <Who Person="comment.Author" />
+                    <span class="muted"><When Time="comment.Time" /></span>
+                    @if (comment.File is not null)
                     {
-                        <button type="button" class="link" @onclick="() => { editingId = comment.Id; edited = comment.Text; }">Edit</button>
+                        <a class="chip" href="changes/@View.Summary.Id?tab=files"><Icon Name="file" /><code>@comment.File@(comment.Line is { } line ? $":{line}" : null)</code></a>
                     }
-                    @if (comment.CanDelete)
+                    @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || CanPrompt))
                     {
-                        <Act Text="Delete" Class="link" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View.Summary.Id, CommentId = comment.Id }))" />
-                    }
-                    @if (View.Can.May(PermissionKeys.EditPrompts) && !Finished)
-                    {
-                        <Act Text="Make a prompt" Class="link" Run="@(() => OnPrompt(comment))" />
+                        <More Small="true">
+                            @if (CanPrompt)
+                            {
+                                <Act Text="Make a prompt" Icon="spark" Run="@(() => OnPrompt(comment))" />
+                            }
+                            @if (comment.CanEdit)
+                            {
+                                <button type="button" @onclick="() => { editingId = comment.Id; edited = comment.Text; }"><Icon Name="edit" />Edit</button>
+                            }
+                            @if (comment.CanDelete)
+                            {
+                                <Act Text="Delete" Icon="close" Class="danger" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View.Summary.Id, CommentId = comment.Id }))" />
+                            }
+                        </More>
                     }
                 </div>
-            }
-        </div>
+                @if (editingId == comment.Id)
+                {
+                    <textarea rows="4" aria-label="Comment" @bind="edited" @bind:event="oninput"></textarea>
+                    <div class="row end">
+                        <button type="button" class="quiet" @onclick="() => editingId = null">Discard</button>
+                        <Act Text="Save" Run="SaveEdit" />
+                    </div>
+                }
+                else
+                {
+                    <Markdown Text="@comment.Text" />
+                    <Attached Files="comment.Attachments" />
+                }
+            </div>
+        </article>
     }
 </div>
 
+@if (Report is not { Length: > 0 } && View.Comments.Count == 0)
+{
+    <Blank Icon="message" Text="No comments yet" />
+}
 @if (View.DiscussionLocked)
 {
-    <p class="muted">Discussion locked.</p>
+    <p class="muted with-icon"><Icon Name="shield" />Discussion locked</p>
 }
 @if (View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate)))
 {
-    <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Comment" Rows="3">
-        <Act Text="Comment" Run="Send" Disabled="@(text.Trim().Length == 0 && files.Count == 0)" />
-    </Composer>
+    <div class="dock">
+        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Write a comment" Rows="2" OnEnter="Send">
+            <Act Text="Comment" Run="Send" Disabled="@(text.Trim().Length == 0 && files.Count == 0)" />
+        </Composer>
+    </div>
 }
 
 @code {
@@ -79,6 +96,8 @@
     private string? Report => View.Report;
 
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+
+    private bool CanPrompt => View.Can.May(PermissionKeys.EditPrompts) && !Finished;
 
     private async Task Send()
     {

@@ -5,7 +5,7 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Portal</PageTitle>
-<PortalShell Title="Portal" HomeUrl="/" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
+<PortalShell Title="Portal" Icon="module" HomeUrl="/" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
              SignOutUrl="logout" Target="_self" Narrow="@Narrow" Extra="@extra">
     @if (Notices.Current is { } notice)
     {
@@ -21,8 +21,15 @@
 </PortalShell>
 
 @code {
-    private readonly (string Url, string Text)[] sections =
-        [("admin/modules", "Modules"), ("admin/users", "Users"), ("admin/invites", "Invites"), ("admin/roles", "Roles"), ("admin/mail", "Mail"), ("admin/system", "System")];
+    private readonly HeaderLink[] sections =
+    [
+        new("Modules", "admin/modules") { Icon = "module" },
+        new("Users", "admin/users") { Icon = "people" },
+        new("Invites", "admin/invites") { Icon = "link" },
+        new("Roles", "admin/roles") { Icon = "shield" },
+        new("Mail", "admin/mail") { Icon = "mail" },
+        new("System", "admin/system") { Icon = "server" },
+    ];
 
     private readonly string[] narrow = ["login", "logout", "forgot", "password", "signup", "invite", "email"];
 
@@ -32,7 +39,7 @@
 
     private bool Narrow => narrow.Contains(Path);
 
-    private IReadOnlyList<HeaderLink> Menu => Account.Me is { IsAdmin: true } ? [.. sections.Select(section => new HeaderLink(section.Text, section.Url))] : [];
+    private IReadOnlyList<HeaderLink> Menu => Account.Me is { IsAdmin: true } ? sections : [];
 
     private string? Current => sections.Select(section => section.Url).FirstOrDefault(url => Path == url || Path.StartsWith($"{url}/", StringComparison.Ordinal));
 

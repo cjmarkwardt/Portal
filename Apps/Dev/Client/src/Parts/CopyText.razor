@@ -1,0 +1,35 @@
+@* A text to take elsewhere, with a button that copies it. *@
+@inject IDevScripts Scripts
+<div class="copy">
+    @if (Label is not null)
+    {
+        <span class="muted small">@Label</span>
+    }
+    <code title="@Text">@Text</code>
+    <button type="button" class="ghost" title="@(copied ? "Copied" : "Copy")" aria-label="@(copied ? "Copied" : "Copy")" @onclick="Copy"><Icon Name="@(copied ? "check" : "copy")" /></button>
+</div>
+
+@code {
+    private bool copied;
+
+    /// <summary>Gets or sets the text.</summary>
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what it is.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    private async Task Copy()
+    {
+        try
+        {
+            await Scripts.Copy(Text);
+            copied = true;
+        }
+        catch (JSException)
+        {
+            // Without the permission it is still there to select.
+        }
+    }
+}

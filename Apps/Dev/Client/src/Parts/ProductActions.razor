@@ -1,42 +1,46 @@
 @inherits LiveView
-<div class="card">
-    <div class="spread">
-        <h2>Actions</h2>
+<div class="section-head">
+    <h2>Actions <span class="count">@Product.Actions.Count</span></h2>
+    <div class="actions">
+        @if (Product.Lines.Count > 1 && Product.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
+        {
+            <select aria-label="Run on" title="Run on" @bind="lineId">
+                @foreach (LineSummary line in Product.Lines)
+                {
+                    <option value="@line.Id">Run on @line.Name</option>
+                }
+            </select>
+        }
         @if (CanManage)
         {
-            <button type="button" @onclick="() => Edit(null)">Add action</button>
+            <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add action</button>
         }
     </div>
+</div>
+<div class="card flush">
     @if (Product.Actions.Count == 0)
     {
-        <p class="muted">None.</p>
+        <Blank Icon="actions" Text="No actions: scripts of the product that people, setups or releases run" />
     }
-    else if (Product.Actions.Any(action => action.CanRun && action.Kind == ActionKind.Custom))
-    {
-        <label for="run-line">Run on</label>
-        <select id="run-line" @bind="lineId">
-            @foreach (LineSummary line in Product.Lines)
-            {
-                <option value="@line.Id">@line.Name</option>
-            }
-        </select>
-    }
-    <ul class="plain">
+    <ul class="list big">
         @foreach (ActionInfo action in Product.Actions)
         {
-            <li class="spread" @key="action.Id">
-                <span>
-                    <strong>@action.Name</strong>
-                    <span class="badge">@(action.Kind == ActionKind.Custom ? (action.IsRemote ? "server" : "local") : action.Kind.ToString())</span>
-                    <code class="small muted">@action.Script</code>
-                </span>
-                <span>
-                    <RunActions Actions="@([action])" LineId="@lineId" />
+            <li class="with-links" @key="action.Id">
+                <div class="item">
+                    <span class="item-text">
+                        <span class="item-title">@action.Name <span class="badge">@(action.Kind == ActionKind.Custom ? (action.IsRemote ? "Server" : "Computer") : action.Kind.ToString())</span></span>
+                        <code class="muted">@action.Script</code>
+                    </span>
+                </div>
+                <span class="links menu-space">
+                    <RunActions Actions="@([action])" LineId="@lineId" Short="true" />
                     @if (CanManage)
                     {
-                        <button type="button" class="quiet" @onclick="() => Edit(action)">Edit</button>
-                        <Act Text="Remove" Class="quiet" Confirm="@($"Remove the action {action.Name}? The script stays.")"
-                             Run="@(() => Change(new RemoveAction { ProductId = Product.Id, ActionId = action.Id }))" />
+                        <More Small="true" Label="@action.Name">
+                            <button type="button" @onclick="() => Edit(action)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the action {action.Name}? The script stays.")"
+                                 Run="@(() => Change(new RemoveAction { ProductId = Product.Id, ActionId = action.Id }))" />
+                        </More>
                     }
                 </span>
             </li>
@@ -46,28 +50,28 @@
 
 @if (Product.Can.May(PermissionKeys.ManageActions))
 {
-    <div class="card">
-        <div class="spread">
-            <h2>Secrets</h2>
-            @if (CanManage)
-            {
-                <button type="button" @onclick="() => EditSecret(null)">Add secret</button>
-            }
-        </div>
+    <div class="section-head">
+        <h2>Secrets <span class="count">@Product.Secrets.Count</span></h2>
+        @if (CanManage)
+        {
+            <button type="button" class="quiet" @onclick="() => EditSecret(null)"><Icon Name="plus" />Add secret</button>
+        }
+    </div>
+    <div class="card flush">
         @if (Product.Secrets.Count == 0)
         {
-            <p class="muted">None.</p>
+            <Blank Icon="shield" Text="No secrets" />
         }
-        <ul class="plain">
+        <ul class="list">
             @foreach (SecretInfo secret in Product.Secrets)
             {
-                <li class="spread" @key="secret.Id">
-                    <span><code>@secret.Name</code> <span class="muted">@string.Join(", ", secret.ActionIds.Select(ActionName))</span></span>
+                <li class="with-links" @key="secret.Id">
+                    <div class="item"><Icon Name="shield" /><code class="item-title">@secret.Name</code><span class="item-end">@string.Join(", ", secret.ActionIds.Select(ActionName))</span></div>
                     @if (CanManage)
                     {
-                        <span>
-                            <button type="button" class="quiet" @onclick="() => EditSecret(secret)">Edit</button>
-                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the secret {secret.Name}?")"
+                        <span class="links">
+                            <button type="button" class="ghost small" @onclick="() => EditSecret(secret)">Edit</button>
+                            <Act Text="Remove" Class="ghost small danger" Confirm="@($"Remove the secret {secret.Name}?")"
                                  Run="@(() => Change(new RemoveSecret { ProductId = Product.Id, SecretId = secret.Id }))" />
                         </span>
                     }
@@ -77,20 +81,21 @@
     </div>
 }
 
-<div class="card">
-    <h2>Runs</h2>
+<h2>Runs</h2>
+<div class="card flush">
     <Loading Loaded="Loaded" Problem="@Problem">
         @if (runs.Count == 0)
         {
-            <p class="muted">None.</p>
+            <Blank Icon="play" Text="Nothing was run yet" />
         }
         <ul class="list">
             @foreach (RunInfo run in runs)
             {
                 <li @key="run.Id">
                     <a class="item" href="runs/@run.Id">
-                        <span class="item-title">@run.ActionName <span class="badge @run.State.Style">@run.State</span></span>
-                        <span class="item-meta"><span>@run.Target</span><Who Person="run.User" /><span>@run.Time.Shown</span></span>
+                        <span class="badge @run.State.Style">@run.State</span>
+                        <span class="item-title">@run.ActionName <span class="muted">on @run.Target</span></span>
+                        <span class="item-end"><When Time="run.Time" /><Avatar Person="run.User" /></span>
                     </a>
                 </li>
             }

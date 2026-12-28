@@ -1,16 +1,16 @@
 @* Chooses a folder of the server's computer, the way a file dialog does. *@
 @inject IDevApi Api
 @inject IDevScripts Scripts
-<div @ref="panel" @onkeydown="Escape">
+<div @ref="panel">
     <Dialog Title="Select folder" Wide="true" OnClose="OnClose">
         <div class="browse">
             <div class="browse-bar">
-                <button type="button" class="quiet" title="Back" aria-label="Back" disabled="@(past.Count == 0)" @onclick="Back">&#8592;</button>
-                <button type="button" class="quiet" title="Forward" aria-label="Forward" disabled="@(ahead.Count == 0)" @onclick="Forward">&#8594;</button>
-                <button type="button" class="quiet" title="Up" aria-label="Up" disabled="@(listing?.Parent is null)" @onclick="Up">&#8593;</button>
+                <button type="button" class="quiet" title="Back" aria-label="Back" disabled="@(past.Count == 0)" @onclick="Back"><Icon Name="back" /></button>
+                <button type="button" class="quiet" title="Forward" aria-label="Forward" disabled="@(ahead.Count == 0)" @onclick="Forward"><Icon Name="forward" /></button>
+                <button type="button" class="quiet" title="Up" aria-label="Up" disabled="@(listing?.Parent is null)" @onclick="Up"><Icon Name="up" /></button>
                 @if (typing)
                 {
-                    <input type="text" class="grow browse-address" aria-label="Folder path" @bind="typed" @bind:event="oninput" @onkeydown="Address" />
+                    <input type="text" class="grow browse-address" aria-label="Folder path" @bind="typed" @bind:event="oninput" @onkeydown="Address" @onkeydown:stopPropagation="true" />
                 }
                 else
                 {
@@ -21,7 +21,7 @@
                         }
                     </nav>
                 }
-                <button type="button" class="quiet" title="Type a path" aria-label="Type a path" @onclick="Type">&#9998;</button>
+                <button type="button" class="quiet" title="Type a path" aria-label="Type a path" @onclick="Type"><Icon Name="edit" /></button>
                 <button type="button" class="quiet" disabled="@(listing is not { CanList: true })" @onclick="() => made = string.Empty">New folder</button>
             </div>
             @if (error is not null)
@@ -64,7 +64,7 @@
                             </span>
                             <span class="browse-date muted">@entry.Modified.Shown</span>
                             <button type="button" class="link" tabindex="-1" title="Open" aria-label="@($"Open {entry.Name}")"
-                                    @onclick="() => Open(Child(entry.Name))" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">&#8250;</button>
+                                    @onclick="() => Open(Child(entry.Name))" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true"><Icon Name="forward" /></button>
                         </div>
                     }
                     @if (listing is { CanList: false })
@@ -275,6 +275,10 @@
         {
             await Open(typed);
         }
+        else if (args.Key == "Escape")
+        {
+            typing = false;
+        }
     }
 
     private async Task Naming(KeyboardEventArgs args)
@@ -358,23 +362,6 @@
         int within = Math.Clamp(index, 0, entries.Count - 1);
         selected = entries[within].Name;
         await Scripts.Show(Row(within));
-    }
-
-    private async Task Escape(KeyboardEventArgs args)
-    {
-        if (args.Key != "Escape")
-        {
-            return;
-        }
-
-        if (typing)
-        {
-            typing = false;
-        }
-        else
-        {
-            await OnClose.InvokeAsync();
-        }
     }
 
     private async Task Kept(bool now)

@@ -69,4 +69,13 @@ and files are shown inside the level they belong to. The menu holds everything t
 so a page shows one thing with its own actions, and the address alone says which: the sidebar is worked out
 from it (`Places`), apart from the page.
 
+Every page starts with the same head (`PageHead`): a link up to the level above, what it is with its state, and
+its actions. Only what is done next is a button there; the rest is in the menu beside them (`More`). A file view
+or a run goes up to what it belongs to rather than to the level around it. The link is a component of its own,
+because the place changes before a page has read what it shows, and the rest of the head must not render between.
+
+A change keeps its facts and automation in a panel beside the discussion or the AI's work, hidden behind a
+button where there is no room for both, and what is written next stays at the bottom of the window. A suite
+starts with what waits for the viewer and a line with its board, since that is what each is opened for.
+
 Notifications use browser push, so they arrive with the page closed.

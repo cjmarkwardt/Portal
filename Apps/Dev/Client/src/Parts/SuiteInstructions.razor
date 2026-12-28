@@ -2,44 +2,46 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="spread">
-            <h2>Instructions</h2>
+        <div class="section-head">
+            <h2>Instructions <span class="count">@view.Items.Count</span></h2>
             @if (view.CanEdit)
             {
-                <button type="button" @onclick="() => Edit(null)">Add instruction</button>
+                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add instruction</button>
             }
         </div>
         @if (view.Items.Count == 0)
         {
-            <p class="muted">None.</p>
+            <div class="card"><Blank Icon="book" Text="Nothing the AI is always told" /></div>
         }
         @foreach (Instruction item in view.Items)
         {
             <div class="card" @key="item.Id">
-                <div class="spread">
-                    <h3>@item.Name</h3>
+                <div class="section-head">
+                    <h3>@item.Name <span class="badge @(item.DefaultOn ? "good" : null)">@(item.DefaultOn ? "On for new lines" : "Off for new lines")</span></h3>
                     @if (view.CanEdit)
                     {
-                        <span>
-                            <button type="button" class="quiet" @onclick="() => Edit(item)">Edit</button>
-                            <Act Text="Remove" Class="quiet" Confirm="@($"Remove the instruction {item.Name}?")" Run="@(() => Do(new RemoveInstruction { SuiteId = SuiteId, InstructionId = item.Id }))" />
-                        </span>
+                        <More Small="true">
+                            <button type="button" @onclick="() => Edit(item)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the instruction {item.Name}?")" Run="@(() => Do(new RemoveInstruction { SuiteId = SuiteId, InstructionId = item.Id }))" />
+                        </More>
                     }
                 </div>
                 <Markdown Text="@item.Text" />
-                <p class="muted small">
-                    New lines: @(item.DefaultOn ? "on" : "off")
-                    @foreach (MajorRule rule in item.MajorRules)
-                    {
-                        <span> · @ProductName(rule.ProductId) @(rule.Major).x: @(rule.On ? "on" : "off")</span>
-                    }
-                </p>
+                @if (item.MajorRules.Count > 0)
+                {
+                    <p class="chips">
+                        @foreach (MajorRule rule in item.MajorRules)
+                        {
+                            <span class="chip">@ProductName(rule.ProductId) @(rule.Major).x: @(rule.On ? "on" : "off")</span>
+                        }
+                    </p>
+                }
             </div>
         }
         @if (view.Items.Count > 0 && view.Lines.Count > 0)
         {
+            <h2>On per line</h2>
             <div class="card perm-card">
-                <h2>On per line</h2>
                 @if (refusal is not null)
                 {
                     <p class="bad" role="alert">@refusal</p>
@@ -100,7 +102,7 @@
                         <option value="true">on</option>
                         <option value="false">off</option>
                     </select>
-                    <button type="button" class="quiet" aria-label="Remove rule" @onclick="() => rules.Remove(rule)">&times;</button>
+                    <button type="button" class="ghost" aria-label="Remove rule" title="Remove" @onclick="() => rules.Remove(rule)"><Icon Name="close" /></button>
                 </div>
             }
             <button type="button" class="quiet" @onclick="() => rules.Add(new() { ProductId = Maintained[0].Id })">Add rule</button>

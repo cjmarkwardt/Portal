@@ -2,35 +2,37 @@
 @inherits LiveView
 @inject IDevScripts Scripts
 <Loading Loaded="Loaded" Problem="@Problem">
-    <div class="spread">
-        <h1>Notices</h1>
-        <div>
+    <PageHead Title="Notices">
+        <Actions>
+            @if (items.Any(item => !item.IsRead))
+            {
+                <Act Text="Mark all read" Icon="check" Class="quiet" Run="ReadAll" />
+            }
             @if (subscribed)
             {
                 <Act Text="Turn off push" Class="quiet" Run="TurnOff" />
             }
             else if (Session.PushKey is not null)
             {
-                <Act Text="Turn on push" Run="TurnOn" />
+                <Act Text="Turn on push" Icon="bell" Class="quiet" Run="TurnOn" />
             }
-            @if (items.Any(item => !item.IsRead))
-            {
-                <Act Text="Mark all read" Class="quiet" Run="ReadAll" />
-            }
-        </div>
-    </div>
-    <div class="card">
+        </Actions>
+    </PageHead>
+    <div class="card flush">
         @if (items.Count == 0)
         {
-            <p class="muted">None.</p>
+            <Blank Icon="bell" Text="Nothing new" />
         }
-        <ul class="list">
+        <ul class="list big">
             @foreach (Notification item in items)
             {
                 <li @key="item.Id">
                     <a class="item@(item.IsRead ? string.Empty : " unread")" href="@item.Url">
-                        <span class="item-title">@item.Title</span>
-                        <span class="item-meta"><span>@item.Text</span><span>@item.Time.Shown</span></span>
+                        <span class="item-text">
+                            <span class="item-title">@item.Title</span>
+                            <span class="item-meta">@item.Text</span>
+                        </span>
+                        <span class="item-end"><When Time="item.Time" /></span>
                     </a>
                 </li>
             }

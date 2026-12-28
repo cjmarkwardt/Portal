@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 @foreach (ActionInfo action in Actions.Where(action => action.CanRun && action.Kind == ActionKind.Custom))
 {
-    <button type="button" class="quiet" @key="action.Id" title="@action.Script" @onclick="() => Start(action)">Run @action.Name</button>
+    <button type="button" class="quiet" @key="action.Id" title="@action.Script" @onclick="() => Start(action)"><Icon Name="play" />@(Short ? "Run" : $"Run {action.Name}")</button>
 }
 @if (chosen is not null)
 {
@@ -53,6 +53,10 @@
     /// <summary>Gets or sets the change whose checkpoint to run on.</summary>
     [Parameter]
     public string? ChangeId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the buttons leave out the actions' names, which are beside them.</summary>
+    [Parameter]
+    public bool Short { get; set; }
 
     private async Task Start(ActionInfo action)
     {

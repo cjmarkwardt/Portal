@@ -2,69 +2,80 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="card">
-            <div class="spread">
-                <h2>Members</h2>
-                <div>
-                    @if (view.CanManage)
-                    {
-                        <button type="button" @onclick="Adding">Add member</button>
-                        <button type="button" class="quiet" @onclick="Inviting">Invite link</button>
-                    }
+        <div class="section-head">
+            <h2>Members <span class="count">@view.Members.Count</span></h2>
+            @if (view.CanManage)
+            {
+                <div class="actions">
+                    <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite link</button>
+                    <button type="button" @onclick="Adding"><Icon Name="plus" />Add member</button>
                 </div>
-            </div>
-            <table class="stack">
-                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Side roles</th><th></th></tr></thead>
-                <tbody>
-                    @foreach (Member member in view.Members)
-                    {
-                        <tr @key="member.User.Id">
-                            <td><Who Person="member.User" /></td>
-                            <td data-label="Email">@member.Email</td>
-                            <td data-label="Role">@RoleName(member.RoleId)</td>
-                            <td data-label="Side roles">@string.Join(", ", member.SideRoleIds.Select(RoleName))</td>
-                            <td>
-                                @if (member.CanManage)
+            }
+        </div>
+        <div class="card flush">
+            <ul class="list big">
+                @foreach (Member member in view.Members)
+                {
+                    <li class="with-links" @key="member.User.Id">
+                        <div class="item">
+                            <Avatar Person="member.User" />
+                            <span class="item-text">
+                                <span class="item-title"><Who Person="member.User" />@if (member.User.Id == Session.User?.Id) {<span class="muted small"> you</span>}</span>
+                                <span class="item-meta">@member.Email</span>
+                            </span>
+                            <span class="item-end">
+                                @foreach (string side in member.SideRoleIds)
                                 {
-                                    <button type="button" class="quiet" @onclick="() => Change(member)">Roles</button>
+                                    <span class="badge" @key="side">@RoleName(side)</span>
                                 }
-                                @if (member.User.Id == Session.User?.Id)
-                                {
-                                    <Act Text="Leave" Class="quiet" Confirm="Leave this suite?" Run="@(() => Leave(member))" />
-                                }
-                                else if (view.CanManage && member.CanManage)
-                                {
-                                    <Act Text="Remove" Class="quiet" Confirm="@($"Remove {member.User.Name} from the suite?")"
-                                         Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+                                <span>@RoleName(member.RoleId)</span>
+                            </span>
+                        </div>
+                        <span class="links menu-space">
+                            @if (member.CanManage || member.User.Id == Session.User?.Id)
+                            {
+                                <More Small="true" Label="@($"{member.User.Name}")">
+                                    @if (member.CanManage)
+                                    {
+                                        <button type="button" @onclick="() => Change(member)"><Icon Name="shield" />Roles</button>
+                                    }
+                                    @if (member.User.Id == Session.User?.Id)
+                                    {
+                                        <Act Text="Leave" Icon="exit" Class="danger" Confirm="Leave this suite?" Run="@(() => Leave(member))" />
+                                    }
+                                    else if (view.CanManage && member.CanManage)
+                                    {
+                                        <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
+                                             Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
+                                    }
+                                </More>
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
         </div>
 
         @if (view.CanManage && view.Invites.Count > 0)
         {
-            <div class="card">
-                <h2>Invite links</h2>
-                <ul class="plain">
+            <h2>Invite links <span class="count">@view.Invites.Count</span></h2>
+            <div class="card flush">
+                <ul class="list big">
                     @foreach (SuiteInvite invite in view.Invites)
                     {
-                        <li @key="invite.Id">
-                            <code class="link">@invite.Url</code>
-                            <div class="spread">
-                                <span class="muted">
-                                    @RoleName(invite.RoleId) · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
-                                    @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
-                                    @(invite.NeedsApproval ? " · needs approval" : null)
-                                    @(invite.AllowsNewAccounts ? " · new accounts" : null)
-                                </span>
-                                <span>
-                                    <Act Text="Copy" Class="quiet" Run="@(() => Scripts.Copy(invite.Url))" />
-                                    <Act Text="Revoke" Class="quiet" Confirm="Revoke this link?" Run="@(() => Do(new RevokeInvite { SuiteId = SuiteId, InviteId = invite.Id }))" />
+                        <li class="with-links" @key="invite.Id">
+                            <div class="item">
+                                <span class="item-text">
+                                    <CopyText Text="@invite.Url" />
+                                    <span class="item-meta">
+                                        @RoleName(invite.RoleId) · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
+                                        @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
+                                        @(invite.NeedsApproval ? " · needs approval" : null)
+                                        @(invite.AllowsNewAccounts ? " · new accounts" : null)
+                                    </span>
                                 </span>
                             </div>
+                            <span class="links"><Act Text="Revoke" Class="ghost small danger" Confirm="Revoke this link?" Run="@(() => Do(new RevokeInvite { SuiteId = SuiteId, InviteId = invite.Id }))" /></span>
                         </li>
                     }
                 </ul>
@@ -120,8 +131,7 @@
 @if (link is not null)
 {
     <Dialog Title="Invite link" OnClose="() => link = null">
-        <code class="link">@link</code>
-        <Act Text="Copy" Run="@(() => Scripts.Copy(link!))" />
+        <CopyText Text="@link" />
     </Dialog>
 }
 @if (changing is not null)
@@ -164,9 +174,6 @@
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
-
-    [Inject]
-    private IDevScripts Scripts { get; set; } = default!;
 
     // Everyone has Anyone and Signed in already, so neither is a role to give.
     private IEnumerable<RoleInfo> Normal => view?.Roles.Where(role => role.Kind is RoleKind.Normal or RoleKind.Owner && role.CanAssign) ?? [];

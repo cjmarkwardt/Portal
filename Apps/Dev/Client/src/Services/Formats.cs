@@ -17,6 +17,22 @@ internal static class Formats
                 return local.ToString(format, CultureInfo.InvariantCulture);
             }
         }
+
+        /// <summary>Gets the whole time as the viewer's clock says it.</summary>
+        public string Full => time.ToLocalTime().ToString("d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+
+        /// <summary>Returns how long ago the time was, or its date once that is weeks.</summary>
+        /// <param name="now">The time it is.</param>
+        /// <returns>The words.</returns>
+        public string Ago(DateTimeOffset now)
+            => (now - time) switch
+            {
+                { TotalMinutes: < 1 and > -1 } => "now",
+                { TotalHours: < 1 and > 0 } past => $"{(int)past.TotalMinutes}m ago",
+                { TotalDays: < 1 and > 0 } past => $"{(int)past.TotalHours}h ago",
+                { TotalDays: < 14 and > 0 } past => $"{(int)past.TotalDays}d ago",
+                _ => time.Shown,
+            };
     }
 
     extension(long bytes)
@@ -41,9 +57,29 @@ internal static class Formats
                 ChangeState.Working or ChangeState.Merging => "accent",
                 ChangeState.Paused => "warn",
                 ChangeState.Failed => "bad",
-                ChangeState.Ready or ChangeState.Complete or ChangeState.Merged or ChangeState.Released => "good",
+                ChangeState.Ready or ChangeState.Complete => "good",
+                ChangeState.Merged or ChangeState.Released => "violet",
                 _ => string.Empty,
             };
+
+        /// <summary>Gets where changes in the state come in a list: what needs someone first, what is over last.</summary>
+        public int Rank
+            => state switch
+            {
+                ChangeState.Failed => 0,
+                ChangeState.Paused => 1,
+                ChangeState.Ready => 2,
+                ChangeState.Complete => 3,
+                ChangeState.Working => 4,
+                ChangeState.Merging => 5,
+                ChangeState.Open => 6,
+                ChangeState.Merged => 7,
+                ChangeState.Released => 8,
+                _ => 9,
+            };
+
+        /// <summary>Gets a value indicating whether nothing more is done in the state.</summary>
+        public bool IsOver => state is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
     }
 
     extension(RunState state)

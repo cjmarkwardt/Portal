@@ -2,98 +2,129 @@
 @inherits LiveView
 @implements IAsyncDisposable
 <Loading Loaded="Loaded" Problem="@Problem">
-    <h1>Settings</h1>
-    <div class="card">
-        <h2>Isolation</h2>
-        @if (isolationError is not null)
-        {
-            <p class="bad" role="alert">@isolationError</p>
-        }
-        @if (isolation is null)
-        {
-            <p class="muted">@(checking ? "Checking..." : "Unknown.")</p>
-        }
-        else
-        {
-            <p>
-                <span class="badge @(isolation.IsReady ? "good" : "warn")">@(isolation.IsReady ? "Ready" : isolation.IsSupported ? "Not set up" : "Not supported")</span>
-                @if (isolation.IsBusy)
-                {
-                    <span class="activity"><span class="spinner" aria-hidden="true"></span>@(isolation.Progress ?? "Setting up")</span>
-                }
-            </p>
-            <ul class="plain">
-                @foreach (SetupCheck check in isolation.Checks)
-                {
-                    <li @key="check.Name">
-                        <span class="@(check.IsMet ? "good" : "bad")">@(check.IsMet ? "✓" : "✗")</span> @check.Name
-                        @if (check.Detail is not null)
-                        {
-                            <span class="muted small">@check.Detail</span>
-                        }
-                    </li>
-                }
-            </ul>
-            @if (isolation.ManualCommand is not null)
+    <PageHead Title="Settings" />
+    <div class="setting">
+        <div>
+            <h2>Isolation</h2>
+            <p class="muted">Where AI work and remote actions run.</p>
+        </div>
+        <div class="card">
+            @if (isolationError is not null)
             {
-                <p>Run once on the server:</p>
-                <code class="link">@isolation.ManualCommand</code>
+                <p class="bad" role="alert">@isolationError</p>
             }
-            @if (isolation.Output is { Length: > 0 })
+            @if (isolation is null)
             {
-                <pre>@isolation.Output</pre>
+                <p class="muted">@(checking ? "Checking..." : "Unknown.")</p>
             }
-        }
-        @if (isolation is { IsSupported: true, IsReady: false, IsBusy: false })
-        {
-            <Act Text="Set up" Run="SetUp" />
-        }
-        <Act Text="Check again" Class="quiet" Run="Check" />
+            else
+            {
+                <div class="spread">
+                    <span class="badge @(isolation.IsReady ? "good" : "warn")">@(isolation.IsReady ? "Ready" : isolation.IsSupported ? "Not set up" : "Not supported")</span>
+                    @if (isolation.IsBusy)
+                    {
+                        <span class="activity"><span class="spinner" aria-hidden="true"></span>@(isolation.Progress ?? "Setting up")</span>
+                    }
+                </div>
+                <ul class="checks">
+                    @foreach (SetupCheck check in isolation.Checks)
+                    {
+                        <li @key="check.Name">
+                            <span class="@(check.IsMet ? "good" : "bad")"><Icon Name="@(check.IsMet ? "check" : "close")" /></span>
+                            <span>
+                                @check.Name
+                                @if (check.Detail is not null)
+                                {
+                                    <span class="muted small">@check.Detail</span>
+                                }
+                            </span>
+                        </li>
+                    }
+                </ul>
+                @if (isolation.ManualCommand is not null)
+                {
+                    <label>Run once on the server</label>
+                    <CopyText Text="@isolation.ManualCommand" />
+                }
+                @if (isolation.Output is { Length: > 0 })
+                {
+                    <pre>@isolation.Output</pre>
+                }
+            }
+            <div class="row foot">
+                @if (isolation is { IsSupported: true, IsReady: false, IsBusy: false })
+                {
+                    <Act Text="Set up" Run="SetUp" />
+                }
+                <Act Text="Check again" Class="quiet" Run="Check" />
+            </div>
+        </div>
     </div>
 
     @if (settings is not null)
     {
-        <div class="card">
-            <h2>Dev</h2>
-            <form @onsubmit="Save">
-                <label for="vm-cpus">Virtual machine CPUs</label>
-                <input id="vm-cpus" type="number" min="1" @bind="cpus" @bind:after="Edited" />
-                <label for="vm-memory">Virtual machine memory, GB</label>
-                <input id="vm-memory" type="number" min="1" @bind="memory" @bind:after="Edited" />
-                <label for="vm-disk">Virtual machine disk, GB</label>
-                <input id="vm-disk" type="number" min="10" @bind="disk" @bind:after="Edited" />
-                <label for="suite-disk">Largest suite disk, GB</label>
-                <input id="suite-disk" type="number" min="1" @bind="suiteDisk" @bind:after="Edited" />
-                <label for="concurrent">AI work and remote actions at once</label>
-                <input id="concurrent" type="number" min="1" @bind="concurrent" @bind:after="Edited" />
-                <label class="check"><input type="checkbox" @bind="dictation" @bind:after="Edited" /> Dictation</label>
-                <label for="images">Images</label>
-                <select id="images" @bind="images" @bind:after="Edited">
-                    <option value="none">None</option>
-                    <option value="openai">OpenAI</option>
-                    <option value="local">Local server</option>
-                </select>
-                @if (images == "openai")
-                {
-                    <label for="image-key">OpenAI API key</label>
-                    <input id="image-key" type="password" autocomplete="off" @bind="imageKey" @bind:after="Edited" placeholder="@(settings.HasImageKey ? "Saved" : string.Empty)" />
-                }
-                else if (images == "local")
-                {
-                    <label for="image-server">Image server address</label>
-                    <input id="image-server" type="url" @bind="imageServer" @bind:after="Edited" />
-                    <label for="image-model">Checkpoint</label>
-                    <input id="image-model" type="text" @bind="imageModel" @bind:after="Edited" />
-                }
-                <p>
-                    <button type="submit" disabled="@(!dirty)">Save</button>
-                    @if (saveError is not null)
+        <form @onsubmit="Save">
+            <div class="setting">
+                <div>
+                    <h2>Limits</h2>
+                </div>
+                <div class="card fields">
+                    <div>
+                        <label for="vm-cpus">Virtual machine CPUs</label>
+                        <input id="vm-cpus" type="number" min="1" @bind="cpus" @bind:after="Edited" />
+                    </div>
+                    <div>
+                        <label for="vm-memory">Virtual machine memory, GB</label>
+                        <input id="vm-memory" type="number" min="1" @bind="memory" @bind:after="Edited" />
+                    </div>
+                    <div>
+                        <label for="vm-disk">Virtual machine disk, GB</label>
+                        <input id="vm-disk" type="number" min="10" @bind="disk" @bind:after="Edited" />
+                    </div>
+                    <div>
+                        <label for="suite-disk">Largest suite disk, GB</label>
+                        <input id="suite-disk" type="number" min="1" @bind="suiteDisk" @bind:after="Edited" />
+                    </div>
+                    <div>
+                        <label for="concurrent">AI work and remote actions at once</label>
+                        <input id="concurrent" type="number" min="1" @bind="concurrent" @bind:after="Edited" />
+                    </div>
+                </div>
+            </div>
+            <div class="setting">
+                <div>
+                    <h2>Services</h2>
+                </div>
+                <div class="card">
+                    <label class="check"><input type="checkbox" class="switch" @bind="dictation" @bind:after="Edited" /> Dictation</label>
+                    <label for="images">Images</label>
+                    <select id="images" @bind="images" @bind:after="Edited">
+                        <option value="none">None</option>
+                        <option value="openai">OpenAI</option>
+                        <option value="local">Local server</option>
+                    </select>
+                    @if (images == "openai")
                     {
-                        <span class="bad" role="alert">@saveError</span>
+                        <label for="image-key">OpenAI API key</label>
+                        <input id="image-key" type="password" autocomplete="off" @bind="imageKey" @bind:after="Edited" placeholder="@(settings.HasImageKey ? "Saved" : string.Empty)" />
                     }
-                </p>
-            </form>
-        </div>
+                    else if (images == "local")
+                    {
+                        <label for="image-server">Image server address</label>
+                        <input id="image-server" type="url" @bind="imageServer" @bind:after="Edited" />
+                        <label for="image-model">Checkpoint</label>
+                        <input id="image-model" type="text" @bind="imageModel" @bind:after="Edited" />
+                    }
+                </div>
+            </div>
+            <div class="save-bar@(dirty ? " dirty" : string.Empty)">
+                @if (saveError is not null)
+                {
+                    <span class="bad" role="alert">@saveError</span>
+                }
+                <button type="submit" disabled="@(!dirty)">Save</button>
+            </div>
+        </form>
     }
 </Loading>
 

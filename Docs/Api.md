@@ -61,7 +61,7 @@ that allows only the module's own scripts and WebAssembly. `index.html` loads
 the same across versions, the files are sent as `private, no-cache`: the browser asks about them on every load,
 and a proxy such as Cloudflare does not stretch that into hours.
 
-`Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, tips and styles the portal itself uses.
+`Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, icons, tips and styles the portal itself uses.
 The web app gets who is signed in and the portal's links from endpoints of the module.
 
 ## Open modules

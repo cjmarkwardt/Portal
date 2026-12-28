@@ -1,6 +1,6 @@
 @if (Releases.Count == 0)
 {
-    <p class="muted">None.</p>
+    <Blank Icon="release" Text="No releases" />
 }
 else
 {
@@ -9,18 +9,17 @@ else
         {
             <li @key="release.Id">
                 <a class="item" href="releases/@release.Id">
-                    <span class="item-title">
-                        @release.Version
-                        @if (release.State != RunState.Succeeded)
-                        {
-                            <span class="badge @release.State.Style">@release.State</span>
-                        }
-                        @if (release.IsRetired)
-                        {
-                            <span class="badge warn">Retired</span>
-                        }
-                    </span>
-                    <span class="item-meta">@release.Time.Shown</span>
+                    <Icon Name="release" />
+                    <span class="item-title">@release.Version</span>
+                    @if (release.State != RunState.Succeeded)
+                    {
+                        <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Building" : release.State.ToString())</span>
+                    }
+                    @if (release.IsRetired)
+                    {
+                        <span class="badge warn">Retired</span>
+                    }
+                    <span class="item-end"><When Time="release.Time" /></span>
                 </a>
             </li>
         }

@@ -1,20 +1,23 @@
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    <div class="card">
+    <div class="card flush">
         @if (results.Count == 0)
         {
-            <p class="muted">Nothing found.</p>
+            <Blank Icon="search" Text="Nothing found" />
         }
-        <ul class="list">
+        <ul class="list big">
             @foreach (SearchResult result in results)
             {
                 <li @key="result.Url">
                     <a class="item" href="@result.Url">
-                        <span class="item-title"><span class="badge">@result.Kind</span> @result.Title</span>
-                        @if (result.Text is not null)
-                        {
-                            <span class="item-meta">@result.Text</span>
-                        }
+                        <span class="item-text">
+                            <span class="item-title">@result.Title</span>
+                            @if (result.Text is not null)
+                            {
+                                <span class="item-meta">@result.Text</span>
+                            }
+                        </span>
+                        <span class="item-end"><span class="badge">@result.Kind</span></span>
                     </a>
                 </li>
             }

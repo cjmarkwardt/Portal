@@ -9,19 +9,19 @@
         }
         else
         {
-            <button type="button" @onclick="() => pausing = true">Pause</button>
+            <button type="button" class="quiet" @onclick="() => pausing = true"><Icon Name="pause" />Pause</button>
         }
     }
     if (State == ChangeState.Paused)
     {
-        <Act Text="Resume" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
+        <Act Text="Resume" Icon="play" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
         <Act Text="Drop work" Class="quiet" Confirm="Abandon the paused work? Nothing is reverted, and queued prompts start."
              Run="@(() => Page.Do(new DropWork { ChangeId = Id }))" />
         <button type="button" class="quiet" @onclick="Later">Resume later</button>
     }
     if (State == ChangeState.Ready)
     {
-        <Act Text="Mark complete" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
+        <Act Text="Mark complete" Icon="check" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
     }
     if (View.CheckpointBehind && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Failed)
     {
