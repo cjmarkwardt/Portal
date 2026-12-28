@@ -56,6 +56,13 @@ internal interface IBriefs
     /// <param name="effort">The effort asked for.</param>
     /// <returns>The model and effort.</returns>
     (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort);
+
+    /// <summary>Refuses a model or effort the engine does not allow.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <param name="model">The model asked for.</param>
+    /// <param name="effort">The effort asked for.</param>
+    /// <exception cref="DevException">It does not allow it.</exception>
+    void RequireAllowed(EngineData engine, string? model, string? effort);
 }
 
 /// <inheritdoc />
@@ -163,6 +170,25 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
             ?? engine.Models.FirstOrDefault(item => item.Name == engine.DefaultModel)
             ?? engine.Models[0];
         return (option.Name, option.Efforts.Count == 0 ? effort : option.EffortFor(effort, engine.DefaultEffort));
+    }
+
+    /// <inheritdoc />
+    public void RequireAllowed(EngineData engine, string? model, string? effort)
+    {
+        if (engine.Models.Count == 0)
+        {
+            return;
+        }
+
+        if (model is not null && engine.Models.All(option => option.Name != model))
+        {
+            throw new DevException($"{engine.Name} does not allow the model {model}.");
+        }
+
+        if (effort is not null && !engine.Models.Where(option => model is null || option.Name == model).Any(option => option.Efforts.Count == 0 || option.Efforts.Contains(effort)))
+        {
+            throw new DevException($"{engine.Name} does not allow the effort {effort}.");
+        }
     }
 
     private EngineData? Find(SuiteState suite, string? engineId)

@@ -91,6 +91,7 @@ Library (Maintained)          App (Rolling)
 ### Changes
 
 - A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
+- While reporting, whoever may can choose the engine, model, effort and labels, turn on auto complete and auto merge, and start the work at once.
 - A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation.
 - It is Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
 - A developer can cancel a change, optionally giving the reason.

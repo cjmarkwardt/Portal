@@ -22,6 +22,19 @@ internal interface IViews
     /// <returns>The result.</returns>
     ChangeSummary Change(SuiteState suite, ChangeData change, Caller caller);
 
+    /// <summary>The engines a user may use on a product.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <param name="userId">The user.</param>
+    /// <returns>The engines.</returns>
+    IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId);
+
+    /// <summary>The labels of a suite and of some of its products.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="productIds">The products.</param>
+    /// <returns>The labels.</returns>
+    IReadOnlyList<Label> Labels(SuiteState suite, IReadOnlyList<string> productIds);
+
     /// <summary>A change's page.</summary>
     /// <param name="item">What the worker reported.</param>
     /// <param name="caller">Who asks.</param>
@@ -119,6 +132,16 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId)
+        => [.. suite.Data.Engines.Where(engine => access.MayUse(suite.Data, userId, engine, product))
+            .Select(engine => new EngineChoice { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models })];
+
+    /// <inheritdoc />
+    public IReadOnlyList<Label> Labels(SuiteState suite, IReadOnlyList<string> productIds)
+        => [.. suite.Data.Labels.Where(label => label.ProductId is null || productIds.Contains(label.ProductId))
+            .Select(label => new Label { Id = label.Id, Name = label.Name, Color = label.Color, ProductId = label.ProductId })];
+
+    /// <inheritdoc />
     public ChangeView ChangePage(ChangeRef item, Caller caller)
     {
         (SuiteState suite, ProductData product, ChangeData change) = item;
@@ -187,8 +210,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             EngineId = change.EngineId,
             Model = change.Model ?? job?.Model,
             Effort = change.Effort ?? job?.Effort,
-            Engines = !Has(PermissionKeys.RunAi) ? [] : [.. suite.Data.Engines.Where(other => access.MayUse(suite.Data, viewer, other, product))
-                .Select(other => new EngineChoice { Id = other.Id, Name = other.Name, Provider = other.Provider, IsLocal = other.IsLocal, Models = other.Models })],
+            Engines = !Has(PermissionKeys.RunAi) ? [] : Engines(suite, product, viewer),
             CheckpointTime = change.CheckpointTime,
             CheckpointBehind = change.CheckpointBehind,
             IsMoving = change.MoveEngineId is not null,

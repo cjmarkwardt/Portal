@@ -150,8 +150,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Unassigned = [.. changes.Where(change => change.LineId is null && change.State == ChangeState.Open)
                 .OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))],
             Waiting = [.. changes.Where(change => Waits(suite, change, viewer)).OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))],
-            Labels = [.. data.Labels.Where(label => label.ProductId is null || seen.Any(product => product.Id == label.ProductId))
-                .Select(label => new Label { Id = label.Id, Name = label.Name, Color = label.Color, ProductId = label.ProductId })],
+            Labels = views.Labels(suite, [.. seen.Select(product => product.Id)]),
             BackupWarning = data.BackupError is { } error && access.Has(data, viewer, PermissionKeys.SuiteSettings) ? $"Backups are failing: {error}" : null,
             RoleName = isMember && data.Members[viewer!].RoleId != Roles.SignedIn ? access.RoleName(data, data.Members[viewer!].RoleId) : null,
             IsMember = isMember,

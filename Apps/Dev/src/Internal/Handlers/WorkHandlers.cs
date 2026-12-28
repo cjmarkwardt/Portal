@@ -56,7 +56,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             ChangeRef item = Runnable(request.ChangeId, caller);
             guard.Active(item.Suite, item.Product);
             EngineData engine = RequireEngine(item, caller);
-            Allowed(engine, request.Model, request.Effort);
+            briefs.RequireAllowed(engine, request.Model, request.Effort);
             machine.Switch(item.Suite, item.Change, request.Model, request.Effort);
             machine.Touch(item.Change, caller.Id);
         });
@@ -94,24 +94,6 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     {
         EngineData engine = briefs.EngineOf(item.Suite, item.Change) ?? throw new DevException("Its engine is gone. Move it to another.");
         return access.MayUse(item.Suite.Data, caller.Id, engine, item.Product) ? engine : throw DevException.Forbidden($"You may not use {engine.Name}.");
-    }
-
-    private void Allowed(EngineData engine, string? model, string? effort)
-    {
-        if (engine.Models.Count == 0)
-        {
-            return;
-        }
-
-        if (model is not null && engine.Models.All(option => option.Name != model))
-        {
-            throw new DevException($"{engine.Name} does not allow the model {model}.");
-        }
-
-        if (effort is not null && !engine.Models.Where(option => model is null || option.Name == model).Any(option => option.Efforts.Count == 0 || option.Efforts.Contains(effort)))
-        {
-            throw new DevException($"{engine.Name} does not allow the effort {effort}.");
-        }
     }
 
     private PromptData Find(ChangeData change, string promptId)
@@ -288,7 +270,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw DevException.Forbidden($"You may not use {engine.Name}.");
         }
 
-        Allowed(engine, request.Model, request.Effort);
+        briefs.RequireAllowed(engine, request.Model, request.Effort);
         PromptData? prepared = null;
         if (request.PromptId is not null)
         {

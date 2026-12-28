@@ -1,53 +1,118 @@
+@* A report of a bug, idea or task, with what its reporter may settle about it at once. *@
 @inject IDevApi Api
 @inject NavigationManager Navigation
-<FormDialog Title="Report" SubmitText="Report" OnSubmit="Submit" OnClose="OnClose">
-    @if (Products.Count > 1)
-    {
-        <label for="report-product">Product</label>
-        <select id="report-product" value="@productId" @onchange="Chosen">
-            @foreach (ProductSummary product in Products)
+<FormDialog Title="Report" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" OnSubmit="Submit" OnClose="OnClose">
+    <div class="report">
+        <div>
+            @if (Products.Count > 1)
             {
-                <option value="@product.Id">@product.Name</option>
-            }
-        </select>
-    }
-    <label>Description</label>
-    <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Bug, idea or task" />
-    @if (Product is { } chosen)
-    {
-        @if (chosen.Kind == ProductKind.Maintained)
-        {
-            <label for="report-version">Seen In Version</label>
-            <input id="report-version" type="text" value="@version" @onchange="Seen" placeholder="Optional" />
-            @if (suggested.Count > 0)
-            {
-                <p class="muted">
-                    Likely Lines:
-                    @foreach (LineSummary line in suggested)
+                <label for="report-product">Product</label>
+                <select id="report-product" value="@productId" @onchange="Chosen">
+                    @foreach (ProductSummary product in Products)
                     {
-                        <button type="button" class="quiet" @onclick="() => lineId = line.Id">@line.Name</button>
+                        <option value="@product.Id">@product.Name</option>
                     }
-                </p>
+                </select>
             }
-            <label for="report-line">Line</label>
-            <select id="report-line" @bind="lineId">
-                <option value="">Decide Later</option>
-                @foreach (LineSummary line in chosen.Lines)
+            <label>Description</label>
+            <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Bug, idea or task" Rows="10" />
+        </div>
+        @if (HasSide)
+        {
+            <div class="report-side">
+                @if (Product is { Kind: ProductKind.Maintained } maintained)
                 {
-                    <option value="@line.Id">@line.Name</option>
+                    <label for="report-version">Seen In Version</label>
+                    <input id="report-version" type="text" value="@version" @onchange="Seen" placeholder="Optional" />
+                    @if (suggested.Count > 0)
+                    {
+                        <p class="muted">
+                            Likely Lines:
+                            @foreach (LineSummary line in suggested)
+                            {
+                                <button type="button" class="quiet" @onclick="() => lineId = line.Id">@line.Name</button>
+                            }
+                        </p>
+                    }
+                    <label for="report-line">Line</label>
+                    <select id="report-line" @bind="lineId">
+                        <option value="">Decide Later</option>
+                        @foreach (LineSummary line in maintained.Lines)
+                        {
+                            <option value="@line.Id">@line.Name</option>
+                        }
+                    </select>
                 }
-            </select>
+                @if (HasEngines)
+                {
+                    <label for="report-engine">Engine</label>
+                    <select id="report-engine" @bind="engineId" @bind:after="Moved">
+                        @if (options.DefaultEngineId is not null)
+                        {
+                            <option value="">Default (@options.Engines.First(engine => engine.Id == options.DefaultEngineId).Name)</option>
+                        }
+                        @foreach (EngineChoice engine in options.Engines)
+                        {
+                            <option value="@engine.Id">@engine.Name</option>
+                        }
+                    </select>
+                    <div class="report-model">
+                        <ModelPicker Prefix="report" Models="Models" @bind-Model="model" @bind-Effort="effort" />
+                    </div>
+                    <label class="check">
+                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Lined)" @onchange="args => start = args.Value is true" />
+                        Start Now
+                    </label>
+                    @if (!Lined)
+                    {
+                        <p class="muted small">Choose a line to start now.</p>
+                    }
+                }
+                @if (options.CanRun)
+                {
+                    <label class="check">
+                        <input type="checkbox" class="switch" @bind="autoComplete" />
+                        Auto Complete
+                    </label>
+                }
+                @if (options.CanMerge)
+                {
+                    <label class="check">
+                        <input type="checkbox" class="switch" @bind="autoMerge" />
+                        Auto Merge
+                    </label>
+                }
+                @if (options.Labels.Count > 0)
+                {
+                    <label>Labels</label>
+                    @foreach (Label label in options.Labels)
+                    {
+                        <label class="check" @key="label.Id">
+                            <input type="checkbox" checked="@labelIds.Contains(label.Id)" @onchange="args => Toggle(label.Id, args.Value is true)" />
+                            <span class="dot" style="background:@label.Color"></span>@label.Name
+                        </label>
+                    }
+                }
+            </div>
         }
-    }
+    </div>
 </FormDialog>
 
 @code {
     private readonly List<Attachment> files = [];
+    private readonly HashSet<string> labelIds = [];
     private string productId = string.Empty;
     private string lineId = string.Empty;
     private string text = string.Empty;
     private string version = string.Empty;
+    private string engineId = string.Empty;
+    private string model = string.Empty;
+    private string effort = string.Empty;
+    private bool start;
+    private bool autoComplete;
+    private bool autoMerge;
     private IReadOnlyList<LineSummary> suggested = [];
+    private ReportOptions options = new();
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -67,19 +132,84 @@
 
     private ProductSummary? Product => Products.FirstOrDefault(product => product.Id == productId);
 
+    private bool HasEngines => options.CanRun && options.Engines.Count > 0;
+
+    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || options.Labels.Count > 0;
+
+    // A rolling product has only the one line, so only a maintained one can lack a line to work on.
+    private bool Lined => Product?.Kind != ProductKind.Maintained || lineId.Length > 0;
+
+    private bool Starting => start && HasEngines && Lined;
+
+    private IReadOnlyList<ModelOption> Models
+    {
+        get
+        {
+            string? id = engineId.Length > 0 ? engineId : options.DefaultEngineId;
+            return options.Engines.FirstOrDefault(engine => engine.Id == id)?.Models ?? [];
+        }
+    }
+
     /// <inheritdoc />
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         productId = Products.Count > 0 ? Products[0].Id : string.Empty;
         lineId = LineId ?? string.Empty;
+        await LoadOptions();
     }
 
-    private void Chosen(ChangeEventArgs args)
+    private async Task Chosen(ChangeEventArgs args)
     {
         productId = args.Value?.ToString() ?? string.Empty;
         suggested = [];
         lineId = string.Empty;
         version = string.Empty;
+        await LoadOptions();
+    }
+
+    private async Task LoadOptions()
+    {
+        options = new();
+        labelIds.Clear();
+        engineId = string.Empty;
+        Moved();
+        string asked = productId;
+        ReportOptions answer;
+        try
+        {
+            answer = await Api.Send(new GetReportOptions { ProductId = asked });
+        }
+        catch (DevError)
+        {
+            return;
+        }
+
+        // Another product may have been chosen while it was asked.
+        if (asked == productId)
+        {
+            options = answer;
+
+            // Without a default the reporter may use, one of those they may is chosen.
+            engineId = answer.DefaultEngineId is null && answer.Engines.Count > 0 ? answer.Engines[0].Id : string.Empty;
+        }
+    }
+
+    private void Moved()
+    {
+        model = string.Empty;
+        effort = string.Empty;
+    }
+
+    private void Toggle(string id, bool on)
+    {
+        if (on)
+        {
+            labelIds.Add(id);
+        }
+        else
+        {
+            labelIds.Remove(id);
+        }
     }
 
     private async Task Seen(ChangeEventArgs args)
@@ -104,6 +234,13 @@
             Text = text,
             AttachmentIds = [.. files.Select(file => file.Id)],
             SeenInVersion = version.Trim().Length == 0 ? null : version.Trim(),
+            EngineId = HasEngines && engineId.Length > 0 ? engineId : null,
+            Model = HasEngines && model.Length > 0 ? model : null,
+            Effort = HasEngines && effort.Length > 0 ? effort : null,
+            Start = Starting,
+            AutoComplete = options.CanRun && autoComplete,
+            AutoMerge = options.CanMerge && autoMerge,
+            LabelIds = [.. labelIds],
         });
         Navigation.NavigateTo($"changes/{made.Id}");
     }

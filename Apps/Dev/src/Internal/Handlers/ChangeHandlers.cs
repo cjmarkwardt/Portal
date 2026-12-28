@@ -21,6 +21,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     public void Register(IRpc rpc)
     {
         rpc.Run<ReportChange, IdResult>(Report);
+        rpc.Run<GetReportOptions, ReportOptions>(Options);
         rpc.Run<GetChange, ChangeView>((request, caller) => views.ChangePage(guard.Change(request.ChangeId, caller), caller));
         rpc.Run<ListChanges, ChangeList>(List);
         rpc.Do<AddComment>(Comment);
@@ -89,8 +90,29 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         }
 
         attachments.Check(suite, user.Id, request.AttachmentIds);
+
+        // Everything asked is checked before the change is made, so that a refusal leaves nothing behind.
+        EngineData? engine = Settled(request, suite, product, caller);
         string text = request.SeenInVersion is { Length: > 0 } version ? $"{request.Text.Trim()}\n\nSeen in version {version}." : request.Text.Trim();
         ChangeData change = factory.Create(suite, product, request.LineId, user.Id, text, request.AttachmentIds);
+        change.LabelIds = Applicable(suite, product, request.LabelIds);
+        change.EngineId = engine?.Id;
+        change.Model = request.Model;
+        change.Effort = request.Effort;
+        change.AutoComplete = request.AutoComplete;
+        change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
+        change.AutoMerge = request.AutoMerge;
+        change.AutoMergeBy = request.AutoMerge ? user.Id : null;
+        if (request.Start)
+        {
+            // The report is the first prepared prompt, which is sent rather than left.
+            PromptData report = change.Prepared[0];
+            change.Prepared.Remove(report);
+            report.UserId = user.Id;
+            machine.Prompt(suite, change, report, false);
+        }
+
+        // Asked for after any start, which stops a title still being written.
         machine.Title(suite, change);
         notifier.Notify(
             suite.Data.Members.Keys.Where(id => id != user.Id && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
@@ -99,6 +121,66 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             $"changes/{change.Id}");
         return new() { Id = change.Id };
     }
+
+    // The engine a new change is locked to, if anything about its work was asked.
+    private EngineData? Settled(ReportChange request, SuiteState suite, ProductData product, Caller caller)
+    {
+        if (request.LabelIds.Count > 0)
+        {
+            guard.Require(suite, caller, PermissionKeys.Triage, product);
+        }
+
+        if (request.AutoMerge)
+        {
+            guard.Require(suite, caller, PermissionKeys.Merge, product);
+        }
+
+        bool choosesEngine = request.Start || request.EngineId is not null || request.Model is not null || request.Effort is not null;
+        if (choosesEngine || request.AutoComplete)
+        {
+            guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        }
+
+        if (request.Start && request.LineId is null && rolling.Only(suite, product) is null)
+        {
+            throw new DevException("Choose a line to start work.");
+        }
+
+        if (!choosesEngine)
+        {
+            return null;
+        }
+
+        EngineData engine = (request.EngineId is null ? briefs.DefaultEngine(suite, product) : suite.Data.Engines.FirstOrDefault(other => other.Id == request.EngineId))
+            ?? throw new DevException("Choose an engine.");
+        if (!access.MayUse(suite.Data, caller.Id, engine, product))
+        {
+            throw DevException.Forbidden($"You may not use {engine.Name}.");
+        }
+
+        briefs.RequireAllowed(engine, request.Model, request.Effort);
+        return engine;
+    }
+
+    private ReportOptions Options(GetReportOptions request, Caller caller)
+    {
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        caller.Require();
+        guard.Require(suite, caller, PermissionKeys.Report, product);
+        bool canRun = access.Has(suite.Data, caller.Id, PermissionKeys.RunAi, product);
+        IReadOnlyList<EngineChoice> engines = canRun ? views.Engines(suite, product, caller.Id) : [];
+        return new()
+        {
+            CanRun = canRun,
+            CanMerge = access.Has(suite.Data, caller.Id, PermissionKeys.Merge, product),
+            Engines = engines,
+            DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && engines.Any(engine => engine.Id == usual.Id) ? usual.Id : null,
+            Labels = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product) ? views.Labels(suite, [product.Id]) : [],
+        };
+    }
+
+    private HashSet<string> Applicable(SuiteState suite, ProductData product, IReadOnlyList<string> labelIds)
+        => [.. labelIds.Where(id => suite.Data.Labels.Any(label => label.Id == id && (label.ProductId is null || label.ProductId == product.Id)))];
 
     private ChangeList List(ListChanges request, Caller caller)
     {
@@ -210,7 +292,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
         guard.Require(suite, caller, PermissionKeys.Triage, product);
         guard.Active(suite, product);
-        change.LabelIds = [.. request.LabelIds.Where(id => suite.Data.Labels.Any(label => label.Id == id && (label.ProductId is null || label.ProductId == product.Id)))];
+        change.LabelIds = Applicable(suite, product, request.LabelIds);
         machine.Touch(change, caller.Id);
     }
 

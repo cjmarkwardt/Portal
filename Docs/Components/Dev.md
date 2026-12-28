@@ -48,6 +48,11 @@ One state machine moves changes, whether a person, a job's result or the schedul
 is due at a time: resuming paused work, change cycles, queued merges, releasing abandoned prompt locks and
 backups.
 
+A report can settle at once what its reporter's permissions would let them settle afterwards: engine, model,
+effort, labels, auto complete, auto merge and starting the work, which sends the report as the first prompt.
+All of it is checked before the change is made, so a refusal leaves none. The title of a change started this
+way is written beside the work, in a conversation of its own.
+
 ## Permissions
 
 Each request finds its suite, product or change through one guard, which answers for what a person may not see as
