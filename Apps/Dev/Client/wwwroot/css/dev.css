@@ -407,7 +407,7 @@ table.perm{width:auto;min-width:100%}
 .perm tbody tr:nth-last-child(-n+3) .tip-text{top:auto;bottom:-.4rem}
 .perm input[type=checkbox]{width:1.15rem;height:1.15rem}
 .perm-cell{display:inline-flex;gap:.25rem;align-items:center}
-select.perm-select{width:auto;padding:.25rem;font-size:.85rem}
+select.perm-select{width:auto;padding:.25rem 1.8rem .25rem .5rem;font-size:.85rem}
 select.perm-select.yes{color:var(--good)}
 select.perm-select.no{color:var(--bad)}
 .inherited{opacity:.6}
