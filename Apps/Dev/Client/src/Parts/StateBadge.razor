@@ -1,4 +1,4 @@
-<span class="badge @(IsPausing ? "warn" : State.Style)"><StateIcon State="State" />@(IsPausing ? "Pausing" : State.ToString())</span>
+<span class="badge is-state @(IsPausing ? "warn" : State.Style)"><StateIcon State="State" />@(IsPausing ? "Pausing" : State.ToString())</span>
 @if (AutoResumes)
 {
     <span class="badge" title="Resumes by itself"><Icon Name="clock" />Resumes</span>

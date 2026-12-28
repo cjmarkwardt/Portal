@@ -17,7 +17,7 @@ internal enum EngineTaskKind
     /// <summary>Summarize the conversation.</summary>
     Summary,
 
-    /// <summary>Write a title.</summary>
+    /// <summary>Write the title and labels of a report.</summary>
     Title,
 
     /// <summary>Summarize the changes of a release.</summary>

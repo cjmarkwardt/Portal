@@ -96,6 +96,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         string text = request.SeenInVersion is { Length: > 0 } version ? $"{request.Text.Trim()}\n\nSeen in version {version}." : request.Text.Trim();
         ChangeData change = factory.Create(suite, product, request.LineId, user.Id, text, request.AttachmentIds);
         change.LabelIds = Applicable(suite, product, request.LabelIds);
+        change.OwnLabels = change.LabelIds.Count > 0 ? true : null;
         change.EngineId = engine?.Id;
         change.Model = request.Model;
         change.Effort = request.Effort;
@@ -112,7 +113,6 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             machine.Prompt(suite, change, report, false);
         }
 
-        // Asked for after any start, which stops a title still being written.
         machine.Title(suite, change);
         notifier.Notify(
             suite.Data.Members.Keys.Where(id => id != user.Id && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
@@ -293,6 +293,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         guard.Require(suite, caller, PermissionKeys.Triage, product);
         guard.Active(suite, product);
         change.LabelIds = Applicable(suite, product, request.LabelIds);
+        change.OwnLabels = true;
         machine.Touch(change, caller.Id);
     }
 
@@ -340,10 +341,12 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 copy.Title = source.Title;
                 copy.HasOwnTitle = true;
                 copy.LabelIds = [.. source.LabelIds];
+                copy.OwnLabels = source.OwnLabels;
                 copy.OriginalId = source.OriginalId ?? source.Id;
                 string diff = changes.Length <= 200_000 ? changes : changes[..200_000] + "\n[The rest of the changes is left out.]";
                 copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{diff}";
                 source.OriginalId ??= source.Id;
+                machine.Title(suite, copy);
                 machine.Touch(copy, user.Id);
                 return new IdResult { Id = copy.Id };
             },

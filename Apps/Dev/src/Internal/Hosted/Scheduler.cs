@@ -231,6 +231,7 @@ internal sealed class Scheduler : IScheduler
         change.AutoMerge = cycle.AutoMerge;
         change.AutoMergeBy = cycle.AutoMerge ? cycle.UserId : null;
         machine.Prompt(suite, change, new() { Id = Ids.New(), Text = cycle.Text, AuthorId = cycle.UserId, UserId = cycle.UserId }, false);
+        machine.Title(suite, change);
     }
 
     // What a paused change waits on is asked of the provider, since nothing else runs to report it.

@@ -30,6 +30,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<INotifier, Notifier>();
         services.AddSingleton<IEngineLimits, EngineLimits>();
         services.AddSingleton<IBriefs, Briefs>();
+        services.AddSingleton<IChangeDescriber, ChangeDescriber>();
         services.AddSingleton<IJobs, Jobs>();
         services.AddSingleton<IChangeMachine, ChangeMachine>();
         services.AddSingleton<IChangeFactory, ChangeFactory>();

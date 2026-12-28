@@ -30,6 +30,9 @@ internal sealed record ChangeData
     /// <summary>Labels.</summary>
     public HashSet<string> LabelIds { get; set; } = [];
 
+    /// <summary>Whether a person chose the labels; false when the AI did, null when neither has yet.</summary>
+    public bool? OwnLabels { get; set; }
+
     /// <summary>The state.</summary>
     public ChangeState State { get; set; }
 
@@ -69,7 +72,7 @@ internal sealed record ChangeData
     /// <summary>The job under way.</summary>
     public string? JobId { get; set; }
 
-    /// <summary>The title job under way.</summary>
+    /// <summary>The job under way that writes the title and labels from the report.</summary>
     public string? TitleJobId { get; set; }
 
     /// <summary>Engines that hold its conversation.</summary>

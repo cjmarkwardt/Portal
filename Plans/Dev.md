@@ -109,7 +109,7 @@ Library (Maintained)          App (Rolling)
 - A change's AI thread shows only what was sent to the AI, its status updates and its final summaries, as in Auto Remote.
 - A developer marks a change complete. Starting AI work on a complete change marks it incomplete.
 - Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes the engine, and the permission to merge if it merges by itself.
-- The AI writes a change's title.
+- The AI titles and labels a change from its report, and revises both whenever work on it finishes. A title or labels a person set are left alone. It reuses the labels there are and makes a new one only where none fits.
 - A discussion can be locked, after which only those who may moderate comment, and a change can be deleted.
 - Files can be attached to reports, comments and prompts, with a preview of images.
 - Text can be dictated by voice.
