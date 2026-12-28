@@ -151,7 +151,7 @@
 
     private bool CanDownload => Can(PermissionKeys.SeeFiles) && Summary.LineId is not null;
 
-    private IEnumerable<LineSummary> OtherLines => Product.Lines.Where(line => line.Id != Summary.LineId);
+    private IEnumerable<LineSummary> OtherLines => Product.Lines.InUse.Where(line => line.Id != Summary.LineId);
 
     private bool CanReplicate => Active && Can(PermissionKeys.Replicate) && Can(PermissionKeys.SeeFiles) && OtherLines.Any();
 

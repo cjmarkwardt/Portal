@@ -221,13 +221,13 @@
                             @if (product.Kind == ProductKind.Maintained)
                             {
                                 <span class="links">
-                                    @foreach (LineSummary line in product.Lines.Take(4))
+                                    @foreach (LineSummary line in product.Lines.InUse.Take(4))
                                     {
                                         <a class="chip" href="@line.Address" title="@($"Board of {product.Name} {line.Name}")" @key="line.Id"><Icon Name="columns" />@line.Name</a>
                                     }
-                                    @if (product.Lines.Count > 4)
+                                    @if (product.Lines.InUse.Count > 4)
                                     {
-                                        <a class="chip" href="@product.Address">+@(product.Lines.Count - 4)</a>
+                                        <a class="chip" href="@product.Address">+@(product.Lines.InUse.Count - 4)</a>
                                     }
                                 </span>
                             }

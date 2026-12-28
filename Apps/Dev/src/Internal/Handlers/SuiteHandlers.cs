@@ -163,7 +163,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         ProductData product = suite.Products.Find(change.ProductId)!;
         bool Has(string key)
             => access.Has(suite.Data, viewer, key, product);
-        return viewer is not null && product.State == LifeState.Active && change.State switch
+        return viewer is not null && product.State == LifeState.Active && suite.Lines.Find(change.LineId)?.State != LifeState.Retired && change.State switch
         {
             ChangeState.Paused => change.Pause is not { } pause || (!pause.IsLimit && pause.ResumeAt is null && pause.BelowUsage is null) ? Has(PermissionKeys.RunAi) : false,
             ChangeState.Ready => change.Loop is null && Has(PermissionKeys.RunAi),

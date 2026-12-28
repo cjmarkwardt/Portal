@@ -68,7 +68,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         {
             ChangeRef item = guard.Change(request.ChangeId, caller);
             guard.Require(item.Suite, caller, PermissionKeys.Merge, item.Product);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item);
             machine.Merge(item.Suite, item.Change, caller.Require().Id);
         });
     }
@@ -91,9 +91,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw new DevException("Write the prompt its files go with.");
         }
 
-        if (request.LineId is not null && suite.Lines.Find(request.LineId)?.ProductId != product.Id)
+        if (request.LineId is not null)
         {
-            throw DevException.Missing("The line");
+            guard.Active(suite, product, suite.Lines.Find(request.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line"));
         }
 
         attachments.Check(suite, user.Id, [.. request.DiscussionAttachmentIds, .. request.PromptAttachmentIds]);
@@ -332,9 +332,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw new DevException("The line of a change that was worked on cannot be changed. Replicate it instead.");
         }
 
-        if (request.LineId is not null && suite.Lines.Find(request.LineId)?.ProductId != product.Id)
+        if (request.LineId is not null && request.LineId != change.LineId)
         {
-            throw DevException.Missing("The line");
+            guard.Active(suite, product, suite.Lines.Find(request.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line"));
         }
 
         change.LineId = request.LineId ?? rolling.Only(suite, product);
@@ -380,11 +380,12 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         ChangeRef item = guard.Change(request.ChangeId, caller);
         guard.Require(item.Suite, caller, PermissionKeys.Replicate, item.Product);
         guard.Require(item.Suite, caller, PermissionKeys.SeeFiles, item.Product);
-        guard.Active(item.Suite, item.Product);
-        if (item.Suite.Lines.Find(request.LineId)?.ProductId != item.Product.Id || request.LineId == item.Change.LineId)
+        if (item.Suite.Lines.Find(request.LineId) is not { } target || target.ProductId != item.Product.Id || request.LineId == item.Change.LineId)
         {
             throw new DevException("Replicate onto another line of the same product.");
         }
+
+        guard.Active(item.Suite, item.Product, target);
 
         return item;
     }
@@ -422,7 +423,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     {
         (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
         guard.Require(suite, caller, PermissionKeys.Cancel, product);
-        guard.Active(suite, product);
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
         if (change.State != ChangeState.Cancelled)
         {
             throw new DevException("It is not cancelled.");
@@ -461,7 +462,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     {
         (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
         guard.Require(suite, caller, PermissionKeys.RunAi, product);
-        guard.Active(suite, product);
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
         if (request.Complete)
         {
             machine.Complete(suite, change);
@@ -486,7 +487,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     {
         (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
         PortalUser user = caller.Require();
-        guard.Active(suite, product);
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
         if (change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
         {
             throw new DevException("Nothing more happens to it.");

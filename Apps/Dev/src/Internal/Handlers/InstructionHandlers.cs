@@ -37,7 +37,7 @@ internal sealed class InstructionHandlers(IGuard guard, IAccess access, IViews v
         List<(ProductData Product, LineData Line)> lines = [.. suite.Products
             .Where(product => product.State == LifeState.Active && access.Sees(data, caller.Id, product))
             .OrderBy(product => product.Name)
-            .SelectMany(product => suite.Lines.Where(line => line.ProductId == product.Id).OrderByDescending(line => line.Major).ThenByDescending(line => line.Minor).Select(line => (product, line)))];
+            .SelectMany(product => suite.Lines.Where(line => line.ProductId == product.Id && line.State == LifeState.Active).OrderByDescending(line => line.Major).ThenByDescending(line => line.Minor).Select(line => (product, line)))];
         HashSet<string> shown = [.. lines.Select(item => item.Line.Id)];
         return new()
         {
@@ -118,7 +118,7 @@ internal sealed class InstructionHandlers(IGuard guard, IAccess access, IViews v
         LineData line = suite.Lines.Find(request.LineId) ?? throw DevException.Missing("The line");
         ProductData product = suite.Products.Find(line.ProductId)!;
         guard.Require(suite, caller, PermissionKeys.SwitchInstructions, product);
-        guard.Active(suite, product);
+        guard.Active(suite, product, line);
         if (request.On)
         {
             RequireSight(suite, caller, product);

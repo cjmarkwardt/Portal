@@ -90,6 +90,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             Name = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Major = line.Major,
             Minor = line.Minor,
+            State = line.State,
             LatestVersion = releases.Latest(suite, line.ProductId, line.Id)?.Version,
         };
     }

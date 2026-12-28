@@ -46,7 +46,12 @@ internal interface IGuard
     /// <summary>Refuses new work on what is retired.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
-    void Active(SuiteState suite, ProductData? product = null);
+    /// <param name="line">The line.</param>
+    void Active(SuiteState suite, ProductData? product = null, LineData? line = null);
+
+    /// <summary>Refuses new work on a change of what is retired, its line included.</summary>
+    /// <param name="change">The change.</param>
+    void Active(ChangeRef change);
 }
 
 /// <inheritdoc />
@@ -125,7 +130,11 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
     }
 
     /// <inheritdoc />
-    public void Active(SuiteState suite, ProductData? product = null)
+    public void Active(ChangeRef change)
+        => Active(change.Suite, change.Product, change.Suite.Lines.Find(change.Change.LineId));
+
+    /// <inheritdoc />
+    public void Active(SuiteState suite, ProductData? product = null, LineData? line = null)
     {
         if (suite.Data.State == LifeState.Retired)
         {
@@ -135,6 +144,11 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
         if (product?.State == LifeState.Retired)
         {
             throw new DevException("The product is retired.");
+        }
+
+        if (line?.State == LifeState.Retired)
+        {
+            throw new DevException("The line is retired.");
         }
     }
 }

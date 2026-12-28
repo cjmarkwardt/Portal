@@ -9,6 +9,10 @@
             <Badges>
                 <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
                 <LabelChips Labels="labels" Ids="change.LabelIds" />
+                @if (product.Kind == ProductKind.Maintained && product.Lines.Any(line => line.Id == change.LineId && line.State == LifeState.Retired))
+                {
+                    <span class="badge warn">Retired Line</span>
+                }
                 @if (view.QueuePosition > 0)
                 {
                     <span class="badge">@view.QueuePosition. In Queue</span>

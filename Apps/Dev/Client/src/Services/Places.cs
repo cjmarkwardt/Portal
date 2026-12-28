@@ -177,9 +177,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         }
 
         // The newest line comes first, and its files stand for the product's.
-        if (files && product.Lines.Count > 0)
+        if (files && product.Lines.Newest is { } newest)
         {
-            menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder" });
+            menu.Add(new("Files", $"{newest.Address}/files") { Icon = "folder" });
             if (line is not null)
             {
                 menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });

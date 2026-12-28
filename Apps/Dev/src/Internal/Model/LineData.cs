@@ -15,6 +15,9 @@ internal sealed record LineData
     /// <summary>Minor number.</summary>
     public int? Minor { get; set; }
 
+    /// <summary>Retired or active.</summary>
+    public LifeState State { get; set; }
+
     /// <summary>Lines of other products used.</summary>
     public List<string> Uses { get; set; } = [];
 

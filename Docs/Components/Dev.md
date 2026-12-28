@@ -31,6 +31,13 @@ address is the product's (`lines/main` and `lines/<guid>` lead there), and its f
 Its changes are always on it, including ones saved without a line. The product's page is the line's: board,
 releases, uses and instructions. What only maintained products can do, such as replicating, is left out.
 
+## Retired lines
+
+A maintained product's line has a state of its own, apart from the product's: a retired product leaves its lines as
+they are, and what a view calls a line's state counts both. What starts work on a line asks `Guard`, which refuses a
+retired one, and so does the scheduler before it starts anything by itself. Unlike retiring a product, retiring a
+line keeps its release files, since versions already out may still be downloaded after their line is closed.
+
 ## Talking to the worker
 
 A request that belongs to a change of state is saved with it and sent afterwards, in order, so a worker that is
@@ -160,7 +167,8 @@ watched, is in a menu in the page's corner (`SectionMenu`), and the sidebar then
 menu goes back up to the level's own.
 
 A line's changes are had as a board or as a list of all of them, finished ones too, by a switch at the top of the
-page, on any window.
+page, on any window. A maintained product's page switches the same way between its active and its retired lines, and
+choosers elsewhere offer only active ones.
 
 Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and
 its actions. Only what is done next is a button there; the rest is in a menu beside them (`More`). A file view

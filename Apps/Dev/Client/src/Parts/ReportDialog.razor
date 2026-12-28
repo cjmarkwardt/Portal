@@ -40,7 +40,7 @@
                     <label for="report-line">Line</label>
                     <select id="report-line" @bind="lineId">
                         <option value="">Decide Later</option>
-                        @foreach (LineSummary line in maintained.Lines)
+                        @foreach (LineSummary line in maintained.Lines.InUse)
                         {
                             <option value="@line.Id">@line.Name</option>
                         }

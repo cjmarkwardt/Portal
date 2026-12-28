@@ -25,4 +25,7 @@ public sealed record LineSummary
 
     /// <summary>The newest release's version.</summary>
     public string? LatestVersion { get; init; }
+
+    /// <summary>Whether it is in use. A product's retirement is not counted here.</summary>
+    public LifeState State { get; init; } = LifeState.Active;
 }

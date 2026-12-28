@@ -28,7 +28,7 @@
             <option value="">All Lines</option>
             @foreach (LineSummary one in Lines)
             {
-                <option value="@one.Id">@one.Name</option>
+                <option value="@one.Id">@one.Name@(one.State == LifeState.Retired ? " (Retired)" : null)</option>
             }
         </select>
     }

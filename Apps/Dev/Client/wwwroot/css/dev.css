@@ -560,8 +560,8 @@ select.role-select{min-height:2.5rem}
 .line-dash:has(>.line-main){grid-template-columns:minmax(0,1fr) 22rem}
 .line-dash:has(>.line-main)>.panels{grid-template-columns:minmax(0,1fr)}
 }
-.page-head .segmented a{min-height:1.75rem}
+.page-head .segmented :is(a,button){min-height:1.75rem}
 @media (max-width:47.99rem){
 .page-head .segmented{display:flex;flex-basis:100%}
-.page-head .segmented a{flex:1;justify-content:center;min-height:2.2rem}
+.page-head .segmented :is(a,button){flex:1;justify-content:center;min-height:2.2rem}
 }

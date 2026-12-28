@@ -10,7 +10,7 @@
             {
                 <select aria-label="Line" value="@(Summary.LineId ?? string.Empty)" @onchange="SetLine">
                     <option value="">Decide Later</option>
-                    @foreach (LineSummary line in Product.Lines)
+                    @foreach (LineSummary line in Product.Lines.Where(line => line.State == LifeState.Active || line.Id == Summary.LineId))
                     {
                         <option value="@line.Id">@line.Name</option>
                     }

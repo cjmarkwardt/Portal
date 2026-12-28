@@ -80,7 +80,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
                 }
 
                 ActionTarget target = actions.Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
-                bool isActive = product.State == LifeState.Active && suite.Data.State == LifeState.Active;
+                bool isActive = product.State == LifeState.Active && suite.Data.State == LifeState.Active && target.Line.State == LifeState.Active;
                 return (new ReadActions { Suite = suite.Ref, Tree = target.Tree }, isActive && actions.MayRun(suite, product, caller.Id), isActive && actions.MayRun(suite, product, caller.Id, true));
             },
             cancellation);

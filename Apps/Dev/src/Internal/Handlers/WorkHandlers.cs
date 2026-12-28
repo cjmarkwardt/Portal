@@ -39,14 +39,14 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         rpc.Do<ResumeWork>((request, caller) =>
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item);
             RequireEngine(item, caller);
             machine.Resume(item.Suite, item.Change, caller.Require().Id);
         });
         rpc.Do<DropWork>((request, caller) =>
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item);
             machine.Drop(item.Suite, item.Change);
             machine.Touch(item.Change, caller.Id);
         });
@@ -54,7 +54,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         rpc.Do<SwitchSettings>((request, caller) =>
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item);
             EngineData engine = RequireEngine(item, caller);
             briefs.RequireAllowed(engine, request.Model, request.Effort);
             machine.Switch(item.Suite, item.Change, request.Model, request.Effort);
@@ -63,7 +63,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         rpc.Do<MoveEngine>((request, caller) =>
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item);
             EngineData target = item.Suite.Data.Engines.FirstOrDefault(engine => engine.Id == request.EngineId) ?? throw DevException.Missing("The engine");
             if (!access.MayUse(item.Suite.Data, caller.Id, target, item.Product))
             {
@@ -133,7 +133,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     {
         ChangeRef item = guard.Change(request.ChangeId, caller);
         PortalUser user = caller.Require();
-        guard.Active(item.Suite, item.Product);
+        guard.Active(item);
         if (string.IsNullOrWhiteSpace(request.Text))
         {
             throw new DevException("The prompt is empty.");
@@ -237,7 +237,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         ChangeRef item = Runnable(request.ChangeId, caller);
         (SuiteState suite, ProductData product, ChangeData change) = item;
         PortalUser user = caller.Require();
-        guard.Active(suite, product);
+        guard.Active(item);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
         {
             throw new DevException("It takes no prompts in this state.");
@@ -356,7 +356,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     private ChangeRef Updatable(string changeId, Caller caller)
     {
         ChangeRef item = Runnable(changeId, caller);
-        guard.Active(item.Suite, item.Product);
+        guard.Active(item);
         return item.Change.State is ChangeState.Paused or ChangeState.Ready or ChangeState.Failed && item.Change.JobId is null
             ? item
             : throw new DevException("The checkpoint can be updated while nothing runs.");
@@ -367,7 +367,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         ChangeRef item = Runnable(request.ChangeId, caller);
         (SuiteState suite, ProductData product, ChangeData change) = item;
         PortalUser user = caller.Require();
-        guard.Active(suite, product);
+        guard.Active(item);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled || change.LineId is null)
         {
             throw new DevException(change.LineId is null ? "Choose a line first." : "It takes no prompts in this state.");

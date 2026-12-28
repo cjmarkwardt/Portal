@@ -93,7 +93,7 @@ internal sealed class Scheduler : IScheduler
                     if (suite.Data.State == LifeState.Active)
                     {
                         // One thing that cannot be done must not hold back the rest.
-                        foreach (ChangeData change in suite.Changes.Where(change => IsActive(suite, change.ProductId)).ToList())
+                        foreach (ChangeData change in suite.Changes.Where(change => IsActive(suite, change)).ToList())
                         {
                             Try(() => Resume(suite, change));
                             Try(() => machine.Loop(suite, change));
@@ -155,8 +155,8 @@ internal sealed class Scheduler : IScheduler
         }
     }
 
-    private bool IsActive(SuiteState suite, string productId)
-        => suite.Products.Find(productId)?.State == LifeState.Active;
+    private bool IsActive(SuiteState suite, ChangeData change)
+        => suite.Products.Find(change.ProductId)?.State == LifeState.Active && suite.Lines.Find(change.LineId)?.State != LifeState.Retired;
 
     private void ExpireLocks(SuiteState suite)
     {
@@ -212,6 +212,7 @@ internal sealed class Scheduler : IScheduler
         LineData? line = suite.Lines.Find(cycle.LineId);
         EngineData? engine = briefs.DefaultEngine(suite, product);
         cycle.Problem = line is null ? "Its line is gone."
+            : line.State == LifeState.Retired ? "Its line is retired."
             : engine is null ? "There is no default engine."
             : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || !access.MayUse(suite.Data, cycle.UserId, engine, product)
                 ? "Whoever set it up may no longer run it."

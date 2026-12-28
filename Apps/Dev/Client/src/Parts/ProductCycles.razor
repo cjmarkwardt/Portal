@@ -54,7 +54,7 @@
         {
             <label for="cycle-line">Line</label>
             <select id="cycle-line" @bind="lineId">
-                @foreach (LineSummary line in Product.Lines)
+                @foreach (LineSummary line in Product.Lines.Where(line => line.State == LifeState.Active || line.Id == lineId))
                 {
                     <option value="@line.Id">@line.Name</option>
                 }
@@ -115,7 +115,7 @@
 
     private void Edit(CycleInfo? cycle)
     {
-        editing = cycle ?? new CycleInfo { Id = string.Empty, ProductId = Product.Id, LineId = Product.Lines[0].Id, Name = string.Empty, Text = string.Empty };
+        editing = cycle ?? new CycleInfo { Id = string.Empty, ProductId = Product.Id, LineId = Product.Lines.Newest!.Id, Name = string.Empty, Text = string.Empty };
         name = editing.Name;
         text = editing.Text;
         lineId = editing.LineId;

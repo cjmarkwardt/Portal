@@ -39,11 +39,11 @@
                 }
                 @if (Desktop)
                 {
-                    <SectionMenu ChildContent="@(CanBranch ? NewLines : null)" />
+                    <SectionMenu ChildContent="@(CanManageLines ? ManageLines : null)" />
                 }
-                else if (CanBranch)
+                else if (CanManageLines)
                 {
-                    <More>@NewLines</More>
+                    <More>@ManageLines</More>
                 }
             </Actions>
         </PageHead>
@@ -202,7 +202,8 @@
 
     private IEnumerable<IGrouping<string, UsedLine>> Offered => line!.Uses.Concat(line.CanUse).DistinctBy(used => used.LineId).GroupBy(used => used.ProductId);
 
-    private bool CanBranch => line?.Kind == ProductKind.Maintained && line.Can.May(PermissionKeys.ManageLines) && Active;
+    // A retired line can still be branched from and restored, unless the whole product is retired.
+    private bool CanManageLines => line?.Kind == ProductKind.Maintained && line.Can.May(PermissionKeys.ManageLines) && product?.State == LifeState.Active;
 
     private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns
         => [("Open", ChangeState.Open, line!.Changes.Open), ("In Progress", ChangeState.Working, line.Changes.InProgress), ("Ready", ChangeState.Ready, line.Changes.Ready),
@@ -241,7 +242,7 @@
         line = next;
     }
 
-    private RenderFragment NewLines
+    private RenderFragment ManageLines
         => @<text>
             @if (product!.Lines.First(other => other.Major == line!.Line.Major).Id == Id)
             {
@@ -249,6 +250,15 @@
                      Run="@(() => NewLine(line.Line.Major))" />
             }
             <Act Text="@($"New line {product.NextMajor}.0")" Icon="line" Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
+            @if (line!.Line.State == LifeState.Active)
+            {
+                <Act Text="Retire" Icon="close" Confirm="@($"Retire line {line.Line.Name}? No new work or releases start on it. Its releases stay.")"
+                     Run="@(() => Do(new SetLineState { LineId = Id, State = LifeState.Retired }))" />
+            }
+            else
+            {
+                <Act Text="Restore" Icon="cycle" Run="@(() => Do(new SetLineState { LineId = Id, State = LifeState.Active }))" />
+            }
         </text>;
 
     // A maintained line's list is of that line alone; a rolling product's has what has no line yet too.

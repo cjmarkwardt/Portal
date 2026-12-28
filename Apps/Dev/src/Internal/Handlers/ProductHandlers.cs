@@ -30,6 +30,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Do<SetProductAccess>(SetAccess);
         rpc.Add<CreateLine, IdResult>(CreateLine);
         rpc.Run<GetLine, LineView>(Line);
+        rpc.Do<SetLineState>(SetState);
         rpc.Do<SetLineUses>(Uses);
         rpc.Run<SuggestLines, LineList>(Suggest);
         rpc.Run<SaveCycle, IdResult>(SaveCycle);
@@ -152,6 +153,57 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     private bool Uses(SuiteState suite, ProductData user, ProductData used)
         => suite.Lines.Where(line => line.ProductId == user.Id).Any(line => line.Uses.Any(id => suite.Lines.Find(id)?.ProductId == used.Id));
 
+    // What a retired line used is no longer in use.
+    private bool UsesNow(SuiteState suite, ProductData user, ProductData used)
+        => suite.Lines.Where(line => line.ProductId == user.Id && line.State == LifeState.Active).Any(line => line.Uses.Any(id => suite.Lines.Find(id)?.ProductId == used.Id));
+
+    // What a line uses that is retired, itself or its product, if anything is.
+    private LineData? RetiredUse(SuiteState suite, LineData line)
+        => line.Uses.Select(suite.Lines.Find).OfType<LineData>()
+            .FirstOrDefault(used => used.State == LifeState.Retired || suite.Products.Find(used.ProductId)!.State == LifeState.Retired);
+
+    private void SetState(SetLineState request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, LineData line) = guard.Line(request.LineId, caller);
+        guard.Require(suite, caller, PermissionKeys.ManageLines, product);
+        guard.Active(suite, product);
+        if (product.Kind != ProductKind.Maintained)
+        {
+            throw new DevException("A rolling product is retired as a whole.");
+        }
+
+        if (request.State == line.State)
+        {
+            return;
+        }
+
+        if (request.State == LifeState.Active)
+        {
+            if (RetiredUse(suite, line) is { } needed)
+            {
+                throw new DevException($"Restore {Named(suite, needed)} first, which it uses.");
+            }
+
+            line.State = LifeState.Active;
+            return;
+        }
+
+        if (suite.Lines.FirstOrDefault(other => other.State == LifeState.Active && other.Uses.Contains(line.Id)
+            && suite.Products.Find(other.ProductId)!.State == LifeState.Active) is { } user)
+        {
+            throw new DevException($"{Named(suite, user)} uses it.");
+        }
+
+        if (suite.Changes.Any(change => change.LineId == line.Id && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
+            || suite.Releases.Any(release => release.LineId == line.Id && release.JobId is not null)
+            || suite.Runs.Any(run => run.LineId == line.Id && run.State is RunState.Waiting or RunState.Running && run.IsRemote))
+        {
+            throw new DevException("Wait until no AI work, merge or release of it is under way.");
+        }
+
+        line.State = LifeState.Retired;
+    }
+
     private bool IsBusy(SuiteState suite, ProductData product)
         => suite.Changes.Any(change => change.ProductId == product.Id
                 && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
@@ -170,7 +222,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
         if (request.State == LifeState.Active)
         {
-            if (suite.Products.FirstOrDefault(other => other.State == LifeState.Retired && other.Id != product.Id && Uses(suite, product, other)) is { } needed)
+            if (suite.Products.FirstOrDefault(other => other.State == LifeState.Retired && other.Id != product.Id && UsesNow(suite, product, other)) is { } needed)
             {
                 throw new DevException($"Restore {needed.Name} first, which it uses.");
             }
@@ -179,7 +231,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             return;
         }
 
-        if (suite.Products.FirstOrDefault(other => other.State == LifeState.Active && other.Id != product.Id && Uses(suite, other, product)) is { } user)
+        if (suite.Products.FirstOrDefault(other => other.State == LifeState.Active && other.Id != product.Id && UsesNow(suite, other, product)) is { } user)
         {
             throw new DevException($"{user.Name} uses it.");
         }
@@ -304,12 +356,17 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         }
 
         List<LineData> own = [.. suite.Lines.Where(line => line.ProductId == product.Id).OrderByDescending(line => line.Major).ThenByDescending(line => line.Minor)];
-        if (request.Major is null)
+        LineData from = request.Major is null ? own[0] : own.FirstOrDefault(line => line.Major == request.Major) ?? throw DevException.Missing("The major line");
+        if (RetiredUse(suite, from) is { } needed)
         {
-            return (suite, product, own[0], own[0].Major!.Value + 1, 0);
+            throw new DevException($"Restore {Named(suite, needed)} first, which the new line would use.");
         }
 
-        LineData from = own.FirstOrDefault(line => line.Major == request.Major) ?? throw DevException.Missing("The major line");
+        if (request.Major is null)
+        {
+            return (suite, product, from, from.Major!.Value + 1, 0);
+        }
+
         return (suite, product, from, from.Major!.Value, from.Minor!.Value + 1);
     }
 
@@ -350,6 +407,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         return new() { Id = lineId };
     }
 
+    private string Named(SuiteState suite, LineData line)
+    {
+        UsedLine named = Used(suite, line);
+        return named.LineName == named.ProductName ? named.ProductName : $"{named.ProductName} {named.LineName}";
+    }
+
     private UsedLine Used(SuiteState suite, LineData line)
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
@@ -371,7 +434,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Line = views.Line(suite, line),
             ProductName = product.Name,
             Kind = product.Kind,
-            State = product.State,
+            State = product.State == LifeState.Retired ? product.State : line.State,
             Can = access.Can(suite.Data, caller.Id, product),
             Changes = new()
             {
@@ -387,7 +450,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 .Where(used => access.Sees(suite.Data, caller.Id, suite.Products.Find(used.ProductId)!))
                 .Select(used => Used(suite, used))],
             CanUse = !access.Has(suite.Data, caller.Id, PermissionKeys.ManageLines, product) ? [] : [.. suite.Lines
-                .Where(other => other.ProductId != product.Id && suite.Products.Find(other.ProductId) is { State: LifeState.Active } used
+                .Where(other => other.ProductId != product.Id && other.State == LifeState.Active && suite.Products.Find(other.ProductId) is { State: LifeState.Active } used
                     && access.Sees(suite.Data, caller.Id, used) && lines.Closure(suite, other).All(further => further.ProductId != product.Id))
                 .OrderBy(other => suite.Products.Find(other.ProductId)!.Name).ThenByDescending(other => other.Major).ThenByDescending(other => other.Minor)
                 .Select(other => Used(suite, other))],
@@ -437,7 +500,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         (SuiteState suite, ProductData product, LineData line) = guard.Line(request.LineId, caller);
         guard.Require(suite, caller, PermissionKeys.ManageLines, product);
-        guard.Active(suite, product);
+        guard.Active(suite, product, line);
         foreach (string id in request.UsedLineIds)
         {
             LineData used = suite.Lines.Find(id) ?? throw DevException.Missing("A line");
@@ -449,7 +512,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                     throw DevException.Missing("A line");
                 }
 
-                guard.Active(suite, other);
+                guard.Active(suite, other, used);
             }
 
             if (other.Id == product.Id)
@@ -468,7 +531,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         string[] parts = request.Version.Split('.');
-        IEnumerable<LineData> own = suite.Lines.Where(line => line.ProductId == product.Id);
+        IEnumerable<LineData> own = suite.Lines.Where(line => line.ProductId == product.Id && line.State == LifeState.Active);
         if (product.Kind == ProductKind.Maintained && parts.Length >= 2 && int.TryParse(parts[0], out int major) && int.TryParse(parts[1], out int minor))
         {
             own = own.Where(line => line.Major > major || (line.Major == major && line.Minor >= minor));
@@ -484,10 +547,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         PortalUser user = caller.Require();
         guard.Require(suite, caller, PermissionKeys.RunAi, product);
         guard.Active(suite, product);
-        if (suite.Lines.Find(info.LineId)?.ProductId != product.Id)
+        if (suite.Lines.Find(info.LineId) is not { } target || target.ProductId != product.Id)
         {
             throw DevException.Missing("The line");
         }
+
+        guard.Active(suite, product, target);
 
         if (string.IsNullOrWhiteSpace(info.Name) || string.IsNullOrWhiteSpace(info.Text) || info.IntervalMinutes < 1 || info.MaxRuns <= 0)
         {
@@ -541,7 +606,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         // Resuming sets off what the cycle does, which takes what setting that up takes.
         if (!request.IsPaused)
         {
-            guard.Active(suite, product);
+            guard.Active(suite, product, suite.Lines.Find(cycle.LineId));
             EngineData engine = briefs.DefaultEngine(suite, product) ?? throw new DevException("A cycle runs on the default engine, and there is none.");
             if (!access.MayUse(suite.Data, caller.Require().Id, engine, product))
             {

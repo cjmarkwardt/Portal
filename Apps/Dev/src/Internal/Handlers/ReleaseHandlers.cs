@@ -21,7 +21,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         {
             LineRef item = guard.Line(request.LineId, caller);
             guard.Require(item.Suite, caller, PermissionKeys.ManageReleases, item.Product);
-            guard.Active(item.Suite, item.Product);
+            guard.Active(item.Suite, item.Product, item.Line);
             RequireSeen(item.Suite, caller, request.Links);
             return new() { Id = releases.Make(item.Suite, item.Line, caller.Require().Id, request.Notes, request.Links).Id };
         });
@@ -47,7 +47,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
             }
             else
             {
-                guard.Active(suite, product);
+                guard.Active(suite, product, suite.Lines.Find(release.LineId));
                 releases.Restore(suite, release, caller.Require().Id);
             }
         });

@@ -62,6 +62,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Products and suites can be retired and deleted. Retiring takes one out of use: everything is kept and can be read, no new work or releases start, and its releases are retired. It can be restored, its releases then being restored one by one.
 - Only what is retired can be deleted, which is permanent. Backups are left as they are.
 - A product cannot be retired while one that is not retired uses it, or deleted while any other uses it, and is restored only once what it uses is. Retiring waits until no AI work or merge is under way.
+- A Maintained product's lines can each be retired and restored. A retired line takes no new reports, AI work, merges, releases, action runs, cycles or uses, while its changes can still be discussed, moved off it and replicated from it, and lines can still be made from it. Its releases stay, to be retired one by one. The rules above on using one another and on work under way hold for lines too.
 
 ### Kinds, lines and versions
 
@@ -283,6 +284,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
 - A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases. A Maintained product has a table of which lines have each change, following replicated changes.
+- A Maintained product lists its active or its retired lines, by a switch at the top of its page, active to begin with.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management pages are in a menu in the page's corner rather than the sidebar.
 - The suite's page shows the reports with no line yet and what waits for the viewer.
 - Changes carry labels, suite-wide or of a product.

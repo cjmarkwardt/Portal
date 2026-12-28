@@ -133,6 +133,11 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         }
 
         ActionTarget target = Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
+        if (target.Line.State == LifeState.Retired)
+        {
+            throw new DevException("It is retired.");
+        }
+
         ComputerData? computer = null;
         if (!action.IsRemote)
         {
