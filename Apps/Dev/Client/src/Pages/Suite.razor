@@ -193,12 +193,7 @@
             @if (suite!.Products.Count == 0)
             {
                 <div class="card">
-                    <Blank Icon="product" Text="No products yet">
-                        @if (CanCreate)
-                        {
-                            <button type="button" @onclick="New">New Product</button>
-                        }
-                    </Blank>
+                    <Blank Icon="product" Text="No products yet" />
                 </div>
             }
             else
@@ -206,7 +201,7 @@
                 <ul class="card list big">
                     @foreach (ProductSummary product in suite.Products)
                     {
-                        <li class="with-links" @key="product.Id">
+                        <li @key="product.Id">
                             <a class="item" href="@product.Address">
                                 <span class="mark"><Icon Name="product" /></span>
                                 <span class="item-text">
@@ -218,19 +213,6 @@
                                     <span class="badge warn">Retired</span>
                                 }
                             </a>
-                            @if (product.Kind == ProductKind.Maintained)
-                            {
-                                <span class="links">
-                                    @foreach (LineSummary line in product.Lines.InUse.Take(4))
-                                    {
-                                        <a class="chip" href="@line.Address" title="@($"Board of {product.Name} {line.Name}")" @key="line.Id"><Icon Name="columns" />@line.Name</a>
-                                    }
-                                    @if (product.Lines.InUse.Count > 4)
-                                    {
-                                        <a class="chip" href="@product.Address">+@(product.Lines.InUse.Count - 4)</a>
-                                    }
-                                </span>
-                            }
                         </li>
                     }
                 </ul>

@@ -2,84 +2,42 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        <div class="@(view.Items.Count > 0 && view.Lines.Count > 0 ? "halves" : null)">
-            <section>
+        <div class="section-head">
+            <h2>Instructions <span class="count">@view.Items.Count</span></h2>
+            @if (view.CanEdit)
+            {
+                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+            }
+        </div>
+        @if (view.Items.Count == 0)
+        {
+            <div class="card"><Blank Icon="book" Text="Nothing the AI is always told" /></div>
+        }
+        @foreach (Instruction item in view.Items)
+        {
+            <div class="card" @key="item.Id">
                 <div class="section-head">
-                    <h2>Instructions <span class="count">@view.Items.Count</span></h2>
+                    <h3>@item.Name <span class="badge @(item.DefaultOn ? "good" : null)">@(item.DefaultOn ? "On By Default" : "Off By Default")</span></h3>
                     @if (view.CanEdit)
                     {
-                        <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+                        <More Small="true">
+                            <button type="button" @onclick="() => Edit(item)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the instruction {item.Name}?")" Run="@(() => Do(new RemoveInstruction { SuiteId = SuiteId, InstructionId = item.Id }))" />
+                        </More>
                     }
                 </div>
-                @if (view.Items.Count == 0)
+                <Markdown Text="@item.Text" />
+                @if (item.MajorRules.Count > 0)
                 {
-                    <div class="card"><Blank Icon="book" Text="Nothing the AI is always told" /></div>
-                }
-                @foreach (Instruction item in view.Items)
-                {
-                    <div class="card" @key="item.Id">
-                        <div class="section-head">
-                            <h3>@item.Name <span class="badge @(item.DefaultOn ? "good" : null)">@(item.DefaultOn ? "On By Default" : "Off By Default")</span></h3>
-                            @if (view.CanEdit)
-                            {
-                                <More Small="true">
-                                    <button type="button" @onclick="() => Edit(item)"><Icon Name="edit" />Edit</button>
-                                    <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the instruction {item.Name}?")" Run="@(() => Do(new RemoveInstruction { SuiteId = SuiteId, InstructionId = item.Id }))" />
-                                </More>
-                            }
-                        </div>
-                        <Markdown Text="@item.Text" />
-                        @if (item.MajorRules.Count > 0)
+                    <p class="chips">
+                        @foreach (MajorRule rule in item.MajorRules)
                         {
-                            <p class="chips">
-                                @foreach (MajorRule rule in item.MajorRules)
-                                {
-                                    <span class="chip">@ProductName(rule.ProductId) @(rule.Major).x: @(rule.On ? "on" : "off")</span>
-                                }
-                            </p>
+                            <span class="chip">@ProductName(rule.ProductId) @(rule.Major).x: @(rule.On ? "on" : "off")</span>
                         }
-                    </div>
+                    </p>
                 }
-            </section>
-            <section>
-                @if (view.Items.Count > 0 && view.Lines.Count > 0)
-                {
-                    <h2>@(Maintained.Count > 0 ? "On Per Line" : "On Per Product")</h2>
-                    <div class="card perm-card">
-                        @if (refusal is not null)
-                        {
-                            <p class="bad" role="alert">@refusal</p>
-                        }
-                        <table class="perm">
-                            <thead>
-                                <tr>
-                                    <th>@(Maintained.Count > 0 ? "Line" : "Product")</th>
-                                    @foreach (Instruction item in view.Items)
-                                    {
-                                        <th @key="item.Id">@item.Name</th>
-                                    }
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (InstructionLine line in view.Lines)
-                                {
-                                    <tr @key="line.LineId">
-                                        <th scope="row"><a href="@line.Address">@line.Name</a></th>
-                                        @foreach (Instruction item in view.Items)
-                                        {
-                                            <td @key="(item.Id, attempt)">
-                                                <input type="checkbox" checked="@(!item.OffLineIds.Contains(line.LineId))" disabled="@(!line.CanSwitch)"
-                                                       aria-label="@($"{item.Name} on {line.Name}")" @onchange="args => Switch(item, line, args.Value is true)" />
-                                            </td>
-                                        }
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
-            </section>
-        </div>
+            </div>
+        }
     }
 </Loading>
 
@@ -124,8 +82,6 @@
     private string name = string.Empty;
     private string text = string.Empty;
     private bool defaultOn = true;
-    private string? refusal;
-    private int attempt;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -161,21 +117,6 @@
             DefaultOn = defaultOn,
             MajorRules = [.. rules.Select(rule => new MajorRule { ProductId = rule.ProductId, Major = rule.Major, On = rule.On })],
         });
-
-    private async Task Switch(Instruction item, InstructionLine line, bool on)
-    {
-        refusal = null;
-        try
-        {
-            await Do(new SwitchInstruction { SuiteId = SuiteId, InstructionId = item.Id, LineId = line.LineId, On = on });
-        }
-        catch (DevError error)
-        {
-            refusal = error.Message;
-            attempt++;
-            await Reload();
-        }
-    }
 
     private sealed class Rule
     {

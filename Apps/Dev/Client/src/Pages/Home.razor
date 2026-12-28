@@ -59,12 +59,7 @@
     else if (Session.User is not null)
     {
         <div class="card">
-            <Blank Icon="suite" Text="No suites yet">
-                @if (Session.CanCreateSuites)
-                {
-                    <button type="button" @onclick="New">New</button>
-                }
-            </Blank>
+            <Blank Icon="suite" Text="No suites yet" />
         </div>
     }
 </Loading>

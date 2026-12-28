@@ -86,6 +86,7 @@ aside .blank{padding:1.25rem 1rem}
 .links.menu-space{min-width:3.2rem}
 .links button.ghost.small{min-width:1.9rem;justify-content:center;color:var(--muted)}
 .lines-head{padding-right:calc(.9rem + 1px)}
+.lines-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.6rem;margin-left:auto}
 .lines-head button.ghost.small{min-width:1.9rem;justify-content:center}
 .line-groups .major{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;min-height:2.6rem;padding-left:1rem;border-bottom:1px solid var(--line)}
 .line-groups h3{flex:1;margin:0;font-size:.95rem}
@@ -94,6 +95,13 @@ aside .blank{padding:1.25rem 1rem}
 .line-groups .links{display:contents}
 .line-groups .bad{order:1;flex-basis:100%;padding-bottom:.4rem;text-align:right}
 .page-head .tip-mark{display:none}
+.section-head.titled{justify-content:flex-start;gap:.4rem}
+.section-head.titled button.ghost.small{min-width:1.9rem;justify-content:center;color:var(--muted)}
+.section-head.titled button.ghost.small[aria-expanded=true]{background:var(--hover);color:var(--text)}
+.section-head.titled button.ghost.small.set{color:var(--accent)}
+.card.line-groups.retired{border:1px dashed var(--line-strong);background:var(--sunken);box-shadow:none}
+.line-groups.retired :is(h3,.item-title){color:var(--muted)}
+.line-groups.retired .mark{border:1px dashed var(--line-strong);background:none;color:var(--muted)}
 .mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:2.1rem;height:2.1rem;border-radius:.5rem;background:color-mix(in srgb,var(--accent) 11%,transparent);color:var(--accent)}
 .mark .icon{width:1.1rem;height:1.1rem}
 .chips{display:flex;flex-wrap:wrap;gap:.35rem;margin:.6rem 0 0}
@@ -493,10 +501,7 @@ h1{font-size:1.3rem}
 .change-name{align-items:flex-start;flex:none}
 .change-name .state{margin-top:.2rem}
 .change-name .item-title{white-space:normal}
-.with-links:has(.chip){flex-wrap:wrap}
-.links:has(.chip){flex-basis:100%;justify-content:flex-start;padding:0 1rem .75rem 3.9rem}
-.links .chip{padding:.3rem .65rem}
-.links:not(:has(.chip)){padding-right:.6rem}
+.links{padding-right:.6rem}
 .item:has(>.item-end>.with-icon){flex-wrap:wrap}
 .item>.item-end:has(>.with-icon){flex:1 0 100%;margin-left:0;padding-left:2.9rem}
 .wide-only{display:none}
@@ -546,9 +551,8 @@ select.role-select{min-height:2.5rem}
 .dash>*,.line-dash>*,.panels>*,.halves>*,.setting-grid>*{min-width:0}
 .dash>div>:last-child,.line-main>:last-child,.panels>section>:last-child{margin-bottom:0}
 .dash>.dash-extra{order:-1}
+.dash>.dash-extra.after{order:1}
 .dash .card+h2,.dash>div>h2+.card+h2{margin-top:1.25rem}
-.dash-side .with-links:has(.chip),.dash-extra .with-links:has(.chip){flex-wrap:wrap}
-.dash-side .links:has(.chip){flex-basis:100%;justify-content:flex-start;padding:0 1rem .6rem 3.9rem}
 .line-main>.board{margin-bottom:0}
 .line-main>*+h2{margin-top:1.75rem}
 .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:1.25rem 1.5rem;align-items:start}
@@ -574,4 +578,5 @@ select.role-select{min-height:2.5rem}
 @media (max-width:47.99rem){
 .page-head .segmented{display:flex;flex-basis:100%}
 .page-head .segmented :is(a,button){flex:1;justify-content:center;min-height:2.2rem}
+.lines-head .segmented button{min-height:2.2rem;padding:0 .8rem}
 }

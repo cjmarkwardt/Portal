@@ -1,52 +1,64 @@
 @inherits LiveView
-<div class="filters">
-    <label class="search">
-        <Icon Name="search" />
-        <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
-    </label>
-    <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
-        <option value="">Unfinished</option>
-        <option value="all">All States</option>
-        @foreach (ChangeState item in Enum.GetValues<ChangeState>())
+@if (Title is not null)
+{
+    <div class="section-head titled">
+        <h2>@Title</h2>
+        @* Filters put away still apply, so the button shows when some do. *@
+        <button type="button" class="ghost small@(Filtered ? " set" : null)" aria-label="Filters" title="Filters" aria-expanded="@(filtering ? "true" : "false")"
+                @onclick="() => filtering = !filtering"><Icon Name="filter" /></button>
+    </div>
+}
+@if (Title is null || filtering)
+{
+    <div class="filters">
+        <label class="search">
+            <Icon Name="search" />
+            <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
+        </label>
+        <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
+            <option value="">Unfinished</option>
+            <option value="all">All States</option>
+            @foreach (ChangeState item in Enum.GetValues<ChangeState>())
+            {
+                <option value="@item.ToString()">@item</option>
+            }
+        </select>
+        @if (!ProductOnly)
         {
-            <option value="@item.ToString()">@item</option>
+            <select class="@Set(product)" aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
+                <option value="">All Products</option>
+                @foreach (ProductSummary item in Suite.Products)
+                {
+                    <option value="@item.Id">@item.Name</option>
+                }
+            </select>
         }
-    </select>
-    @if (!ProductOnly)
-    {
-        <select class="@Set(product)" aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
-            <option value="">All Products</option>
-            @foreach (ProductSummary item in Suite.Products)
-            {
-                <option value="@item.Id">@item.Name</option>
-            }
-        </select>
-    }
-    @if (LineId is null && Lines.Count > 1)
-    {
-        <select class="@Set(line)" aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
-            <option value="">All Lines</option>
-            @foreach (LineSummary one in Lines)
-            {
-                <option value="@one.Id">@one.Name@(one.State == LifeState.Retired ? " (Retired)" : null)</option>
-            }
-        </select>
-    }
-    @if (Suite.Labels.Count > 0)
-    {
-        <select class="@Set(label)" aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
-            <option value="">All Labels</option>
-            @foreach (Label item in Suite.Labels)
-            {
-                <option value="@item.Id">@item.Name</option>
-            }
-        </select>
-    }
-    @if (Filtered)
-    {
-        <button type="button" class="ghost" @onclick="Clear"><Icon Name="close" />Clear</button>
-    }
-</div>
+        @if (LineId is null && Lines.Count > 1)
+        {
+            <select class="@Set(line)" aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
+                <option value="">All Lines</option>
+                @foreach (LineSummary one in Lines)
+                {
+                    <option value="@one.Id">@one.Name@(one.State == LifeState.Retired ? " (Retired)" : null)</option>
+                }
+            </select>
+        }
+        @if (Suite.Labels.Count > 0)
+        {
+            <select class="@Set(label)" aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
+                <option value="">All Labels</option>
+                @foreach (Label item in Suite.Labels)
+                {
+                    <option value="@item.Id">@item.Name</option>
+                }
+            </select>
+        }
+        @if (Filtered)
+        {
+            <button type="button" class="ghost" @onclick="Clear"><Icon Name="close" />Clear</button>
+        }
+    </div>
+}
 <Loading Loaded="Loaded" Problem="@Problem">
     <div class="card flush">
         <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" Grouped="true" Empty="@(Filtered ? "No change matches" : "No unfinished changes")" />
@@ -60,6 +72,11 @@
     private string line = string.Empty;
     private string state = string.Empty;
     private string label = string.Empty;
+    private bool filtering;
+
+    /// <summary>Gets or sets a heading over the list; with one, the filters stay hidden until asked for beside it.</summary>
+    [Parameter]
+    public string? Title { get; set; }
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -87,7 +104,11 @@
     private bool Filtered => text.Length + line.Length + state.Length + label.Length > 0 || (!ProductOnly && product.Length > 0);
 
     /// <inheritdoc />
-    protected override void Reset() => product = ProductId ?? string.Empty;
+    protected override void Reset()
+    {
+        product = ProductId ?? string.Empty;
+        filtering = false;
+    }
 
     /// <inheritdoc />
     protected override async Task Load()

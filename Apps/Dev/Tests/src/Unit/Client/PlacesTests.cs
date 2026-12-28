@@ -142,10 +142,35 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Board", "Changes", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Release API", "Members", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Board", "Releases", "Uses", "Files", "Download Zip", "Cycles", "Release API", "Members", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
         Assert.Equal(["Cycles", "Release API", "Members", "Settings", "Download Zip"], place.Corner?.Select(link => link.Text));
         Assert.Equal(productUrl, place.Current);
+    }
+
+    [Fact]
+    public async Task TheListOfARollingProductsChangesIsPartOfItsBoard()
+    {
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges));
+        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
+
+        Place place = await Find($"{productUrl}?tab=changes", signedIn);
+
+        Assert.Equal(productUrl, place.Current);
+    }
+
+    [Fact]
+    public async Task AMaintainedProductLeavesWhatBelongsToALineToItsLines()
+    {
+        Answer<GetProduct, ProductView>(Product() with
+        {
+            Can = [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles],
+            Lines = [new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl }],
+        });
+
+        Place place = await Find(productUrl, signedIn);
+
+        Assert.Equal(["Overview", "Changes", "Cycles", "Members", "Settings"], place.Menu.Select(link => link.Text));
     }
 
     [Fact]

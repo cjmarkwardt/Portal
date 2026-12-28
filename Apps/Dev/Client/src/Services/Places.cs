@@ -157,7 +157,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Board", url) { Icon = "columns" });
         }
 
-        if (changes)
+        // A rolling product's page has its changes as a board or a list itself.
+        if (changes && line is null)
         {
             menu.Add(new("Changes", $"{url}?tab=changes") { Icon = "list" });
         }
@@ -176,14 +177,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             }
         }
 
-        // The newest line comes first, and its files stand for the product's.
-        if (files && product.Lines.Newest is { } newest)
+        // Files belong to a line, so only a product that is its one line has them.
+        if (files && line is not null)
         {
-            menu.Add(new("Files", $"{newest.Address}/files") { Icon = "folder" });
-            if (line is not null)
-            {
-                menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });
-            }
+            menu.Add(new("Files", $"{line.Address}/files") { Icon = "folder" });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });
         }
 
         if (changes)
@@ -215,7 +213,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Menu = menu,
             Corner = Corner(menu, url, "changes", "releases", "uses", "instructions"),
             // Whoever may not see the changes of a rolling product starts on its releases.
-            Current = tab is null or "overview" ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
+            Current = tab is null or "overview" || (tab == "changes" && line is not null) ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
     }
 

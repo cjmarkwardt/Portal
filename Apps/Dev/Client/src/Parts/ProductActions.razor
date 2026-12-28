@@ -23,7 +23,6 @@ else
 {
     <div class="section-head">
         <h2>Actions <span class="count">@(list?.Actions.Count ?? 0)</span></h2>
-        @ChildContent
     </div>
     <div class="card flush">
         <Loading Loaded="Loaded" Problem="@Problem">
@@ -112,10 +111,6 @@ else
     /// <summary>Gets or sets a value indicating whether only a row of the buttons is shown.</summary>
     [Parameter]
     public bool Compact { get; set; }
-
-    /// <summary>Gets or sets what is beside the heading.</summary>
-    [Parameter]
-    public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
     protected override string Key => $"{ProductId}/{LineId}/{ReleaseId}/{ChangeId}";

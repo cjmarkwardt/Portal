@@ -164,13 +164,17 @@ from the page.
 
 A phone lists the level's sections along the bottom and shows one at a time. A window wide enough for the sidebar
 has the room to show a suite, product or line at once, so their pages are full width, with what belongs together side
-by side: a suite its products, changes and what waits for the viewer; a maintained product its lines, changes,
-actions and releases; a line its board, releases, uses and instructions. The rest, which is managed rather than
+by side: a suite its products, changes and what waits for the viewer; a maintained product its lines, changes
+and releases; a line its board, releases, uses and instructions. The rest, which is managed rather than
 watched, is in a menu in the page's corner (`SectionMenu`), and the sidebar then lists no sections. A page from that
 menu goes back up to the level's own.
 
+A control has one place. What belongs to one line (its files, actions, zip and instructions) is on the line's page,
+and lines are made and retired in the product's list, so no page repeats another's control, and an empty list has no
+button of its own beside the one above it.
+
 A line's changes are had as a board or as a list of all of them, finished ones too, by a switch at the top of the
-page, on any window. A maintained product's page switches the same way between its active and its retired lines, and
+page, on any window. A maintained product's list of lines has a switch of the same kind, between active and retired, and
 choosers elsewhere offer only active ones.
 
 Every page starts with the same head (`PageHead`): an arrow up to the level above, what it is with its state, and

@@ -198,7 +198,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
 - Without a Check, a release is not checked, and the release screen says so. Without a Publish, a release has no files.
 - A custom action can hand files back, which the runner saves to the user's downloads folder.
-- Whoever sees a product's files runs any of its custom actions, from a list on the product, line, release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
+- Whoever sees a product's files runs any of its custom actions, from a list on the line (a Rolling product's page), release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
 - A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
 - Secrets, such as publishing keys, are set by whoever manages secrets, each for actions named by name, and reach only remote runs of merged code.
 
@@ -243,7 +243,7 @@ Auto marks what happens by itself. The others are done by the role named.
 ### Suite instructions
 
 - Suite-wide AI instructions are not tracked, and the AI always uses the latest.
-- They are named items, switched on or off per product line. A new item is on everywhere.
+- They are named items, switched on or off per product line, on the line's page. A new item is on everywhere.
 - They can be set to be switched on or off by themselves for future lines, or for future minor lines of a given major line, the latter winning.
 - A product's code-specific instructions stay in its own file.
 - Those who may run AI work, switch instructions or edit them can read them.
@@ -284,9 +284,11 @@ Auto marks what happens by itself. The others are done by the role named.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
 - A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
-- A Maintained product lists its active or its retired lines, by a switch at the top of its page, active to begin with. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
+- A Maintained product lists its active or its retired lines, by a switch beside the controls of the list, active to begin with, and retired lines look set aside. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management pages are in a menu in the page's corner rather than the sidebar.
 - The suite's page shows the reports with no line yet and what waits for the viewer.
+- A product's page keeps the filters of its changes hidden until asked for beside their heading.
+- Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions, zip and instructions) is on the line's page, and lines are made and retired in the product's list.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
 - A change's page has the discussion, the AI work thread and the changed files with a browser of all its files, side by side on a wide screen and one at a time on a narrow one. A comment on a changed line of a file can become a prompt.

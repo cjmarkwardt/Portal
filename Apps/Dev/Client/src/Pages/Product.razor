@@ -16,17 +16,6 @@
                 }
             </Badges>
             <Actions>
-                @if (Section == "overview" && product.Kind == ProductKind.Maintained)
-                {
-                    <div class="segmented" role="group" aria-label="Lines Listed">
-                        <button type="button" aria-pressed="@(retired ? "false" : "true")" @onclick="() => retired = false">Active</button>
-                        <button type="button" aria-pressed="@(retired ? "true" : "false")" @onclick="() => retired = true">Retired</button>
-                    </div>
-                }
-                @if (Desktop && Section == "overview" && product.Can.May(PermissionKeys.SeeFiles) && product.Lines.Newest is { } newest)
-                {
-                    <a class="button quiet" href="@($"{newest.Address}/files")"><Icon Name="folder" />Files</a>
-                }
                 @if (Section is "overview" or "changes" && product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
@@ -43,7 +32,7 @@
             case "changes":
                 @if (suite is not null)
                 {
-                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" />
+                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
                 }
                 break;
             case "cycles":
@@ -124,22 +113,19 @@
                         </div>
                         @if (product.Can.May(PermissionKeys.SeeChanges))
                         {
-                            <div class="dash-extra">
-                                @Actions
+                            <div class="dash-extra after">
                                 @Releases
                             </div>
                             <div class="dash-main">
-                                <h2>Changes</h2>
                                 @if (suite is not null)
                                 {
-                                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" />
+                                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
                                 }
                             </div>
                         }
                         else
                         {
                             <div class="dash-main">
-                                @Actions
                                 @Releases
                             </div>
                         }
@@ -153,15 +139,11 @@
                             @Lines
                             @if (product.Can.May(PermissionKeys.SeeChanges))
                             {
-                                <div class="section-head">
-                                    <h2>Recent Changes</h2>
-                                    <a href="@($"{product.Address}?tab=changes")">All Changes</a>
-                                </div>
+                                <h2>Recent Changes</h2>
                                 <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
                             }
                         </section>
                         <aside>
-                            @Actions
                             @Releases
                         </aside>
                     </div>
@@ -184,7 +166,6 @@
     private IReadOnlyList<ChangeSummary> changes = [];
     private bool reporting;
     private bool retired;
-    private string? actionLine;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -206,9 +187,6 @@
     // On a desktop the overview lists the changes too.
     private string Section => Desktop && Active == "changes" ? "overview" : Active;
 
-    // The newest line in use until another is chosen.
-    private string ActionLine => product!.Lines.InUse.Any(line => line.Id == actionLine) ? actionLine! : product.Lines.Newest!.Id;
-
     private IReadOnlyList<LineSummary> Listed => [.. product!.Lines.Where(line => line.State == (retired ? LifeState.Retired : LifeState.Active))];
 
     private string? BoardLine
@@ -225,7 +203,6 @@
         engines = null;
         suite = null;
         changes = [];
-        actionLine = null;
         retired = false;
     }
 
@@ -255,11 +232,20 @@
     private RenderFragment LinesHead
         => @<div class="section-head lines-head">
             <h2>Lines</h2>
-            @if (CanMakeLines)
-            {
-                <Act Text="@($"New Major Line {product!.NextMajor}.0")" Icon="plus" IconOnly="true" Class="ghost small"
-                     Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
-            }
+            <div class="lines-controls">
+                @if (product!.Kind == ProductKind.Maintained)
+                {
+                    <div class="segmented" role="group" aria-label="Lines Listed">
+                        <button type="button" aria-pressed="@(retired ? "false" : "true")" @onclick="() => retired = false">Active</button>
+                        <button type="button" aria-pressed="@(retired ? "true" : "false")" @onclick="() => retired = true">Retired</button>
+                    </div>
+                }
+                @if (CanMakeLines)
+                {
+                    <Act Text="@($"New Major Line {product.NextMajor}.0")" Icon="plus" IconOnly="true" Class="ghost small"
+                         Confirm="@($"Start major line {product.NextMajor} from the newest line?")" Run="@(() => NewLine(null))" />
+                }
+            </div>
         </div>;
 
     // Minor lines are listed under their major line, which is only what they share and has no page of its own.
@@ -271,7 +257,7 @@
             }
             else
             {
-                <ul class="card list big line-groups">
+                <ul class="card list big line-groups@(retired ? " retired" : null)">
                     @foreach (IGrouping<int?, LineSummary> major in Listed.GroupBy(line => line.Major))
                     {
                         <li @key="major.Key">
@@ -345,24 +331,6 @@
             }
         </text>;
     }
-
-    private RenderFragment Actions
-        => @<text>
-            @if (product!.Can.May(PermissionKeys.SeeFiles) && product.Lines.Count > 0)
-            {
-                <ProductActions ProductId="@product.Id" LineId="@ActionLine">
-                    @if (product.Lines.InUse.Count > 1)
-                    {
-                        <select aria-label="Line" title="Line" value="@ActionLine" @onchange="args => actionLine = (string?)args.Value">
-                            @foreach (LineSummary line in product.Lines.InUse)
-                            {
-                                <option value="@line.Id">@line.Name</option>
-                            }
-                        </select>
-                    }
-                </ProductActions>
-            }
-        </text>;
 
     private RenderFragment Releases
         => @<text>
