@@ -92,6 +92,10 @@ a.chip:hover{border-color:var(--line-strong);background:var(--card);color:var(--
 .chip .icon{width:.85rem;height:.85rem}
 .label{display:inline-flex;align-items:center;gap:.3rem;padding:.02rem .5rem;border:1px solid var(--line);border-radius:1rem;font-size:.8rem;color:var(--muted);white-space:nowrap}
 .dot{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;flex:none}
+.suggestions{margin-bottom:1rem}
+.suggestions h3{margin:0}
+.suggestions .dot{margin-right:.4rem}
+.suggestions>p{margin:0;padding:.6rem 1rem}
 
 .state{--tone:var(--muted);flex:none;width:1rem;height:1rem;fill:none;stroke:var(--tone);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.15em}
 .state-working,.state-merging{--tone:var(--accent)}

@@ -22,18 +22,13 @@ internal sealed class ChangeDescriber : IChangeDescriber
 {
     private readonly Regex titles = new(@"^[ \t*_`]*CHANGE-TITLE:[*_`]*(.*?)\r?$\n?", RegexOptions.Multiline);
     private readonly Regex labels = new(@"^[ \t*_`]*CHANGE-LABELS:[*_`]*(.*?)\r?$\n?", RegexOptions.Multiline);
-    private readonly Regex newName = new(@"^[\p{L}\p{N}][\p{L}\p{N} \-/]{0,23}$");
-    private readonly string[] colors = ["#dc2626", "#2563eb", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#64748b"];
     private readonly int mostOfAChange = 3;
-
-    // Past this many the AI only chooses among those there are, so that they do not pile up.
-    private readonly int mostToAddTo = 20;
 
     /// <inheritdoc />
     public string Ask(SuiteState suite, ChangeData change)
     {
         bool title = !change.HasOwnTitle;
-        bool label = MayLabel(change);
+        bool label = MayLabel(change) && Applicable(suite, change).Any();
         if (!title && !label)
         {
             return "";
@@ -47,11 +42,8 @@ internal sealed class ChangeDescriber : IChangeDescriber
 
         if (label)
         {
-            string known = string.Join(", ", Applicable(suite, change).Select(item => item.Name));
-            lines.Add($"CHANGE-LABELS: up to {mostOfAChange} labels that fit it, separated by commas");
-            lines.Add(known.Length > 0
-                ? $"The labels there are: {known}. Use these, and name a new one only if none fits: a broad kind of change, in a word or two."
-                : "There are no labels yet: name broad kinds of change, such as Bug, Feature or Docs, in a word or two.");
+            lines.Add($"CHANGE-LABELS: up to {mostOfAChange} of the labels there are that fit it, separated by commas, or none");
+            lines.Add($"The labels there are: {string.Join(", ", Applicable(suite, change).Select(item => item.Name))}. Name no others.");
         }
 
         return string.Join('\n', lines);
@@ -100,14 +92,7 @@ internal sealed class ChangeDescriber : IChangeDescriber
                 break;
             }
 
-            LabelData? label = Applicable(suite, change).FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (label is null && newName.IsMatch(name) && Applicable(suite, change).Count() < mostToAddTo)
-            {
-                label = new() { Id = Ids.New(), Name = name.Capitalized, Color = colors[suite.Data.Labels.Count % colors.Length], ProductId = change.ProductId };
-                suite.Data.Labels.Add(label);
-            }
-
-            if (label is not null)
+            if (Applicable(suite, change).FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } label)
             {
                 chosen.Add(label.Id);
             }

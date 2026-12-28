@@ -3,9 +3,49 @@
     <h2>@Heading <span class="count">@Labels.Count</span></h2>
     @if (CanEdit)
     {
-        <button type="button" class="quiet" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+        <span class="row">
+            <Act Text="Suggest" Icon="spark" Class="quiet" Run="Suggest" />
+            <button type="button" class="quiet" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+        </span>
     }
 </div>
+@if (CanEdit && suggestions is not null)
+{
+    <div class="card flush suggestions">
+        <div class="card-head">
+            <h3>Suggestions</h3>
+            <button type="button" class="ghost" aria-label="Close" title="Close" @onclick="() => suggestions = null"><Icon Name="close" /></button>
+        </div>
+        @if (suggestions.Count == 0)
+        {
+            <p class="muted">Nothing to suggest.</p>
+        }
+        <ul class="list">
+            @foreach (LabelSuggestion suggestion in suggestions)
+            {
+                <li class="with-links" @key="suggestion">
+                    <div class="item">
+                        <span class="item-text">
+                            <span class="item-title">
+                                @if (suggestion.Replaces is { } old)
+                                {
+                                    <span class="dot" style="background:@old.Color"></span>@old.Name<span class="muted"> → </span>
+                                }
+                                <span class="dot" style="background:@suggestion.Label.Color"></span>@suggestion.Label.Name
+                                <span class="badge">@(suggestion.Replaces is null ? "New" : "Edit")</span>
+                            </span>
+                            <span class="item-meta">@suggestion.Reason</span>
+                        </span>
+                    </div>
+                    <span class="links">
+                        <Act Text="Approve" Class="ghost small" Run="@(() => Approve(suggestion))" />
+                        <button type="button" class="ghost small" @onclick="() => Drop(suggestion)">Dismiss</button>
+                    </span>
+                </li>
+            }
+        </ul>
+    </div>
+}
 <div class="card flush">
     @if (Labels.Count == 0)
     {
@@ -40,6 +80,8 @@
 
 @code {
     private bool editing;
+    private List<LabelSuggestion>? suggestions;
+    private string scope = string.Empty;
     private string id = string.Empty;
     private string name = string.Empty;
     private string color = "#2563eb";
@@ -67,6 +109,45 @@
     /// <summary>Gets or sets the view that reloads after a change.</summary>
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (scope != $"{SuiteId}/{ProductId}")
+        {
+            scope = $"{SuiteId}/{ProductId}";
+            suggestions = null;
+        }
+    }
+
+    private async Task Suggest()
+    {
+        string asked = scope;
+        suggestions = null;
+        LabelSuggestions answer = await Page.Api.Send(new SuggestLabels { SuiteId = SuiteId, ProductId = ProductId });
+        if (asked == scope)
+        {
+            suggestions = [.. answer.Items];
+            StateHasChanged();
+        }
+    }
+
+    private async Task Approve(LabelSuggestion suggestion)
+    {
+        await Page.Do(new SaveLabel { SuiteId = SuiteId, Label = suggestion.Label });
+        Drop(suggestion);
+        StateHasChanged();
+    }
+
+    // Once the last one is dealt with, there is nothing to show.
+    private void Drop(LabelSuggestion suggestion)
+    {
+        suggestions?.Remove(suggestion);
+        if (suggestions is { Count: 0 })
+        {
+            suggestions = null;
+        }
+    }
 
     private void Edit(Label? label)
     {

@@ -1,0 +1,17 @@
+namespace Markwardt.Portal.Dev.Protocol;
+
+/// <summary>What an engine answered to a question.</summary>
+public sealed record EngineAnswer
+{
+    /// <summary>The answer.</summary>
+    public string Text { get; init; } = "";
+
+    /// <summary>Why there is none, or null.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>The tokens it took.</summary>
+    public long Tokens { get; init; }
+
+    /// <summary>The usage the provider reported with it.</summary>
+    public IReadOnlyList<UsageWindow> Windows { get; init; } = [];
+}

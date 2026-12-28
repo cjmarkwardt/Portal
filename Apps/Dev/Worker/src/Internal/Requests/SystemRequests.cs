@@ -10,7 +10,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="queue">The jobs.</param>
 /// <param name="speech">Dictation.</param>
 /// <param name="accounts">The providers' installs and sign-ins.</param>
-internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech, IProviderAccounts accounts) : IRequestGroup
+/// <param name="asker">Asks engines questions of no change.</param>
+internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech, IProviderAccounts accounts, IEngineAsker asker) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -20,6 +21,7 @@ internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolati
         routes.Add<SetUpIsolation, IsolationSetup>((_, cancellation) => isolation.SetUp(cancellation));
         routes.Add<ListProviderModels, ModelList>(engine.Models);
         routes.Add<RunProviderAction, ProviderList>(accounts.Run);
+        routes.Add<AskEngine, EngineAnswer>(asker.Ask);
         routes.Add<GetUsage, EngineUsage>((request, cancellation) => engine.Usage(request.Engine, cancellation));
         routes.Add<Transcribe, TextResult>(async (request, cancellation) => new TextResult { Text = await speech.Transcribe(request.AudioPath, cancellation) });
         routes.Add<GetSuiteResources, ResourceUse>(async (request, cancellation) =>

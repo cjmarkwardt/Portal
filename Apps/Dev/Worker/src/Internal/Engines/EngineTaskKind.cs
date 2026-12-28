@@ -21,5 +21,8 @@ internal enum EngineTaskKind
     Title,
 
     /// <summary>Summarize the changes of a release.</summary>
-    Highlights
+    Highlights,
+
+    /// <summary>Answers a question that belongs to no change.</summary>
+    Question
 }

@@ -34,8 +34,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         rpc.Add<DeleteSuite, Done>(Delete);
         rpc.Run<GetSuiteSettings, SuiteSettings>(Settings);
         rpc.Do<SaveSuiteSettings>(SaveSettings);
-        rpc.Run<SaveLabel, IdResult>(SaveLabel);
-        rpc.Do<RemoveLabel>(RemoveLabel);
         rpc.Run<Search, SearchResults>(Search);
         rpc.Add<GetResources, ResourceUse>(async (request, caller, cancellation) =>
         {
@@ -318,64 +316,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
         suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && other.Data.UrlId == value));
         return new() { Text = addresses.Suite(suite) };
-    }
-
-    private void RequireLabel(SuiteState suite, Caller caller, string? productId)
-    {
-        if (productId is null)
-        {
-            guard.Require(suite, caller, PermissionKeys.SuiteLabels);
-        }
-        else
-        {
-            guard.Require(suite, caller, PermissionKeys.ProductLabels, suite.Products.Find(productId) ?? throw DevException.Missing("The product"));
-        }
-    }
-
-    private IdResult SaveLabel(SaveLabel request, Caller caller)
-    {
-        SuiteState suite = guard.Suite(request.SuiteId, caller);
-        LabelData? label = suite.Data.Labels.FirstOrDefault(item => item.Id == request.Label.Id);
-        if (request.Label.Id.Length > 0 && label is null)
-        {
-            throw DevException.Missing("The label");
-        }
-
-        RequireLabel(suite, caller, label is null ? request.Label.ProductId : label.ProductId);
-        string name = request.Label.Name.Trim();
-        if (name.Length is 0 or > 40 || !Regex.IsMatch(request.Label.Color, "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$"))
-        {
-            throw new DevException("A label needs a name of up to 40 characters and a color.");
-        }
-
-        // A label shows beside those of the suite, or of its product, so among them its name tells it apart.
-        string? productId = label is null ? request.Label.ProductId : label.ProductId;
-        if (suite.Data.Labels.Any(other => other != label && (other.ProductId == productId || other.ProductId is null || productId is null) && string.Equals(other.Name, name, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new DevException($"There is already a label named '{name}'.");
-        }
-
-        if (label is null)
-        {
-            label = new() { Id = Ids.New(), ProductId = request.Label.ProductId };
-            suite.Data.Labels.Add(label);
-        }
-
-        label.Name = name;
-        label.Color = request.Label.Color;
-        return new() { Id = label.Id };
-    }
-
-    private void RemoveLabel(RemoveLabel request, Caller caller)
-    {
-        SuiteState suite = guard.Suite(request.SuiteId, caller);
-        LabelData label = suite.Data.Labels.FirstOrDefault(item => item.Id == request.LabelId) ?? throw DevException.Missing("The label");
-        RequireLabel(suite, caller, label.ProductId);
-        suite.Data.Labels.Remove(label);
-        foreach (ChangeData change in suite.Changes)
-        {
-            change.LabelIds.Remove(label.Id);
-        }
     }
 
     private SearchResults Search(Search request, Caller caller)

@@ -16,7 +16,7 @@ public sealed class DescriptionTests
     }
 
     [Fact]
-    public async Task AReportIsGivenATitleAndLabelsOfThoseThereAreOrNewOnes()
+    public async Task AReportIsGivenATitleAndOnlyLabelsThereAre()
     {
         await using Rig rig = await Rig.Create();
         await Label(rig, "Bug");
@@ -30,14 +30,16 @@ public sealed class DescriptionTests
         Assert.EndsWith("\n\nThe list does not sort.", asked.Prompt, StringComparison.Ordinal);
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("Sort the list", title);
-        Assert.Equal(["Bug", "User Interface"], labels);
-        Assert.Equal(rig.ProductId, (await Labels(rig)).Single(label => label.Name == "User Interface").ProductId);
+        Assert.Equal(["Bug"], labels);
+        Assert.Single(await Labels(rig));
     }
 
     [Fact]
     public async Task FinishedWorkRevisesThemAndItsReplyLosesTheLines()
     {
         await using Rig rig = await Rig.Create();
+        await Label(rig, "Bug");
+        await Label(rig, "Feature");
         string id = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
         await rig.Complete(id, summary: "Done.\n\nCHANGE-TITLE: First go\nCHANGE-LABELS: Bug");
@@ -90,35 +92,37 @@ public sealed class DescriptionTests
     }
 
     [Fact]
-    public async Task OnlyAFewShortLabelsAreTakenAndNoneIsNone()
+    public async Task OnlyAFewLabelsAreTakenAndNoneIsNone()
     {
         await using Rig rig = await Rig.Create();
+        foreach (string name in (string[])["One", "Two", "Three", "Four"])
+        {
+            await Label(rig, name);
+        }
+
         string id = await rig.Report();
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-LABELS: a name far too long to be a label of any use, <b>, One, Two, Three, Four");
+        await rig.Complete(id, JobKind.Title, "CHANGE-LABELS: unknown, <b>, one, Two, Three, Four");
         (_, string[] few) = await Described(rig, id);
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
         await rig.Complete(id, summary: "Done.\nCHANGE-LABELS: none");
 
         Assert.Equal(["One", "Three", "Two"], few);
         Assert.Empty((await Described(rig, id)).Labels);
+        Assert.Equal(4, (await Labels(rig)).Count);
     }
 
     [Fact]
-    public async Task NoMoreLabelsAreAddedOnceThereAreMany()
+    public async Task NoLabelsAreAskedForOrMadeWhereThereAreNone()
     {
         await using Rig rig = await Rig.Create();
-        for (int number = 0; number < 20; number++)
-        {
-            await Label(rig, $"Label {number}");
-        }
-
         string id = await rig.Report();
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-LABELS: Another, Label 3");
+        await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Sorting\nCHANGE-LABELS: Bug");
 
-        Assert.Equal(["Label 3"], (await Described(rig, id)).Labels);
-        Assert.Equal(20, (await Labels(rig)).Count);
+        Assert.DoesNotContain("CHANGE-LABELS:", rig.Job(id, JobKind.Title).Prompt, StringComparison.Ordinal);
+        Assert.Equal("Sorting", (await rig.Change(id)).Summary.Title);
+        Assert.Empty(await Labels(rig));
     }
 
     [Fact]
@@ -138,6 +142,7 @@ public sealed class DescriptionTests
     public async Task AScheduledChangeKeepsItsNameAndIsStillLabelled()
     {
         await using Rig rig = await Rig.Create();
+        await Label(rig, "Chore");
         CycleInfo cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60 };
         await rig.Send("developer", new SaveCycle { Cycle = cycle });
         await rig.Tick();

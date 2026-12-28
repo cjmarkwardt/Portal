@@ -31,6 +31,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IEngineLimits, EngineLimits>();
         services.AddSingleton<IBriefs, Briefs>();
         services.AddSingleton<IChangeDescriber, ChangeDescriber>();
+        services.AddSingleton<ILabelAdviser, LabelAdviser>();
         services.AddSingleton<IJobs, Jobs>();
         services.AddSingleton<IChangeMachine, ChangeMachine>();
         services.AddSingleton<IChangeFactory, ChangeFactory>();
@@ -54,6 +55,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IHandlers, MemberHandlers>();
         services.AddSingleton<IHandlers, EngineHandlers>();
         services.AddSingleton<IHandlers, InstructionHandlers>();
+        services.AddSingleton<IHandlers, LabelHandlers>();
         services.AddSingleton<IHandlers, ProductHandlers>();
         services.AddSingleton<IHandlers, ChangeHandlers>();
         services.AddSingleton<IHandlers, WorkHandlers>();

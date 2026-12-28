@@ -70,6 +70,7 @@ internal static class WorkerHost
         services.AddSingleton<IWaveReader, WaveReader>();
         services.AddSingleton<ISpeech, Speech>();
         services.AddSingleton<IRequestGroup, JobRequests>();
+        services.AddSingleton<IEngineAsker, EngineAsker>();
         services.AddSingleton<IRequestGroup, SystemRequests>();
         services.AddSingleton<IRequestGroup, StoreRequests>();
         services.AddSingleton<IRoutes, Routes>();

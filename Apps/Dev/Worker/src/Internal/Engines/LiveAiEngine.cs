@@ -43,9 +43,9 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <inheritdoc />
     public async Task<IEngineSession> Open(EngineTask task, IEngineSink sink, CancellationToken cancellation = default)
     {
-        bool isQuiet = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary;
+        bool isQuiet = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary or EngineTaskKind.Question;
         string key = $"sessions/{task.ChangeId.AsId()}/{task.Engine.EngineId.AsId()}.json";
-        StoredSession? stored = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights ? null : files.Read<StoredSession>(key);
+        StoredSession? stored = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question ? null : files.Read<StoredSession>(key);
         string workspace = task.Environment?.Folder ?? stored?.Workspace ?? Path.Combine(options.Data, "scratch", task.ChangeId);
         Directory.CreateDirectory(workspace);
         string setup = Checksum($"{task.Engine.Provider}\n{task.Engine.ApiKey}\n{task.Engine.Server}");
@@ -72,7 +72,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         session ??= await prompter.Create(Setup(task.Engine, task.Engine.Model) with { WorkspacePath = workspace }, cancellation);
 
         // A conversation started only to write something about the work is not kept as the change's conversation.
-        bool isTemporary = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights || (task.Kind == EngineTaskKind.Summary && isNew);
+        bool isTemporary = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question || (task.Kind == EngineTaskKind.Summary && isNew);
 
         if (isNew && !isTemporary)
         {
@@ -168,6 +168,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     {
         await Delete($"sessions/{changeId.AsId()}", _ => true, cancellation);
         files.DeleteFolder($"sessions/{changeId}");
+        files.DeleteFolder($"scratch/{changeId}");
     }
 
     public Process Start(string workspaceFolder, string workingFolder, string command)

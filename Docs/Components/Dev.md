@@ -56,8 +56,12 @@ change is made, so a refusal leaves none.
 The AI titles and labels a change. A new one is described from its report and first prompt alone, by a short job with a
 conversation of its own, which runs beside any work. After that the replies of work and merges end with lines
 saying what the change now is, which are taken from the reply, so revising costs no further job and is done
-before an auto merge. What a person set is left alone, and then not asked for. Existing labels are reused; a new
-one is made for the product only where none fits, and no longer once the product has many.
+before an auto merge. What a person set is left alone, and then not asked for. It only picks among the labels
+there are.
+
+Labels change only by people. Asked for suggestions, the module puts one question to the default engine through the
+worker (no job, files or kept conversation), with the titles and reports of the latest changes, and keeps only the
+lines of the answer that could be saved as they are. Nothing is stored: each one is approved by saving it.
 
 ## Permissions
 

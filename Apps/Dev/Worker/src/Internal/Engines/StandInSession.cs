@@ -28,6 +28,8 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
 
         switch (task.Kind)
         {
+            case EngineTaskKind.Question:
+                return Completed("NEW-LABEL: Chore | #64748b | The stand-in always suggests this.");
             case EngineTaskKind.Title:
                 // What asks for the title comes first, then a blank line, then the report.
                 string report = prompt.Split("\n\n", 2) is [_, string rest] && rest.Trim().Length > 0 ? rest : prompt;
