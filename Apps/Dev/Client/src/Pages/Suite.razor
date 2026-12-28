@@ -20,12 +20,12 @@
                 }
                 @if (Active == "overview" && suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
                 {
-                    <button type="button" class="quiet" @onclick="New">New product</button>
+                    <button type="button" class="quiet" @onclick="New">New Product</button>
                 }
                 @if (suite.CanTakeOwnership && Active == "overview")
                 {
                     <More>
-                        <Act Text="Make me an owner" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
+                        <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
                     </More>
                 }
             </Actions>
@@ -41,7 +41,7 @@
                 <SuiteChanges Suite="suite" ProductId="@ProductFilter" />
                 break;
             case "search":
-                <h2>Results for "@Q"</h2>
+                <h2>Results For "@Q"</h2>
                 <SuiteSearch SuiteId="@Id" Text="@(Q ?? string.Empty)" />
                 break;
             case "members":
@@ -57,7 +57,7 @@
                 <SuiteInstructions @key="Id" SuiteId="@Id" />
                 break;
             case "labels":
-                <LabelEditor Heading="Suite labels" SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
+                <LabelEditor Heading="Labels" SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
                              CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
                 break;
             case "resources":
@@ -77,7 +77,7 @@
                                 <Blank Icon="product" Text="No products yet">
                                     @if (suite.Can.May(PermissionKeys.CreateProducts) && suite.State == LifeState.Active)
                                     {
-                                        <button type="button" @onclick="New">New product</button>
+                                        <button type="button" @onclick="New">New Product</button>
                                     }
                                 </Blank>
                             </div>
@@ -122,12 +122,12 @@
                         <aside class="lead">
                             @if (suite.Waiting.Count > 0)
                             {
-                                <h2>Waiting for you <span class="count">@suite.Waiting.Count</span></h2>
+                                <h2>Waiting <span class="count">@suite.Waiting.Count</span></h2>
                                 <div class="card flush narrow-list"><ChangeList Changes="suite.Waiting" Labels="suite.Labels" /></div>
                             }
                             @if (suite.Unassigned.Count > 0)
                             {
-                                <h2>No line yet <span class="count">@suite.Unassigned.Count</span></h2>
+                                <h2>No Line <span class="count">@suite.Unassigned.Count</span></h2>
                                 <div class="card flush narrow-list"><ChangeList Changes="suite.Unassigned" Labels="suite.Labels" /></div>
                             }
                         </aside>
@@ -140,15 +140,15 @@
 
 @if (creating)
 {
-    <FormDialog Title="New product" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+    <FormDialog Title="New Product" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
         <label for="product-name">Name</label>
         <input id="product-name" type="text" @bind="name" maxlength="40" required />
-        <label for="product-url">URL ID (optional)</label>
+        <label for="product-url">URL ID (Optional)</label>
         <input id="product-url" type="text" @bind="urlId" maxlength="40" />
         <label for="product-kind">Kind</label>
         <select id="product-kind" @bind="kind">
-            <option value="@ProductKind.Rolling">Rolling: only the newest is kept up, date versions</option>
-            <option value="@ProductKind.Maintained">Maintained: major and minor lines</option>
+            <option value="@ProductKind.Rolling">Rolling (Date Versions)</option>
+            <option value="@ProductKind.Maintained">Maintained (Major And Minor Lines)</option>
         </select>
         <p class="muted">The kind cannot be changed.</p>
     </FormDialog>

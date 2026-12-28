@@ -66,8 +66,8 @@ public sealed class RollingTests
     }
 
     [Theory]
-    [InlineData(ProductKind.Rolling, false, "Manage uses")]
-    [InlineData(ProductKind.Maintained, true, "Manage lines")]
+    [InlineData(ProductKind.Rolling, false, "Manage Uses")]
+    [InlineData(ProductKind.Maintained, true, "Manage Lines")]
     public async Task APermissionTableOffersWhatItsKindOfProductHas(ProductKind kind, bool replicates, string lines)
     {
         await using Rig rig = await Rig.Create(kind);

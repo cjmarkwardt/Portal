@@ -10,7 +10,7 @@
                 }
                 @if (line.Line.LatestVersion is not null)
                 {
-                    <span class="badge" title="Latest release"><Icon Name="release" />@line.Line.LatestVersion</span>
+                    <span class="badge" title="Latest Release"><Icon Name="release" />@line.Line.LatestVersion</span>
                 }
                 @if (line.State == LifeState.Retired)
                 {
@@ -111,7 +111,7 @@
                 </div>
                 break;
             case "across":
-                <h2>Lines of each change</h2>
+                <h2>Change Lines</h2>
                 <div class="card perm-card">
                     <table class="perm">
                         <thead>
@@ -175,7 +175,7 @@
             {
                 <label for="uses-@group.Key" @key="group.Key">@first.ProductName</label>
                 <select id="uses-@group.Key" value="@uses.GetValueOrDefault(group.Key, string.Empty)" @onchange="args => uses[group.Key] = (string)args.Value!">
-                    <option value="">Not used</option>
+                    <option value="">Not Used</option>
                     @foreach (UsedLine used in group)
                     {
                         <option value="@used.LineId">@used.LineName</option>
@@ -221,7 +221,7 @@
     private bool CanBranch => line?.Kind == ProductKind.Maintained && line.Can.May(PermissionKeys.ManageLines) && Active;
 
     private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns
-        => [("Open", ChangeState.Open, line!.Changes.Open), ("In progress", ChangeState.Working, line.Changes.InProgress), ("Ready", ChangeState.Ready, line.Changes.Ready),
+        => [("Open", ChangeState.Open, line!.Changes.Open), ("In Progress", ChangeState.Working, line.Changes.InProgress), ("Ready", ChangeState.Ready, line.Changes.Ready),
             ("Complete", ChangeState.Complete, line.Changes.Complete), ("Unreleased", ChangeState.Merged, line.Changes.Unreleased)];
 
     /// <inheritdoc />

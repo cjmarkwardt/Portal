@@ -1,7 +1,7 @@
 @page "/email"
 @inherits PortalPage
 
-<h1>New address</h1>
+<h1>New Address</h1>
 <div class="card">
     @if (Problem is not null)
     {
@@ -10,7 +10,7 @@
     else if (change is not null && !done)
     {
         <p>@change.Email</p>
-        <button type="button" disabled="@Busy" @onclick="Confirm">Use this address</button>
+        <button type="button" disabled="@Busy" @onclick="Confirm">Confirm</button>
     }
     <p><a href="account">Account</a></p>
 </div>

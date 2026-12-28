@@ -15,7 +15,7 @@
             }
             @foreach (UsedLine used in preview.ReleaseFirst)
             {
-                <p class="warn">Uses unreleased work of @used.ProductName@(used.LineName != used.ProductName ? $" {used.LineName}" : null). <a href="@used.Address">Release it first</a></p>
+                <p class="warn">Uses unreleased work of @used.ProductName@(used.LineName != used.ProductName ? $" {used.LineName}" : null). <a href="@used.Address">Release First</a></p>
             }
             <h3>Changes</h3>
             @if (preview.Changes.Count == 0)
@@ -35,7 +35,7 @@
             @if (preview.OtherLinks.Count > 0)
             {
                 <details>
-                    <summary>Link other versions</summary>
+                    <summary>Link Other Versions</summary>
                     <LinkChoice Offered="preview.OtherLinks" Chosen="links" />
                 </details>
             }

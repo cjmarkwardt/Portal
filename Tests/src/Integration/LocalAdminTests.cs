@@ -40,7 +40,7 @@ public sealed class LocalAdminTests
         await local.Do($"{here}/api/admin/system/local/off");
         (HttpStatusCode off, string message, _) = await local.Get($"{here}/admin/users");
         Assert.Equal(HttpStatusCode.Forbidden, off);
-        Assert.Contains("Local admin is off", message);
+        Assert.Contains("Local Admin Is Off", message);
         Assert.Equal(HttpStatusCode.Forbidden, (await local.Call($"{here}/api/admin/system/local/on", new { })).Status);
 
         await signedIn.Do($"{portal.Url}/api/admin/system/local/on");

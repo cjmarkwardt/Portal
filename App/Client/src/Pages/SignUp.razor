@@ -3,7 +3,7 @@
 
 @if (Loaded)
 {
-    <h1>Sign up</h1>
+    <h1>Sign Up</h1>
     <div class="card">
         @if (!Me.SignUpOpen)
         {
@@ -16,10 +16,10 @@
                 <input id="name" type="text" autocomplete="name" maxlength="80" @bind="name" />
                 <label for="email">Email</label>
                 <input id="email" type="email" autocomplete="username" required @bind="email" />
-                <button disabled="@Busy">Sign up</button>
+                <button disabled="@Busy">Sign Up</button>
             </form>
         }
-        <p><a href="login">Sign in</a></p>
+        <p><a href="login">Sign In</a></p>
     </div>
 }
 

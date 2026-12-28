@@ -4,11 +4,11 @@
   "description": "Shows what a module can do with the portal.",
   "publicPaths": ["/open", "/open/*", "/sample.css"],
   "permissions": [
-    { "id": "reports", "name": "See reports", "description": "Open the reports page and the list of users." },
-    { "id": "invite", "name": "Invite people", "description": "Make invite links." }
+    { "id": "reports", "name": "See Reports", "description": "Open the reports page and the list of users." },
+    { "id": "invite", "name": "Invite People", "description": "Make invite links." }
   ],
   "settings": [
     { "id": "greeting", "name": "Greeting", "description": "Shown on the home page.", "default": "Hello" },
-    { "id": "api-key", "name": "API key", "description": "Only shows how a secret setting looks.", "secret": true }
+    { "id": "api-key", "name": "API Key", "description": "Only shows how a secret setting looks.", "secret": true }
   ]
 }

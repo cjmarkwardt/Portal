@@ -12,24 +12,24 @@ else if (view is not null)
         <div class="card">
             <h2>Server</h2>
             <form @onsubmit="Save">
-                <label for="host">SMTP server</label>
+                <label for="host">SMTP Server</label>
                 <input id="host" type="text" required @bind="host" />
                 <label for="port">Port</label>
                 <input id="port" type="number" required @bind="port" />
                 <label for="security">Encryption</label>
                 <select id="security" @bind="security">
-                    <option value="starttls">starttls</option>
-                    <option value="ssl">ssl</option>
-                    <option value="auto">auto</option>
-                    <option value="none">none</option>
+                    <option value="starttls">STARTTLS</option>
+                    <option value="ssl">SSL</option>
+                    <option value="auto">Auto</option>
+                    <option value="none">None</option>
                 </select>
                 <label for="user">User</label>
                 <input id="user" type="text" autocomplete="off" @bind="user" />
-                <label for="password">Password or API key</label>
+                <label for="password">Password Or API Key</label>
                 <input id="password" type="password" autocomplete="new-password" placeholder="@(view.Server.HasPassword ? "Unchanged" : string.Empty)" @bind="password" />
-                <label for="from">Sender address</label>
+                <label for="from">Sender Address</label>
                 <input id="from" type="email" required @bind="from" />
-                <label for="from-name">Sender name</label>
+                <label for="from-name">Sender Name</label>
                 <input id="from-name" type="text" required @bind="fromName" />
                 <button disabled="@Busy">Save</button>
             </form>

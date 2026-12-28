@@ -2,7 +2,7 @@
 @inherits LiveView
 <header class="pane-head">
     <h2><Icon Name="folder" />Files</h2>
-    <div class="segmented" role="group" aria-label="Files shown">
+    <div class="segmented" role="group" aria-label="Files Shown">
         <button type="button" aria-pressed="@(Everything ? "false" : "true")" @onclick="() => Show(false)">Changed <span class="count">@changed.Count</span></button>
         <button type="button" aria-pressed="@(Everything ? "true" : "false")" @onclick="() => Show(true)">All</button>
     </div>
@@ -19,7 +19,7 @@
                 <ul class="list">
                     @if (folder.Length > 0)
                     {
-                        <li><button type="button" class="item" title="Up a folder" @onclick="() => Open(Parent(folder))"><Icon Name="up" /><span class="item-title muted">@folder</span></button></li>
+                        <li><button type="button" class="item" title="Up" @onclick="() => Open(Parent(folder))"><Icon Name="up" /><span class="item-title muted">@folder</span></button></li>
                     }
                     @foreach (FileEntry entry in entries)
                     {
@@ -31,7 +31,7 @@
                                     <span class="item-title">@entry.Name</span>
                                     @if (changed.Any(file => file.Path.StartsWith(entry.Path + "/", StringComparison.Ordinal)))
                                     {
-                                        <span class="item-end"><span class="dot altered" title="Has changes"></span></span>
+                                        <span class="item-end"><span class="dot altered" title="Has Changes"></span></span>
                                     }
                                 </button>
                             }

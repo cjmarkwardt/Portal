@@ -4,7 +4,7 @@
         <Actions>
             <form class="search" role="search" @onsubmit="Find">
                 <Icon Name="search" />
-                <input type="search" aria-label="Search files" placeholder="@(contents ? "Search contents" : "Search names")" @bind="query" @bind:event="oninput" />
+                <input type="search" aria-label="Search Files" placeholder="@(contents ? "Search Contents" : "Search Names")" @bind="query" @bind:event="oninput" />
             </form>
             <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
         </Actions>
@@ -57,7 +57,7 @@
                 <ul class="list">
                     @if (Folder.Length > 0)
                     {
-                        <li><a class="item" href="@Link(Parent(Folder), null)" title="Up a folder"><Icon Name="up" /><span class="item-title muted">..</span></a></li>
+                        <li><a class="item" href="@Link(Parent(Folder), null)" title="Up"><Icon Name="up" /><span class="item-title muted">..</span></a></li>
                     }
                     @foreach (FileEntry entry in entries)
                     {
@@ -89,7 +89,7 @@
                         {
                             <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
                         }
-                        <a class="button ghost small" href="@Link(Folder, null)" title="Close file" aria-label="Close file"><Icon Name="close" /></a>
+                        <a class="button ghost small" href="@Link(Folder, null)" title="Close" aria-label="Close"><Icon Name="close" /></a>
                     </span>
                 </div>
                 @if (refusal is not null)

@@ -35,7 +35,7 @@ can make other administrators.
 While local admin is on, everything running on the computer that can reach the port is an administrator. Never
 point a tunnel or proxy at it. Once an administrator account exists, **System** can turn it off.
 
-A forgotten password is replaced by **Send password link** on the user's page. With local admin off and
+A forgotten password is replaced by **Send Password Link** on the user's page. With local admin off and
 nobody able to sign in, `~/.local/opt/portal/Markwardt.Portal admin you@example.com` creates an
 administrator, or gives an existing account the role and a new password.
 
@@ -103,7 +103,7 @@ or address.
 
 - **Invite links**, under **Invites**: set how many accounts one makes, how many days it works and whether
   they need approval, and pass it on. Modules can make invite links of their own.
-- **Sign-up**, under **Users**, off by default and needing mail: anyone can make an account, confirming the
+- **Open Sign-Up**, under **Users**, off by default and needing mail: anyone can make an account, confirming the
   address by mail. Accounts can be made to wait for approval, on the user's page.
 
 Without mail, whoever follows an invite link chooses a password at once, and nothing confirms the address. New
@@ -125,7 +125,7 @@ The name becomes the module's permanent id in lowercase, so use letters, digits 
 
 In the portal, **Modules** lists under **Available** those of its version that are not installed: choose a
 subdomain and press **Install**. **Uninstall**, on a module's page, removes it and its settings, keeping its
-data unless **Delete data too** is ticked.
+data unless **Delete Data Too** is ticked.
 
 A module can also have a repository of its own: create it without `-o` and `--inRepo`, release it with
 `dotnet run Scripts/Publish.cs`, which attaches `app.dll`, and enter the repository's URL and a subdomain under

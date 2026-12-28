@@ -182,7 +182,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Files", $"{product.Lines[0].Address}/files") { Icon = "folder", Group = line is null ? null : "Code" });
             if (line is not null)
             {
-                menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Group = "Code", Download = true });
+                menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Group = "Code", Download = true });
             }
         }
 
@@ -241,13 +241,13 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (line.TableLines.Count > 1 && line.Table.Count > 0)
         {
-            menu.Add(new("Across lines", $"{url}?tab=across") { Icon = "line" });
+            menu.Add(new("Across Lines", $"{url}?tab=across") { Icon = "line" });
         }
 
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
             menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
         string section = tab ?? (changes ? "changes" : "releases");
@@ -274,13 +274,13 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         ];
         if (view.HasFiles)
         {
-            menu.Add(new("Changed files", $"{url}?tab=files") { Icon = "diff" });
+            menu.Add(new("Changed Files", $"{url}?tab=files") { Icon = "diff" });
         }
 
         if (view.Can.Contains(PermissionKeys.SeeFiles) && change.LineId is not null)
         {
             menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={change.ProductId}&change={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
         HeaderLink? up = null;
@@ -315,7 +315,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         if (view.Can.Contains(PermissionKeys.SeeFiles))
         {
             menu.Add(new("Files", $"{url}/files") { Icon = "folder", Group = "Code" });
-            menu.Add(new("Download zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Group = "Code", Download = true });
+            menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Group = "Code", Download = true });
         }
 
         List<HeaderLink> trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }];

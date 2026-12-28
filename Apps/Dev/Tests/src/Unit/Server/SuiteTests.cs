@@ -125,7 +125,7 @@ public sealed class SuiteTests
         await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SaveRole { SuiteId = rig.SuiteId, Name = "Mine", Position = 0 }));
 
         PermissionTable table = await rig.Send("owner", new GetTable { SuiteId = rig.SuiteId });
-        Assert.Equal(["Anyone", "Signed in", "Reporter", "QA", "Developer", "Manager", "Owner", "Releaser"], table.Columns.Select(column => column.Name));
+        Assert.Equal(["Anyone", "Signed In", "Reporter", "QA", "Developer", "Manager", "Owner", "Releaser"], table.Columns.Select(column => column.Name));
         await rig.Send("owner", new SetCell { SuiteId = rig.SuiteId, RoleId = side, Key = PermissionKeys.ManageReleases, State = CellState.Ticked });
         await rig.Send("owner", new SetMemberRoles { SuiteId = rig.SuiteId, UserId = "reporter", RoleId = tester, SideRoleIds = [side] });
         await rig.Send("reporter", new PreviewRelease { LineId = rig.LineId });

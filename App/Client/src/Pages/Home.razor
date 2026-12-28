@@ -7,7 +7,7 @@
 }
 else if (Loaded)
 {
-    <h1>Your modules</h1>
+    <h1>Modules</h1>
     @if (Me.Waiting > 0)
     {
         <div class="card waiting"><a href="admin/users">@Me.Waiting @(Me.Waiting == 1 ? "account waits" : "accounts wait") for approval</a></div>
@@ -17,7 +17,7 @@ else if (Loaded)
         <div class="card">
             @if (Me.IsAdmin)
             {
-                <p>No modules. <a href="admin/modules">Add one</a>.</p>
+                <p>No modules. <a href="admin/modules">Add One</a>.</p>
             }
             else
             {

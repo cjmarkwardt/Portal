@@ -108,7 +108,7 @@
             <Options>
                 @if (CanSend)
                 {
-                    <button type="button" class="ghost chosen-engine" title="Engine, model and effort" aria-expanded="@(choosing ? "true" : "false")" @onclick="() => choosing = !choosing"><span>@Chosen</span><Icon Name="down" /></button>
+                    <button type="button" class="ghost chosen-engine" title="Engine, Model And Effort" aria-expanded="@(choosing ? "true" : "false")" @onclick="() => choosing = !choosing"><span>@Chosen</span><Icon Name="down" /></button>
                 }
             </Options>
             <ChildContent>
@@ -141,11 +141,11 @@
     <FormDialog Title="Loop" SubmitText="Start" OnSubmit="Loop" OnClose="() => looping = false">
         <label for="loop-text">Prompt</label>
         <textarea id="loop-text" rows="4" @bind="loopText" required></textarea>
-        <label for="loop-interval">Minutes between runs</label>
+        <label for="loop-interval">Interval (Minutes)</label>
         <input id="loop-interval" type="number" min="0" @bind="interval" />
-        <label for="loop-most">Runs at most (empty for no limit)</label>
+        <label for="loop-most">Max Runs (Empty For No Limit)</label>
         <input id="loop-most" type="number" min="1" @bind="most" />
-        <label for="loop-until">Until (optional)</label>
+        <label for="loop-until">Until (Optional)</label>
         <input id="loop-until" type="datetime-local" @bind="until" />
     </FormDialog>
 }
@@ -201,7 +201,7 @@
         get
         {
             string? id = View.EngineId ?? (engineId.Length > 0 ? engineId : null);
-            string engine = id is null ? "Default engine" : View.Engines.FirstOrDefault(other => other.Id == id)?.Name ?? "Engine";
+            string engine = id is null ? "Default Engine" : View.Engines.FirstOrDefault(other => other.Id == id)?.Name ?? "Engine";
             string? shownModel = model.Length > 0 ? model : View.Model;
             string? shownEffort = effort.Length > 0 ? effort : View.Effort;
             return string.Join(" · ", new[] { engine, shownModel, shownEffort }.Where(part => part is { Length: > 0 }));

@@ -7,20 +7,20 @@
 }
 else if (Loaded)
 {
-    <h1>Sign in</h1>
+    <h1>Sign In</h1>
     <div class="card">
         <form @onsubmit="SignIn">
             <label for="email">Email</label>
             <input id="email" type="email" autocomplete="username" required @bind="email" />
             <label for="password">Password</label>
             <input id="password" type="password" autocomplete="current-password" required @bind="password" />
-            <button disabled="@Busy">Sign in</button>
+            <button disabled="@Busy">Sign In</button>
         </form>
         <p class="row">
-            <a href="forgot">Forgot password?</a>
+            <a href="forgot">Forgot Password?</a>
             @if (Me.SignUpOpen)
             {
-                <a href="signup">Sign up</a>
+                <a href="signup">Sign Up</a>
             }
         </p>
     </div>

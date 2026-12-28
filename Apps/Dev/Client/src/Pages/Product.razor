@@ -58,7 +58,7 @@
                                     CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
                                     Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
                 }
-                <LabelEditor Heading="Product labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
+                <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
                              CanEdit="@product.Can.May(PermissionKeys.ProductLabels)" Page="this" />
                 @if (product.CanSetUrlId)
                 {
@@ -76,7 +76,7 @@
                             {
                                 @if (product.Can.May(PermissionKeys.RetireProducts))
                                 {
-                                    <Act Text="Retire product" Class="danger" Confirm="Retire the product? Nothing new starts, and its releases are retired and their files deleted."
+                                    <Act Text="Retire" Class="danger" Confirm="Retire the product? Nothing new starts, and its releases are retired and their files deleted."
                                          Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Retired }))" />
                                 }
                             }
@@ -84,11 +84,11 @@
                             {
                                 @if (product.Can.May(PermissionKeys.RetireProducts))
                                 {
-                                    <Act Text="Restore product" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
+                                    <Act Text="Restore" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
                                 }
                                 @if (product.Can.May(PermissionKeys.DeleteProducts))
                                 {
-                                    <Act Text="Delete product" Class="danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")" Run="Delete" />
+                                    <Act Text="Delete" Class="danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")" Run="Delete" />
                                 }
                             }
                         </div>
@@ -129,8 +129,8 @@
                         @if (product.Can.May(PermissionKeys.SeeChanges))
                         {
                             <div class="section-head">
-                                <h2>Recent changes</h2>
-                                <a href="@($"{product.Address}?tab=changes")">All changes</a>
+                                <h2>Recent Changes</h2>
+                                <a href="@($"{product.Address}?tab=changes")">All Changes</a>
                             </div>
                             <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
                         }

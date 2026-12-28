@@ -2,11 +2,11 @@
 <div class="filters">
     <label class="search">
         <Icon Name="search" />
-        <input type="search" placeholder="Title, report or #number" aria-label="Filter by text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
+        <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
     </label>
     <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
         <option value="">Unfinished</option>
-        <option value="all">All states</option>
+        <option value="all">All States</option>
         @foreach (ChangeState item in Enum.GetValues<ChangeState>())
         {
             <option value="@item.ToString()">@item</option>
@@ -15,7 +15,7 @@
     @if (!ProductOnly)
     {
         <select class="@Set(product)" aria-label="Product" value="@product" @onchange="args => Filter(() => { product = (string)args.Value!; line = string.Empty; })">
-            <option value="">All products</option>
+            <option value="">All Products</option>
             @foreach (ProductSummary item in Suite.Products)
             {
                 <option value="@item.Id">@item.Name</option>
@@ -25,7 +25,7 @@
     @if (Lines.Count > 1)
     {
         <select class="@Set(line)" aria-label="Line" value="@line" @onchange="args => Filter(() => line = (string)args.Value!)">
-            <option value="">All lines</option>
+            <option value="">All Lines</option>
             @foreach (LineSummary one in Lines)
             {
                 <option value="@one.Id">@one.Name</option>
@@ -35,7 +35,7 @@
     @if (Suite.Labels.Count > 0)
     {
         <select class="@Set(label)" aria-label="Label" value="@label" @onchange="args => Filter(() => label = (string)args.Value!)">
-            <option value="">All labels</option>
+            <option value="">All Labels</option>
             @foreach (Label item in Suite.Labels)
             {
                 <option value="@item.Id">@item.Name</option>

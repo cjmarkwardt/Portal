@@ -15,12 +15,12 @@
             }
             @if (home.Email is not null)
             {
-                <button @onclick="Mail">Mail me</button>
-                <button @onclick="Visit">Count a visit</button>
-                <button @onclick="Invite">Invite link</button>
+                <button @onclick="Mail">Mail Me</button>
+                <button @onclick="Visit">Count A Visit</button>
+                <button @onclick="Invite">Invite Link</button>
             }
-            <p><a href="open" target="_top">A page anyone can open</a></p>
-            <p><a href="component" target="_top">A page made of components</a></p>
+            <p><a href="open" target="_top">A Page Anyone Can Open</a></p>
+            <p><a href="component" target="_top">A Page Made Of Components</a></p>
             @if (message is not null)
             {
                 <p role="status">@message</p>

@@ -11,7 +11,7 @@
                 <LabelChips Labels="labels" Ids="change.LabelIds" />
                 @if (view.QueuePosition > 0)
                 {
-                    <span class="badge">@view.QueuePosition. in queue</span>
+                    <span class="badge">@view.QueuePosition. In Queue</span>
                 }
                 @if (view.ReleaseVersion is not null)
                 {
@@ -41,11 +41,11 @@
         }
         @if (view.FailureReason is not null)
         {
-            <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Merge failed</strong><br />@view.FailureReason</span></div>
+            <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Merge Failed</strong><br />@view.FailureReason</span></div>
         }
         @if (view.DuplicateOf is { } original)
         {
-            <div class="card notice"><Icon Name="copy" /><span class="grow">Duplicate of <a href="@original.Address">#@original.Number @original.Title</a></span></div>
+            <div class="card notice"><Icon Name="copy" /><span class="grow">Duplicate Of <a href="@original.Address">#@original.Number @original.Title</a></span></div>
         }
         @if (view.CancelReason is not null)
         {
@@ -66,7 +66,7 @@
                 </span>
                 @if (pause.AutoResumes && view.Can.May(PermissionKeys.RunAi))
                 {
-                    <Act Text="Stay paused" Class="quiet" Run="@(() => Do(new SetAutoResume { ChangeId = Id }))" />
+                    <Act Text="Stay Paused" Class="quiet" Run="@(() => Do(new SetAutoResume { ChangeId = Id }))" />
                 }
             </div>
         }
@@ -86,7 +86,7 @@
                     {
                         @if (CanBrowse)
                         {
-                            @Separator("Resize files and discussion")
+                            @Separator("Resize Files And Discussion")
                         }
                         <header class="pane-head">
                             <h2><Icon Name="message" />Discussion <span class="count">@view.Comments.Count</span></h2>
@@ -100,7 +100,7 @@
                 <section class="pane work-pane" aria-label="Work" hidden="@(wide != true && Section != "work")">
                     @if (wide == true)
                     {
-                        @Separator("Resize discussion and work")
+                        @Separator("Resize Discussion And Work")
                         <header class="pane-head">
                             <h2><Icon Name="spark" />Work</h2>
                         </header>

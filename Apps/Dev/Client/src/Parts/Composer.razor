@@ -12,7 +12,7 @@
         <p class="bad" role="alert">@error</p>
     }
     <div class="composer-bar">
-        <label class="button ghost file" title="Attach files">
+        <label class="button ghost file" title="Attach">
             @if (uploading)
             {
                 <span class="spinner" aria-hidden="true"></span>
@@ -21,7 +21,7 @@
             {
                 <Icon Name="attach" />
             }
-            <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach files" />
+            <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach" />
         </label>
         @if (State.Session?.DictationAvailable == true)
         {

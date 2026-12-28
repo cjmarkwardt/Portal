@@ -122,6 +122,12 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
 
         install.SetResult(new() { Success = false, Output = "curl: no such host\n" });
         ProviderState failed = await Take(ProviderAction.Check, ProviderKind.Codex);
+        for (int attempt = 0; attempt < 100 && failed.IsInstalling; attempt++)
+        {
+            await Task.Delay(100);
+            failed = await Take(ProviderAction.Check, ProviderKind.Codex);
+        }
+
         Assert.Equal((false, false, "The install failed. curl: no such host"), (failed.IsInstalling, failed.IsInstalled, failed.Problem));
     }
 

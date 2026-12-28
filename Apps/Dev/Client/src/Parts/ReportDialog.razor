@@ -11,18 +11,18 @@
             }
         </select>
     }
-    <label>What is it?</label>
+    <label>Description</label>
     <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Bug, idea or task" />
     @if (Product is { } chosen)
     {
         @if (chosen.Kind == ProductKind.Maintained)
         {
-            <label for="report-version">Seen in version</label>
+            <label for="report-version">Seen In Version</label>
             <input id="report-version" type="text" value="@version" @onchange="Seen" placeholder="Optional" />
             @if (suggested.Count > 0)
             {
                 <p class="muted">
-                    Likely lines:
+                    Likely Lines:
                     @foreach (LineSummary line in suggested)
                     {
                         <button type="button" class="quiet" @onclick="() => lineId = line.Id">@line.Name</button>
@@ -31,7 +31,7 @@
             }
             <label for="report-line">Line</label>
             <select id="report-line" @bind="lineId">
-                <option value="">Decide later</option>
+                <option value="">Decide Later</option>
                 @foreach (LineSummary line in chosen.Lines)
                 {
                     <option value="@line.Id">@line.Name</option>

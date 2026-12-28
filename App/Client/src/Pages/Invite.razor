@@ -6,14 +6,14 @@
     @if (Problem is not null)
     {
         <p class="bad">@Problem</p>
-        <p><a href="">Your modules</a></p>
+        <p><a href="">Modules</a></p>
     }
     else if (check is not null && Me.SignedIn)
     {
         @if (check.Module is null)
         {
             <p>You already have an account.</p>
-            <p><a href="">Your modules</a></p>
+            <p><a href="">Modules</a></p>
         }
         else
         {
@@ -36,13 +36,13 @@
                 <input id="email" type="email" autocomplete="username" required @bind="email" />
                 @if (check.AsksPassword)
                 {
-                    <label for="password">Password (@Me.MinimumPassword+ characters)</label>
+                    <label for="password">Password (@Me.MinimumPassword+ Characters)</label>
                     <input id="password" type="password" autocomplete="new-password" required @bind="password" />
                 }
-                <button disabled="@Busy">Create account</button>
+                <button disabled="@Busy">Create Account</button>
             </form>
         }
-        <p><a href="login?return=@Uri.EscapeDataString($"/invite?code={Code}")">Sign in instead</a></p>
+        <p><a href="login?return=@Uri.EscapeDataString($"/invite?code={Code}")">Sign In</a></p>
     }
 </div>
 

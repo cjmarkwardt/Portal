@@ -1,17 +1,17 @@
 @page "/forgot"
 @inherits PortalPage
 
-<h1>Reset password</h1>
+<h1>Reset Password</h1>
 <div class="card">
     @if (!sent)
     {
         <form @onsubmit="Send">
             <label for="email">Email</label>
             <input id="email" type="email" autocomplete="username" required @bind="email" />
-            <button disabled="@Busy">Send reset link</button>
+            <button disabled="@Busy">Send Reset Link</button>
         </form>
     }
-    <p><a href="login">Sign in</a></p>
+    <p><a href="login">Sign In</a></p>
 </div>
 
 @code {

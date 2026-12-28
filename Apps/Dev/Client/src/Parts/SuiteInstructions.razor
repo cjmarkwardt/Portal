@@ -6,7 +6,7 @@
             <h2>Instructions <span class="count">@view.Items.Count</span></h2>
             @if (view.CanEdit)
             {
-                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add instruction</button>
+                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
             }
         </div>
         @if (view.Items.Count == 0)
@@ -17,7 +17,7 @@
         {
             <div class="card" @key="item.Id">
                 <div class="section-head">
-                    <h3>@item.Name <span class="badge @(item.DefaultOn ? "good" : null)">@(item.DefaultOn ? "On for new lines" : "Off for new lines")</span></h3>
+                    <h3>@item.Name <span class="badge @(item.DefaultOn ? "good" : null)">@(item.DefaultOn ? "On By Default" : "Off By Default")</span></h3>
                     @if (view.CanEdit)
                     {
                         <More Small="true">
@@ -40,7 +40,7 @@
         }
         @if (view.Items.Count > 0 && view.Lines.Count > 0)
         {
-            <h2>@(Maintained.Count > 0 ? "On per line" : "On per product")</h2>
+            <h2>@(Maintained.Count > 0 ? "On Per Line" : "On Per Product")</h2>
             <div class="card perm-card">
                 @if (refusal is not null)
                 {
@@ -82,12 +82,12 @@
     <FormDialog Title="Instruction" Wide="true" OnSubmit="Save" OnClose="() => editing = false">
         <label for="instruction-name">Name</label>
         <input id="instruction-name" type="text" @bind="name" maxlength="100" required />
-        <label for="instruction-text">What the AI is told</label>
+        <label for="instruction-text">Instruction</label>
         <textarea id="instruction-text" rows="10" @bind="text" required></textarea>
-        <label class="check"><input type="checkbox" @bind="defaultOn" /> On by default</label>
+        <label class="check"><input type="checkbox" @bind="defaultOn" /> On By Default</label>
         @if (Maintained.Count > 0)
         {
-            <label>Future minor lines of a major</label>
+            <label>Future Minor Lines</label>
             @foreach (Rule rule in rules)
             {
                 <div class="row nowrap" @key="rule">
@@ -98,14 +98,14 @@
                         }
                     </select>
                     <input type="number" min="0" aria-label="Major" class="narrow-input" @bind="rule.Major" />
-                    <select aria-label="On or off" @bind="rule.On">
-                        <option value="true">on</option>
-                        <option value="false">off</option>
+                    <select aria-label="On Or Off" @bind="rule.On">
+                        <option value="true">On</option>
+                        <option value="false">Off</option>
                     </select>
-                    <button type="button" class="ghost" aria-label="Remove rule" title="Remove" @onclick="() => rules.Remove(rule)"><Icon Name="close" /></button>
+                    <button type="button" class="ghost" aria-label="Remove Rule" title="Remove" @onclick="() => rules.Remove(rule)"><Icon Name="close" /></button>
                 </div>
             }
-            <button type="button" class="quiet" @onclick="() => rules.Add(new() { ProductId = Maintained[0].Id })">Add rule</button>
+            <button type="button" class="quiet" @onclick="() => rules.Add(new() { ProductId = Maintained[0].Id })">Add Rule</button>
         }
     </FormDialog>
 }

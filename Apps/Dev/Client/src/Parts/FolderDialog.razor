@@ -2,7 +2,7 @@
 @inject IDevApi Api
 @inject IDevScripts Scripts
 <div @ref="panel">
-    <Dialog Title="Select folder" Wide="true" OnClose="OnClose">
+    <Dialog Title="Select Folder" Wide="true" OnClose="OnClose">
         <div class="browse">
             <div class="browse-bar">
                 <button type="button" class="quiet" title="Back" aria-label="Back" disabled="@(past.Count == 0)" @onclick="Back"><Icon Name="back" /></button>
@@ -10,19 +10,19 @@
                 <button type="button" class="quiet" title="Up" aria-label="Up" disabled="@(listing?.Parent is null)" @onclick="Up"><Icon Name="up" /></button>
                 @if (typing)
                 {
-                    <input type="text" class="grow browse-address" aria-label="Folder path" @bind="typed" @bind:event="oninput" @onkeydown="Address" @onkeydown:stopPropagation="true" />
+                    <input type="text" class="grow browse-address" aria-label="Folder Path" @bind="typed" @bind:event="oninput" @onkeydown="Address" @onkeydown:stopPropagation="true" />
                 }
                 else
                 {
-                    <nav class="grow browse-path" aria-label="Current folder">
+                    <nav class="grow browse-path" aria-label="Current Folder">
                         @foreach ((string name, string path) in Crumbs)
                         {
                             <button type="button" class="link" @key="path" @onclick="() => Open(path)">@name</button>
                         }
                     </nav>
                 }
-                <button type="button" class="quiet" title="Type a path" aria-label="Type a path" @onclick="Type"><Icon Name="edit" /></button>
-                <button type="button" class="quiet" disabled="@(listing is not { CanList: true })" @onclick="() => made = string.Empty">New folder</button>
+                <button type="button" class="quiet" title="Type Path" aria-label="Type Path" @onclick="Type"><Icon Name="edit" /></button>
+                <button type="button" class="quiet" disabled="@(listing is not { CanList: true })" @onclick="() => made = string.Empty">New Folder</button>
             </div>
             @if (error is not null)
             {
@@ -44,7 +44,7 @@
                     @if (made is not null)
                     {
                         <div class="browse-new">
-                            <input type="text" class="grow" aria-label="New folder's name" placeholder="New folder's name" maxlength="200"
+                            <input type="text" class="grow" aria-label="New Folder's Name" placeholder="New Folder's Name" maxlength="200"
                                    @bind="made" @bind:event="oninput" @onkeydown="Naming" @onkeydown:stopPropagation="true" />
                             <button type="button" @onclick="Make">Create</button>
                             <button type="button" class="quiet" @onclick="() => made = null">Cancel</button>
@@ -59,7 +59,7 @@
                                 <span>@entry.Name</span>
                                 @if (entry.IsLocked)
                                 {
-                                    <span class="badge warn">No access</span>
+                                    <span class="badge warn">No Access</span>
                                 }
                             </span>
                             <span class="browse-date muted">@entry.Modified.Shown</span>
@@ -78,7 +78,7 @@
                 </div>
             </div>
             <div class="spread">
-                <label class="check"><input type="checkbox" checked="@hidden" @onchange="ShowHidden" /> Show hidden folders</label>
+                <label class="check"><input type="checkbox" checked="@hidden" @onchange="ShowHidden" /> Show Hidden</label>
                 @if (listing is { CanList: true })
                 {
                     <span class="muted">@listing.FreeBytes.Size free</span>

@@ -3,14 +3,14 @@
 @inject IJSRuntime Script
 <div class="@Layout">
     <button type="button" class="sidebar-toggle" aria-expanded="@(open ? "true" : "false")" aria-controls="sidebar"
-            aria-label="@(open ? "Collapse sidebar" : "Expand sidebar")" title="@(open ? "Collapse sidebar" : "Expand sidebar")" @onclick="Toggle">
+            aria-label="@(open ? "Collapse Sidebar" : "Expand Sidebar")" title="@(open ? "Collapse Sidebar" : "Expand Sidebar")" @onclick="Toggle">
         <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM6 3v10" /></svg>
     </button>
     <header class="top" id="sidebar">
         <div class="where">
             @if (Trail.Count > 0)
             {
-                <nav class="trail" aria-label="Levels above">
+                <nav class="trail" aria-label="Levels Above">
                     @foreach (HeaderLink link in Trail)
                     {
                         <a href="@link.Url" title="@link.Text"><Icon Name="@link.Icon" /><span class="text">@link.Text</span></a>
@@ -54,7 +54,7 @@
             @Extra
             @if (UserName is null && SignInUrl is not null)
             {
-                <a class="account-button" href="@SignInUrl" target="@Target" title="Sign in"><Icon Name="enter" /><span class="text">Sign in</span></a>
+                <a class="account-button" href="@SignInUrl" target="@Target" title="Sign In"><Icon Name="enter" /><span class="text">Sign In</span></a>
             }
             @if (UserName is not null || PortalUrl is not null || Apps.Count > 0)
             {
@@ -88,7 +88,7 @@
                         <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
                         @if (SignOutUrl is not null)
                         {
-                            <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign out</a>
+                            <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
                         }
                     }
                 </div>

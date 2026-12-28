@@ -16,7 +16,7 @@ else
         <div class="provider" @key="state.Provider">
             <div class="spread">
                 <h3>@state.Provider</h3>
-                <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed in" : state.IsInstalled ? "Not signed in" : "Not installed")</span>
+                <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed In" : state.IsInstalled ? "Not Signed In" : "Not Installed")</span>
             </div>
             @if (state.Account is not null)
             {
@@ -28,17 +28,17 @@ else
             }
             @if (state.SignInUrl is not null)
             {
-                <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open the sign-in page</a></p>
+                <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open Sign-In Page</a></p>
                 @if (state.SignInCode is not null)
                 {
-                    <label>Enter this code there</label>
+                    <label>Code To Enter</label>
                     <CopyText Text="@state.SignInCode" />
                     <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
                     <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the sign-in</p>
                 }
                 @if (state.NeedsCode)
                 {
-                    <label for="provider-code">Code from that page</label>
+                    <label for="provider-code">Code</label>
                     <div class="row nowrap">
                         <input id="provider-code" type="text" class="grow" autocomplete="off" @bind="code" @bind:event="oninput" />
                         <Act Text="Finish" Disabled="@(code.Trim().Length == 0)" Run="@(() => Take(ProviderAction.SendCode, state.Provider))" />
@@ -60,11 +60,11 @@ else
                 }
                 else if (state.IsSignedIn)
                 {
-                    <Act Text="Sign out" Class="quiet" Confirm="@($"Sign {state.Provider} out? Its engines stop working until it is signed in again.")" Run="@(() => Take(ProviderAction.SignOut, state.Provider))" />
+                    <Act Text="Sign Out" Class="quiet" Confirm="@($"Sign {state.Provider} out? Its engines stop working until it is signed in again.")" Run="@(() => Take(ProviderAction.SignOut, state.Provider))" />
                 }
                 else
                 {
-                    <Act Text="Sign in" Run="@(() => Take(ProviderAction.SignIn, state.Provider))" />
+                    <Act Text="Sign In" Run="@(() => Take(ProviderAction.SignIn, state.Provider))" />
                 }
             </div>
         </div>

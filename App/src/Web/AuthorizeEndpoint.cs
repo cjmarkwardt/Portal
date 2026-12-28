@@ -17,7 +17,7 @@ internal sealed class AuthorizeEndpoint(IAppStore apps, IAuthorizationCodes code
         string back = Uri.EscapeDataString(LocalPath.Of(query["return"].ToString()));
         if (await apps.Find(query["app"].ToString(), context.RequestAborted) is not { } app || state.Length is 0 or > 100 || !state.All(char.IsAsciiHexDigitLower))
         {
-            await Page.Message(context, StatusCodes.Status400BadRequest, "Unknown module", "There is no such module.", ("/", "Your modules"));
+            await Page.Message(context, StatusCodes.Status400BadRequest, "Unknown Module", "There is no such module.", ("/", "Modules"));
             return;
         }
 
@@ -32,7 +32,7 @@ internal sealed class AuthorizeEndpoint(IAppStore apps, IAuthorizationCodes code
 
         if (!viewer.Access.CanOpen(app.Manifest))
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", $"Your account has no access to {app.Manifest.Name}.", ("/", "Your modules"));
+            await Page.Message(context, StatusCodes.Status403Forbidden, "No Access", $"Your account has no access to {app.Manifest.Name}.", ("/", "Modules"));
             return;
         }
 

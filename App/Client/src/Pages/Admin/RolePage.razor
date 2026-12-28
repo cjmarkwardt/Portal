@@ -4,7 +4,7 @@
 @if (Problem is not null)
 {
     <h1>Role</h1>
-    <div class="card"><p class="bad">@Problem</p><p><a href="admin/roles">All roles</a></p></div>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/roles">Roles</a></p></div>
 }
 else if (view is not null && view.Id == Id)
 {
@@ -46,7 +46,7 @@ else if (view is not null && view.Id == Id)
         </div>
         <div class="card">
             <form @onsubmit="Delete">
-                <label class="check"><input type="checkbox" required /> Delete for good</label>
+                <label class="check"><input type="checkbox" required /> Delete For Good</label>
                 <button class="danger" disabled="@Busy">Delete</button>
             </form>
         </div>

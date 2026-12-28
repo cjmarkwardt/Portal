@@ -115,7 +115,7 @@ internal sealed class FolderBrowser(IFolderAccess access) : IFolderBrowser
         List<FolderPlace> places =
         [
             new() { Name = $"{Environment.UserName}'s home", Path = Home },
-            new() { Name = "Home folders", Path = "/home" },
+            new() { Name = "Home Folders", Path = "/home" },
             new() { Name = "Computer", Path = "/" },
         ];
         string[] mounts = ["/media/", "/mnt/", "/run/media/"];

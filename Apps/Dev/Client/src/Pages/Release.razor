@@ -17,7 +17,7 @@
             <Actions>
                 @if (view.CanEditLinks)
                 {
-                    <button type="button" class="quiet" @onclick="Edit"><Icon Name="edit" />Edit notes</button>
+                    <button type="button" class="quiet" @onclick="Edit"><Icon Name="edit" />Edit Notes</button>
                 }
                 @if (CanMore)
                 {
@@ -83,7 +83,7 @@
                 @if (view.Output.Length > 0)
                 {
                     <details class="output-box" open="@(release.State != RunState.Succeeded)">
-                        <summary>Build output</summary>
+                        <summary>Build Output</summary>
                         <pre class="output">@view.Output</pre>
                     </details>
                 }
@@ -112,7 +112,7 @@
 
 @if (editing)
 {
-    <FormDialog Title="Notes and links" OnSubmit="Save" OnClose="() => editing = false">
+    <FormDialog Title="Notes And Links" OnSubmit="Save" OnClose="() => editing = false">
         <label for="edit-notes">Notes</label>
         <textarea id="edit-notes" rows="5" @bind="notes"></textarea>
         <LinkChoice Offered="offered" Chosen="links" />

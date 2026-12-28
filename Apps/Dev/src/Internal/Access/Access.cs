@@ -122,39 +122,39 @@ internal sealed class Access : IAccess
     public Access()
         => Definitions =
         [
-            Define(PermissionKeys.SeeChanges, "See changes", 1, true, "See changes, their discussions and AI threads, history and release notes."),
-            Define(PermissionKeys.Report, "Report and comment", 1, true, "Report changes, comment on them and on changed lines you can see, and attach files."),
-            Define(PermissionKeys.Download, "Download releases", 1, true, "Download the files of releases and read their notes."),
-            Define(PermissionKeys.SeeFiles, "See files", 2, true, "Browse and search files, see what changes altered, download zips and keep copies with the runner."),
-            Define(PermissionKeys.EditPrompts, "Edit prompts", 2, true, "Add, edit and remove prepared prompts, and let the reporter or a commenter edit one. Running it also needs Run AI work."),
-            Define(PermissionKeys.RunAi, "Run AI work", 2, true, "Send and queue prompts, pause, resume and drop work, move engines, update checkpoints, mark changes complete or incomplete, turn on auto complete and run loops and change cycles. Needs an engine you may use."),
-            Define(PermissionKeys.Merge, "Merge changes", 2, true, "Merge complete changes into their line and turn on auto merge.") with { RollingTooltip = "Merge complete changes into the product and turn on auto merge." },
-            Define(PermissionKeys.Triage, "Triage changes", 2, true, "Set any change's labels and title, and the line of one not yet worked on.") with { RollingTooltip = "Set any change's labels and title." },
-            Define(PermissionKeys.Replicate, "Replicate changes", 2, true, "Copy a change to another line, with its file changes and a summary of its conversation.") with { IsMaintainedOnly = true },
-            Define(PermissionKeys.Cancel, "Cancel changes", 2, true, "Cancel a change, with an optional reason, and reopen it."),
-            Define(PermissionKeys.DeleteChanges, "Delete changes", 2, true, "Permanently delete a change that has not merged."),
+            Define(PermissionKeys.SeeChanges, "See Changes", 1, true, "See changes, their discussions and AI threads, history and release notes."),
+            Define(PermissionKeys.Report, "Report And Comment", 1, true, "Report changes, comment on them and on changed lines you can see, and attach files."),
+            Define(PermissionKeys.Download, "Download Releases", 1, true, "Download the files of releases and read their notes."),
+            Define(PermissionKeys.SeeFiles, "See Files", 2, true, "Browse and search files, see what changes altered, download zips and keep copies with the runner."),
+            Define(PermissionKeys.EditPrompts, "Edit Prompts", 2, true, "Add, edit and remove prepared prompts, and let the reporter or a commenter edit one. Running it also needs Run AI work."),
+            Define(PermissionKeys.RunAi, "Run AI Work", 2, true, "Send and queue prompts, pause, resume and drop work, move engines, update checkpoints, mark changes complete or incomplete, turn on auto complete and run loops and change cycles. Needs an engine you may use."),
+            Define(PermissionKeys.Merge, "Merge Changes", 2, true, "Merge complete changes into their line and turn on auto merge.") with { RollingTooltip = "Merge complete changes into the product and turn on auto merge." },
+            Define(PermissionKeys.Triage, "Triage Changes", 2, true, "Set any change's labels and title, and the line of one not yet worked on.") with { RollingTooltip = "Set any change's labels and title." },
+            Define(PermissionKeys.Replicate, "Replicate Changes", 2, true, "Copy a change to another line, with its file changes and a summary of its conversation.") with { IsMaintainedOnly = true },
+            Define(PermissionKeys.Cancel, "Cancel Changes", 2, true, "Cancel a change, with an optional reason, and reopen it."),
+            Define(PermissionKeys.DeleteChanges, "Delete Changes", 2, true, "Permanently delete a change that has not merged."),
             Define(PermissionKeys.Moderate, "Moderate", 2, true, "Delete others' comments, lock discussions and take over a locked prompt."),
-            Define(PermissionKeys.UseEngines, "Use engines", 2, false, "Run AI work on the server's engines. Each engine can also be ticked alone."),
-            Define(PermissionKeys.AddEngines, "Add local engines", 2, false, "Add engines that run on your computer. You choose who else may use them."),
-            Define(PermissionKeys.ManageReleases, "Manage releases", 3, true, "Release lines, including what the AI fixes first, retire and restore releases, edit their links and make download tokens.") with { RollingTooltip = "Make releases, including what the AI fixes first, retire and restore them, edit their links and make download tokens." },
-            Define(PermissionKeys.ManageLines, "Manage lines", 3, true, "Create lines and choose which lines of other products they use.") with { RollingName = "Manage uses", RollingTooltip = "Choose which other products it uses." },
-            Define(PermissionKeys.SwitchInstructions, "Switch instructions", 3, true, "Choose which of the suite's instructions the AI gets on each line.") with { RollingTooltip = "Choose which of the suite's instructions the AI gets." },
-            Define(PermissionKeys.EditInstructions, "Edit instructions", 3, false, "Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach."),
-            Define(PermissionKeys.ProductLabels, "Edit product labels", 3, true, "Add, rename and remove a product's labels."),
-            Define(PermissionKeys.SuiteLabels, "Edit suite labels", 3, false, "Add, rename and remove the labels all products share."),
-            Define(PermissionKeys.ManageActions, "Manage actions", 3, true, "Make scripts actions, set where they run and who may run them, and set their secrets."),
-            Define(PermissionKeys.ManageMembers, "Manage members", 3, false, "Invite and remove people whose normal role is below yours."),
-            Define(PermissionKeys.AssignRoles, "Assign roles", 3, true, "Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles."),
-            Define(PermissionKeys.Resources, "See resource use", 3, false, "See the memory, CPU and disk the suite uses."),
-            Define(PermissionKeys.EditPermissions, "Edit permissions", 0, true, "Ticked only in a product's table. Tick what roles below yours may do there, and manage its side roles."),
-            Define(PermissionKeys.CreateProducts, "Create products", 0, false, "Add products to the suite."),
-            Define(PermissionKeys.RetireProducts, "Retire products", 0, true, "Take a product out of use, which stops its releases being downloaded, and restore it."),
-            Define(PermissionKeys.DeleteProducts, "Delete products", 0, true, "Permanently delete a retired product."),
-            Define(PermissionKeys.ManageEngines, "Manage engines", 0, true, "Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default."),
-            Define(PermissionKeys.EditRoles, "Edit roles and permissions", 0, false, "Owners only. Add, order and remove roles and tick what they may do in the suite.", true),
-            Define(PermissionKeys.SuiteSettings, "Edit suite settings", 0, false, "Owners only. Set status updates, set up backups and restore from them.", true),
-            Define(PermissionKeys.RetireSuite, "Retire suite", 0, false, "Owners only. Take the whole suite out of use and restore it.", true),
-            Define(PermissionKeys.DeleteSuite, "Delete suite", 0, false, "Owners only. Permanently delete a retired suite. Its backups are left.", true),
+            Define(PermissionKeys.UseEngines, "Use Engines", 2, false, "Run AI work on the server's engines. Each engine can also be ticked alone."),
+            Define(PermissionKeys.AddEngines, "Add Local Engines", 2, false, "Add engines that run on your computer. You choose who else may use them."),
+            Define(PermissionKeys.ManageReleases, "Manage Releases", 3, true, "Release lines, including what the AI fixes first, retire and restore releases, edit their links and make download tokens.") with { RollingTooltip = "Make releases, including what the AI fixes first, retire and restore them, edit their links and make download tokens." },
+            Define(PermissionKeys.ManageLines, "Manage Lines", 3, true, "Create lines and choose which lines of other products they use.") with { RollingName = "Manage Uses", RollingTooltip = "Choose which other products it uses." },
+            Define(PermissionKeys.SwitchInstructions, "Switch Instructions", 3, true, "Choose which of the suite's instructions the AI gets on each line.") with { RollingTooltip = "Choose which of the suite's instructions the AI gets." },
+            Define(PermissionKeys.EditInstructions, "Edit Instructions", 3, false, "Add, change and remove the suite's AI instructions and choose how new lines get them. Needs sight of the files of the products they reach."),
+            Define(PermissionKeys.ProductLabels, "Edit Product Labels", 3, true, "Add, rename and remove a product's labels."),
+            Define(PermissionKeys.SuiteLabels, "Edit Suite Labels", 3, false, "Add, rename and remove the labels all products share."),
+            Define(PermissionKeys.ManageActions, "Manage Actions", 3, true, "Make scripts actions, set where they run and who may run them, and set their secrets."),
+            Define(PermissionKeys.ManageMembers, "Manage Members", 3, false, "Invite and remove people whose normal role is below yours."),
+            Define(PermissionKeys.AssignRoles, "Assign Roles", 3, true, "Give and take away normal roles below yours, and side roles with no more than your own permissions. In a product's table, only its side roles."),
+            Define(PermissionKeys.Resources, "See Resource Use", 3, false, "See the memory, CPU and disk the suite uses."),
+            Define(PermissionKeys.EditPermissions, "Edit Permissions", 0, true, "Ticked only in a product's table. Tick what roles below yours may do there, and manage its side roles."),
+            Define(PermissionKeys.CreateProducts, "Create Products", 0, false, "Add products to the suite."),
+            Define(PermissionKeys.RetireProducts, "Retire Products", 0, true, "Take a product out of use, which stops its releases being downloaded, and restore it."),
+            Define(PermissionKeys.DeleteProducts, "Delete Products", 0, true, "Permanently delete a retired product."),
+            Define(PermissionKeys.ManageEngines, "Manage Engines", 0, true, "Add, change and remove the server's engines, set their models and usage limits and choose the default engine. In a product's table, only that product's default."),
+            Define(PermissionKeys.EditRoles, "Edit Roles And Permissions", 0, false, "Owners only. Add, order and remove roles and tick what they may do in the suite.", true),
+            Define(PermissionKeys.SuiteSettings, "Edit Suite Settings", 0, false, "Owners only. Set status updates, set up backups and restore from them.", true),
+            Define(PermissionKeys.RetireSuite, "Retire Suite", 0, false, "Owners only. Take the whole suite out of use and restore it.", true),
+            Define(PermissionKeys.DeleteSuite, "Delete Suite", 0, false, "Owners only. Permanently delete a retired suite. Its backups are left.", true),
         ];
 
     /// <inheritdoc />
@@ -187,7 +187,7 @@ internal sealed class Access : IAccess
     /// <inheritdoc />
     public string RoleName(SuiteData suite, string roleId)
         => roleId == Roles.Anyone ? "Anyone"
-            : roleId == Roles.SignedIn ? "Signed in"
+            : roleId == Roles.SignedIn ? "Signed In"
             : roleId == Roles.Owner ? "Owner"
             : suite.Roles.FirstOrDefault(role => role.Id == roleId)?.Name ?? "";
 

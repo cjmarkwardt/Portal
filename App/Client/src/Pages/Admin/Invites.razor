@@ -25,7 +25,7 @@ else if (invites is not null)
                                 <code class="link">@invite.Url</code>
                                 @if (invite.NeedsApproval)
                                 {
-                                    <span class="badge warn">Needs approval</span>
+                                    <span class="badge warn">Needs Approval</span>
                                 }
                             </td>
                             <td data-label="From">@(invite.Module ?? "Admin")</td>
@@ -40,13 +40,13 @@ else if (invites is not null)
         }
     </div>
     <div class="card">
-        <h2>New link</h2>
+        <h2>New Link</h2>
         <form @onsubmit="Create">
             <label for="uses">Accounts</label>
-            <input id="uses" type="number" min="1" placeholder="Any number" @bind="uses" />
-            <label for="days">Days it works</label>
-            <input id="days" type="number" min="1" placeholder="No end" @bind="days" />
-            <label class="check"><input type="checkbox" @bind="approval" /> Accounts need approval</label>
+            <input id="uses" type="number" min="1" placeholder="Any Number" @bind="uses" />
+            <label for="days">Days Valid</label>
+            <input id="days" type="number" min="1" placeholder="No End" @bind="days" />
+            <label class="check"><input type="checkbox" @bind="approval" /> Require Approval</label>
             <button disabled="@Busy">Create</button>
         </form>
     </div>

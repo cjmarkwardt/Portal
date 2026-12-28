@@ -7,7 +7,7 @@
             <Actions>
                 @if (view.Computers.Count > 0)
                 {
-                    <button type="button" @onclick="Add"><Icon Name="plus" />Add computer</button>
+                    <button type="button" @onclick="Add"><Icon Name="plus" />Add</button>
                 }
             </Actions>
         </PageHead>
@@ -19,7 +19,7 @@
         {
             <div class="card">
                 <Blank Icon="computer" Text="Add your computer to run local actions and engines on it">
-                    <button type="button" @onclick="Add">Add computer</button>
+                    <button type="button" @onclick="Add">Add</button>
                 </Blank>
             </div>
         }
@@ -55,14 +55,14 @@
 
 @if (pairing is not null)
 {
-    <Dialog Title="Add computer" Wide="true" OnClose="() => pairing = null">
+    <Dialog Title="Add Computer" Wide="true" OnClose="() => pairing = null">
         @if (view!.Downloads.Count == 0)
         {
             <p class="bad">This build of Dev has no runner to install.</p>
         }
         <label>Linux</label>
         <CopyText Text="@pairing.Command" />
-        <label>Windows, in PowerShell</label>
+        <label>Windows (PowerShell)</label>
         <CopyText Text="@pairing.WindowsCommand" />
         <p class="muted small">Run one of these on the computer within ten minutes.</p>
     </Dialog>

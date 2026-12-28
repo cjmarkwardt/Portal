@@ -3,38 +3,38 @@
 @inject NavigationManager Navigation
 
 <More>
-    <Act Text="@(Summary.Tracked ? "Stop tracking" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+    <Act Text="@(Summary.Tracked ? "Untrack" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
     @if (CanRename)
     {
         <button type="button" @onclick="Renaming"><Icon Name="edit" />Rename</button>
     }
     @if (CanAutomate && (Can(PermissionKeys.RunAi) || View.AutoComplete))
     {
-        <Act Text="Complete when ready" Icon="check" Pressed="@(View.AutoComplete ? "true" : "false")" Disabled="@(!Can(PermissionKeys.RunAi))"
+        <Act Text="Auto Complete" Icon="check" Pressed="@(View.AutoComplete ? "true" : "false")" Disabled="@(!Can(PermissionKeys.RunAi))"
              Run="@(() => Auto(!View.AutoComplete, View.AutoMerge))" />
     }
     @if (CanAutomate && (Can(PermissionKeys.Merge) || View.AutoMerge))
     {
-        <Act Text="Merge when complete" Icon="line" Pressed="@(View.AutoMerge ? "true" : "false")" Disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
+        <Act Text="Auto Merge" Icon="line" Pressed="@(View.AutoMerge ? "true" : "false")" Disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
              Run="@(() => Auto(View.AutoComplete, !View.AutoMerge))" />
     }
     <RunActions Actions="View.Actions" ChangeId="@Summary.Id" />
     @if (CanReplicate)
     {
-        <button type="button" @onclick="Replicating"><Icon Name="copy" />Replicate to a line</button>
+        <button type="button" @onclick="Replicating"><Icon Name="copy" />Replicate</button>
     }
     @if (CanLetEdit)
     {
-        <button type="button" @onclick="Letting"><Icon Name="people" />Prompt editors</button>
+        <button type="button" @onclick="Letting"><Icon Name="people" />Prompt Editors</button>
     }
     @if (Can(PermissionKeys.Moderate))
     {
-        <Act Text="@(View.DiscussionLocked ? "Unlock discussion" : "Lock discussion")" Icon="shield"
+        <Act Text="@(View.DiscussionLocked ? "Unlock Discussion" : "Lock Discussion")" Icon="shield"
              Run="@(() => Page.Do(new LockDiscussion { ChangeId = Summary.Id, Locked = !View.DiscussionLocked }))" />
     }
     @if (CanCancel)
     {
-        <button type="button" @onclick="AskCancel"><Icon Name="close" />Cancel change</button>
+        <button type="button" @onclick="AskCancel"><Icon Name="close" />Cancel</button>
     }
     @if (CanDelete)
     {
@@ -52,7 +52,7 @@
 @if (replicating)
 {
     <FormDialog Title="Replicate" SubmitText="Replicate" OnSubmit="Replicate" OnClose="() => replicating = false">
-        <label for="replicate-line">Onto line</label>
+        <label for="replicate-line">Line</label>
         <select id="replicate-line" @bind="lineId">
             @foreach (LineSummary line in OtherLines)
             {
@@ -63,7 +63,7 @@
 }
 @if (letting)
 {
-    <Dialog Title="Prompt editors" OnClose="() => letting = false">
+    <Dialog Title="Prompt Editors" OnClose="() => letting = false">
         <label for="editor-user">Person</label>
         <select id="editor-user" @bind="editorId">
             @foreach (Person person in Others)
@@ -73,28 +73,28 @@
         </select>
         <label for="editor-prompt">Prompts</label>
         <select id="editor-prompt" @bind="promptId">
-            <option value="">All of this change</option>
+            <option value="">All</option>
             @foreach (Prompt prompt in View.Prepared)
             {
                 <option value="@prompt.Id">@(prompt.Text.Length > 50 ? $"{prompt.Text[..50]}..." : prompt.Text)</option>
             }
         </select>
         <div class="row end">
-            <Act Text="Stop allowing" Class="quiet" Run="@(() => Let(false))" />
+            <Act Text="Disallow" Class="quiet" Run="@(() => Let(false))" />
             <Act Text="Allow" Run="@(() => Let(true))" />
         </div>
     </Dialog>
 }
 @if (cancelling)
 {
-    <FormDialog Title="Cancel change" SubmitText="Cancel change" Danger="true" OnSubmit="Cancel" OnClose="() => cancelling = false">
-        <label for="cancel-reason">Reason (optional)</label>
+    <FormDialog Title="Cancel" SubmitText="Cancel" Danger="true" OnSubmit="Cancel" OnClose="() => cancelling = false">
+        <label for="cancel-reason">Reason (Optional)</label>
         <textarea id="cancel-reason" rows="3" @bind="reason"></textarea>
         @if (others.Count > 0)
         {
-            <label for="cancel-duplicate">Duplicate of (optional)</label>
+            <label for="cancel-duplicate">Duplicate Of (Optional)</label>
             <select id="cancel-duplicate" @bind="duplicate">
-                <option value="">Not a duplicate</option>
+                <option value="">None</option>
                 @foreach (ChangeSummary other in others)
                 {
                     <option value="@other.Id">#@other.Number @other.Title</option>

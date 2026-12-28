@@ -63,11 +63,11 @@
 
     /// <inheritdoc />
     protected override void OnParametersSet()
-        => extra = Account.Me is { Local: true } ? @<span class="muted">Local admin</span> : null;
+        => extra = Account.Me is { Local: true } ? @<span class="muted">Local Admin</span> : null;
 
     private void Redraw()
     {
-        extra = Account.Me is { Local: true } ? @<span class="muted">Local admin</span> : null;
+        extra = Account.Me is { Local: true } ? @<span class="muted">Local Admin</span> : null;
         InvokeAsync(StateHasChanged);
     }
 

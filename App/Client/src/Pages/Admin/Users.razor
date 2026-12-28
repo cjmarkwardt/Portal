@@ -26,7 +26,7 @@ else if (view is not null)
     </div>
     <div class="columns">
         <div class="card">
-            <h2>Add user</h2>
+            <h2>Add User</h2>
             <form @onsubmit="Invite">
                 <label for="email">Email</label>
                 <input id="email" type="email" required @bind="email" />
@@ -39,8 +39,8 @@ else if (view is not null)
         <div class="card">
             <h2>Sign-up</h2>
             <form @onsubmit="SaveSignUp">
-                <label class="check"><input type="checkbox" @bind="open" /> Anyone may sign up</label>
-                <label class="check"><input type="checkbox" @bind="approval" /> New accounts need approval</label>
+                <label class="check"><input type="checkbox" @bind="open" /> Open Sign-Up</label>
+                <label class="check"><input type="checkbox" @bind="approval" /> Require Approval</label>
                 <button disabled="@Busy">Save</button>
             </form>
         </div>

@@ -23,7 +23,7 @@ else if (view is not null)
             }
             else if (view.Update is not null)
             {
-                <button type="button" disabled="@Busy" @onclick='() => Do("api/admin/system/update")'>Update to @view.Update</button>
+                <button type="button" disabled="@Busy" @onclick='() => Do("api/admin/system/update")'>Update To @view.Update</button>
             }
             else if (view.Queued is not null)
             {
@@ -33,30 +33,30 @@ else if (view is not null)
             {
                 <p class="muted">@(view.Latest is null ? "No release found." : "Up to date.")</p>
             }
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/check")'>Check for updates</button>
-            <Restart Text="Restart portal" Class="quiet" />
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/check")'>Check For Updates</button>
+            <Restart Text="Restart" Class="quiet" />
         </div>
         <div class="card">
-            <h2>Local admin</h2>
+            <h2>Local Admin</h2>
             @if (view.LocalAdmin)
             {
                 <p class="muted">On at @view.LocalUrl, no sign-in.</p>
-                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/off")'>Turn off</button>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/off")'>Turn Off</button>
             }
             else
             {
                 <p class="muted">Off.</p>
-                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/on")'>Turn on</button>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/system/local/on")'>Turn On</button>
             }
         </div>
         <div class="card">
             <h2>GitHub</h2>
             <form @onsubmit="SaveToken">
-                <label for="token">Access token</label>
+                <label for="token">Access Token</label>
                 <input id="token" type="password" autocomplete="new-password" placeholder="@(view.HasToken ? "Unchanged" : "Not set")" @bind="token" />
                 @if (view.HasToken)
                 {
-                    <label class="check"><input type="checkbox" @bind="remove" /> Remove token</label>
+                    <label class="check"><input type="checkbox" @bind="remove" /> Remove Token</label>
                 }
                 <button disabled="@Busy">Save</button>
             </form>

@@ -28,34 +28,34 @@ else if (Loaded)
         </div>
         <div class="card">
             <form @onsubmit="ChangeEmail">
-                <label for="email">New email</label>
+                <label for="email">New Email</label>
                 <input id="email" type="email" autocomplete="off" required @bind="email" />
                 <label for="email-password">Password</label>
                 <input id="email-password" type="password" autocomplete="current-password" required @bind="emailPassword" />
-                <button disabled="@Busy">Change email</button>
+                <button disabled="@Busy">Change Email</button>
             </form>
         </div>
         <div class="card">
             <form @onsubmit="ChangePassword">
                 <input type="hidden" autocomplete="username" value="@Me.Email" />
-                <label for="current">Current password</label>
+                <label for="current">Current Password</label>
                 <input id="current" type="password" autocomplete="current-password" required @bind="current" />
-                <label for="password">New password (@Me.MinimumPassword+ characters)</label>
+                <label for="password">New Password (@Me.MinimumPassword+ Characters)</label>
                 <input id="password" type="password" autocomplete="new-password" required @bind="password" />
-                <label for="again">Repeat password</label>
+                <label for="again">Repeat Password</label>
                 <input id="again" type="password" autocomplete="new-password" required @bind="again" />
-                <button disabled="@Busy">Change password</button>
+                <button disabled="@Busy">Change Password</button>
             </form>
         </div>
         <div class="card">
-            <button type="button" class="danger" disabled="@Busy" @onclick="SignOutEverywhere">Sign out everywhere</button>
+            <button type="button" class="danger" disabled="@Busy" @onclick="SignOutEverywhere">Sign Out Everywhere</button>
         </div>
         <div class="card">
             <form @onsubmit="DeleteAccount">
                 <label for="delete-password">Password</label>
                 <input id="delete-password" type="password" autocomplete="current-password" required @bind="deletePassword" />
-                <label class="check"><input type="checkbox" required /> Delete for good</label>
-                <button class="danger" disabled="@Busy">Delete account</button>
+                <label class="check"><input type="checkbox" required /> Delete For Good</label>
+                <button class="danger" disabled="@Busy">Delete Account</button>
             </form>
         </div>
     </div>

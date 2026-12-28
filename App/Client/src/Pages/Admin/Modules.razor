@@ -35,7 +35,7 @@ else if (view is not null)
                             <td data-label="Update">
                                 @if (module.Update is not null)
                                 {
-                                    <button type="button" disabled="@Busy" @onclick='() => Do($"api/admin/modules/{module.Id}/update")'>Update to @module.Update</button>
+                                    <button type="button" disabled="@Busy" @onclick='() => Do($"api/admin/modules/{module.Id}/update")'>Update To @module.Update</button>
                                 }
                                 else if (module.Pending is not null)
                                 {
@@ -43,14 +43,14 @@ else if (view is not null)
                                 }
                                 else
                                 {
-                                    <span class="muted">Up to date</span>
+                                    <span class="muted">Up To Date</span>
                                 }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/modules/check")'>Check for updates</button>
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/modules/check")'>Check For Updates</button>
         }
     </div>
     @if (view.AvailableError is not null || view.Available.Count > 0)
@@ -75,7 +75,7 @@ else if (view is not null)
     <div class="card">
         <h2>Add</h2>
         <form @onsubmit="Add">
-            <label for="source">GitHub or release URL</label>
+            <label for="source">GitHub Or Release URL</label>
             <input id="source" type="text" placeholder="https://github.com/owner/name" required @bind="source" @bind:event="oninput" />
             <label for="subdomain">Subdomain</label>
             <input id="subdomain" type="text" required @bind="subdomain" />

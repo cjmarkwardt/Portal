@@ -5,7 +5,7 @@
 
 <article class="prompt@(Queued ? " queued" : string.Empty)">
     <div class="entry-head">
-        <span class="badge@(Queued ? " accent" : null)">@(Queued ? $"{Position}. in queue" : Prompt.IsFirst ? "From the report" : "Prepared")</span>
+        <span class="badge@(Queued ? " accent" : null)">@(Queued ? $"{Position}. In Queue" : Prompt.IsFirst ? "From Report" : "Prepared")</span>
         <Who Person="Prompt.Author" />
         @if (!editing && Prompt.LockedBy is { } holder)
         {
@@ -16,7 +16,7 @@
             <More Small="true">
                 @if (HeldByOther)
                 {
-                    <Act Text="Take over" Icon="edit" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
+                    <Act Text="Take Over" Icon="edit" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
                 }
                 else
                 {

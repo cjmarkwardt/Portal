@@ -8,7 +8,7 @@
     private string Class => Value switch
     {
         "Running" or "Active" or "sent" => "good",
-        "Failed" or "Not running" or "failed" => "bad",
+        "Failed" or "Not Running" or "failed" => "bad",
         "Waiting" or "queued" => "warn",
         _ => "muted",
     };

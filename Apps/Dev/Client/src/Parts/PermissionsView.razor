@@ -20,7 +20,7 @@
                                 @column.Name
                                 @if (column.Kind == RoleKind.Side)
                                 {
-                                    <span class="muted small">on @NameOf(column.BaseRoleId)</span>
+                                    <span class="muted small">On @NameOf(column.BaseRoleId)</span>
                                 }
                             </th>
                         }
@@ -53,11 +53,11 @@
                                             <select class="perm-select @(cell.IsGranted ? "yes" : "no") @(cell.State == CellState.Inherit ? "inherited" : null)"
                                                     aria-label="@($"{row.Name} for {column.Name}")" value="@cell.State.ToString()"
                                                     @onchange="args => Set(column, row, Enum.Parse<CellState>((string)args.Value!))">
-                                                <option value="@nameof(CellState.Inherit)">@(cell.State != CellState.Inherit ? "Inherit" : cell.IsGranted ? "✓ inherited" : "✗ inherited")</option>
-                                                <option value="@nameof(CellState.Enabled)">✓ on</option>
+                                                <option value="@nameof(CellState.Inherit)">@(cell.State != CellState.Inherit ? "Inherit" : cell.IsGranted ? "✓ Inherited" : "✗ Inherited")</option>
+                                                <option value="@nameof(CellState.Enabled)">✓ On</option>
                                                 @if (column.Kind != RoleKind.Side)
                                                 {
-                                                    <option value="@nameof(CellState.Disabled)">✗ off</option>
+                                                    <option value="@nameof(CellState.Disabled)">✗ Off</option>
                                                 }
                                             </select>
                                         }
@@ -81,7 +81,7 @@
                 <h2>Roles</h2>
                 @if (table.CanEditRoles)
                 {
-                    <button type="button" class="quiet" @onclick="() => EditRole(null)"><Icon Name="plus" />Add role</button>
+                    <button type="button" class="quiet" @onclick="() => EditRole(null)"><Icon Name="plus" />Add</button>
                 }
             </div>
             <div class="card flush">
@@ -100,7 +100,7 @@
                             }
                         </li>
                     }
-                    <li><div class="item"><Icon Name="enter" /><span class="item-title">Signed in</span></div></li>
+                    <li><div class="item"><Icon Name="enter" /><span class="item-title">Signed In</span></div></li>
                     <li><div class="item"><Icon Name="people" /><span class="item-title">Anyone</span></div></li>
                 </ol>
                 <p class="muted small card-foot">Highest first. Each has what those below it have.</p>
@@ -108,10 +108,10 @@
         }
 
         <div class="section-head">
-            <h2>Side roles <span class="count">@Sides.Count()</span></h2>
+            <h2>Side Roles <span class="count">@Sides.Count()</span></h2>
             @if (table.CanEditSideRoles)
             {
-                <button type="button" class="quiet" @onclick="() => EditSide(null)"><Icon Name="plus" />Add side role</button>
+                <button type="button" class="quiet" @onclick="() => EditSide(null)"><Icon Name="plus" />Add</button>
             }
         </div>
         <div class="card flush">
@@ -139,7 +139,7 @@
 
         @if (ProductId is not null && members is not null && ProductSides.Any())
         {
-            <h2>Who has the product's side roles</h2>
+            <h2>Side Role Members</h2>
             <div class="card">
                 <table class="stack">
                     <tbody>
@@ -147,7 +147,7 @@
                         {
                             <tr @key="member.User.Id">
                                 <td><Who Person="member.User" /></td>
-                                <td data-label="Side roles">@string.Join(", ", ProductSides.Where(role => member.SideRoleIds.Contains(role.Id)).Select(role => role.Name))</td>
+                                <td data-label="Side Roles">@string.Join(", ", ProductSides.Where(role => member.SideRoleIds.Contains(role.Id)).Select(role => role.Name))</td>
                                 <td>
                                     @if (members.CanAssign && member.CanManage)
                                     {
@@ -180,10 +180,10 @@
 }
 @if (sideDialog)
 {
-    <FormDialog Title="Side role" OnSubmit="SaveSide" OnClose="() => sideDialog = false">
+    <FormDialog Title="Side Role" OnSubmit="SaveSide" OnClose="() => sideDialog = false">
         <label for="side-name">Name</label>
         <input id="side-name" type="text" @bind="roleName" maxlength="40" required />
-        <label for="side-base">Branches off</label>
+        <label for="side-base">Branches Off</label>
         <select id="side-base" @bind="baseRoleId">
             @foreach (RoleInfo role in Bases)
             {
@@ -198,9 +198,9 @@
                 Disabled="@((removal.Members > 0 && memberRoleId.Length == 0) || (removal.InviteLinks > 0 && inviteRoleId.Length == 0))">
         @if (removal.Members > 0)
         {
-            <label for="role-members">@(removal.Members == 1 ? "Move its member to" : $"Move its {removal.Members} members to")</label>
+            <label for="role-members">@(removal.Members == 1 ? "Move Member To" : $"Move {removal.Members} Members To")</label>
             <select id="role-members" @bind="memberRoleId">
-                <option value="" disabled>Choose a role</option>
+                <option value="" disabled>Choose Role</option>
                 @foreach ((string id, string name) in Targets)
                 {
                     <option value="@id">@name</option>
@@ -209,9 +209,9 @@
         }
         @if (removal.InviteLinks > 0)
         {
-            <label for="role-invites">@(removal.InviteLinks == 1 ? "Move its invite link to" : $"Move its {removal.InviteLinks} invite links to")</label>
+            <label for="role-invites">@(removal.InviteLinks == 1 ? "Move Invite Link To" : $"Move {removal.InviteLinks} Invite Links To")</label>
             <select id="role-invites" @bind="inviteRoleId">
-                <option value="" disabled>Choose a role</option>
+                <option value="" disabled>Choose Role</option>
                 @foreach ((string id, string name) in Targets)
                 {
                     <option value="@id">@name</option>
@@ -291,7 +291,7 @@
     // Where members and links can move, as the role to remove is not among them.
     private IEnumerable<(string Id, string Name)> Targets
         => Added.Where(role => role.Id != removing?.Id).Reverse().Select(role => (role.Id, role.Name))
-            .Concat(table?.Columns.Where(column => column.Kind == RoleKind.SignedIn).Select(column => (column.Id, "No role")) ?? []);
+            .Concat(table?.Columns.Where(column => column.Kind == RoleKind.SignedIn).Select(column => (column.Id, "No Role")) ?? []);
 
     /// <inheritdoc />
     protected override void Reset()

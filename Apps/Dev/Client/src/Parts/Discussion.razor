@@ -23,7 +23,7 @@
                         string at = $"{comment.File}{(comment.Line is { } line ? $":{line}" : string.Empty)}";
                         @if (OnFile.HasDelegate)
                         {
-                            <button type="button" class="chip" title="Show the file" @onclick="() => OnFile.InvokeAsync(comment.File)"><Icon Name="file" /><code>@at</code></button>
+                            <button type="button" class="chip" title="Show File" @onclick="() => OnFile.InvokeAsync(comment.File)"><Icon Name="file" /><code>@at</code></button>
                         }
                         else
                         {
@@ -35,7 +35,7 @@
                         <More Small="true">
                             @if (CanPrompt)
                             {
-                                <Act Text="Make a prompt" Icon="spark" Run="@(() => OnPrompt(comment))" />
+                                <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(comment))" />
                             }
                             @if (comment.CanEdit)
                             {
@@ -72,7 +72,7 @@
 }
 @if (View.DiscussionLocked)
 {
-    <p class="muted with-icon"><Icon Name="shield" />Discussion locked</p>
+    <p class="muted with-icon"><Icon Name="shield" />Locked</p>
 }
 @if (View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate)))
 {

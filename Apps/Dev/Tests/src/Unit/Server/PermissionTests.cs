@@ -9,7 +9,7 @@ public sealed class PermissionTests
 
         PermissionTable table = await rig.Send("owner", new GetTable { SuiteId = rig.SuiteId });
 
-        Assert.Equal(["Anyone", "Signed in", "Reporter", "Developer", "Manager", "Owner"], table.Columns.Select(column => column.Name));
+        Assert.Equal(["Anyone", "Signed In", "Reporter", "Developer", "Manager", "Owner"], table.Columns.Select(column => column.Name));
         Assert.All(table.Rows, row => Assert.False(string.IsNullOrWhiteSpace(row.Tooltip)));
     }
 

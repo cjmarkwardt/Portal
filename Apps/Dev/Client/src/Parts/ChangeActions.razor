@@ -5,7 +5,7 @@
     {
         @if (View.Summary.IsPausing)
         {
-            <Act Text="Pause now" Class="quiet" Run="@(() => Pause(PauseMode.Hard))" />
+            <Act Text="Pause Now" Class="quiet" Run="@(() => Pause(PauseMode.Hard))" />
         }
         else
         {
@@ -15,17 +15,17 @@
     if (State == ChangeState.Paused)
     {
         <Act Text="Resume" Icon="play" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
-        <Act Text="Drop work" Class="quiet" Confirm="Abandon the paused work? Nothing is reverted, and queued prompts start."
+        <Act Text="Drop" Class="quiet" Confirm="Abandon the paused work? Nothing is reverted, and queued prompts start."
              Run="@(() => Page.Do(new DropWork { ChangeId = Id }))" />
-        <button type="button" class="quiet" @onclick="Later">Resume later</button>
+        <button type="button" class="quiet" @onclick="Later">Resume Later</button>
     }
     if (State == ChangeState.Ready)
     {
-        <Act Text="Mark complete" Icon="check" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
+        <Act Text="Complete" Icon="check" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
     }
     if (View.CheckpointBehind && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Failed)
     {
-        <Act Text="Update checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
+        <Act Text="Update Checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
     }
 }
 @if (Can(PermissionKeys.Merge) && State == ChangeState.Complete)
@@ -34,11 +34,11 @@
 }
 @if (Can(PermissionKeys.Merge) && State == ChangeState.Failed)
 {
-    <Act Text="Merge again" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
+    <Act Text="Retry" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
 }
 @if (Can(PermissionKeys.RunAi) && State is ChangeState.Complete or ChangeState.Failed)
 {
-    <Act Text="Mark incomplete" Class="quiet" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = false }))" />
+    <Act Text="Reopen" Class="quiet" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = false }))" />
 }
 @if (Can(PermissionKeys.Cancel) && State == ChangeState.Cancelled)
 {
@@ -50,19 +50,19 @@
     <Dialog Title="Pause" OnClose="() => pausing = false">
         <p>Soft: the AI is told to pause, and finishes its step. Hard: it is cut off at once.</p>
         <div class="row end">
-            <Act Text="Soft pause" Run="@(() => Pause(PauseMode.Soft))" />
-            <Act Text="Hard pause" Class="danger" Run="@(() => Pause(PauseMode.Hard))" />
+            <Act Text="Soft" Run="@(() => Pause(PauseMode.Soft))" />
+            <Act Text="Hard" Class="danger" Run="@(() => Pause(PauseMode.Hard))" />
         </div>
     </Dialog>
 }
 @if (later)
 {
-    <FormDialog Title="Resume later" OnSubmit="SetLater" OnClose="() => later = false">
+    <FormDialog Title="Resume Later" OnSubmit="SetLater" OnClose="() => later = false">
         <label for="resume-when">Resume</label>
         <select id="resume-when" @bind="when">
-            <option value="after">after a while</option>
-            <option value="at">at a time</option>
-            <option value="usage">once usage is below</option>
+            <option value="after">After Delay</option>
+            <option value="at">At Time</option>
+            <option value="usage">Usage Below</option>
         </select>
         @if (when == "after")
         {
@@ -76,7 +76,7 @@
         }
         else
         {
-            <label for="resume-usage">Percent of the engine's usage</label>
+            <label for="resume-usage">Engine Usage %</label>
             <input id="resume-usage" type="number" min="1" max="100" @bind="usage" required />
         }
     </FormDialog>

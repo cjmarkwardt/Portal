@@ -65,7 +65,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
                 return;
             }
 
-            await Page.Message(context, StatusCodes.Status400BadRequest, "That did not work", exception.Message, ("/", "Back to the portal"));
+            await Page.Message(context, StatusCodes.Status400BadRequest, "That Did Not Work", exception.Message, ("/", "Back"));
         }
     }
 
@@ -85,7 +85,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
 
         if (!await accounts.IsLocalAdminEnabled(context.RequestAborted))
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "Local admin is off", "Sign in with an administrator account.", ($"{config.PortalUrl}/", "Sign in"));
+            await Page.Message(context, StatusCodes.Status403Forbidden, "Local Admin Is Off", "Sign in with an administrator account.", ($"{config.PortalUrl}/", "Sign In"));
             return false;
         }
 
@@ -159,7 +159,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         {
             if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method))
             {
-                await Page.Message(context, StatusCodes.Status401Unauthorized, "Signed out", "Sign in and try again.", ("/login", "Sign in"));
+                await Page.Message(context, StatusCodes.Status401Unauthorized, "Signed Out", "Sign in and try again.", ("/login", "Sign In"));
                 return false;
             }
 
@@ -169,7 +169,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
 
         if (request.Path.StartsWithSegments("/admin") && !isAdmin)
         {
-            await Page.Message(context, StatusCodes.Status403Forbidden, "No access", "Only administrators can open this.", ("/", "Your modules"));
+            await Page.Message(context, StatusCodes.Status403Forbidden, "No Access", "Only administrators can open this.", ("/", "Modules"));
             return false;
         }
 

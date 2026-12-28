@@ -18,7 +18,7 @@
         }
         else if (computers.Count == 0)
         {
-            <p>It runs on your computer. <a href="computers">Add one</a> first.</p>
+            <p>It runs on your computer. <a href="computers">Add One</a> first.</p>
         }
         else
         {
@@ -26,7 +26,7 @@
             <select id="run-computer" @bind="computerId">
                 @foreach (Computer computer in computers)
                 {
-                    <option value="@computer.Id">@computer.Name@(computer.IsOnline ? string.Empty : " (offline)")</option>
+                    <option value="@computer.Id">@computer.Name@(computer.IsOnline ? string.Empty : " (Offline)")</option>
                 }
             </select>
         }

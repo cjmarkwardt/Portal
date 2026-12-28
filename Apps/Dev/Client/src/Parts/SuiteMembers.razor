@@ -7,8 +7,8 @@
             @if (view.CanManage)
             {
                 <div class="actions">
-                    <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite link</button>
-                    <button type="button" @onclick="Adding"><Icon Name="plus" />Add member</button>
+                    <button type="button" class="quiet" @onclick="Inviting"><Icon Name="link" />Invite Link</button>
+                    <button type="button" @onclick="Adding"><Icon Name="plus" />Add</button>
                 </div>
             }
         </div>
@@ -58,7 +58,7 @@
 
         @if (view.CanManage && view.Invites.Count > 0)
         {
-            <h2>Invite links <span class="count">@view.Invites.Count</span></h2>
+            <h2>Invite Links <span class="count">@view.Invites.Count</span></h2>
             <div class="card flush">
                 <ul class="list big">
                     @foreach (SuiteInvite invite in view.Invites)
@@ -86,7 +86,7 @@
 
 @if (adding)
 {
-    <FormDialog Title="Add member" SubmitText="Add" OnSubmit="Add" OnClose="() => adding = false" Disabled="@(userId.Length == 0)">
+    <FormDialog Title="Add Member" SubmitText="Add" OnSubmit="Add" OnClose="() => adding = false" Disabled="@(userId.Length == 0)">
         @if (view!.Addable.Count == 0)
         {
             <p>Everyone with an account is a member.</p>
@@ -109,7 +109,7 @@
 }
 @if (inviting)
 {
-    <FormDialog Title="Invite link" SubmitText="Make link" OnSubmit="Invite" OnClose="() => inviting = false">
+    <FormDialog Title="Invite Link" SubmitText="Make Link" OnSubmit="Invite" OnClose="() => inviting = false">
         <label for="invite-role">Role</label>
         <select id="invite-role" @bind="roleId">
             @foreach (RoleInfo role in Normal)
@@ -117,11 +117,11 @@
                 <option value="@role.Id">@role.Name</option>
             }
         </select>
-        <label for="invite-uses">Accounts (empty for any number)</label>
+        <label for="invite-uses">Max Accounts (Empty For No Limit)</label>
         <input id="invite-uses" type="number" min="1" @bind="uses" />
-        <label for="invite-days">Days it lasts (empty for no end)</label>
+        <label for="invite-days">Days Valid (Empty For No Limit)</label>
         <input id="invite-days" type="number" min="1" @bind="days" />
-        <label class="check"><input type="checkbox" @bind="approval" /> New accounts need approval</label>
+        <label class="check"><input type="checkbox" @bind="approval" /> Require Approval</label>
         @if (!Session.CanInviteAccounts)
         {
             <p class="muted">Only people with an account can use it.</p>
@@ -130,7 +130,7 @@
 }
 @if (link is not null)
 {
-    <Dialog Title="Invite link" OnClose="() => link = null">
+    <Dialog Title="Invite Link" OnClose="() => link = null">
         <CopyText Text="@link" />
     </Dialog>
 }
@@ -145,14 +145,14 @@
             }
             @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.SignedIn && role.Id == changing.RoleId))
             {
-                <option value="@role.Id">No role</option>
+                <option value="@role.Id">No Role</option>
             }
         </select>
         @foreach (RoleInfo role in view.Roles.Where(role => role.Kind == RoleKind.Side))
         {
             <label class="check" @key="role.Id">
                 <input type="checkbox" checked="@sides.Contains(role.Id)" disabled="@(!role.CanAssign)" @onchange="args => Toggle(role.Id, args.Value is true)" />
-                @role.Name@(role.ProductId is not null ? " (product)" : null)
+                @role.Name@(role.ProductId is not null ? " (Product)" : null)
             </label>
         }
     </FormDialog>
@@ -182,7 +182,7 @@
     protected override async Task Load() => view = await Api.Send(new GetMembers { SuiteId = SuiteId });
 
     private string RoleName(string id)
-        => view?.Roles.FirstOrDefault(role => role.Id == id) is not { } role ? id : role.Kind == RoleKind.SignedIn ? "No role" : role.Name;
+        => view?.Roles.FirstOrDefault(role => role.Id == id) is not { } role ? id : role.Kind == RoleKind.SignedIn ? "No Role" : role.Name;
 
     private void Adding()
     {

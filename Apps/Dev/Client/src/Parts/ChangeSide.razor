@@ -8,7 +8,7 @@
             @if (CanSetLine)
             {
                 <select aria-label="Line" value="@(Summary.LineId ?? string.Empty)" @onchange="SetLine">
-                    <option value="">Decide later</option>
+                    <option value="">Decide Later</option>
                     @foreach (LineSummary line in Product.Lines)
                     {
                         <option value="@line.Id">@line.Name</option>
@@ -30,7 +30,7 @@
         <LabelChips Labels="Labels" Ids="Summary.LabelIds" />
         @if (Can(PermissionKeys.Triage) && Active && Offered.Count > 0)
         {
-            <button type="button" class="ghost small" aria-label="Edit labels" title="Edit labels" @onclick="Labelling"><Icon Name="@(Summary.LabelIds.Count > 0 ? "edit" : "plus")" /></button>
+            <button type="button" class="ghost small" aria-label="Edit" title="Edit" @onclick="Labelling"><Icon Name="@(Summary.LabelIds.Count > 0 ? "edit" : "plus")" /></button>
         }
         else if (Summary.LabelIds.Count == 0)
         {
@@ -57,11 +57,11 @@
                 <More Label="Engine" Small="true">
                     @if (CanSwitch)
                     {
-                        <button type="button" @onclick="Switching"><Icon Name="settings" />Change model</button>
+                        <button type="button" @onclick="Switching"><Icon Name="settings" />Change Model</button>
                     }
                     @if (CanMove)
                     {
-                        <button type="button" @onclick="Moving"><Icon Name="engine" />Move engine</button>
+                        <button type="button" @onclick="Moving"><Icon Name="engine" />Move</button>
                     }
                 </More>
             }
@@ -109,7 +109,7 @@
         <div class="quote">@loop.Text</div>
         @if (Can(PermissionKeys.RunAi))
         {
-            <Act Text="End loop" Class="quiet" Run="@(() => Page.Do(new CancelLoop { ChangeId = Summary.Id }))" />
+            <Act Text="End" Class="quiet" Run="@(() => Page.Do(new CancelLoop { ChangeId = Summary.Id }))" />
         }
     </section>
 }
@@ -117,7 +117,7 @@
 @if (View.Related.Count > 0)
 {
     <section>
-        <h3>Other lines</h3>
+        <h3>Other Lines</h3>
         <ul class="list">
             @foreach (ReplicatedChange other in View.Related)
             {
@@ -141,13 +141,13 @@
 }
 @if (switching)
 {
-    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working ? "Pause and switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
+    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working ? "Pause And Switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
         <ModelPicker Prefix="switch" Models="@(View.Engines.FirstOrDefault(engine => engine.Id == View.EngineId)?.Models ?? [])" @bind-Model="model" @bind-Effort="effort" />
     </FormDialog>
 }
 @if (moving)
 {
-    <FormDialog Title="Move engine" SubmitText="Move" OnSubmit="Move" OnClose="() => moving = false">
+    <FormDialog Title="Move Engine" SubmitText="Move" OnSubmit="Move" OnClose="() => moving = false">
         <label for="move-engine">To</label>
         <select id="move-engine" @bind="engineId">
             @foreach (EngineChoice engine in View.Engines.Where(engine => engine.Id != View.EngineId))

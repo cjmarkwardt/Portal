@@ -80,7 +80,7 @@ internal sealed class AppGateway(
 
             if (!allowed)
             {
-                await Page.Message(context, StatusCodes.Status403Forbidden, "No access", $"Your account has no access to {app.Manifest.Name}.", ($"{config.PortalUrl}/", "Your modules"));
+                await Page.Message(context, StatusCodes.Status403Forbidden, "No Access", $"Your account has no access to {app.Manifest.Name}.", ($"{config.PortalUrl}/", "Modules"));
                 return;
             }
         }
@@ -101,7 +101,7 @@ internal sealed class AppGateway(
 
         if (!app.IsEnabled)
         {
-            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Stopped", $"{app.Manifest.Name} is stopped.", ($"{config.PortalUrl}/", "Your modules"));
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Stopped", $"{app.Manifest.Name} is stopped.", ($"{config.PortalUrl}/", "Modules"));
             return;
         }
 
@@ -124,7 +124,7 @@ internal sealed class AppGateway(
         if (!await modules.Handle(app.Id, context, identity))
         {
             context.Response.Headers.RetryAfter = "5";
-            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One moment", $"{app.Manifest.Name} is not running.", refresh: 5);
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One Moment", $"{app.Manifest.Name} is not running.", refresh: 5);
         }
     }
 
@@ -202,7 +202,7 @@ internal sealed class AppGateway(
         // The state cookie shows that this browser started the sign-in, so nobody can be signed in as someone else by a link.
         if (code is null || code.AppId != app.Id || context.Request.Cookies[cookies.State(code.State)] is null)
         {
-            await Page.Message(context, StatusCodes.Status400BadRequest, "Sign-in expired", "Open the module again.", (back, "Try again"));
+            await Page.Message(context, StatusCodes.Status400BadRequest, "Sign-In Expired", "Open the module again.", (back, "Try Again"));
             return;
         }
 

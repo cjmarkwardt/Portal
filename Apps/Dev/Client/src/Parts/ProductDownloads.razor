@@ -3,8 +3,8 @@
 @if (Product.Can.May(PermissionKeys.ManageReleases))
 {
     <div class="section-head">
-        <h2>Download tokens <span class="count">@Product.Tokens.Count</span></h2>
-        <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New token</button>
+        <h2>Download Tokens <span class="count">@Product.Tokens.Count</span></h2>
+        <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New</button>
     </div>
     <div class="card flush">
         @if (Product.Tokens.Count == 0)
@@ -27,8 +27,8 @@
 }
 @if (creating)
 {
-    <FormDialog Title="New token" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
-        <label for="token-name">What is it for?</label>
+    <FormDialog Title="New Token" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+        <label for="token-name">Purpose</label>
         <input id="token-name" type="text" @bind="name" maxlength="80" required />
     </FormDialog>
 }

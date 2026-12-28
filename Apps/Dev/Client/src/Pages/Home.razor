@@ -5,9 +5,9 @@
         <Actions>
             @if (Session.CanCreateSuites)
             {
-                <button type="button" @onclick="New"><Icon Name="plus" />New suite</button>
+                <button type="button" @onclick="New"><Icon Name="plus" />New</button>
                 <More>
-                    <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore backup</button>
+                    <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore</button>
                 </More>
             }
         </Actions>
@@ -17,7 +17,7 @@
         <div class="card notice waiting">
             <Icon Name="alert" />
             <span class="grow">Isolation is not set up, so no AI work or remote actions can run.</span>
-            <a class="button quiet" href="settings">Set up</a>
+            <a class="button quiet" href="settings">Set Up</a>
         </div>
     }
     @if (Session.User is null)
@@ -25,7 +25,7 @@
         <div class="card notice">
             <Icon Name="person" />
             <span class="grow">Sign in to see the suites you work on.</span>
-            <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign in</a>
+            <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign In</a>
         </div>
     }
     @if (suites.Count > 0)
@@ -47,7 +47,7 @@
                             }
                             @if (suite.Waiting > 0)
                             {
-                                <span class="badge accent">@suite.Waiting waiting for you</span>
+                                <span class="badge accent">@suite.Waiting Waiting</span>
                             }
                             <Icon Name="forward" />
                         </span>
@@ -62,7 +62,7 @@
             <Blank Icon="suite" Text="No suites yet">
                 @if (Session.CanCreateSuites)
                 {
-                    <button type="button" @onclick="New">New suite</button>
+                    <button type="button" @onclick="New">New</button>
                 }
             </Blank>
         </div>
@@ -71,20 +71,20 @@
 
 @if (creating)
 {
-    <FormDialog Title="New suite" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+    <FormDialog Title="New Suite" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
         <label for="suite-name">Name</label>
         <input id="suite-name" type="text" @bind="name" maxlength="80" required />
-        <label for="suite-url">URL ID (optional)</label>
+        <label for="suite-url">URL ID (Optional)</label>
         <input id="suite-url" type="text" @bind="urlId" maxlength="40" />
-        <FolderPicker Label="Folder to store it in" @bind-Value="location" />
-        <FolderPicker Label="Backup folder (optional)" @bind-Value="backup" Required="false" />
+        <FolderPicker Label="Folder" @bind-Value="location" />
+        <FolderPicker Label="Backup Folder (Optional)" @bind-Value="backup" Required="false" />
     </FormDialog>
 }
 @if (restoring)
 {
-    <FormDialog Title="Restore backup" SubmitText="Restore" OnSubmit="Restore" OnClose="() => restoring = false">
-        <FolderPicker Label="Backup folder" @bind-Value="backup" Writes="false" />
-        <FolderPicker Label="Folder to store the suite in" @bind-Value="location" />
+    <FormDialog Title="Restore Backup" SubmitText="Restore" OnSubmit="Restore" OnClose="() => restoring = false">
+        <FolderPicker Label="Backup Folder" @bind-Value="backup" Writes="false" />
+        <FolderPicker Label="Suite Folder" @bind-Value="location" />
     </FormDialog>
 }
 

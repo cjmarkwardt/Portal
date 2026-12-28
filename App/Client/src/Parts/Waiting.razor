@@ -1,7 +1,7 @@
 @if (Updates.Count > 0)
 {
     <div class="card waiting">
-        <h2>@Updates.Count @(Updates.Count == 1 ? "update" : "updates") waiting</h2>
+        <h2>@Updates.Count @(Updates.Count == 1 ? "Update" : "Updates") Waiting</h2>
         @foreach (WaitingUpdate update in Updates)
         {
             <div class="spread">

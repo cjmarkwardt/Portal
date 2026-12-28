@@ -4,7 +4,7 @@
 @if (Problem is not null)
 {
     <h1>Module</h1>
-    <div class="card"><p class="bad">@Problem</p><p><a href="admin/modules">All modules</a></p></div>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/modules">Modules</a></p></div>
 }
 else if (view is not null && view.Module.Id == Id)
 {
@@ -44,11 +44,11 @@ else if (view is not null && view.Module.Id == Id)
         }
         @if (module.Update is not null)
         {
-            <button type="button" disabled="@Busy" @onclick='() => Act("update")'>Update to @module.Update</button>
+            <button type="button" disabled="@Busy" @onclick='() => Act("update")'>Update To @module.Update</button>
         }
         else if (!view.IsBundled)
         {
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("check")'>Check for updates</button>
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("check")'>Check For Updates</button>
         }
     </div>
     <div class="columns">
@@ -68,11 +68,11 @@ else if (view is not null && view.Module.Id == Id)
                         {
                             <label class="check">
                                 <input type="checkbox" checked="@reset.Contains(setting.Id)" @onchange="change => Reset(setting.Id, change.Value is true)" />
-                                Reset to default
+                                Reset
                             </label>
                         }
                     }
-                    <button disabled="@Busy">Save and restart</button>
+                    <button disabled="@Busy">Save And Restart</button>
                 </form>
             </div>
         }
@@ -87,18 +87,18 @@ else if (view is not null && view.Module.Id == Id)
         {
             <div class="card">
                 <form @onsubmit="SaveToken">
-                    <label for="token">Release token</label>
+                    <label for="token">Release Token</label>
                     <input id="token" type="password" autocomplete="new-password" placeholder="@(view.HasToken ? "Unchanged" : "Not set")" @bind="token" />
                     @if (view.HasToken)
                     {
-                        <label class="check"><input type="checkbox" @bind="removeToken" /> Remove token</label>
+                        <label class="check"><input type="checkbox" @bind="removeToken" /> Remove Token</label>
                     }
                     <button disabled="@Busy">Save</button>
                 </form>
             </div>
         }
         <div class="card">
-            <h2>Mail sender</h2>
+            <h2>Mail Sender</h2>
             <form @onsubmit="SaveSender">
                 <label for="sender-name">Name</label>
                 <input id="sender-name" type="text" placeholder="@module.Name" @bind="senderName" />
@@ -122,7 +122,7 @@ else if (view is not null && view.Module.Id == Id)
                     }
                 </ul>
             }
-            <p><a href="admin/roles">Edit roles</a></p>
+            <p><a href="admin/roles">Edit Roles</a></p>
         </div>
     </div>
     <div class="card">
@@ -131,7 +131,7 @@ else if (view is not null && view.Module.Id == Id)
     </div>
     <div class="card">
         <form @onsubmit="Uninstall">
-            <label class="check"><input type="checkbox" @bind="purge" /> Delete data too</label>
+            <label class="check"><input type="checkbox" @bind="purge" /> Delete Data Too</label>
             <button class="danger" disabled="@Busy">Uninstall</button>
         </form>
     </div>

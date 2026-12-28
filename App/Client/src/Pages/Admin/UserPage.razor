@@ -4,7 +4,7 @@
 @if (Problem is not null)
 {
     <h1>User</h1>
-    <div class="card"><p class="bad">@Problem</p><p><a href="admin/users">All users</a></p></div>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/users">Users</a></p></div>
 }
 else if (view is not null && view.Id == Id)
 {
@@ -23,7 +23,7 @@ else if (view is not null && view.Id == Id)
             }
             else
             {
-                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("link")'>@(view.HasPassword ? "Send password link" : "Resend invite")</button>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("link")'>@(view.HasPassword ? "Send Password Link" : "Resend Invite")</button>
                 <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("disable")'>Disable</button>
             }
             <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act(view.IsVerified ? "unverify" : "verify")'>@(view.IsVerified ? "Unverify" : "Verify")</button>
@@ -51,7 +51,7 @@ else if (view is not null && view.Id == Id)
         </div>
         <div class="card">
             <form @onsubmit='() => Act("delete")'>
-                <label class="check"><input type="checkbox" required /> Delete for good</label>
+                <label class="check"><input type="checkbox" required /> Delete For Good</label>
                 <button class="danger" disabled="@Busy">Delete</button>
             </form>
         </div>

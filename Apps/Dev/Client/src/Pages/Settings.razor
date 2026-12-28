@@ -20,7 +20,7 @@
             else
             {
                 <div class="spread">
-                    <span class="badge @(isolation.IsReady ? "good" : "warn")">@(isolation.IsReady ? "Ready" : isolation.IsSupported ? "Not set up" : "Not supported")</span>
+                    <span class="badge @(isolation.IsReady ? "good" : "warn")">@(isolation.IsReady ? "Ready" : isolation.IsSupported ? "Not Set Up" : "Not Supported")</span>
                     @if (isolation.IsBusy)
                     {
                         <span class="activity"><span class="spinner" aria-hidden="true"></span>@(isolation.Progress ?? "Setting up")</span>
@@ -43,7 +43,7 @@
                 </ul>
                 @if (isolation.ManualCommand is not null)
                 {
-                    <label>Run once on the server</label>
+                    <label>Run Once On Server</label>
                     <CopyText Text="@isolation.ManualCommand" />
                 }
                 @if (isolation.Output is { Length: > 0 })
@@ -54,16 +54,16 @@
             <div class="row foot">
                 @if (isolation is { IsSupported: true, IsReady: false, IsBusy: false })
                 {
-                    <Act Text="Set up" Run="SetUp" />
+                    <Act Text="Set Up" Run="SetUp" />
                 }
-                <Act Text="Check again" Class="quiet" Run="Check" />
+                <Act Text="Check Again" Class="quiet" Run="Check" />
             </div>
         </div>
     </div>
 
     <div class="setting" id="providers">
         <div>
-            <h2>AI providers</h2>
+            <h2>AI Providers</h2>
             <p class="muted">The server's engines use these sign-ins.</p>
         </div>
         <div class="card">
@@ -80,23 +80,23 @@
                 </div>
                 <div class="card fields">
                     <div>
-                        <label for="vm-cpus">Virtual machine CPUs</label>
+                        <label for="vm-cpus">VM CPUs</label>
                         <input id="vm-cpus" type="number" min="1" @bind="cpus" @bind:after="Edited" />
                     </div>
                     <div>
-                        <label for="vm-memory">Virtual machine memory, GB</label>
+                        <label for="vm-memory">VM Memory (GB)</label>
                         <input id="vm-memory" type="number" min="1" @bind="memory" @bind:after="Edited" />
                     </div>
                     <div>
-                        <label for="vm-disk">Virtual machine disk, GB</label>
+                        <label for="vm-disk">VM Disk (GB)</label>
                         <input id="vm-disk" type="number" min="10" @bind="disk" @bind:after="Edited" />
                     </div>
                     <div>
-                        <label for="suite-disk">Largest suite disk, GB</label>
+                        <label for="suite-disk">Suite Disk Limit (GB)</label>
                         <input id="suite-disk" type="number" min="1" @bind="suiteDisk" @bind:after="Edited" />
                     </div>
                     <div>
-                        <label for="concurrent">AI work and remote actions at once</label>
+                        <label for="concurrent">Concurrent Jobs</label>
                         <input id="concurrent" type="number" min="1" @bind="concurrent" @bind:after="Edited" />
                     </div>
                 </div>
@@ -111,16 +111,16 @@
                     <select id="images" @bind="images" @bind:after="Edited">
                         <option value="none">None</option>
                         <option value="openai">OpenAI</option>
-                        <option value="local">Local server</option>
+                        <option value="local">Local Server</option>
                     </select>
                     @if (images == "openai")
                     {
-                        <label for="image-key">OpenAI API key</label>
+                        <label for="image-key">API Key</label>
                         <input id="image-key" type="password" autocomplete="off" @bind="imageKey" @bind:after="Edited" placeholder="@(settings.HasImageKey ? "Saved" : string.Empty)" />
                     }
                     else if (images == "local")
                     {
-                        <label for="image-server">Image server address</label>
+                        <label for="image-server">Server Address</label>
                         <input id="image-server" type="url" @bind="imageServer" @bind:after="Edited" />
                         <label for="image-model">Checkpoint</label>
                         <input id="image-model" type="text" @bind="imageModel" @bind:after="Edited" />

@@ -37,7 +37,7 @@
                             <span class="diff-number">@line.Old</span>
                             @if (CanComment && line.New is not null)
                             {
-                                <button type="button" class="diff-number" title="Comment on this line" @onclick="() => Start(line.New.Value)">@line.New</button>
+                                <button type="button" class="diff-number" title="Comment" @onclick="() => Start(line.New.Value)">@line.New</button>
                             }
                             else
                             {
@@ -139,7 +139,7 @@
             <Attached Files="comment.Attachments" />
             @if (OnPrompt is not null)
             {
-                <Act Text="Make a prompt" Class="quiet" Run="@(() => OnPrompt(comment))" />
+                <Act Text="Make Prompt" Class="quiet" Run="@(() => OnPrompt(comment))" />
             }
         </div>
     };
