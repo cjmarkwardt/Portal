@@ -62,6 +62,7 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
                 Name = $"Tokens per {engine.LimitPeriodHours} hours",
                 Percent = Math.Round(100d * recent.Sum(use => use.Tokens) / limit, 1),
                 Resets = recent.Count > 0 ? recent[0].Time + Period(engine) : null,
+                Length = Period(engine),
             });
         }
 

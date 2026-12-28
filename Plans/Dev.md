@@ -231,7 +231,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A default model or effort that a change's engine does not allow gives way to one it does.
 - Every engine can be removed. A default engine cannot be removed without naming another, unless it is the last remote one, which leaves no default.
 - A subscription engine is limited at a share of its provider's usage windows, and one with an API key at a number of tokens for a period. Work at the limit pauses, and resumes by itself once there is room.
-- Those who manage an engine set its limit, and those who may use it see its usage.
+- Those who manage an engine set its limit, and those who may use it see its usage: each window with when it resets and how much of its time has passed. A change's details show the same for its engine.
 - Status updates come every five minutes unless set otherwise.
 - Dictation is turned into text on the server by Whisper, and images come from an image service, both as in Auto Remote. Their settings take a portal permission.
 - A switch of model or effort leaves queued prompts as they are.

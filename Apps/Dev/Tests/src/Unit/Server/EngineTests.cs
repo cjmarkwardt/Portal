@@ -98,6 +98,51 @@ public sealed class EngineTests
         Assert.Contains(rig.Worker.Of<CancelJob>(), request => request.JobId == title.JobId);
     }
 
+    [Fact]
+    public async Task AChangeShowsTheUsageOfItsEngineToThoseWhoMayUseIt()
+    {
+        await using Rig rig = await Rig.Create();
+        UsageWindow session = new() { Name = "Session", Percent = 40, Resets = rig.Time.GetUtcNow().AddHours(2), Length = TimeSpan.FromHours(5) };
+        rig.Worker.Answers[typeof(GetUsage)] = _ => new EngineUsage { Windows = [session] };
+        EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
+        await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = engine with { LimitPercent = 80 } });
+        string change = await rig.Report();
+        EngineUse? before = (await rig.Change(change)).Usage;
+
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
+
+        EngineUse usage = (await rig.Change(change, "developer")).Usage!;
+        Assert.Null(before);
+        Assert.Equal(80, usage.LimitPercent);
+        Assert.Equal(session, Assert.Single(usage.Windows));
+        Assert.Null((await rig.Change(change, "reporter")).Usage);
+    }
+
+    [Fact]
+    public async Task UsageIsReadAnewForAChangeAtMostOnceAMinute()
+    {
+        await using Rig rig = await Rig.Create();
+        double used = 10;
+        rig.Worker.Answers[typeof(GetUsage)] = _ => new EngineUsage { Windows = [new() { Name = "Session", Percent = used }] };
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
+        ReadEngineUsage read = new() { ChangeId = change };
+
+        await rig.Send("reporter", read);
+        int unasked = rig.Worker.Of<GetUsage>().Count();
+        await rig.Send("developer", read);
+        used = 20;
+        await rig.Send("developer", read);
+        double held = Assert.Single((await rig.Change(change)).Usage!.Windows).Percent;
+        rig.Time.Pass(TimeSpan.FromMinutes(1));
+        await rig.Send("developer", read);
+
+        Assert.Equal(0, unasked);
+        Assert.Equal(10, held);
+        Assert.Equal(20, Assert.Single((await rig.Change(change)).Usage!.Windows).Percent);
+        Assert.Equal(2, rig.Worker.Of<GetUsage>().Count());
+    }
+
     [Theory]
     [InlineData(ProviderKind.Claude)]
     [InlineData(ProviderKind.Codex)]

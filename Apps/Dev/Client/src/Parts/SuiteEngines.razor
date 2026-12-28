@@ -57,10 +57,7 @@
                             <span> · @tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @engine.LimitPeriodHours h</span>
                         }
                     </p>
-                    @foreach (UsageWindow window in engine.Usage)
-                    {
-                        <Meter Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}%{(window.Resets is { } resets ? $", resets {resets.Shown}" : string.Empty)}")" />
-                    }
+                    <UsageMeters Windows="engine.Usage" />
                     <p class="chips">
                         @foreach (ModelOption model in engine.Models)
                         {

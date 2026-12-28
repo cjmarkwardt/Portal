@@ -13,4 +13,7 @@ public sealed record UsageWindow
 
     /// <summary>When it resets.</summary>
     public DateTimeOffset? Resets { get; init; }
+
+    /// <summary>How long it lasts, which says how much of it has passed.</summary>
+    public TimeSpan? Length { get; init; }
 }

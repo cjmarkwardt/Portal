@@ -10,7 +10,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="worker">The worker.</param>
 /// <param name="computers">Asks computers for their models.</param>
 /// <param name="machine">Ends the title jobs of a removed engine.</param>
-internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker, IComputerModels computers, IChangeMachine machine) : IHandlers
+/// <param name="briefs">The engines of changes.</param>
+/// <param name="time">The clock.</param>
+internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access, IEngineLimits limits, IViews views, IPeople people, IWorkerClient worker, IComputerModels computers, IChangeMachine machine, IBriefs briefs, TimeProvider time) : IHandlers
 {
     private readonly string[] signInHelp =
     [
@@ -18,10 +20,14 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
         "For a local engine, sign in on your own computer with claude or codex, or give an API key.",
     ];
 
+    // Each reading costs a little of the subscription it reads.
+    private readonly ConcurrentDictionary<string, DateTimeOffset> readings = new();
+
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Add<GetEngines, EnginesView>(Engines);
+        rpc.Add<ReadEngineUsage, Done>(ReadUsage);
         rpc.Add<SaveEngine, IdResult>(Save);
         rpc.Do<RemoveEngine>(Remove);
         rpc.Do<SaveSuiteDefaults>((request, caller) =>
@@ -92,44 +98,95 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
                 return suite.Data.Engines
-                    .Where(engine => !engine.IsLocal && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex
+                    .Where(engine => HasSubscription(engine)
                         && (access.MayUse(suite.Data, caller.Id, engine) || access.Has(suite.Data, caller.Id, PermissionKeys.ManageEngines)))
-                    .Select(engine => (engine.Id, new GetUsage { Engine = new() { EngineId = engine.Id, Provider = engine.Provider } }))
+                    .Select(Ask)
                     .ToList();
             },
             cancellation);
-        Dictionary<string, IReadOnlyList<UsageWindow>> usage = [];
-        using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
-        {
-            limit.CancelAfter(TimeSpan.FromSeconds(5));
-            foreach ((string id, GetUsage next) in ask)
-            {
-                try
-                {
-                    usage[id] = (await worker.Send(next, limit.Token)).Windows;
-                }
-                catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
-                {
-                    break;
-                }
-            }
-        }
-
+        Dictionary<string, IReadOnlyList<UsageWindow>> usage = await Read(ask, TimeSpan.FromSeconds(5), cancellation);
         return await store.Run(
             () =>
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
-                foreach ((string id, IReadOnlyList<UsageWindow> windows) in usage)
-                {
-                    if (suite.Data.Engines.FirstOrDefault(engine => engine.Id == id) is { } engine)
-                    {
-                        limits.Record(engine, 0, windows);
-                    }
-                }
-
+                Record(suite, usage);
                 return Page(suite, caller);
             },
             cancellation);
+    }
+
+    private async Task<Done> ReadUsage(ReadEngineUsage request, Caller caller, CancellationToken cancellation = default)
+    {
+        (string SuiteId, (string Id, GetUsage Request) Ask)? due = await store.Run<(string, (string, GetUsage))?>(
+            () =>
+            {
+                ChangeRef item = guard.Change(request.ChangeId, caller);
+                if (caller.Id is null || views.Usage(item, caller.Id) is null || briefs.EngineOf(item.Suite, item.Change) is not { } engine
+                    || !HasSubscription(engine) || (readings.TryGetValue(engine.Id, out DateTimeOffset last) && time.GetUtcNow() < last.AddMinutes(1)))
+                {
+                    return null;
+                }
+
+                return (item.Suite.Id, Ask(engine));
+            },
+            cancellation);
+        if (due is not { } reading)
+        {
+            return new();
+        }
+
+        // Nobody waits on this one to see the page, so the provider is given longer.
+        Dictionary<string, IReadOnlyList<UsageWindow>> usage = await Read([reading.Ask], TimeSpan.FromSeconds(30), cancellation);
+        await store.Run(
+            () =>
+            {
+                if (store.Suite(reading.SuiteId) is { } suite)
+                {
+                    Record(suite, usage);
+                }
+            },
+            cancellation);
+        return new();
+    }
+
+    // Only a subscription of Claude or Codex can be asked, without work, how much of it is used.
+    private bool HasSubscription(EngineData engine)
+        => !engine.IsLocal && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    private (string Id, GetUsage Request) Ask(EngineData engine)
+        => (engine.Id, new() { Engine = new() { EngineId = engine.Id, Provider = engine.Provider } });
+
+    private async Task<Dictionary<string, IReadOnlyList<UsageWindow>>> Read(IReadOnlyList<(string Id, GetUsage Request)> ask, TimeSpan patience, CancellationToken cancellation = default)
+    {
+        Dictionary<string, IReadOnlyList<UsageWindow>> usage = [];
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(patience);
+        foreach ((string id, GetUsage next) in ask)
+        {
+            // Noted before the answer, so that others do not ask meanwhile.
+            readings[id] = time.GetUtcNow();
+            try
+            {
+                usage[id] = (await worker.Send(next, limit.Token)).Windows;
+            }
+            catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+
+        return usage;
+    }
+
+    private void Record(SuiteState suite, Dictionary<string, IReadOnlyList<UsageWindow>> usage)
+    {
+        foreach ((string id, IReadOnlyList<UsageWindow> windows) in usage)
+        {
+            if (suite.Data.Engines.FirstOrDefault(engine => engine.Id == id) is { } engine)
+            {
+                limits.Record(engine, 0, windows);
+            }
+        }
     }
 
     private EnginesView Page(SuiteState suite, Caller caller)

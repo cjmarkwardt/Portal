@@ -35,6 +35,17 @@ internal static class Formats
             };
     }
 
+    extension(UsageWindow window)
+    {
+        /// <summary>The percentage of the window that has passed at a time, or null when its end or length is unknown.</summary>
+        /// <param name="now">The time.</param>
+        /// <returns>From 0 to 100.</returns>
+        public int? Passed(DateTimeOffset now)
+            => window is { Resets: { } resets, Length: { Ticks: > 0 } length }
+                ? (int)Math.Clamp(100 * (1 - ((resets - now) / length)), 0, 100)
+                : null;
+    }
+
     extension(long bytes)
     {
         /// <summary>Gets the size in words.</summary>

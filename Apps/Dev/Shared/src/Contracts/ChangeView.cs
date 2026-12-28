@@ -41,6 +41,9 @@ public sealed record ChangeView
     /// <summary>The engines the viewer may use for it.</summary>
     public IReadOnlyList<EngineChoice> Engines { get; init; } = [];
 
+    /// <summary>The usage of the change's engine, if it has one and the viewer may see it.</summary>
+    public EngineUse? Usage { get; init; }
+
     /// <summary>When the runnable checkpoint was made.</summary>
     public DateTimeOffset? CheckpointTime { get; init; }
 

@@ -1,4 +1,5 @@
 @* A change's properties. *@
+@inject IDevApi Api
 
 <dl class="props">
     @if (Product.Kind == ProductKind.Maintained)
@@ -64,6 +65,21 @@
                         <button type="button" @onclick="Moving"><Icon Name="engine" />Move</button>
                     }
                 </More>
+            }
+        </dd>
+    }
+    @if (View.Usage is { } usage && (usage.Windows.Count > 0 || usage.LimitPercent is not null || usage.LimitTokens is not null))
+    {
+        <dt>Usage</dt>
+        <dd class="usage">
+            <UsageMeters Windows="usage.Windows" />
+            @if (usage.LimitPercent is { } share)
+            {
+                <span class="muted small">Up to @share% of usage</span>
+            }
+            @if (usage.LimitTokens is { } tokens)
+            {
+                <span class="muted small">@tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @usage.LimitPeriodHours h</span>
             }
         </dd>
     }
@@ -167,6 +183,11 @@
     private string effort = string.Empty;
     private string engineId = string.Empty;
     private string? refusal;
+    private bool refreshed;
+
+    /// <summary>Gets or sets a value indicating whether the details are on screen.</summary>
+    [Parameter]
+    public bool Shown { get; set; }
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter, EditorRequired]
@@ -187,6 +208,28 @@
     /// <summary>Gets or sets the view that reloads after a change.</summary>
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Shown)
+        {
+            refreshed = false;
+        }
+        else if (!refreshed && View.Usage is not null)
+        {
+            // Once each time the details are opened; the server holds back what would be too often.
+            refreshed = true;
+            try
+            {
+                await Api.Send(new ReadEngineUsage { ChangeId = Summary.Id });
+            }
+            catch (DevError)
+            {
+                // What was read before stays shown.
+            }
+        }
+    }
 
     private ChangeSummary Summary => View.Summary;
 

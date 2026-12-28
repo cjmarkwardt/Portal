@@ -23,6 +23,30 @@ public sealed class FormatsTests
         Assert.Equal(time.Shown, time.Ago(now));
     }
 
+    [Theory]
+    [InlineData(300, 0)]
+    [InlineData(400, 0)]
+    [InlineData(150, 50)]
+    [InlineData(1, 99)]
+    [InlineData(0, 100)]
+    [InlineData(-10, 100)]
+    public void HowFarAUsageWindowIsComesFromWhenItResets(int minutesLeft, int passed)
+    {
+        UsageWindow window = new() { Name = "Session", Percent = 10, Resets = now.AddMinutes(minutesLeft), Length = TimeSpan.FromHours(5) };
+
+        Assert.Equal(passed, window.Passed(now));
+    }
+
+    [Fact]
+    public void AUsageWindowOfUnknownEndOrLengthSaysNothingOfTheTimePassed()
+    {
+        UsageWindow window = new() { Name = "Week", Percent = 10 };
+
+        Assert.Null((window with { Length = TimeSpan.FromDays(7) }).Passed(now));
+        Assert.Null((window with { Resets = now.AddDays(1) }).Passed(now));
+        Assert.Null((window with { Resets = now.AddDays(1), Length = TimeSpan.Zero }).Passed(now));
+    }
+
     [Fact]
     public void WhatNeedsSomeoneComesBeforeWhatIsOver()
     {

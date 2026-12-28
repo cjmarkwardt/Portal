@@ -1,6 +1,10 @@
 <div class="meter@(Max > 0 && Value / Max >= 0.9 ? " high" : string.Empty)">
     <div class="spread"><strong>@Name</strong><span class="muted">@Text</span></div>
     <progress value="@(Max > 0 ? Math.Min(1, Value / Max) : 0).ToString(CultureInfo.InvariantCulture)" max="1">@Text</progress>
+    @if (Note is not null)
+    {
+        <div class="small muted">@Note</div>
+    }
 </div>
 
 @code {
@@ -19,4 +23,8 @@
     /// <summary>Gets or sets the value in words.</summary>
     [Parameter]
     public string Text { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what is said under the bar.</summary>
+    [Parameter]
+    public string? Note { get; set; }
 }

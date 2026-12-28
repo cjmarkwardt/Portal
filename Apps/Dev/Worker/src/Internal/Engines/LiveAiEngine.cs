@@ -10,7 +10,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <param name="windows">Those of Live AI.</param>
     /// <returns>Those of Dev.</returns>
     public static IReadOnlyList<UsageWindow> Windows(IReadOnlyList<PromptWindow> windows)
-        => [.. windows.Select(window => new UsageWindow { Name = window.Name, Percent = Math.Round(window.Used * 100, 1), Resets = window.ResetsAt })];
+        => [.. windows.Select(window => new UsageWindow { Name = window.Name, Percent = Math.Round(window.Used * 100, 1), Resets = window.ResetsAt, Length = window.Length })];
 
     private readonly ConcurrentDictionary<string, IWorkEnvironment> environments = new();
 

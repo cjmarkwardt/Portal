@@ -41,6 +41,12 @@ internal interface IViews
     /// <returns>The result.</returns>
     ChangeView ChangePage(ChangeRef item, Caller caller);
 
+    /// <summary>The usage of the engine a change is locked to.</summary>
+    /// <param name="item">The change.</param>
+    /// <param name="userId">Who looks.</param>
+    /// <returns>The usage, or null when it has no engine or they may not see its usage.</returns>
+    EngineUse? Usage(ChangeRef item, string? userId);
+
     /// <summary>A release in a list.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="release">The release.</param>
@@ -142,6 +148,26 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             .Select(label => new Label { Id = label.Id, Name = label.Name, Color = label.Color, ProductId = label.ProductId })];
 
     /// <inheritdoc />
+    public EngineUse? Usage(ChangeRef item, string? userId)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = item;
+        if (change.EngineId is null || briefs.EngineOf(suite, change) is not { } engine)
+        {
+            return null;
+        }
+
+        // Those who manage an engine or may use it see its usage.
+        bool manages = engine.IsLocal ? engine.OwnerId == userId : access.Has(suite.Data, userId, PermissionKeys.ManageEngines);
+        return !manages && !access.MayUse(suite.Data, userId, engine, product) ? null : new()
+        {
+            Windows = limits.Windows(engine),
+            LimitPercent = engine.LimitPercent,
+            LimitTokens = engine.LimitTokens,
+            LimitPeriodHours = engine.LimitPeriodHours,
+        };
+    }
+
+    /// <inheritdoc />
     public ChangeView ChangePage(ChangeRef item, Caller caller)
     {
         (SuiteState suite, ProductData product, ChangeData change) = item;
@@ -210,6 +236,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             EngineId = change.EngineId,
             Model = change.Model ?? job?.Model,
             Effort = change.Effort ?? job?.Effort,
+            Usage = Usage(item, viewer),
             Engines = !Has(PermissionKeys.RunAi) ? [] : Engines(suite, product, viewer),
             DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && Has(PermissionKeys.RunAi) && access.MayUse(suite.Data, viewer, usual, product) ? usual.Id : null,
             CheckpointTime = change.CheckpointTime,
