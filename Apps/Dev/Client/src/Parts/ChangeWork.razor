@@ -92,7 +92,7 @@
                     <div>
                         <label for="send-engine">Engine</label>
                         <select id="send-engine" @bind="engineId" @bind:after="Moved">
-                            <option value="">Default</option>
+                            <option value="">@(View.Engines.FirstOrDefault(engine => engine.Id == View.DefaultEngineId) is { } usual ? $"Default ({usual.Name})" : "Default")</option>
                             @foreach (EngineChoice engine in View.Engines)
                             {
                                 <option value="@engine.Id">@engine.Name</option>
@@ -100,7 +100,7 @@
                         </select>
                     </div>
                 }
-                <ModelPicker Prefix="send" Models="Models" @bind-Model="model" @bind-Effort="effort" />
+                <ModelPicker Prefix="send" Models="Models" Engine="ChosenEngine" KeptModel="@View.Model" KeptEffort="@View.Effort" @bind-Model="model" @bind-Effort="effort" />
             </div>
         }
         <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@(Working ? "Tell the AI something while it works" : "Tell the AI what to do")" Rows="2"
@@ -185,26 +185,22 @@
 
     private bool Empty => text.Trim().Length == 0;
 
+    // The engine a prompt sent now would go to.
+    private string? ChosenEngineId => View.EngineId ?? (engineId.Length > 0 ? engineId : View.DefaultEngineId);
+
+    private EngineChoice? ChosenEngine => View.Engines.FirstOrDefault(engine => engine.Id == ChosenEngineId);
+
     private IReadOnlyList<ModelOption> Models
-    {
-        get
-        {
-            string? id = View.EngineId ?? (engineId.Length > 0 ? engineId : null);
-            return id is null
-                ? [.. View.Engines.SelectMany(engine => engine.Models).DistinctBy(option => option.Name)]
-                : View.Engines.FirstOrDefault(engine => engine.Id == id)?.Models ?? [];
-        }
-    }
+        => ChosenEngineId is null ? [.. View.Engines.SelectMany(engine => engine.Models).DistinctBy(option => option.Name)] : ChosenEngine?.Models ?? [];
 
     private string Chosen
     {
         get
         {
-            string? id = View.EngineId ?? (engineId.Length > 0 ? engineId : null);
-            string engine = id is null ? "Default Engine" : View.Engines.FirstOrDefault(other => other.Id == id)?.Name ?? "Engine";
+            string engine = ChosenEngineId is null ? "Default Engine" : ChosenEngine?.Name ?? "Engine";
             string? shownModel = model.Length > 0 ? model : View.Model;
             string? shownEffort = effort.Length > 0 ? effort : View.Effort;
-            return string.Join(" · ", new[] { engine, shownModel, shownEffort }.Where(part => part is { Length: > 0 }));
+            return string.Join(" · ", new[] { engine, shownModel?.Capitalized, shownEffort?.Capitalized }.Where(part => part is { Length: > 0 }));
         }
     }
 

@@ -21,8 +21,11 @@ public sealed class ProviderCliTests
         try
         {
             string tool = Path.Combine(folder, "tool");
-            await File.WriteAllTextAsync(tool, $"#!/bin/sh\ncase \"$*\" in {string.Join('|', succeeds.Split('|').Select(arguments => $"'{arguments}'"))}) exit 0;; esac\nexit 1\n");
-            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            string script = $"#!/bin/sh\ncase \"$*\" in {string.Join('|', succeeds.Split('|').Select(arguments => $"'{arguments}'"))}) exit 0;; esac\nexit 1\n";
+
+            // Written by another process: while this one holds a script open, a process another test starts inherits it, and it cannot run.
+            using Process writer = Process.Start("/bin/sh", ["-c", "printf '%s' \"$1\" > \"$2\" && chmod u+x \"$2\"", "sh", script, tool]);
+            await writer.WaitForExitAsync();
 
             Assert.Equal(problem, await new ProviderCli().Problem(provider, tool, apiKey, "the server"));
         }

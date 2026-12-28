@@ -45,7 +45,7 @@
                 <span>@(EngineName ?? "Not one of yours")</span>
                 @if (new[] { View.Model, View.Effort }.Any(part => part is { Length: > 0 }))
                 {
-                    <span class="muted small">@string.Join(" · ", new[] { View.Model, View.Effort }.Where(part => part is { Length: > 0 }))</span>
+                    <span class="muted small">@string.Join(" · ", new[] { View.Model, View.Effort }.Where(part => part is { Length: > 0 }).Select(part => part!.Capitalized))</span>
                 }
             </span>
             @if (View.IsMoving)
@@ -142,7 +142,7 @@
 @if (switching)
 {
     <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working ? "Pause And Switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
-        <ModelPicker Prefix="switch" Models="@(View.Engines.FirstOrDefault(engine => engine.Id == View.EngineId)?.Models ?? [])" @bind-Model="model" @bind-Effort="effort" />
+        <ModelPicker Prefix="switch" Models="@(SwitchEngine?.Models ?? [])" Engine="SwitchEngine" @bind-Model="model" @bind-Effort="effort" />
     </FormDialog>
 }
 @if (moving)
@@ -242,6 +242,8 @@
     }
 
     private async Task SaveLabels() => await Page.Do(new SetLabels { ChangeId = Summary.Id, LabelIds = [.. chosen] });
+
+    private EngineChoice? SwitchEngine => View.Engines.FirstOrDefault(engine => engine.Id == (View.EngineId ?? View.DefaultEngineId));
 
     private void Switching()
     {

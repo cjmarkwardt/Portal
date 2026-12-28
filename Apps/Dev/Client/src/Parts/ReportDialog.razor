@@ -57,7 +57,7 @@
                         }
                     </select>
                     <div class="report-model">
-                        <ModelPicker Prefix="report" Models="Models" @bind-Model="model" @bind-Effort="effort" />
+                        <ModelPicker Prefix="report" Models="Models" Engine="ChosenEngine" @bind-Model="model" @bind-Effort="effort" />
                     </div>
                     <label class="check">
                         <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Lined)" @onchange="args => start = args.Value is true" />
@@ -141,14 +141,9 @@
 
     private bool Starting => start && HasEngines && Lined;
 
-    private IReadOnlyList<ModelOption> Models
-    {
-        get
-        {
-            string? id = engineId.Length > 0 ? engineId : options.DefaultEngineId;
-            return options.Engines.FirstOrDefault(engine => engine.Id == id)?.Models ?? [];
-        }
-    }
+    private EngineChoice? ChosenEngine => options.Engines.FirstOrDefault(engine => engine.Id == (engineId.Length > 0 ? engineId : options.DefaultEngineId));
+
+    private IReadOnlyList<ModelOption> Models => ChosenEngine?.Models ?? [];
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()

@@ -160,17 +160,7 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
     /// <inheritdoc />
     public (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort)
-    {
-        if (engine.Models.Count == 0)
-        {
-            return (model, effort);
-        }
-
-        ModelOption option = engine.Models.FirstOrDefault(item => item.Name == model)
-            ?? engine.Models.FirstOrDefault(item => item.Name == engine.DefaultModel)
-            ?? engine.Models[0];
-        return (option.Name, option.Efforts.Count == 0 ? effort : option.EffortFor(effort, engine.DefaultEffort));
-    }
+        => engine.Models.Settings(model, effort, engine.DefaultModel, engine.DefaultEffort);
 
     /// <inheritdoc />
     public void RequireAllowed(EngineData engine, string? model, string? effort)
@@ -182,12 +172,12 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
         if (model is not null && engine.Models.All(option => option.Name != model))
         {
-            throw new DevException($"{engine.Name} does not allow the model {model}.");
+            throw new DevException($"{engine.Name} does not allow the model {model.Capitalized}.");
         }
 
         if (effort is not null && !engine.Models.Where(option => model is null || option.Name == model).Any(option => option.Efforts.Count == 0 || option.Efforts.Contains(effort)))
         {
-            throw new DevException($"{engine.Name} does not allow the effort {effort}.");
+            throw new DevException($"{engine.Name} does not allow the effort {effort.Capitalized}.");
         }
     }
 

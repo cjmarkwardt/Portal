@@ -5,14 +5,14 @@
         @foreach (IGrouping<string, ModelOption> family in rows.GroupBy(option => option.Family))
         {
             <fieldset class="family" @key="family.Key">
-                <legend>@family.Key</legend>
+                <legend>@family.Key.Capitalized</legend>
                 @foreach (ModelOption option in family)
                 {
                     ModelOption? on = Chosen.FirstOrDefault(model => model.Name == option.Name);
                     ModelOption? offered = Offered.FirstOrDefault(model => model.Name == option.Name);
                     <div class="model" @key="option.Name">
                         <label class="check">
-                            <input type="checkbox" role="switch" class="switch" aria-label="@option.Name" checked="@(on is not null)"
+                            <input type="checkbox" role="switch" class="switch" aria-label="@option.Name.Capitalized" checked="@(on is not null)"
                                    @onchange="args => Switch(on ?? offered ?? option, args.Value is true)" />
                             @(option.Version ?? "Newest")
                             @if (offered is null && Offered.Count > 0)
@@ -27,7 +27,7 @@
                                 {
                                     <label class="check" @key="effort">
                                         <input type="checkbox" checked="@on.Efforts.Contains(effort)" disabled="@(offered is null)" @onchange="args => Allow(on, effort, args.Value is true)" />
-                                        @effort
+                                        @effort.Capitalized
                                     </label>
                                 }
                             </div>

@@ -118,6 +118,27 @@ public sealed class ReportTests
     }
 
     [Fact]
+    public async Task PagesLearnWhatTheDefaultsAre()
+    {
+        await using Rig rig = await Rig.Create();
+        await rig.Store.Run(() =>
+        {
+            EngineData engine = rig.Store.Suite(rig.SuiteId)!.Data.Engines[0];
+            (engine.DefaultModel, engine.DefaultEffort) = ("opus", "high");
+        });
+        string id = await rig.Report();
+
+        ReportOptions options = await rig.Send("developer", new GetReportOptions { ProductId = rig.ProductId });
+        ChangeView change = await rig.Change(id, "developer");
+        ChangeView unable = await rig.Change(id, "reporter");
+
+        EngineChoice engine = Assert.Single(change.Engines);
+        Assert.Equal((engine.Id, "opus", "high"), (change.DefaultEngineId, engine.DefaultModel, engine.DefaultEffort));
+        Assert.Equal(("opus", "high"), (options.Engines[0].DefaultModel, options.Engines[0].DefaultEffort));
+        Assert.Null(unable.DefaultEngineId);
+    }
+
+    [Fact]
     public async Task TheOptionsAreWhatTheOneAskingMaySettle()
     {
         await using Rig rig = await Rig.Create();

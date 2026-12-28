@@ -248,10 +248,10 @@ internal sealed class EngineHandlers(IStore store, IGuard guard, IAccess access,
     private ModelOption Offered(ProviderKind provider, ModelOption model, ModelList offered)
     {
         ModelOption found = offered.Models.FirstOrDefault(item => item.Name == model.Name)
-            ?? throw new DevException(offered.Models.Count == 0 ? offered.Problem ?? $"The models of {provider} could not be read." : $"{provider} does not offer the model {model.Name}.");
+            ?? throw new DevException(offered.Models.Count == 0 ? offered.Problem ?? $"The models of {provider} could not be read." : $"{provider} does not offer the model {model.Name.Capitalized}.");
         if (model.Efforts.Except(found.Efforts).FirstOrDefault() is { } effort)
         {
-            throw new DevException($"The model {model.Name} does not offer the effort {effort}.");
+            throw new DevException($"The model {model.Name.Capitalized} does not offer the effort {effort.Capitalized}.");
         }
 
         return model.Efforts.Count == 0 ? found : found with { Efforts = [.. found.Efforts.Where(model.Efforts.Contains)] };

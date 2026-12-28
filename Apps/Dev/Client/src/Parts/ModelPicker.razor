@@ -2,20 +2,20 @@
 <div>
     <label for="@($"{Prefix}-model")">Model</label>
     <select id="@($"{Prefix}-model")" value="@Model" @onchange="ModelChosen">
-        <option value="">@Empty</option>
+        <option value="">@Unchosen(UsualModel)</option>
         @foreach (ModelOption option in Models)
         {
-            <option value="@option.Name">@option.Name</option>
+            <option value="@option.Name">@option.Name.Capitalized</option>
         }
     </select>
 </div>
 <div>
     <label for="@($"{Prefix}-effort")">Effort</label>
     <select id="@($"{Prefix}-effort")" value="@Effort" @onchange="args => EffortChanged.InvokeAsync((string)args.Value!)">
-        <option value="">@Empty</option>
+        <option value="">@Unchosen(UsualEffort)</option>
         @foreach (string effort in Efforts)
         {
-            <option value="@effort">@effort</option>
+            <option value="@effort">@effort.Capitalized</option>
         }
     </select>
 </div>
@@ -45,11 +45,33 @@
     [Parameter]
     public EventCallback<string> EffortChanged { get; set; }
 
-    /// <summary>Gets or sets what choosing nothing means.</summary>
+    /// <summary>Gets or sets the engine, or null when it is not known, and with it what the defaults are.</summary>
     [Parameter]
-    public string Empty { get; set; } = "Default";
+    public EngineChoice? Engine { get; set; }
 
-    private IEnumerable<string> Efforts => Models.Where(option => Model.Length == 0 || option.Name == Model).SelectMany(option => option.Efforts).Distinct();
+    /// <summary>Gets or sets the model already kept for the work, which is the default over the engine's.</summary>
+    [Parameter]
+    public string? KeptModel { get; set; }
+
+    /// <summary>Gets or sets the effort already kept for the work, which is the default over the engine's.</summary>
+    [Parameter]
+    public string? KeptEffort { get; set; }
+
+    private string? UsualModel => Engine is null ? null : Models.Settings(KeptModel, null, Engine.DefaultModel, Engine.DefaultEffort).Model;
+
+    // The default effort follows the model chosen, as models differ in what they allow.
+    private string? UsualEffort => Engine is null ? null : Models.Settings(Model.Length > 0 ? Model : KeptModel, KeptEffort, Engine.DefaultModel, Engine.DefaultEffort).Effort;
+
+    private IEnumerable<string> Efforts
+    {
+        get
+        {
+            string? shown = Model.Length > 0 ? Model : UsualModel;
+            return Models.Where(option => shown is null || option.Name == shown).SelectMany(option => option.Efforts).Distinct();
+        }
+    }
+
+    private string Unchosen(string? usual) => usual is null ? "Default" : $"Default ({usual.Capitalized})";
 
     private async Task ModelChosen(ChangeEventArgs args)
     {

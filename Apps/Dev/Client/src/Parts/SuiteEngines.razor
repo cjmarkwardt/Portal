@@ -40,9 +40,9 @@
                     </div>
                     <p class="muted small">
                         @engine.Provider · @(engine.UsesApiKey ? "API Key" : engine.Provider == ProviderKind.Local ? "Local Models" : "Subscription")
-                        @if ((engine.Models.FirstOrDefault(model => model.Name == engine.DefaultModel) ?? engine.Models.FirstOrDefault()) is { } usual)
+                        @if (engine.Models.Settings(null, null, engine.DefaultModel, engine.DefaultEffort) is { Model: { } usual, Effort: var level })
                         {
-                            <span> · @usual.Name@(usual.EffortFor(engine.DefaultEffort) is { } level ? $", {level}" : string.Empty)</span>
+                            <span> · @usual.Capitalized@(level is null ? string.Empty : $", {level.Capitalized}")</span>
                         }
                         @if (engine.Owner is not null)
                         {
@@ -64,7 +64,7 @@
                     <p class="chips">
                         @foreach (ModelOption model in engine.Models)
                         {
-                            <span class="chip" title="@(model.Efforts.Count > 0 ? $"Efforts: {string.Join(", ", model.Efforts)}" : null)" @key="model.Name">@model.Name</span>
+                            <span class="chip" title="@(model.Efforts.Count > 0 ? $"Efforts: {string.Join(", ", model.Efforts.Select(effort => effort.Capitalized))}" : null)" @key="model.Name">@model.Name.Capitalized</span>
                         }
                     </p>
                 </div>
@@ -218,7 +218,7 @@
             <select id="engine-default-model" value="@preferred.Name" @onchange="args => defaultModel = (string)args.Value!">
                 @foreach (ModelOption model in Usable)
                 {
-                    <option value="@model.Name">@model.Name</option>
+                    <option value="@model.Name">@model.Name.Capitalized</option>
                 }
             </select>
             @if (preferred.Efforts.Count > 0)
@@ -227,7 +227,7 @@
                 <select id="engine-default-effort" value="@preferred.EffortFor(defaultEffort)" @onchange="args => defaultEffort = (string)args.Value!">
                     @foreach (string effort in preferred.Efforts)
                     {
-                        <option value="@effort">@effort</option>
+                        <option value="@effort">@effort.Capitalized</option>
                     }
                 </select>
             }
@@ -430,7 +430,7 @@
         await reading;
         if (IsListed && chosen.FirstOrDefault(model => model.Efforts.Count == 0 && offered.Any(option => option.Name == model.Name && option.Efforts.Count > 0)) is { } bare)
         {
-            throw new DevError($"Choose an effort for {bare.Name}.");
+            throw new DevError($"Choose an effort for {bare.Name.Capitalized}.");
         }
 
         await Do(new SaveEngine

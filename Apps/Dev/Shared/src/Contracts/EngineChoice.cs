@@ -19,4 +19,10 @@ public sealed record EngineChoice
 
     /// <summary>What is allowed.</summary>
     public IReadOnlyList<ModelOption> Models { get; init; } = [];
+
+    /// <summary>The model it runs when none is chosen, or null for its first.</summary>
+    public string? DefaultModel { get; init; }
+
+    /// <summary>The effort it runs at when none is chosen, or null for medium.</summary>
+    public string? DefaultEffort { get; init; }
 }

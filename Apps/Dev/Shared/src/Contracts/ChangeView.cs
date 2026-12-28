@@ -53,6 +53,9 @@ public sealed record ChangeView
     /// <summary>Whether it completes by itself.</summary>
     public bool AutoComplete { get; init; } = false;
 
+    /// <summary>The engine used when none is chosen, if the viewer may use it.</summary>
+    public string? DefaultEngineId { get; init; }
+
     /// <summary>Whether it merges by itself.</summary>
     public bool AutoMerge { get; init; } = false;
 

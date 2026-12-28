@@ -4,6 +4,7 @@ global using Markwardt.Portal.Dev.Runner;
 global using Markwardt.Portal.Dev.Client;
 global using Markwardt.Portal.Dev.Shared;
 global using Markwardt.Portal.Dev.Protocol;
+global using System.Diagnostics;
 global using System.Security.Cryptography;
 global using System.Text;
 global using Markwardt.Portal.Modules;

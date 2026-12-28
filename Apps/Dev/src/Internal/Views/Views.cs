@@ -134,7 +134,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
     /// <inheritdoc />
     public IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId)
         => [.. suite.Data.Engines.Where(engine => access.MayUse(suite.Data, userId, engine, product))
-            .Select(engine => new EngineChoice { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models })];
+            .Select(engine => new EngineChoice { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models, DefaultModel = engine.DefaultModel, DefaultEffort = engine.DefaultEffort })];
 
     /// <inheritdoc />
     public IReadOnlyList<Label> Labels(SuiteState suite, IReadOnlyList<string> productIds)
@@ -211,6 +211,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             Model = change.Model ?? job?.Model,
             Effort = change.Effort ?? job?.Effort,
             Engines = !Has(PermissionKeys.RunAi) ? [] : Engines(suite, product, viewer),
+            DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && Has(PermissionKeys.RunAi) && access.MayUse(suite.Data, viewer, usual, product) ? usual.Id : null,
             CheckpointTime = change.CheckpointTime,
             CheckpointBehind = change.CheckpointBehind,
             IsMoving = change.MoveEngineId is not null,
