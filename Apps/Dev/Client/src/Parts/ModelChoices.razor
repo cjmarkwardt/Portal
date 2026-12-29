@@ -1,40 +1,61 @@
-@* The models of a Claude or Codex engine: every one the provider offers, switched on or off, with the efforts of those on. *@
+@* The models of a Claude or Codex engine: each model the provider offers, its versions to switch on or off, and the efforts of those on. *@
 @if (rows.Count > 0)
 {
     <div class="models">
         @foreach (IGrouping<string, ModelOption> family in rows.GroupBy(option => option.Family))
         {
-            <fieldset class="family" @key="family.Key">
-                <legend>@family.Key.Capitalized</legend>
+            <details class="family" @key="family.Key">
+                <summary>
+                    <span class="grow">@family.Key.Capitalized</span>
+                    @if (family.Count(option => Chosen.Any(model => model.Name == option.Name)) is > 0 and int count)
+                    {
+                        <span class="badge">@count On</span>
+                    }
+                </summary>
                 @foreach (ModelOption option in family)
                 {
                     ModelOption? on = Chosen.FirstOrDefault(model => model.Name == option.Name);
                     ModelOption? offered = Offered.FirstOrDefault(model => model.Name == option.Name);
-                    <div class="model" @key="option.Name">
-                        <label class="check">
-                            <input type="checkbox" role="switch" class="switch" aria-label="@option.Name.Capitalized" checked="@(on is not null)"
-                                   @onchange="args => Switch(on ?? offered ?? option, args.Value is true)" />
+                    IReadOnlyList<string> efforts = offered?.Efforts ?? option.Efforts;
+                    RenderFragment version = @<text>
+                        <input type="checkbox" role="switch" class="switch" aria-label="@option.Name.Capitalized" checked="@(on is not null)"
+                               @onchange="args => Switch(on ?? offered ?? option, args.Value is true)" />
+                        <span class="grow">
                             @(option.Version ?? "Newest")
                             @if (offered is null && Offered.Count > 0)
                             {
                                 <span class="badge">No Longer Offered</span>
                             }
-                        </label>
-                        @if (on is not null)
-                        {
+                        </span>
+                    </text>;
+                    @if (efforts.Count == 0)
+                    {
+                        <div class="version" @key="option.Name">@version</div>
+                    }
+                    else
+                    {
+                        <details class="version" @key="option.Name">
+                            <summary>
+                                @version
+                                @if (on is not null)
+                                {
+                                    <span class="muted small chosen">@string.Join(", ", on.Efforts.Select(effort => effort.Capitalized))</span>
+                                }
+                            </summary>
                             <div class="row efforts">
-                                @foreach (string effort in offered?.Efforts ?? on.Efforts)
+                                @foreach (string effort in efforts)
                                 {
                                     <label class="check" @key="effort">
-                                        <input type="checkbox" checked="@on.Efforts.Contains(effort)" disabled="@(offered is null)" @onchange="args => Allow(on, effort, args.Value is true)" />
+                                        <input type="checkbox" checked="@(on?.Efforts.Contains(effort) == true)" disabled="@(on is null || offered is null)"
+                                               @onchange="args => Allow(on!, effort, args.Value is true)" />
                                         @effort.Capitalized
                                     </label>
                                 }
                             </div>
-                        }
-                    </div>
+                        </details>
+                    }
                 }
-            </fieldset>
+            </details>
         }
     </div>
 }

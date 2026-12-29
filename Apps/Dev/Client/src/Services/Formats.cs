@@ -13,7 +13,8 @@ internal static class Formats
             get
             {
                 DateTimeOffset local = time.ToLocalTime();
-                string format = local.Date == DateTimeOffset.Now.Date ? "HH:mm" : local.Year == DateTimeOffset.Now.Year ? "d MMM HH:mm" : "d MMM yyyy";
+                bool isNear = local.Year == DateTimeOffset.Now.Year || (local - DateTimeOffset.Now).Duration() < TimeSpan.FromDays(14);
+                string format = local.Date == DateTimeOffset.Now.Date ? "HH:mm" : isNear ? "d MMM HH:mm" : "d MMM yyyy";
                 return local.ToString(format, CultureInfo.InvariantCulture);
             }
         }

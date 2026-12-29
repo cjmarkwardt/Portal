@@ -215,7 +215,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### AI settings
 
-- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex every model and version the provider lists is switched on or off, never typed or taken from a built-in list; a local engine's are listed by the provider on its computer. A remote engine runs on the server, a local engine on a user's computer, with the same settings.
+- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex every model and version the provider lists is switched on or off, never typed or taken from a built-in list; a local engine's are listed by the provider on its computer. A remote engine runs on the server, a local engine on a user's computer, with the same settings. Editing one lists the models, each opening to its versions and each version to its efforts, all closed to begin with.
 - The server's Claude and Codex are installed, signed in and signed out from Dev's settings, without a terminal.
 - A local engine is managed only by whoever added it, and starts as theirs alone. They can share it with developers.
 - Adding a local engine requires setting up isolation on that computer.

@@ -52,6 +52,9 @@ and starts again what was lost.
 A prompt the AI never received, such as one whose work failed while being set up, is kept and given again rather
 than replaced by a request to continue.
 
+The worker asks a subscription for its usage through Live AI. Live AI misses the reset times of some of Claude's
+reports, so for a window that has none the worker reads Claude Code's `/usage` itself.
+
 ## Changes
 
 One state machine moves changes, whether a person, a job's result or the scheduler asks. The scheduler does what

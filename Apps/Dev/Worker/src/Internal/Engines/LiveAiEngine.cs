@@ -24,17 +24,21 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
     private readonly IProviderCli cli;
 
+    private readonly IUsageResets resets;
+
     /// <summary>Makes the engine.</summary>
     /// <param name="options">How the worker was started.</param>
     /// <param name="files">Keeps which session belongs to which change.</param>
     /// <param name="settings">Says how images are made.</param>
     /// <param name="cli">The providers' tools.</param>
-    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli)
+    /// <param name="resets">Says when usage resets.</param>
+    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli, IUsageResets resets)
     {
         this.options = options;
         this.files = files;
         this.settings = settings;
         this.cli = cli;
+        this.resets = resets;
         prompter = new Prompter(Path.Combine(options.Data, "liveai"));
         settings.Changed += Configure;
         Configure();
@@ -160,7 +164,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         }
 
         PromptTestResult result = await prompter.Test(Setup(engine, engine.Model), cancellation);
-        return new EngineUsage { Windows = Windows(result.Windows ?? []) };
+        IReadOnlyList<UsageWindow> windows = Windows(result.Windows ?? []);
+        return new EngineUsage { Windows = engine.Provider == ProviderKind.Claude ? await resets.Fill(windows, cancellation) : windows };
     }
 
     /// <inheritdoc />

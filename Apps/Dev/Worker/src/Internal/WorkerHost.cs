@@ -44,10 +44,12 @@ internal static class WorkerHost
         }
 
         services.AddSingleton<IProviderCli, ProviderCli>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IUsageResets, UsageResets>();
         services.AddSingleton<IProviderAccounts, ProviderAccounts>();
         services.AddSingleton<IEngine>(provider => new EngineRouter(
             options,
-            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>()),
+            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<IUsageResets>()),
             new StandInEngine(provider.GetRequiredService<IDataFiles>())));
         services.AddSingleton<IEventLog, EventLog>();
         services.AddSingleton<IJobFiles, JobFiles>();
