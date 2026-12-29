@@ -1,3 +1,13 @@
+// Enter sends what a chat's box holds, and Shift+Enter starts a new line.
+export function submitOnEnter(form) {
+    form.querySelector("textarea").addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    });
+}
+
 // Kept until the browser closes.
 export function assume(name, value) {
     const kept = value ? `${name}=${encodeURIComponent(value)}` : `${name}=; max-age=0`;

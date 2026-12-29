@@ -33,6 +33,11 @@ public sealed class RealWorkerTests
         try
         {
             await using Rig rig = await Rig.Create(listen: true, socket: socket);
+            await rig.Send("developer", new AskHelp { SuiteId = rig.SuiteId, Text = "What is a line?" });
+            await rig.Get<IHelpDesk>().Settle();
+            HelpView help = await rig.Send("developer", new GetHelp { SuiteId = rig.SuiteId });
+            Assert.Equal("The stand-in's answer to: What is a line?", help.Messages[^1].Text);
+
             string change = await rig.Report(text: "Add a greeting\nIt should say hello.");
             await Until(rig, async () => (await rig.Change(change)).Summary.Title == "Add a greeting", "the title");
             await rig.Send("developer", new SendPrompt

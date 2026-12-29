@@ -34,4 +34,16 @@ internal sealed record EngineTask
 
     /// <summary>The paths, in the product, of a merge's conflicts.</summary>
     public IReadOnlyList<string> Conflicts { get; init; } = [];
+
+    /// <summary>Whether it only writes something: it gets no tool to do anything with.</summary>
+    public bool IsQuiet => Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary or EngineTaskKind.Question;
+
+    /// <summary>Whether it may run commands, which only work in an environment does.</summary>
+    public bool MayRunCommands => !IsQuiet && Kind != EngineTaskKind.Help && Environment is not null;
+
+    /// <summary>Whether it may read and search the web.</summary>
+    public bool MayUseWeb => !IsQuiet;
+
+    /// <summary>Whether it may make images.</summary>
+    public bool MayMakeImages => !IsQuiet && Kind != EngineTaskKind.Help;
 }

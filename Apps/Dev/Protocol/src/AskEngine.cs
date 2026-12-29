@@ -1,8 +1,8 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Asks an engine one question that belongs to no change, and waits for the answer. The AI gets no files, commands or
-/// web, and nothing of the conversation is kept.
+/// Asks an engine one question that belongs to no change, and waits for the answer. The AI gets no files of anything
+/// and no commands, the web only when asked for, and nothing of the conversation is kept.
 /// </summary>
 public sealed record AskEngine : IRequest<EngineAnswer>
 {
@@ -14,4 +14,7 @@ public sealed record AskEngine : IRequest<EngineAnswer>
 
     /// <summary>How it is to be answered.</summary>
     public required string Instructions { get; init; }
+
+    /// <summary>Whether the AI can read and search the web to answer.</summary>
+    public bool AllowsWeb { get; init; }
 }

@@ -35,6 +35,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Runner\scripts\install.sh" LogicalName="runner/install.sh" WithCulture="false" />
     <EmbeddedResource Include="Runner\scripts\install.ps1" LogicalName="runner/install.ps1" WithCulture="false" />
+    <!-- What the help chat's AI is told: the user guide first, then the design documents, so it stays as current as they do. -->
+    <EmbeddedResource Include="src\Internal\Help\Guide.md" LogicalName="help/0-guide.md" WithCulture="false" />
+    <EmbeddedResource Include="..\..\Docs\Usage.md;..\..\Docs\Components\Dev*.md" LogicalName="help/docs-%(Filename).md" WithCulture="false" />
+    <EmbeddedResource Include="Client\wwwroot\actions.schema.json" LogicalName="help/z-actions.schema.json" WithCulture="false" />
   </ItemGroup>
 
   <!-- The runner people download from Dev is built into the packed module: one package for Linux and Windows. -->

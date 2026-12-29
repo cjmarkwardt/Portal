@@ -231,6 +231,7 @@ public sealed class PlacesTests
         Assert.Equal(["Board", "Releases", "Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal(["Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Corner?.Select(link => link.Text));
         Assert.Equal("s", place.SuiteId);
+        Assert.Equal("s", place.HelpSuiteId);
     }
 
     [Fact]

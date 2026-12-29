@@ -139,6 +139,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Corner = Corner(menu, url, "changes"),
             Current = tab is null or "overview" ? url : $"{url}?tab={tab}",
             SuiteId = id,
+            HelpSuiteId = id,
         };
     }
 
@@ -245,6 +246,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Menu = menu,
             Corner = Corner(menu, url, "changes", "releases"),
             SuiteId = sole?.Id,
+            HelpSuiteId = product.SuiteId,
             // Whoever may not see the changes of a rolling product starts on its releases.
             Current = tab is null or "overview" || (tab == "changes" && line is not null) ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
@@ -293,6 +295,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Menu = menu,
             Corner = Corner(menu, url, "releases"),
             Current = section == "changes" ? url : $"{url}?tab={section}",
+            HelpSuiteId = product.SuiteId,
         };
     }
 
@@ -335,6 +338,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Up = up,
             Menu = menu,
             Current = $"{url}?tab={(tab is "work" or "files" ? tab : "discussion")}",
+            HelpSuiteId = change.SuiteId,
         };
     }
 
@@ -370,6 +374,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Up = up,
             Menu = menu,
             Current = url,
+            HelpSuiteId = product.SuiteId,
         };
     }
 
@@ -384,6 +389,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Url = $"runs/{id}",
             Trail = [.. Above(session), .. await SuiteLinks(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Up = new(product.Name, product.Address) { Icon = "product" },
+            HelpSuiteId = product.SuiteId,
         };
     }
 

@@ -288,6 +288,22 @@ itself access to another's files, so instead of failing when something is create
 (which counts access lists) and shows the commands an administrator of the computer runs. Those open as little
 as they can: folders on the way only for passing through, and nothing recursive where Dev is to write.
 
+## Help chat
+
+Developers and up in a suite with a default engine have a chat about how Dev works, from a button in the sidebar on
+every page inside the suite: it costs the engine's usage, so it is for those who may use engines. A developer role on
+any one product is enough. It runs on the default engine, and the conversation is kept in the suite, one for each
+user.
+
+Each question is a single question to the worker, with the latest of the conversation and what the AI is told about
+Dev: a user guide (`src/Internal/Help/Guide.md`) and these documents, built into the module. So the guide changes with
+the pages it describes, and all of it must stay small enough to start a program with. The AI gets the web and nothing
+else: no commands, no images and no files of anything, only an empty folder of its own that goes with the question. It
+knows nothing of the suite but the asker's role.
+
+A question is answered in the background, as an answer can take longer than a request may. One cut off by a restart
+is left unanswered, to be asked again.
+
 ## Web app
 
 `Client/` is a Blazor WebAssembly app. It sends requests as JSON to `api/rpc/<request>`, with the records of

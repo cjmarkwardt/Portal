@@ -17,7 +17,7 @@ internal sealed class EngineAsker(IEngine engine) : IEngineAsker
     /// <inheritdoc />
     public async Task<EngineAnswer> Ask(AskEngine request, CancellationToken cancellation = default)
     {
-        EngineTask task = new() { Kind = EngineTaskKind.Question, ChangeId = Guid.NewGuid().ToString("n"), Engine = request.Engine, Instructions = request.Instructions };
+        EngineTask task = new() { Kind = request.AllowsWeb ? EngineTaskKind.Help : EngineTaskKind.Question, ChangeId = Guid.NewGuid().ToString("n"), Engine = request.Engine, Instructions = request.Instructions };
         Tally tally = new();
         try
         {

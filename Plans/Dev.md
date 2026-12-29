@@ -293,6 +293,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - The AI can generate images.
 - A default model or effort that a change's engine does not allow gives way to one it does.
 - Every engine can be removed. A default engine cannot be removed without naming another, unless it is the last remote one, which leaves no default.
+- A Help button in the sidebar, on every page inside a suite with a default engine, opens a small chat with an AI that answers questions about Dev. It is for developers and up, runs on the suite's default engine, keeps each user's conversation, and has the web and nothing else.
 - A subscription engine is limited at a share of its provider's usage windows, and one with an API key at a number of tokens for a period. Work at the limit pauses, and resumes by itself once there is room.
 - Those who manage an engine set its limit, and those who may use it see its usage: each window with when it resets and how much of its time has passed. A change's details show the same for its engine. A suite's engines are listed at once with what was last read, and each then has its own usage read.
 - Status updates come every five minutes unless set otherwise.
@@ -512,6 +513,7 @@ None at present.
 - [x] Sharing identical files between releases.
 - [x] Removing idle copies and caches at the disk limit.
 - [x] Disk use of each suite by kind.
+- [x] A help chat in every suite.
 
 ### Not yet tried
 

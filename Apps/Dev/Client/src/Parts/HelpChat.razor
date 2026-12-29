@@ -1,0 +1,172 @@
+@* The help chat of a suite: a small panel over the page, which stays while one moves about in the suite. *@
+@inherits LiveView
+@inject IDevScripts Scripts
+
+@if (Open && view is { IsAvailable: true })
+{
+    <section class="help-chat" aria-label="Help" @onkeydown="Pressed">
+        <header class="help-head">
+            <h2><Icon Name="help" />Help</h2>
+            @if (view.Messages.Count > 0)
+            {
+                <Act Text="Clear" Class="ghost small" Confirm="Forget this chat?" Run="Clear" />
+            }
+            <button type="button" class="ghost" aria-label="Close" title="Close" @onclick="OnClose"><Icon Name="close" /></button>
+        </header>
+        <div class="help-messages">
+            <div aria-live="polite">
+                @if (view.Messages.Count == 0)
+                {
+                    <p class="muted">Ask anything about how Dev works.</p>
+                }
+                @foreach (HelpMessage message in view.Messages)
+                {
+                    if (message.IsAnswer)
+                    {
+                        <div class="help-answer"><Markdown Text="@message.Text" /></div>
+                    }
+                    else
+                    {
+                        <div class="help-question">@message.Text</div>
+                    }
+                }
+                @if (view.IsAnswering)
+                {
+                    <p class="muted with-icon" role="status"><span class="spinner" aria-hidden="true"></span>Thinking...</p>
+                }
+                @if ((refusal ?? view.Problem) is { } wrong)
+                {
+                    <p class="bad" role="alert">@wrong</p>
+                }
+            </div>
+        </div>
+        <form class="help-ask" @onsubmit="Ask" @onsubmit:preventDefault @ref="form">
+            <textarea rows="2" aria-label="Question" placeholder="Ask about Dev" maxlength="4000" @bind="text" @bind:event="oninput" @ref="input"></textarea>
+            <button type="submit" aria-label="Send" title="Send" disabled="@(sending || view.IsAnswering || text.Trim().Length == 0)"><Icon Name="up" /></button>
+        </form>
+    </section>
+}
+
+@code {
+    private HelpView? view;
+    private string text = string.Empty;
+    private string? refusal;
+    private string? asked;
+    private bool sending;
+    private bool ready;
+    private ElementReference form;
+    private ElementReference input;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether the panel is shown.</summary>
+    [Parameter]
+    public bool Open { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Gets or sets what takes the suite the viewer can ask in, or null when they cannot in this one.</summary>
+    [Parameter]
+    public EventCallback<string?> OnAvailable { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => SuiteId;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        // The frame is drawn often, and only another suite is something else to read.
+        if (asked != SuiteId)
+        {
+            asked = SuiteId;
+            await base.OnParametersSetAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        string suite = SuiteId;
+        HelpView found = await Api.Send(new GetHelp { SuiteId = suite });
+        if (suite != SuiteId)
+        {
+            return;
+        }
+
+        bool changed = view?.IsAvailable != found.IsAvailable;
+        view = found;
+        if (changed)
+        {
+            await OnAvailable.InvokeAsync(found.IsAvailable ? suite : null);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        text = string.Empty;
+        refusal = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        bool shown = Open && view is { IsAvailable: true };
+        if (shown && !ready)
+        {
+            ready = true;
+            await Scripts.SubmitOnEnter(form);
+            await input.FocusAsync();
+        }
+        else if (!shown)
+        {
+            ready = false;
+        }
+    }
+
+    private async Task Ask()
+    {
+        if (sending || view is not { IsAnswering: false } || text.Trim().Length == 0)
+        {
+            return;
+        }
+
+        refusal = null;
+        sending = true;
+        string question = text;
+        text = string.Empty;
+        try
+        {
+            await Do(new AskHelp { SuiteId = SuiteId, Text = question });
+        }
+        catch (DevError refused)
+        {
+            refusal = refused.Message;
+            text = question;
+        }
+        finally
+        {
+            sending = false;
+        }
+    }
+
+    private async Task Clear()
+    {
+        refusal = null;
+        await Do(new ClearHelp { SuiteId = SuiteId });
+        StateHasChanged();
+    }
+
+    private async Task Pressed(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            await OnClose.InvokeAsync();
+        }
+    }
+}

@@ -61,6 +61,8 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRunnerDownloads, RunnerDownloads>();
         services.AddSingleton<IRunnerService, RunnerService>();
         services.AddSingleton<IScheduler, Scheduler>();
+        services.AddSingleton<IHelpDesk, HelpDesk>();
+        services.AddSingleton<IHelpGuide, HelpGuide>();
         services.AddSingleton<IRpc, Rpc>();
         services.AddSingleton<IHandlers, DevHandlers>();
         services.AddSingleton<IHandlers, SuiteHandlers>();
@@ -77,6 +79,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IHandlers, ActionHandlers>();
         services.AddSingleton<IHandlers, FileHandlers>();
         services.AddSingleton<IHandlers, RunnerHandlers>();
+        services.AddSingleton<IHandlers, HelpHandlers>();
         services.AddSingleton<IWeb, Web>();
         services.AddSingleton<IEndpoints, PageEndpoints>();
         services.AddSingleton<IEndpoints, RunnerEndpoints>();

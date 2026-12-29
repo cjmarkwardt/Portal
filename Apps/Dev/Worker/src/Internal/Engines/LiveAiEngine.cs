@@ -50,9 +50,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <inheritdoc />
     public async Task<IEngineSession> Open(EngineTask task, IEngineSink sink, CancellationToken cancellation = default)
     {
-        bool isQuiet = task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary or EngineTaskKind.Question;
         string key = $"sessions/{task.ChangeId.AsId()}/{task.Engine.EngineId.AsId()}.json";
-        StoredSession? stored = task.IsAside || task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question ? null : files.Read<StoredSession>(key);
+        StoredSession? stored = task.IsAside || task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question or EngineTaskKind.Help ? null : files.Read<StoredSession>(key);
         string workspace = task.Environment?.Folder ?? stored?.Workspace ?? Path.Combine(options.Data, "scratch", task.ChangeId);
         Directory.CreateDirectory(workspace);
         string setup = Checksum($"{task.Engine.Provider}\n{task.Engine.ApiKey}\n{task.Engine.Server}{(SignIn(task.Engine) is { } own ? $"\n{own}" : "")}");
@@ -80,7 +79,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         session ??= await prompter.Create(Setup(task.Engine, task.Engine.Model) with { WorkspacePath = workspace }, cancellation);
 
         // A conversation started only to write something about the work is not kept as the change's conversation.
-        bool isTemporary = task.IsAside || task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question || (task.Kind == EngineTaskKind.Summary && isNew);
+        bool isTemporary = task.IsAside || task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question or EngineTaskKind.Help || (task.Kind == EngineTaskKind.Summary && isNew);
 
         if (isNew && !isTemporary)
         {
@@ -98,7 +97,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             await Delete($"sessions/{task.ChangeId}", file => file != key, cancellation);
         }
 
-        Apply(session.Configuration, task, isQuiet, prompter.Environment.ImageGeneration is not null);
+        Apply(session.Configuration, task, prompter.Environment.ImageGeneration is not null);
 
         if (task.Environment is not null)
         {
@@ -270,12 +269,12 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             _ => throw new WorkerException("The stand-in engine is only there for tests.")
         };
 
-    private void Apply(IPromptSessionConfiguration configuration, EngineTask task, bool isQuiet, bool hasImages)
+    private void Apply(IPromptSessionConfiguration configuration, EngineTask task, bool hasImages)
     {
-        configuration.IsShellAllowed = !isQuiet && task.Environment is not null;
+        configuration.IsShellAllowed = task.MayRunCommands;
         configuration.IsSystemAccessAllowed = false;
-        configuration.IsWebAllowed = !isQuiet;
-        configuration.IsImageGenerationAllowed = !isQuiet && hasImages;
+        configuration.IsWebAllowed = task.MayUseWeb;
+        configuration.IsImageGenerationAllowed = task.MayMakeImages && hasImages;
 
         if (task.Instructions.Length > 0)
         {

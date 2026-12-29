@@ -8,6 +8,7 @@
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
 <PortalShell Title="@(place?.Title ?? "Dev")" Icon="@(place?.Icon ?? "terminal")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
              Tools="@(place?.SuiteId is null || desktop ? null : Search)" Apps="@Modules"
+             Extra="@(place?.HelpSuiteId is { } helped && helped == helpSuite && session?.User is not null ? Help : null)"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
     {
@@ -39,6 +40,10 @@
                 @Body
             </CascadingValue>
         </CascadingValue>
+        @if (place?.HelpSuiteId is { } suite && session.User is not null)
+        {
+            <HelpChat SuiteId="@suite" Open="helping" OnClose="() => helping = false" OnAvailable="id => helpSuite = id" />
+        }
     }
     else
     {
@@ -54,6 +59,8 @@
     private IAsyncDisposable? watching;
     private Task? locating;
     private bool again;
+    private bool helping;
+    private string? helpSuite;
 
     private IReadOnlyList<HeaderLink> Modules => session is null ? [] : [.. session.Apps.Select(app => new HeaderLink(app.Name, app.Url))];
 
@@ -61,6 +68,11 @@
     private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
 
     private RenderFragment Search => @<SuiteFind Url="@place!.Url" />;
+
+    private RenderFragment Help
+        => @<button type="button" class="account-button help-button" title="Help" aria-expanded="@(helping ? "true" : "false")" @onclick="() => helping = !helping">
+            <Icon Name="help" /><span class="text">Help</span>
+        </button>;
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

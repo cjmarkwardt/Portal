@@ -24,5 +24,8 @@ internal enum EngineTaskKind
     Highlights,
 
     /// <summary>Answers a question that belongs to no change.</summary>
-    Question
+    Question,
+
+    /// <summary>Answers someone's question about Dev, with the web to look things up and nothing else.</summary>
+    Help
 }

@@ -87,6 +87,11 @@ internal interface IDevScripts
     /// <param name="element">The element.</param>
     /// <param name="cancellation">Ends the wait.</param>
     Task ToEnd(ElementReference element, CancellationToken cancellation = default);
+
+    /// <summary>Has Enter in a form's text box send the form, and Shift+Enter start a new line.</summary>
+    /// <param name="form">The form.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task SubmitOnEnter(ElementReference form, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -164,6 +169,10 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task ToEnd(ElementReference element, CancellationToken cancellation = default)
         => await Call("toEnd", cancellation, element);
+
+    /// <inheritdoc />
+    public async Task SubmitOnEnter(ElementReference form, CancellationToken cancellation = default)
+        => await Call("submitOnEnter", cancellation, form);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

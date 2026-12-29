@@ -35,4 +35,18 @@ public sealed class EngineAskerTests
         session.Verify(item => item.DisposeAsync(), Times.Once());
         engine.Verify(item => item.Forget(task.ChangeId, default), Times.Once());
     }
+
+    [Fact]
+    public async Task AQuestionThatMayUseTheWebIsAHelpOne()
+    {
+        engine.Setup(item => item.Open(It.IsAny<EngineTask>(), It.IsAny<IEngineSink>(), default))
+            .Callback<EngineTask, IEngineSink, CancellationToken>((asked, _, _) => task = asked)
+            .ReturnsAsync(session.Object);
+        session.Setup(item => item.Run("Which?", It.IsAny<IReadOnlyList<JobAttachment>>(), default))
+            .ReturnsAsync(new EngineOutcome { Kind = EngineOutcomeKind.Completed, Text = "That one." });
+
+        await new EngineAsker(engine.Object).Ask(question with { AllowsWeb = true });
+
+        Assert.Equal((EngineTaskKind.Help, (IWorkEnvironment?)null), (task!.Kind, task.Environment));
+    }
 }

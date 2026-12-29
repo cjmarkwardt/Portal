@@ -38,4 +38,7 @@ internal sealed record Place
 
     /// <summary>The suite that a search from here searches, or null where there is none.</summary>
     public string? SuiteId { get; init; }
+
+    /// <summary>The suite a page here is inside, whose help chat it offers, or null outside every suite.</summary>
+    public string? HelpSuiteId { get; init; }
 }

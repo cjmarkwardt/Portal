@@ -44,6 +44,9 @@ for the next message would hold an update back through all the work after it. Sh
 message is the summary and replaces the update in the thread. A line `CANNOT: <reason>` in the summary means the work
 failed. A conversation belongs to one change and engine; moving a change to another engine passes a summary on.
 
+A question that belongs to no change is asked in a conversation that is thrown away, with no tools, or with the web
+alone where it is a help question.
+
 The server's tools are installed from Dev's settings, so nobody needs a terminal as the portal's user. The worker
 runs the providers' own installers, which put the tools in its home folder, and their own sign-in commands, each
 engine's in a configuration folder of its own: Claude's gives a page and waits for the code that page shows, Codex's
