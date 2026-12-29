@@ -42,6 +42,10 @@
                             {
                                 <span class="item-meta">Importing…</span>
                             }
+                            else if (suite.HasFailedImport)
+                            {
+                                <span class="item-meta"><span class="badge bad">Import Failed</span></span>
+                            }
                             else
                             {
                                 <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
@@ -156,7 +160,7 @@
         IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup, Single = first });
         product = new();
 
-        // An imported product is not there to open until all of it is, and a failed import takes its suite with it.
+        // An imported product is not there to open until all of it is.
         if (first?.Import is null)
         {
             Navigation.NavigateTo($"suites/{made.Id}");

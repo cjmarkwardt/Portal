@@ -62,7 +62,7 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
         List<ProductData> active = [.. suite.Products.Where(product => product.State == LifeState.Active)];
         if (active.Count != 1 || suite.Imports.Any())
         {
-            throw new DevException("A single product suite has exactly one product that is not retired, and no import under way.");
+            throw new DevException("A single product suite has exactly one product that is not retired, and no import under way or failed.");
         }
 
         ProductData product = active[0];

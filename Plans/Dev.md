@@ -77,15 +77,15 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - What both levels have is one: a role per person, source access and public releases, default engine, labels, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
 - It has one name and one URL ID, which the product shares, and nothing shows the product's own. Changing either changes both. Turning the switch on gives the product the suite's, shown before confirming, and old addresses by the product's previous URL ID stop working.
 - Turning the switch off brings the suite's page back, both keeping the shared name and URL ID. A second product is added only after that.
-- Creating one asks for one name and URL ID, the product's kind, starting version and import, and the folders. A failed or cancelled import leaves no suite.
+- Creating one asks for one name and URL ID, the product's kind, starting version and import, and the folders. A cancelled import leaves no suite; a failed one keeps it.
 
 ### Importing from git
 
 - A new product can be given a git repository, public or private, to take its files from: an HTTPS address, and optionally a branch, a user name and an access token. Any host works. SSH and servers on a local network do not.
 - Only the files are imported, Git LFS content included, as one commit. No history, tags, releases, other branches or issues, and nothing that refers to the repository it came from. Submodules are left out, and which is said.
-- The address and token are never saved. It happens once, and nothing is synchronized or pushed back.
+- The token is never saved, and the address, branch and user name only until the product is imported or given up. It happens once, and nothing is synchronized or pushed back.
 - Until it has finished the product cannot be opened or used by anyone. Those who may create products see it as importing, and can cancel it.
-- A cancelled or failed import, or one a restart interrupts, leaves no product. Whoever created it is told why.
+- A cancelled import leaves no product. A failed one, or one a restart interrupts, stays listed as failed with why, and whoever created it is told. It can be retried with changed import settings (the token given again) or deleted.
 
 ### Kinds, lines and versions
 
@@ -414,6 +414,7 @@ None at present.
 - [x] Single product suites.
 - [x] Scripts told only the three variables, and the AI and the docs told of them. `DEV_PRODUCT`, `DEV_LINE`, `DEV_USES` and `DEV_USE_<NAME>` go.
 - [x] Changes recording their line's commit from the start, and free updates for those with no file edits.
+- [x] Failed imports kept, to retry or delete.
 
 ### Not yet tried
 

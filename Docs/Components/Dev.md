@@ -45,8 +45,8 @@ suite's page, but not what differed before. Restoring a retired product turns it
 
 The suite's address resolves to the product for whoever sees it, and the web app gives the product's page and sidebar
 what the suite's have. A new one is made with its product, or not at all: if the repository cannot be made or an import
-fails or is cancelled, the suite and its folder go too. While it imports, it is listed as importing and its page offers
-only to cancel.
+is cancelled, the suite and its folder go too. While it imports, it is listed as importing and its page offers only to
+cancel. A failed import keeps the suite, with only trying again or deleting it, which removes the suite.
 
 ## Rolling products
 
@@ -215,9 +215,11 @@ a file kept by Git LFS or one that is binary anyway, reaches the merging AI as b
 ## Importing
 
 The module keeps a product being imported apart from the products (`Imports`), so there is nothing to reach or to
-guard against until the worker has made its whole repository, and a failure only has to forget it (and, of a single
-product suite, the suite). Where it is
-fetched from, token included, is held only in the module's memory, so a restart ends the import and says so.
+guard against until the worker has made its whole repository. A failed import stays there with why, holding its name
+and URL ID, until it is deleted or tried again. The address, branch and user name are saved with it to try again with,
+and dropped with it. The access token is held only in the module's memory, so it is asked for again on a retry, and a
+restart fails the imports under way. A retry is a new import under new identifiers, so nothing left of the failed one
+gets in its way.
 
 The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and copies only the
 objects of its files into a new repository, committed afresh, so that nothing of where it came from comes along. The

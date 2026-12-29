@@ -43,7 +43,7 @@
 
         @if (suite.IsSingle)
         {
-            @* Only shown while its product is being imported, or to one who does not see the product. *@
+            @* Only shown while its product is being imported or failed to be, or to one who does not see the product. *@
             @Products
         }
         else
@@ -124,6 +124,12 @@
         <NewProductFields Form="form" />
     </FormDialog>
 }
+@if (retried is not null)
+{
+    <FormDialog Title="Retry Import" SubmitText="Retry" OnSubmit="Retry" OnClose="() => retried = null">
+        <ImportFields Form="form" Required="true" />
+    </FormDialog>
+}
 @if (reporting)
 {
     <ReportDialog SuiteId="@Id" Products="Reportable" OnClose="() => reporting = false" />
@@ -132,6 +138,7 @@
 @code {
     private SuiteView? suite;
     private bool creating;
+    private ProductImport? retried;
     private bool reporting;
     private string name = string.Empty;
     private string urlId = string.Empty;
@@ -188,15 +195,39 @@
                 <ul class="card list big">
                     @foreach (ProductImport import in suite.Imports)
                     {
-                        <li class="importing" @key="import.Id">
+                        <li class="@(import.Problem is null ? "importing" : "importing failed")" @key="import.Id">
                             <span class="item">
                                 <span class="mark"><Icon Name="product" /></span>
                                 <span class="item-text">
-                                    <span class="item-title">@import.Name</span>
-                                    <span class="item-meta">Importing…</span>
+                                    <span class="item-title">
+                                        @import.Name
+                                        @if (import.Problem is not null)
+                                        {
+                                            <span class="badge bad">Import Failed</span>
+                                        }
+                                    </span>
+                                    @if (import.Problem is null)
+                                    {
+                                        <span class="item-meta">Importing…</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="item-meta">@import.Problem</span>
+                                    }
                                 </span>
                             </span>
-                            <Act Text="Cancel" Class="quiet" Confirm="@($"Stop importing {import.Name}? It will not be created.")" DismissText="Keep Importing" Run="@(() => Cancel(import))" />
+                            @if (import.Problem is null)
+                            {
+                                <Act Text="Cancel" Class="quiet" Confirm="@($"Stop importing {import.Name}? It will not be created.")" DismissText="Keep Importing" Run="@(() => Cancel(import))" />
+                            }
+                            else
+                            {
+                                @if (suite.State == LifeState.Active)
+                                {
+                                    <button type="button" @onclick="() => Retrying(import)"><Icon Name="cycle" />Retry</button>
+                                }
+                                <Act Text="Delete" Class="quiet danger" Confirm="@(suite.IsSingle ? $"Delete {import.Name}? The suite and its folder are removed." : $"Delete {import.Name}?")" Run="@(() => Cancel(import))" />
+                            }
                         </li>
                     }
                     @foreach (ProductSummary product in suite.Products)
@@ -233,7 +264,7 @@
         }
         catch (DevError error) when (error.Status == HttpStatusCode.NotFound && suite is { IsSingle: true, Imports.Count: > 0 })
         {
-            // The suite of a single product goes when its import does not succeed, and a notice says why.
+            // The suite of a single product goes with its import when that is cancelled or deleted.
             if (!isCancelled)
             {
                 Navigation.NavigateTo("./", replace: true);
@@ -274,6 +305,20 @@
         {
             await Reload();
         }
+    }
+
+    private void Retrying(ProductImport import)
+    {
+        // The token was not kept, so it is asked for again.
+        form = new() { ImportUrl = import.Url, ImportBranch = import.Branch, ImportUser = import.UserName };
+        retried = import;
+    }
+
+    private async Task Retry()
+    {
+        await Api.Send(new RetryProductImport { SuiteId = Id, ProductId = retried!.Id, Import = form.Source ?? throw new DevError("Give a repository URL.") });
+        form = new();
+        await Reload();
     }
 
     private void New()

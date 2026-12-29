@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// A git repository a new product's files are taken from. None of it is kept.
+/// A git repository a new product's files are taken from. The product keeps nothing of it.
 /// </summary>
 public sealed record ImportSource
 {

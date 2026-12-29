@@ -225,7 +225,7 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         await space.Machine.Must(new MachineCommand { Arguments = ["sh", "-c", "umask 077 && cat > \"$1\"", "sh", file], Input = input }, cancellation);
     }
 
-    // What git said, without the address, which is not to be kept anywhere.
+    // What git said, without the address or token, as this is kept and sent in a notification.
     private string Explain(CommandResult result, ImportRepository request)
     {
         string said = result.Tail;

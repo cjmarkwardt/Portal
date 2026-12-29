@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev;
 
 /// <summary>
-/// Single product suites whose product is still being made, which are not kept when it cannot be.
+/// Single product suites left with neither a product nor an import of one, which are not kept.
 /// </summary>
 internal interface IUnfinishedSuites
 {
@@ -16,7 +16,7 @@ internal interface IUnfinishedSuites
     /// <summary>Removes the suites left without a product by a restart; only within <see cref="IStore.Run{T}" />.</summary>
     void Sweep();
 
-    /// <summary>Removes a suite that got no product, with its folder; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <summary>Removes a suite that got no product, with its folder and what was notified of it; only within <see cref="IStore.Run{T}" />.</summary>
     /// <param name="suite">The suite.</param>
     void Discard(SuiteState suite);
 }
@@ -51,6 +51,12 @@ internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolde
     {
         string location = suite.Location;
         outbox.Add(new DeleteSuiteData { Suite = suite.Ref });
+
+        foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"suites/{suite.Id}").ToList())
+        {
+            store.Global.Notifications.Remove(notification.Id);
+        }
+
         store.Remove(suite.Id);
         store.Defer(async cancellation =>
         {

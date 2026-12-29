@@ -23,6 +23,9 @@ public sealed record SuiteSummary
     /// <summary>Whether the one product it shows is still being imported.</summary>
     public bool IsImporting { get; init; } = false;
 
+    /// <summary>Whether the import of the one product it shows failed.</summary>
+    public bool HasFailedImport { get; init; } = false;
+
     /// <summary>How many products of it the viewer sees.</summary>
     public int Products { get; init; } = 0;
 

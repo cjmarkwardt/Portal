@@ -106,7 +106,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Address = addresses.Suite(suite),
             State = suite.Data.State,
             IsSingle = suite.Data.IsSingle,
-            IsImporting = suite.Data.IsSingle && suite.Imports.Any(),
+            IsImporting = suite.Data.IsSingle && suite.Imports.Any(import => import.Problem is null),
+            HasFailedImport = suite.Data.IsSingle && suite.Imports.Any(import => import.Problem is not null),
             Products = suite.Products.Count(product => access.Sees(suite.Data, viewer, product)),
             OpenChanges = open.Count,
             Waiting = open.Count(change => Waits(suite, change, viewer)),
@@ -152,7 +153,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
             })],
-            Imports = !access.Has(data, viewer, PermissionKeys.CreateProducts) ? [] : [.. suite.Imports.Select(import => new ProductImport { Id = import.Id, Name = import.Product.Name })
+            Imports = !access.Has(data, viewer, PermissionKeys.CreateProducts) ? [] : [.. suite.Imports
+                .Select(import => new ProductImport { Id = import.Id, Name = import.Product.Name, Problem = import.Problem, Url = import.Url, Branch = import.Branch, UserName = import.UserName })
                 .OrderBy(import => import.Name, StringComparer.OrdinalIgnoreCase)],
             Can = access.Can(data, viewer),
             Labels = views.Labels(suite, [.. seen.Select(product => product.Id)]),
@@ -260,7 +262,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             if (suite.Data.IsSingle && suite.Imports.Any())
             {
-                throw new DevException("Cancel the import first, which removes the suite.");
+                throw new DevException("Cancel or delete the import first, which removes the suite.");
             }
 
             if (suite.Jobs.Any(job => job.Kind != JobKind.Title) || suite.Releases.Any(release => release.JobId is not null)
@@ -269,7 +271,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 throw new DevException("Wait until no AI work, merge or release is under way.");
             }
 
-            foreach (ImportData import in suite.Imports.ToList())
+            // One that failed is not under way, and stays to be looked at or deleted.
+            foreach (ImportData import in suite.Imports.Where(import => import.Problem is null).ToList())
             {
                 imports.Cancel(suite, import, caller.Id);
             }

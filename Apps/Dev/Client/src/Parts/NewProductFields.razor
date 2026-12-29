@@ -12,14 +12,7 @@
 }
 <details class="import">
     <summary>Import From Git (Optional)</summary>
-    <label for="import-url">Repository URL</label>
-    <input id="import-url" type="url" @bind="Form.ImportUrl" placeholder="https://" />
-    <label for="import-branch">Branch (Optional)</label>
-    <input id="import-branch" type="text" @bind="Form.ImportBranch" />
-    <label for="import-user">User Name (Optional)</label>
-    <input id="import-user" type="text" @bind="Form.ImportUser" autocomplete="off" />
-    <label for="import-token">Access Token (Private Repositories)</label>
-    <input id="import-token" type="password" @bind="Form.ImportToken" autocomplete="new-password" />
+    <ImportFields Form="Form" />
 </details>
 
 @code {

@@ -24,6 +24,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         rpc.Add<CreateProduct, IdResult>(async (request, caller, cancellation) => new IdResult { Id = await maker.Make(request, caller, cancellation) });
         rpc.Do<CancelProductImport>(CancelImport);
+        rpc.Do<RetryProductImport>(RetryImport);
         rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
@@ -89,6 +90,16 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         SuiteState suite = guard.Suite(request.SuiteId, caller);
         guard.Require(suite, caller, PermissionKeys.CreateProducts);
         imports.Cancel(suite, suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import"), caller.Id);
+    }
+
+    private void RetryImport(RetryProductImport request, Caller caller)
+    {
+        SuiteState suite = guard.Suite(request.SuiteId, caller);
+        guard.Require(suite, caller, PermissionKeys.CreateProducts);
+        guard.Active(suite);
+        ImportData import = suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import");
+        maker.Check(import.Product.Kind, string.Empty, request.Import);
+        imports.Retry(suite, import, request.Import, caller.Require().Id);
     }
 
     private ProductView Page(string productId, Caller caller)

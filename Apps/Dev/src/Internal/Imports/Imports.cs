@@ -1,7 +1,8 @@
 namespace Markwardt.Portal.Dev;
 
 /// <summary>
-/// The products being imported. Where they come from is only held in memory, so a restart ends them.
+/// The products being imported. The access token is only held in memory, so a restart ends the imports under way. One
+/// that failed stays until it is tried again or deleted.
 /// </summary>
 internal interface IImports
 {
@@ -11,15 +12,23 @@ internal interface IImports
     /// <param name="source">Where its files come from.</param>
     void Start(SuiteState suite, ImportData import, ImportSource source);
 
-    /// <summary>Stops an import and forgets the product; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <summary>Stops an import, or deletes one that failed, and forgets the product; only within <see cref="IStore.Run{T}" />.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="import">The product being imported.</param>
     /// <param name="userId">Who stops it.</param>
     void Cancel(SuiteState suite, ImportData import, string? userId);
 
+    /// <summary>Tries a failed import again, as a new one in its place; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="import">The import that failed.</param>
+    /// <param name="source">Where its files come from now.</param>
+    /// <param name="userId">Who tries again.</param>
+    /// <exception cref="DevException">It is still under way.</exception>
+    void Retry(SuiteState suite, ImportData import, ImportSource source, string userId);
+
     /// <summary>Fails the imports that nothing is carrying out any more, as after a restart.</summary>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>A task that completes once they are gone.</returns>
+    /// <returns>A task that completes once they have.</returns>
     Task Recover(CancellationToken cancellation = default);
 }
 
@@ -29,7 +38,7 @@ internal interface IImports
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="factory">Makes the product.</param>
 /// <param name="notifier">The notifications.</param>
-/// <param name="unfinished">Removes a suite left without its product.</param>
+/// <param name="unfinished">Removes a suite left with neither a product nor an import.</param>
 /// <param name="lifetime">Says when the portal stops.</param>
 /// <param name="logger">The log.</param>
 internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox, IProductFactory factory, INotifier notifier, IUnfinishedSuites unfinished, IHostApplicationLifetime lifetime, ILogger<Imports> logger) : IImports
@@ -41,15 +50,18 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     {
         CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
         running[import.Id] = stopped;
+        import.Url = source.Url.Trim();
+        import.Branch = source.Branch.Trim();
+        import.UserName = source.UserName.Trim();
         suite.Imports.Add(import);
         ImportRepository request = new()
         {
             Suite = suite.Ref,
             ProductId = import.Id,
             LineId = import.Product.LineId,
-            Url = source.Url.Trim(),
-            Branch = source.Branch.Trim(),
-            UserName = source.UserName.Trim(),
+            Url = import.Url,
+            Branch = import.Branch,
+            UserName = import.UserName,
             Token = source.Token.Trim(),
         };
 
@@ -64,12 +76,13 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     /// <inheritdoc />
     public void Cancel(SuiteState suite, ImportData import, string? userId)
     {
+        bool isRunning = import.Problem is null;
         suite.Imports.Remove(import.Id);
-        string url = Discard(suite, import.Id, true);
+        string url = Discard(suite, import.Id, isRunning);
 
         if (import.UserId != userId)
         {
-            notifier.Notify([import.UserId], $"{import.Product.Name}: the import was cancelled", suite.Data.Name, url);
+            notifier.Notify([import.UserId], $"{import.Product.Name}: the {(isRunning ? "import was cancelled" : "failed import was deleted")}", suite.Data.Name, url);
         }
 
         store.Defer(async _ =>
@@ -82,13 +95,27 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     }
 
     /// <inheritdoc />
+    public void Retry(SuiteState suite, ImportData import, ImportSource source, string userId)
+    {
+        if (import.Problem is null)
+        {
+            throw new DevException("It is being imported already.");
+        }
+
+        // Under new identifiers, so that nothing left of the failed one, here or in the worker, gets in its way.
+        string productId = Ids.New();
+        suite.Imports.Remove(import.Id);
+        Start(suite, new() { Id = productId, Product = import.Product with { Id = productId, LineId = Ids.New() }, UserId = userId }, source);
+    }
+
+    /// <inheritdoc />
     public Task Recover(CancellationToken cancellation = default)
         => store.Run(
             () =>
             {
                 foreach (SuiteState suite in store.Suites.ToList())
                 {
-                    foreach (ImportData import in suite.Imports.Where(import => !running.ContainsKey(import.Id)).ToList())
+                    foreach (ImportData import in suite.Imports.Where(import => import.Problem is null && !running.ContainsKey(import.Id)).ToList())
                     {
                         Fail(suite, import, "The portal restarted while it was imported.");
                     }
@@ -163,9 +190,9 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
 
     private void Fail(SuiteState suite, ImportData import, string problem)
     {
-        suite.Imports.Remove(import.Id);
-        string url = Discard(suite, import.Id, false);
-        notifier.Notify([import.UserId], $"{import.Product.Name}: the import failed", problem, url);
+        import.Problem = problem;
+        outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = import.Id });
+        notifier.Notify([import.UserId], $"{import.Product.Name}: the import failed", problem, $"suites/{suite.Id}");
     }
 
     // Whatever the worker made of it goes, once it has stopped, and with it a suite that was only for it. Gives where

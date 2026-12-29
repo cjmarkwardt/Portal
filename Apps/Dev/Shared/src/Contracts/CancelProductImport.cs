@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// Stops a product being imported, which then is never there.
+/// Stops a product being imported, or deletes one whose import failed, which then is never there.
 /// </summary>
 public sealed record CancelProductImport : IRequest<Done>
 {

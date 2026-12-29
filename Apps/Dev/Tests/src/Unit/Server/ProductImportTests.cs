@@ -35,19 +35,65 @@ public sealed class ProductImportTests
     }
 
     [Fact]
-    public async Task AFailedImportLeavesNoProductAndSaysWhy()
+    public async Task AFailedImportStaysAndSaysWhy()
     {
         await using Rig rig = await Rig.Create();
-        rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");
+        Fails(rig);
 
-        string id = await Import(rig, "Thing");
-        await Until(async () => (await Suite(rig)).Imports.Count == 0);
+        string id = await Import(rig, "Thing", from: source with { Branch = "gone", UserName = "me" });
+        ProductImport failed = await Failed(rig);
 
+        Assert.Equal((id, "Thing", "The repository is empty."), (failed.Id, failed.Name, failed.Problem));
+        Assert.Equal((source.Url, "gone", "me"), (failed.Url, failed.Branch, failed.UserName));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new GetProduct { ProductId = id }));
-        Assert.Equal("The repository is empty.", (await Told(rig)).Single(item => item.Title == "Thing: the import failed").Text);
+        Notification told = (await Told(rig)).Single(item => item.Title == "Thing: the import failed");
+        Assert.Equal(("The repository is empty.", $"suites/{rig.SuiteId}"), (told.Text, told.Url));
         await Until(() => Task.FromResult(rig.Worker.Of<DeleteRepository>().Any(item => item.ProductId == id)));
+        await rig.Store.Run(() => Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(rig.Store.Suite(rig.SuiteId)!.Imports.ToList())));
 
-        // Its name is free again.
+        // It holds its name until it is deleted.
+        await Assert.ThrowsAsync<DevException>(() => Import(rig, "Thing"));
+    }
+
+    [Fact]
+    public async Task AFailedImportIsTriedAgainWithOtherSettings()
+    {
+        await using Rig rig = await Rig.Create();
+        Fails(rig);
+        string id = await Import(rig, "Thing", from: source with { Branch = "gone" });
+        await Failed(rig);
+        RetryProductImport retry = new() { SuiteId = rig.SuiteId, ProductId = id, Import = source with { Branch = "main", Token = "other" } };
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", retry));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", retry with { Import = source with { Url = "http://git.example.test/a.git" } }));
+        TaskCompletionSource fetching = Hold(rig);
+        rig.Worker.Answers.Remove(typeof(ImportRepository));
+
+        await rig.Send("owner", retry);
+
+        ProductImport again = Assert.Single((await Suite(rig)).Imports);
+        Assert.Equal(("Thing", null, "main"), (again.Name, again.Problem, again.Branch));
+        Assert.NotEqual(id, again.Id);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", retry with { ProductId = again.Id }));
+        await Until(() => Task.FromResult(rig.Worker.Of<ImportRepository>().Count == 2));
+        Assert.Equal((again.Id, "main", "other"), (rig.Worker.Of<ImportRepository>()[1].ProductId, rig.Worker.Of<ImportRepository>()[1].Branch, rig.Worker.Of<ImportRepository>()[1].Token));
+
+        fetching.SetResult();
+        await Until(async () => (await Suite(rig)).Imports.Count == 0);
+        Assert.Equal("Thing", (await rig.Send("owner", new GetProduct { ProductId = again.Id })).Name);
+    }
+
+    [Fact]
+    public async Task AFailedImportIsDeleted()
+    {
+        await using Rig rig = await Rig.Create();
+        Fails(rig);
+        string id = await Import(rig, "Thing");
+        await Failed(rig);
+
+        await rig.Send("owner", new CancelProductImport { SuiteId = rig.SuiteId, ProductId = id });
+
+        Assert.Empty((await Suite(rig)).Imports);
+        Assert.DoesNotContain(rig.Worker.Of<CancelImport>(), item => item.ProductId == id);
         rig.Worker.Answers.Remove(typeof(ImportRepository));
         await Import(rig, "Thing");
         await Until(async () => (await Suite(rig)).Imports.Count == 0);
@@ -86,20 +132,28 @@ public sealed class ProductImportTests
     }
 
     [Fact]
-    public async Task RetiringTheSuiteCancelsItsImports()
+    public async Task RetiringTheSuiteCancelsItsImportsAndKeepsTheFailed()
     {
         await using Rig rig = await Rig.Create();
+        Fails(rig);
+        await Import(rig, "Broken");
+        await Failed(rig);
+        rig.Worker.Answers.Remove(typeof(ImportRepository));
         Hold(rig);
         string id = await Import(rig, "Thing");
 
         await rig.Send("owner", new SetSuiteState { SuiteId = rig.SuiteId, State = LifeState.Retired });
 
-        Assert.Empty((await Suite(rig)).Imports);
+        ProductImport kept = Assert.Single((await Suite(rig)).Imports);
+        Assert.Equal("Broken", kept.Name);
         await Until(() => Task.FromResult(rig.Worker.Of<CancelImport>().Any(item => item.ProductId == id)));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RetryProductImport { SuiteId = rig.SuiteId, ProductId = kept.Id, Import = source }));
+        await rig.Send("owner", new CancelProductImport { SuiteId = rig.SuiteId, ProductId = kept.Id });
+        Assert.Empty((await Suite(rig)).Imports);
     }
 
     [Fact]
-    public async Task ARestartEndsAnImport()
+    public async Task ARestartFailsAnImport()
     {
         await using Rig rig = await Rig.Create();
         Hold(rig);
@@ -107,10 +161,33 @@ public sealed class ProductImportTests
 
         await rig.Restart();
         await rig.Get<IImports>().Recover();
+        await rig.Get<IImports>().Recover();
 
-        Assert.Empty((await Suite(rig)).Imports);
+        ProductImport failed = Assert.Single((await Suite(rig)).Imports);
+        Assert.Contains("restarted", failed.Problem);
+        Assert.Equal(source.Url, failed.Url);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new GetProduct { ProductId = id }));
         Assert.Contains("restarted", (await Told(rig)).Single(item => item.Title == "Thing: the import failed").Text);
+    }
+
+    [Fact]
+    public async Task ARestoredBackupFailsTheImportItHeldUnfinished()
+    {
+        await using Rig rig = await Rig.Create();
+        Hold(rig);
+        string id = await Import(rig, "Thing");
+        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
+        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups[0];
+        RestoreSuiteBackup restore = new() { SuiteId = rig.SuiteId, Backup = backup };
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", restore));
+        await rig.Send("owner", new CancelProductImport { SuiteId = rig.SuiteId, ProductId = id });
+
+        await rig.Send("owner", restore);
+
+        Assert.Contains("backup", Assert.Single((await Suite(rig)).Imports).Problem);
+
+        // One that failed does not hold a restore back.
+        await rig.Send("owner", restore);
     }
 
     [Theory]
@@ -151,6 +228,15 @@ public sealed class ProductImportTests
 
     private static async Task<string> Import(Rig rig, string name, ImportSource? from = null)
         => (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = name, Kind = ProductKind.Rolling, Import = from ?? source })).Id;
+
+    private static void Fails(Rig rig)
+        => rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");
+
+    private static async Task<ProductImport> Failed(Rig rig)
+    {
+        await Until(async () => (await Suite(rig)).Imports.All(import => import.Problem is not null));
+        return Assert.Single((await Suite(rig)).Imports);
+    }
 
     private static TaskCompletionSource Hold(Rig rig)
     {

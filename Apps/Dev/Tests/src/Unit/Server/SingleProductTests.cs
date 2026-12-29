@@ -81,39 +81,61 @@ public sealed class SingleProductTests
         Assert.Equal("Tool", (await rig.Send("owner", new GetProduct { ProductId = only.Id })).Folder);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ACancelledOrFailedImportLeavesNoSuite(bool cancelled)
+    [Fact]
+    public async Task ACancelledImportLeavesNoSuite()
     {
         await using Rig rig = await Rig.Create();
         string folder = Path.Combine(rig.Folder, "imported");
         TaskCompletionSource fetching = Hold(rig);
-        if (!cancelled)
-        {
-            rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");
-        }
-
         string id = await Make(rig, "Tool", import: source, folder: folder);
-        if (cancelled)
-        {
-            await rig.Send("owner", new CancelProductImport { SuiteId = id, ProductId = Assert.Single((await Suite(rig, id)).Imports).Id });
-        }
+
+        await rig.Send("owner", new CancelProductImport { SuiteId = id, ProductId = Assert.Single((await Suite(rig, id)).Imports).Id });
 
         fetching.SetResult();
         await Until(async () => (await rig.Send("owner", new ListSuites())).Suites.Count == 1);
-
         await Until(() => Task.FromResult(!Directory.Exists(folder)));
         await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
-        if (!cancelled)
-        {
-            Notification told = (await rig.Send("owner", new GetNotifications())).Notifications.Single(item => item.Title == "Tool: the import failed");
-            Assert.Equal(("The repository is empty.", "./"), (told.Text, told.Url));
-        }
     }
 
     [Fact]
-    public async Task ARestartRemovesOneBeingImported()
+    public async Task AFailedImportKeepsItsSuiteToBeTriedAgain()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = await Failing(rig);
+
+        SuiteSummary listed = (await rig.Send("owner", new ListSuites())).Suites.Single(suite => suite.Id == id);
+        Assert.Equal((false, true), (listed.IsImporting, listed.HasFailedImport));
+        ProductImport failed = Assert.Single((await Suite(rig, id)).Imports);
+        Assert.Equal("The repository is empty.", failed.Problem);
+        Notification told = (await rig.Send("owner", new GetNotifications())).Notifications.Single(item => item.Title == "Tool: the import failed");
+        Assert.Equal(("The repository is empty.", $"suites/{id}"), (told.Text, told.Url));
+
+        rig.Worker.Answers.Remove(typeof(ImportRepository));
+        await rig.Send("owner", new RetryProductImport { SuiteId = id, ProductId = failed.Id, Import = source });
+        await Until(async () => (await Suite(rig, id)).Imports.Count == 0);
+
+        Assert.Equal("Tool", Assert.Single((await Suite(rig, id)).Products).Name);
+        Assert.False((await rig.Send("owner", new ListSuites())).Suites.Single(suite => suite.Id == id).HasFailedImport);
+    }
+
+    [Fact]
+    public async Task DeletingAFailedImportRemovesItsSuite()
+    {
+        await using Rig rig = await Rig.Create();
+        string folder = Path.Combine(rig.Folder, "imported");
+        string id = await Failing(rig, folder);
+        Assert.True(Directory.Exists(folder));
+
+        await rig.Send("owner", new CancelProductImport { SuiteId = id, ProductId = Assert.Single((await Suite(rig, id)).Imports).Id });
+
+        await Until(() => Task.FromResult(!Directory.Exists(folder)));
+        await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
+        Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
+        Assert.DoesNotContain((await rig.Send("owner", new GetNotifications())).Notifications, item => item.Url == $"suites/{id}");
+    }
+
+    [Fact]
+    public async Task ARestartKeepsOneBeingImportedAsFailed()
     {
         await using Rig rig = await Rig.Create();
         Hold(rig);
@@ -122,8 +144,8 @@ public sealed class SingleProductTests
         await rig.Restart();
         await rig.Get<IImports>().Recover();
 
-        await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
-        Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
+        Assert.Contains("restarted", Assert.Single((await Suite(rig, id)).Imports).Problem);
+        Assert.Equal(2, (await rig.Send("owner", new ListSuites())).Suites.Count);
     }
 
     [Fact]
@@ -294,6 +316,15 @@ public sealed class SingleProductTests
             BackupLocation = settings.BackupLocation,
             BackupHours = settings.BackupHours,
         });
+
+    // A single product suite whose import has failed.
+    private static async Task<string> Failing(Rig rig, string? folder = null)
+    {
+        rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");
+        string id = await Make(rig, "Tool", import: source, folder: folder);
+        await Until(async () => (await Suite(rig, id)).Imports.All(import => import.Problem is not null));
+        return id;
+    }
 
     private static TaskCompletionSource Hold(Rig rig)
     {
