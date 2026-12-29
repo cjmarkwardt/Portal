@@ -329,8 +329,9 @@ is a large popup (`Panel`) over the page it was opened from, not a page of its o
 still has its own address (`?tab=` or `/files`), so links, the back button and a phone's sections reach it. A screen
 whose edits are saved together registers them with its panel, which then has the one Save button and asks before
 throwing unsaved edits away. Other screens save each action as it is made. Releases and changes are things rather
-than screens, so they stay pages. A narrow change view shows one section at a time, and browsing its files is one of
-them rather than a popup.
+than screens, so they stay pages. A narrow change view shows one section at a time, and its files are one of them
+rather than a popup, offered once the change has altered a file, as before that they are only the line's; the address
+of the whole of them shows the change until then.
 
 A control has one place. What belongs to one line (its files, actions, zip and instructions) is on the line's page,
 and lines are made and retired in the product's list, so no page repeats another's control, and an empty list has no
@@ -350,8 +351,9 @@ must not render between.
 A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
 between them, whose widths the browser keeps as shares of the window; the sidebar then shows
-no entries, since each would only pick what a pane shows already. The files pane lists what was altered or everything there is,
-beside the diff or file chosen. The AI's work opens on what was said last, the discussion on the report. The
+no entries, since each would only pick what a pane shows already. The files pane lists what was altered, or on request
+everything there is, beside the diff or file chosen. A narrow window's files are a section that likewise opens on
+what was altered (`?tab=files`, its diffs) and switches to the browser of all of them (`/files`). The AI's work opens on what was said last, the discussion on the report. The
 change's facts are behind a button, as a further column where the window is wider still and sliding over the
 panes otherwise; its labels also stand beside its state. A narrow window shows one section at a time, picked by
 `?tab=`. Which

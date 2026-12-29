@@ -311,12 +311,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         ];
         if (view.HasFiles)
         {
-            menu.Add(new("Changed Files", $"{url}?tab=files") { Icon = "diff" });
-        }
-
-        if (view.Can.Contains(PermissionKeys.SeeFiles) && change.LineId is not null)
-        {
-            menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
+            // One entry for what was altered and for browsing all of it, which the page switches between.
+            menu.Add(new("Files", $"{url}?tab=files") { Icon = "folder" });
         }
 
         HeaderLink? up = null;
@@ -401,7 +397,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
     }
 
     // Files are those of a line, a release or a change, and are shown in a panel over its page.
-    private Place Files(ResolvedAddress found, Place place) => place with { Current = found.Path };
+    private Place Files(ResolvedAddress found, Place place)
+        => place with { Current = found.Kind == AddressKind.Change ? $"{place.Url}?tab=files" : found.Path };
 
     // The levels above a suite.
     private IReadOnlyList<HeaderLink> Above(Session session)

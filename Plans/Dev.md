@@ -356,7 +356,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
-- A change's page has the discussion, the AI work thread and the changed files with a browser of all its files, side by side on a wide screen and one at a time on a narrow one. A comment on a changed line of a file can become a prompt.
+- A change's page has the discussion, the AI work thread and the changed files with a browser of all its files (opening on the changed ones), side by side on a wide screen and one at a time on a narrow one, where the files appear once a file is changed. A comment on a changed line of a file can become a prompt.
 - The files of a line, release or change can be browsed, searched and previewed.
 - Mermaid diagrams are drawn.
 - Memory, CPU and disk use are shown.

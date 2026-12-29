@@ -63,7 +63,7 @@ public sealed class PlacesTests
     [Fact]
     public async Task AChangeSitsBelowItsSuiteProductAndLine()
     {
-        Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]));
+        Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]) with { HasFiles = true });
 
         Place place = await Find($"{changeUrl}?tab=work", signedIn);
 
@@ -75,6 +75,16 @@ public sealed class PlacesTests
         Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Null(place.SuiteId);
         Assert.Null(place.Corner);
+    }
+
+    [Fact]
+    public async Task AChangeWithNothingChangedOffersNoFiles()
+    {
+        Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]));
+
+        Place place = await Find(changeUrl, signedIn);
+
+        Assert.Equal(["Discussion", "Work"], place.Menu.Select(link => link.Text));
     }
 
     [Fact]
@@ -91,13 +101,13 @@ public sealed class PlacesTests
     [Fact]
     public async Task TheFilesOfAChangeAreShownAsPartOfIt()
     {
-        Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]));
+        Answer<GetChange, ChangeView>(Change([PermissionKeys.SeeFiles]) with { HasFiles = true });
         Names($"{changeUrl}/files", AddressKind.Change, "c", true);
 
         Place place = await Find($"{changeUrl}/files?path=src&file=src%2Fa.cs", signedIn);
 
         Assert.Equal("#4 Faster start", place.Title);
-        Assert.Equal($"{changeUrl}/files", place.Current);
+        Assert.Equal($"{changeUrl}?tab=files", place.Current);
         Assert.Equal(("Editor 2.0", lineUrl), (place.Up?.Text, place.Up?.Url));
         Assert.Contains(place.Menu, link => link.Url == place.Current);
     }

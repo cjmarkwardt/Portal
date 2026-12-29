@@ -143,6 +143,13 @@
                         <ChangeWork View="view" Page="this" />
                     </div>
                 </section>
+                @if (wide == false && IsFileSection && view.HasFiles && CanBrowse)
+                {
+                    <div class="segmented files-shown" role="group" aria-label="Files Shown">
+                        <a href="@($"{change.Address}?tab=files")" aria-current="@(Section == "files" ? "page" : null)">Changed</a>
+                        <a href="@($"{change.Address}/files")" aria-current="@(Section == "browse" ? "page" : null)">All</a>
+                    </div>
+                }
                 @if (wide == false && Section == "files")
                 {
                     <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
@@ -245,7 +252,8 @@
     private RenderFragment Separator(string label)
         => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
 
-    private string Section => Files is not null && wide == false ? "browse" : Tab is "work" or "files" ? Tab : "discussion";
+    // On a narrow window there is nothing to browse until something is changed.
+    private string Section => Files is not null && wide == false && view?.HasFiles == true ? "browse" : Tab is "work" or "files" ? Tab : "discussion";
 
     private bool IsFileSection => Section is "files" or "browse";
 

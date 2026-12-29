@@ -594,6 +594,8 @@ select.role-select{min-height:2.5rem}
 .page-head .actions>.button{min-height:2.1rem}
 .segmented a{display:inline-flex;align-items:center;gap:.3rem;min-height:1.5rem;padding:0 .55rem;border-radius:.3rem;color:var(--muted);font-size:.82rem;font-weight:500;text-decoration:none}
 .segmented a[aria-current]{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+.segmented.files-shown{display:flex;margin-bottom:.75rem}
+.segmented.files-shown a{flex:1;justify-content:center;min-height:2.2rem}
 .dash,.line-dash{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem 1.5rem;align-items:start}
 .dash>*,.line-dash>*,.panels>*,.halves>*,.setting-grid>*{min-width:0}
 .dash>div>:last-child,.line-main>:last-child,.panels>section>:last-child{margin-bottom:0}

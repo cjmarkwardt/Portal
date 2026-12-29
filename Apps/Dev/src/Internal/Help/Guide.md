@@ -17,7 +17,9 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 - On a wide screen a suite, product or line page shows its main things itself, and everything else is in the **Menu**
   (`...`) in the page's corner: Members, Engines, Instructions, Labels, Resources, Settings, Cycles, Uses, Release
   API, Files and Download Zip, as they apply. On a phone they are tabs at the bottom.
-- **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole.
+- **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole. A
+  change's files open on what it altered, with **All** for everything it holds. On a phone, a change has **Files**
+  once it has changed a file.
 - **Help**, in the sidebar, opens this chat on any page inside a suite, for developers and up.
 
 ## Roles

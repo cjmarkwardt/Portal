@@ -3,8 +3,8 @@
 <header class="pane-head">
     <h2><Icon Name="folder" />Files</h2>
     <div class="segmented" role="group" aria-label="Files Shown">
-        <button type="button" aria-pressed="@(Everything ? "false" : "true")" @onclick="() => Show(false)">Changed <span class="count">@changed.Count</span></button>
-        <button type="button" aria-pressed="@(Everything ? "true" : "false")" @onclick="() => Show(true)">All</button>
+        <button type="button" aria-pressed="@(everything ? "false" : "true")" @onclick="() => Show(false)">Changed <span class="count">@changed.Count</span></button>
+        <button type="button" aria-pressed="@(everything ? "true" : "false")" @onclick="() => Show(true)">All</button>
     </div>
     @if (changed.Count > 0)
     {
@@ -14,7 +14,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     <div class="browser">
         <div class="browser-list">
-            @if (Everything)
+            @if (everything)
             {
                 <ul class="list">
                     @if (folder.Length > 0)
@@ -149,7 +149,7 @@
     private FileContent? content;
     private string? refusal;
     private string folder = string.Empty;
-    private bool? everything;
+    private bool everything;
     private bool? asFile;
     private bool source;
     private string? last;
@@ -178,9 +178,6 @@
     /// <inheritdoc />
     protected override string Key => View.Summary.Id;
 
-    // With nothing altered, the whole of it is what there is to see.
-    private bool Everything => everything ?? (Loaded && changed.Count == 0);
-
     private string? Current => Selected ?? first;
 
     // A picture is looked at rather than read line by line, unless it is gone or its lines were asked for.
@@ -203,7 +200,7 @@
         content = null;
         refusal = null;
         folder = string.Empty;
-        everything = null;
+        everything = false;
         asFile = null;
         last = null;
         first = null;
@@ -213,7 +210,7 @@
     protected override async Task Load()
     {
         changed = View.HasFiles ? (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files : [];
-        if (everything == true || (everything is null && changed.Count == 0))
+        if (everything)
         {
             entries = (await Api.Send(new ListFiles { Target = Target, Path = folder })).Files;
         }
@@ -270,10 +267,7 @@
     }
 
     private async Task Choose(string path)
-    {
-        everything = Everything;
-        await SelectedChanged.InvokeAsync(path);
-    }
+        => await SelectedChanged.InvokeAsync(path);
 
     private async Task ShowAs(bool file)
     {
