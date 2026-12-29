@@ -114,7 +114,7 @@ public sealed class RepositoryTests
     public async Task ABackupRestoresAndReadsWithGitAlone()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await worker.Do("c1", "write a.txt kept\nrun head -c 6000000 /dev/urandom > big.bin");
+        await worker.Do("c1", "write a.txt kept\nwrite .gitattributes *.bin filter=lfs diff=lfs merge=lfs -text\nrun head -c 6000000 /dev/urandom > big.bin");
         await worker.Do("c2", "write unmerged.txt pending");
         await worker.Send(worker.Work("c1", "Merge", JobKind.Merge) with { JobId = "merge1" });
         await worker.End("merge1");
@@ -122,7 +122,8 @@ public sealed class RepositoryTests
 
         await worker.Send(new BackUpSuite { Suite = worker.Suite, Destination = backup });
 
-        Assert.True(File.Exists(Path.Combine(backup, "README.md")) || File.Exists(Path.Combine(backup, "README.txt")) || File.Exists(Path.Combine(backup, "README")));
+        Assert.True(File.Exists(Path.Combine(backup, "README.md")));
+        Assert.Equal(6000000, await Cloned(worker, Path.Combine(backup, "repos", "p1.git")));
         string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
         await worker.Send(new DeleteSuiteData { Suite = worker.Suite });
         await worker.Send(new RestoreSuiteData { Suite = worker.Suite, Source = backup });
@@ -150,5 +151,25 @@ public sealed class RepositoryTests
         Assert.Equal("the notes", await worker.Text(worker.Change("c1"), "read.txt"));
         ChangedFiles diff = await worker.Send(new DiffChange { Suite = worker.Suite, ProductId = "p1", ChangeId = "c1", LineId = "l1" });
         Assert.Equal(["read.txt"], diff.Files.Select(file => file.Path));
+    }
+
+    // Gets the size of big.bin in a clone made with nothing but git and Git LFS, as the backup's note says.
+    private static async Task<long> Cloned(WorkerFixture worker, string repository)
+    {
+        string home = worker.Folder("home");
+        string clone = Path.Combine(home, "clone");
+        foreach (string[] arguments in (string[][])[["lfs", "install", "--skip-repo"], ["clone", "--quiet", repository, clone], ["-C", clone, "switch", "--quiet", "lines/l1"]])
+        {
+            ProcessStartInfo start = new("git", arguments) { RedirectStandardOutput = true, RedirectStandardError = true };
+            start.Environment["HOME"] = home;
+            start.Environment["GIT_CONFIG_GLOBAL"] = Path.Combine(home, "config");
+            start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+            using Process process = Process.Start(start)!;
+            string errors = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.True(process.ExitCode == 0, errors);
+        }
+
+        return new FileInfo(Path.Combine(clone, "big.bin")).Length;
     }
 }

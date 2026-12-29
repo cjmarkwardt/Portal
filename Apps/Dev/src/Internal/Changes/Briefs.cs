@@ -88,6 +88,9 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
         text.AppendLine("Do all of your work in the foreground, and do not reply before it is finished. Leave nothing running.");
         text.AppendLine($"Write a short status update at least every {Math.Max(1, suite.Data.StatusMinutes)} minutes, saying what you have done and what comes next.");
         text.AppendLine("Never use git: versions and history are managed for you.");
+        text.AppendLine("Track binary files (images, audio, video, archives, fonts, models, compiled files and the like, not SVG or other text) with Git LFS, whatever their size. "
+            + $"Before adding or altering one, make sure a rule in the .gitattributes at the root of {product.Name} matches it, and add one such as "
+            + "*.png filter=lfs diff=lfs merge=lfs -text when none does. Only edit that file: do not run git lfs.");
         text.AppendLine("End with a short final summary of what you did.");
         text.AppendLine($"The actions of {product.Name} are defined only in actions.json at the root of its files, for example "
             + """{"setup":{"script":"Scripts/Setup.cs"},"check":{"script":"Scripts/Check.cs"},"publish":{"script":"Scripts/Publish.cs"},"actions":[{"name":"Seed Data","script":"Scripts/Seed.cs","server":true}]}. """

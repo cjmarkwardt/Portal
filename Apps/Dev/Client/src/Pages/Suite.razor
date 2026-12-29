@@ -123,6 +123,22 @@
             <option value="@ProductKind.Maintained">Maintained (Major And Minor Lines)</option>
         </select>
         <p class="muted">The kind cannot be changed.</p>
+        @if (kind == ProductKind.Maintained)
+        {
+            <label for="product-version">Starting Version (Optional)</label>
+            <input id="product-version" type="text" @bind="startingVersion" maxlength="13" placeholder="0.1" />
+        }
+        <details class="import">
+            <summary>Import From Git (Optional)</summary>
+            <label for="import-url">Repository URL</label>
+            <input id="import-url" type="url" @bind="importUrl" placeholder="https://" />
+            <label for="import-branch">Branch (Optional)</label>
+            <input id="import-branch" type="text" @bind="importBranch" />
+            <label for="import-user">User Name (Optional)</label>
+            <input id="import-user" type="text" @bind="importUser" autocomplete="off" />
+            <label for="import-token">Access Token (Private Repositories)</label>
+            <input id="import-token" type="password" @bind="importToken" autocomplete="new-password" />
+        </details>
     </FormDialog>
 }
 @if (reporting)
@@ -137,6 +153,11 @@
     private string name = string.Empty;
     private string urlId = string.Empty;
     private ProductKind kind = ProductKind.Rolling;
+    private string startingVersion = string.Empty;
+    private string importUrl = string.Empty;
+    private string importBranch = string.Empty;
+    private string importUser = string.Empty;
+    private string importToken = string.Empty;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -187,7 +208,7 @@
 
     private RenderFragment Products
         => @<text>
-            @if (suite!.Products.Count == 0)
+            @if (suite!.Products.Count == 0 && suite.Imports.Count == 0)
             {
                 <div class="card">
                     <Blank Icon="product" Text="No products yet" />
@@ -196,6 +217,19 @@
             else
             {
                 <ul class="card list big">
+                    @foreach (ProductImport import in suite.Imports)
+                    {
+                        <li class="importing" @key="import.Id">
+                            <span class="item">
+                                <span class="mark"><Icon Name="product" /></span>
+                                <span class="item-text">
+                                    <span class="item-title">@import.Name</span>
+                                    <span class="item-meta">Importing…</span>
+                                </span>
+                            </span>
+                            <Act Text="Cancel" Class="quiet" Confirm="@($"Stop importing {import.Name}? It will not be created.")" DismissText="Keep Importing" Run="@(() => Do(new CancelProductImport { SuiteId = Id, ProductId = import.Id }))" />
+                        </li>
+                    }
                     @foreach (ProductSummary product in suite.Products)
                     {
                         <li @key="product.Id">
@@ -237,12 +271,20 @@
         name = string.Empty;
         urlId = string.Empty;
         kind = ProductKind.Rolling;
+        startingVersion = importUrl = importBranch = importUser = importToken = string.Empty;
         creating = true;
     }
 
     private async Task Create()
     {
-        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = kind, UrlId = urlId });
-        Navigation.NavigateTo($"products/{made.Id}");
+        ImportSource? source = string.IsNullOrWhiteSpace(importUrl) ? null : new() { Url = importUrl, Branch = importBranch, UserName = importUser, Token = importToken };
+        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = kind, UrlId = urlId, StartingVersion = startingVersion, Import = source });
+        importToken = string.Empty;
+
+        // An imported product is not there to open until all of it is.
+        if (source is null)
+        {
+            Navigation.NavigateTo($"products/{made.Id}");
+        }
     }
 }

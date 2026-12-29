@@ -51,6 +51,11 @@ internal sealed class VirtualMachine(IProcessRunner processes, string incus, str
     /// <inheritdoc />
     public async Task<CommandResult> Run(MachineCommand command, CancellationToken cancellation = default)
     {
+        if (command.IsStoppable)
+        {
+            return await RunStoppable(command, cancellation);
+        }
+
         if (command.Secrets.Count == 0)
         {
             return await processes.Run(Start(command), command.Input, command.Output, command.Written, cancellation);
@@ -58,5 +63,25 @@ internal sealed class VirtualMachine(IProcessRunner processes, string incus, str
 
         using MemoryStream secrets = new(Encoding.UTF8.GetBytes(string.Concat(command.Secrets.Select(secret => $"export {secret.Key}={secret.Value.Quoted()}\n"))));
         return await processes.Run(Start(command), secrets, command.Output, command.Written, cancellation);
+    }
+
+    // Ending the incus client leaves the command running in the machine, so it runs as a unit that can be stopped.
+    private async Task<CommandResult> RunStoppable(MachineCommand command, CancellationToken cancellation)
+    {
+        string unit = $"dev-{Guid.NewGuid():N}.service";
+        List<string> arguments = ["systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", $"--unit={unit}", $"--working-directory={command.Folder ?? "/home/dev"}"];
+        arguments.AddRange(command.Environment.Select(variable => $"--setenv={variable.Key}={variable.Value}"));
+        arguments.Add("--");
+        arguments.AddRange(command.Arguments);
+
+        try
+        {
+            return await processes.Run(Start(command with { Arguments = arguments }), command.Input, command.Output, command.Written, cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+            await processes.Run(Start(new MachineCommand { Arguments = ["systemctl", "--user", "stop", unit] }), cancellation: CancellationToken.None);
+            throw;
+        }
     }
 }

@@ -4,9 +4,10 @@ namespace Markwardt.Portal.Dev;
 /// <param name="store">The state.</param>
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="events">Handles the reports.</param>
+/// <param name="imports">The products being imported.</param>
 /// <param name="people">The users.</param>
 /// <param name="logger">Reports failures.</param>
-internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcessor events, IPeople people, ILogger<WorkerService> logger) : BackgroundService
+internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcessor events, IImports imports, IPeople people, ILogger<WorkerService> logger) : BackgroundService
 {
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -19,6 +20,7 @@ internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcesso
                 await people.Refresh(cancellation: stoppingToken);
                 if (!isReconciled)
                 {
+                    await imports.Recover(stoppingToken);
                     await store.Run(Configure, stoppingToken);
                     await events.Reconcile(stoppingToken);
                     isReconciled = true;

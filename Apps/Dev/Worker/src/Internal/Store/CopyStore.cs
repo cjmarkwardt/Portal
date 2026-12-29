@@ -111,10 +111,10 @@ internal interface ICopyStore
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
-/// <param name="large">Keeps large files.</param>
+/// <param name="lfs">Git LFS.</param>
 /// <param name="repositories">The repositories.</param>
 /// <param name="host">This computer.</param>
-internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore repositories, IMachine host) : ICopyStore
+internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositories, IMachine host) : ICopyStore
 {
     /// <inheritdoc />
     public async Task<string> Shared(SuiteSpace space, string productId, string commit, CancellationToken cancellation = default)
@@ -137,7 +137,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         {
             await git.Run(space, new GitCall { Directory = repository, WorkTree = temporary, Arguments = ["read-tree", commit], Environment = environment }, cancellation);
             await git.Run(space, new GitCall { Directory = repository, WorkTree = temporary, Arguments = ["checkout-index", "-a", "-f"], Environment = environment }, cancellation);
-            await large.Materialize(space, temporary, cancellation);
+            await lfs.Materialize(space, productId, temporary, cancellation);
             await space.Machine.Shell("mv -T \"$1\" \"$2\" 2>/dev/null || [ -d \"$2\" ]; find \"$3\" -mindepth 1 -maxdepth 1 -mtime +3 ! -path \"$2\" -exec rm -rf {} +", [temporary, target, folder], cancellation);
         }
         finally
@@ -174,7 +174,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
             return wanted;
         }
 
-        await large.Prepare(space, cancellation);
+        await lfs.Prepare(space, cancellation);
         string repository = space.Repository(product.ProductId);
         string start = await repositories.Find(space, product.ProductId, $"refs/heads/changes/{changeId.AsId()}", cancellation) ?? await repositories.Head(space, product.ProductId, product.LineId, cancellation);
         string metadata = space.Metadata(changeId);
@@ -216,7 +216,6 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         string head = (await Commit(space, copy, title, credits, cancellation)).Commit!;
         string line = await repositories.Head(space, copy.ProductId, copy.LineId, cancellation);
         string metadata = space.Metadata(copy.ChangeId);
-        await large.Mark(space, metadata, copy.Folder, [line], cancellation);
         await space.Machine.Shell("printf '%s' \"$2\" > \"$1/dev-merging\"", [metadata, head], cancellation);
         CommandResult result = await git.Try(space, Work(space, copy, ["merge", "--no-commit", "--no-ff", line]), cancellation);
 
@@ -242,15 +241,15 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         {
             conflicts.Add(path);
 
-            if (versions.TryGetValue(2, out string? ours) && versions.TryGetValue(3, out string? theirs) && (await IsLarge(space, metadata, ours, cancellation) || await IsLarge(space, metadata, theirs, cancellation)))
+            if (versions.TryGetValue(2, out string? ours) && versions.TryGetValue(3, out string? theirs) && (await IsChosen(space, metadata, ours, cancellation) || await IsChosen(space, metadata, theirs, cancellation)))
             {
-                await Extract(space, metadata, theirs, $"{copy.Folder}/{path}.from-line", cancellation);
-                await Extract(space, metadata, ours, $"{copy.Folder}/{path}", cancellation);
+                await Extract(space, copy.ProductId, metadata, theirs, $"{copy.Folder}/{path}.from-line", cancellation);
+                await Extract(space, copy.ProductId, metadata, ours, $"{copy.Folder}/{path}", cancellation);
                 chosen.Add(path);
             }
         }
 
-        await large.Materialize(space, copy.Folder, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
         return new MergeState { Head = head, Line = line, Conflicts = conflicts, Chosen = chosen };
     }
 
@@ -279,7 +278,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
             await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{copy.Folder}/{path}.from-line"] }, cancellation);
         }
 
-        await Stage(space, copy, [merge.Line], cancellation);
+        await Stage(space, copy, cancellation);
         string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
         string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, "-p", merge.Line, "-p", merge.Head, "-F", "-"], title, credits), cancellation)).Trim();
         await git.Run(space, Work(space, copy, ["update-ref", "refs/heads/change", commit]), cancellation);
@@ -294,7 +293,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         await git.Run(space, new GitCall { Directory = space.Repository(copy.ProductId), Arguments = ["update-ref", $"refs/merged/{copy.ChangeId}", commit] }, cancellation);
         await git.Run(space, Work(space, copy, ["merge", "--quit"]), cancellation);
         await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{metadata}/dev-merging"] }, cancellation);
-        await large.Materialize(space, copy.Folder, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
         bool altered = !(await git.Try(space, Work(space, copy, ["diff", "--quiet", merge.Line, commit]), cancellation)).IsSuccess;
         return new CheckpointResult { Commit = commit, HasChanges = altered };
     }
@@ -304,7 +303,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
     {
         using IDisposable held = await space.Lock(cancellation);
         await space.Machine.Shell("rm -rf \"$1\" && mkdir -p \"$1\"", [copy.Folder], cancellation);
-        await space.Machine.Push(host, folder, copy.Folder, cancellation);
+        await space.Machine.Push(host, folder, copy.Folder, cancellation: cancellation);
     }
 
     /// <inheritdoc />
@@ -370,12 +369,12 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
             await space.Machine.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$2\"", [space.Copy(change), space.Metadata(change)], cancellation);
         }
 
-        await space.Machine.Shell("chmod -R u+w \"$2\" 2>/dev/null; rm -rf \"$1\" \"$2\"", [space.Repository(productId), $"{space.Root}/shared/{productId}"], cancellation);
+        await space.Machine.Shell("chmod -R u+w \"$2\" 2>/dev/null; rm -rf \"$1\" \"$2\" \"$3\"", [space.Repository(productId), $"{space.Root}/shared/{productId}", $"{space.Root}/imports/{productId}"], cancellation);
         return changes;
     }
 
     private GitCall Work(SuiteSpace space, ChangeCopy copy, IReadOnlyList<string> arguments)
-        => new() { Directory = space.Metadata(copy.ChangeId), WorkTree = copy.Folder, Arguments = arguments };
+        => new() { Directory = space.Metadata(copy.ChangeId), WorkTree = copy.Folder, Arguments = arguments, LfsStorage = $"{space.Repository(copy.ProductId)}/lfs" };
 
     private GitCall Signed(SuiteSpace space, ChangeCopy copy, IReadOnlyList<string> arguments, string title, IReadOnlyList<Contributor> credits)
     {
@@ -404,11 +403,10 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
     private Task Describe(SuiteSpace space, ChangeCopy copy, CancellationToken cancellation)
         => space.Machine.Shell("printf '%s\\n%s\\n%s\\n' \"$2\" \"$3\" \"$4\" > \"$1/dev-change\"", [space.Metadata(copy.ChangeId), copy.ProductId, copy.Name, copy.LineId], cancellation);
 
-    private async Task Stage(SuiteSpace space, ChangeCopy copy, IReadOnlyList<string> revisions, CancellationToken cancellation)
+    private async Task Stage(SuiteSpace space, ChangeCopy copy, CancellationToken cancellation)
     {
         // Metadata the AI made would turn a folder into a nested repository, or take files out of the commit.
         await space.Machine.Shell("mkdir -p \"$1\" && find \"$1\" -mindepth 1 -name .git -prune -exec rm -rf {} +", [copy.Folder], cancellation);
-        await large.Mark(space, space.Metadata(copy.ChangeId), copy.Folder, revisions, cancellation);
         await git.Run(space, Work(space, copy, ["add", "-A", "--", "."]), cancellation);
     }
 
@@ -417,7 +415,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
 
     private async Task<CheckpointResult> Commit(SuiteSpace space, ChangeCopy copy, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation)
     {
-        await Stage(space, copy, [], cancellation);
+        await Stage(space, copy, cancellation);
         string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
         string head = (await git.Run(space, Work(space, copy, ["rev-parse", "refs/heads/change"]), cancellation)).Trim();
 
@@ -428,7 +426,7 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         }
 
         await Publish(space, copy, cancellation);
-        await large.Materialize(space, copy.Folder, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
         await git.Try(space, Work(space, copy, ["update-index", "-q", "--refresh"]), cancellation);
         string line = await repositories.Head(space, copy.ProductId, copy.LineId, cancellation);
         CommandResult common = await git.Try(space, Work(space, copy, ["merge-base", head, line]), cancellation);
@@ -443,17 +441,25 @@ internal sealed class CopyStore(IGit git, ILargeFiles large, IRepositoryStore re
         await git.Run(space, Work(space, copy, ["read-tree", "--reset", "-u", head]), cancellation);
         await git.Run(space, Work(space, copy, ["clean", "-fdq"]), cancellation);
         await Publish(space, copy, cancellation);
-        await large.Materialize(space, copy.Folder, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
         await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{space.Metadata(copy.ChangeId)}/dev-merging"] }, cancellation);
     }
 
-    private async Task<bool> IsLarge(SuiteSpace space, string metadata, string blob, CancellationToken cancellation)
+    // What cannot be merged and is only chosen between: a file Git LFS keeps, or one git takes for binary.
+    private async Task<bool> IsChosen(SuiteSpace space, string metadata, string blob, CancellationToken cancellation)
+        => await Pointed(space, metadata, blob, cancellation) is not null
+            || (await space.Machine.Shell("[ \"$(git --git-dir=\"$1\" cat-file blob \"$2\" | head -c 8000 | tr -d '\\0' | wc -c)\" = \"$(git --git-dir=\"$1\" cat-file blob \"$2\" | head -c 8000 | wc -c)\" ] || echo binary", [metadata, blob], cancellation)).Length > 0;
+
+    private async Task<LfsObject?> Pointed(SuiteSpace space, string metadata, string blob, CancellationToken cancellation)
     {
         long size = long.Parse((await git.Run(space, new GitCall { Directory = metadata, Arguments = ["cat-file", "-s", blob] }, cancellation)).Trim(), CultureInfo.InvariantCulture);
-        return size > large.Threshold || (size < 200 && large.Pointer(await git.Run(space, new GitCall { Directory = metadata, Arguments = ["cat-file", "blob", blob] }, cancellation)) is not null);
+        return size < 1024 ? lfs.Pointer(await git.Run(space, new GitCall { Directory = metadata, Arguments = ["cat-file", "blob", blob] }, cancellation)) : null;
     }
 
-    // Writes the whole content of one version of a file, from the store when the version is a pointer.
-    private Task Extract(SuiteSpace space, string metadata, string blob, string target, CancellationToken cancellation)
-        => space.Machine.Shell("rm -f \"$3\"; pointer=$(git --git-dir=\"$1\" cat-file blob \"$2\" | head -c 200 | tr -d '\\0' | sed -n '1s/^dev-large-file sha256:\\([0-9a-f]\\{64\\}\\) [0-9]*$/\\1/p'); if [ -n \"$pointer\" ] && [ -f \"$4/$pointer\" ]; then cp --reflink=auto \"$4/$pointer\" \"$3\" && chmod 644 \"$3\"; else git --git-dir=\"$1\" cat-file blob \"$2\" > \"$3\"; fi", [metadata, blob, target, space.Large], cancellation);
+    // Writes the whole content of one version of a file, from Git LFS when the version is a pointer.
+    private async Task Extract(SuiteSpace space, string productId, string metadata, string blob, string target, CancellationToken cancellation)
+    {
+        string stored = await Pointed(space, metadata, blob, cancellation) is { } pointed ? lfs.Location(space, productId, pointed.Id) : "";
+        await space.Machine.Shell("rm -f \"$3\"; if [ -n \"$4\" ] && [ -f \"$4\" ]; then cp --reflink=auto \"$4\" \"$3\" && chmod 644 \"$3\"; else git --git-dir=\"$1\" cat-file blob \"$2\" > \"$3\"; fi", [metadata, blob, target, stored], cancellation);
+    }
 }

@@ -166,7 +166,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                 () =>
                 {
                     SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
-                    if (suite.Jobs.Count > 0 || suite.Releases.Any(release => release.JobId is not null))
+                    if (suite.Jobs.Count > 0 || suite.Imports.Count > 0 || suite.Releases.Any(release => release.JobId is not null))
                     {
                         throw new DevException("Wait until no work runs in the suite.");
                     }
@@ -296,6 +296,12 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         foreach (JobData job in suite.Jobs.ToList())
         {
             suite.Jobs.Remove(job.Id);
+        }
+
+        // What was being imported was not in the backup, and nobody is fetching it now.
+        foreach (ImportData import in suite.Imports.ToList())
+        {
+            suite.Imports.Remove(import.Id);
         }
 
         foreach (ChangeData change in suite.Changes)

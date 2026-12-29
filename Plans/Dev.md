@@ -16,7 +16,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - No GitHub: the module handles repositories and releases itself.
 - Changes are never undone. A new change handles it.
 - Every change goes through the AI. Nobody edits files by hand.
-- It eventually replaces Auto Remote's managed mode. Nothing is imported from it or from existing repositories.
+- It eventually replaces Auto Remote's managed mode. Nothing is imported from it. A new product can start with the files of an existing git repository.
 - Dev sets up what it needs on the computer itself.
 - Setting up isolation is built in: in Dev for the server, and in the runner for its computer.
 - A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
@@ -26,8 +26,8 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
 - Dev and the runner show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
 - The modules library gains a way for a module to carry a program that the portal runs as a service of its own, updates with the module and removes when the module is uninstalled. Dev's worker is one.
-- A suite's folder holds its records, its release files and a disk image with its repositories, large files and copies. The image grows as it is used, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
-- A backup holds everything of a suite, and the suite can be restored from it. Its repositories are ordinary git repositories and its large files plain files, so that the code and its history can be recovered with standard tools without Dev.
+- A suite's folder holds its records, its release files and a disk image with its repositories, with their Git LFS content, and copies. The image grows as it is used, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
+- A backup holds everything of a suite, and the suite can be restored from it. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
 - The virtual machine's memory, CPU and disk are capped, and only so many pieces of AI work and remote actions run at once. The rest wait in a queue.
 - The build is done only once the journeys that need virtual machines have run, and one journey has run with a real engine.
 
@@ -50,6 +50,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 
 - A suite holds several products, each a folder under the suite root with its own git repository and versions.
 - The root itself is not tracked, and there is no shared folder or product.
+- A new Maintained product can be given the version it starts at.
 - Each line states which lines of other products it uses. A change's copy, builds and links follow from that.
 - A product may only use products whose source everyone who gets its own also gets, so its source access is never lower than theirs.
 - A version can be linked to a version of another product that it is intended for (A 3 is for B 2), or be independent. Linking does not mean sharing a number.
@@ -63,6 +64,14 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Only what is retired can be deleted, which is permanent. Backups are left as they are.
 - A product cannot be retired while one that is not retired uses it, or deleted while any other uses it, and is restored only once what it uses is. Retiring waits until no AI work or merge is under way.
 - A Maintained product's lines can each be retired and restored. A retired line takes no new reports, AI work, merges, releases, action runs, cycles or uses, while its changes can still be discussed, moved off it and replicated from it, and lines can still be made from it. Its releases stay, to be retired one by one. The rules above on using one another and on work under way hold for lines too.
+
+### Importing from git
+
+- A new product can be given a git repository, public or private, to take its files from: an HTTPS address, and optionally a branch, a user name and an access token. Any host works. SSH and servers on a local network do not.
+- Only the files are imported, Git LFS content included, as one commit. No history, tags, releases, other branches or issues, and nothing that refers to the repository it came from. Submodules are left out, and which is said.
+- The address and token are never saved. It happens once, and nothing is synchronized or pushed back.
+- Until it has finished the product cannot be opened or used by anyone. Those who may create products see it as importing, and can cancel it.
+- A cancelled or failed import, or one a restart interrupts, leaves no product. Whoever created it is told why.
 
 ### Kinds, lines and versions
 
@@ -298,13 +307,14 @@ Auto marks what happens by itself. The others are done by the role named.
 - Memory, CPU and disk use are shown.
 - Notifications use browser push. On an iPhone the site has to be added to the home screen first.
 
-### Large files
+### Binary files
 
-- Large files are kept outside git, in a store that holds each distinct content once, which the repositories point to.
+- Binary files are kept with Git LFS, in each product's own repository, so that they are recovered and deleted with it.
+- Every AI that writes files is told to track binary files in the product's `.gitattributes`, whatever their size. Nothing is tracked automatically.
 - Server storage copies on write, so a change's copy is made at once and takes space only for what it alters.
 - Products a change only reads are one shared read-only copy, not one per change.
 - The runner downloads only contents it does not have. Where the computer's file system cannot copy on write, it keeps fewer copies.
-- The module warns when two changes alter the same large file, which cannot be merged, only chosen between.
+- The module warns when two changes alter the same binary file, which cannot be merged, only chosen between.
 
 ### Isolation
 

@@ -290,7 +290,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
 
     private async Task Provision(Action<string>? progress, CancellationToken cancellation)
     {
-        if ((await Run(["exec", Instance, "-T", "--", "test", "-f", "/etc/dev-provisioned"], cancellation)).IsSuccess)
+        if ((await Run(["exec", Instance, "-T", "--", "test", "-f", "/etc/dev-provisioned-2"], cancellation)).IsSuccess)
         {
             await Root("loginctl enable-linger dev; for attempt in $(seq 1 30); do [ -d /run/user/1000 ] && break; sleep 1; done", [], cancellation);
             return;
@@ -302,7 +302,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             set -eu
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs catatonit git btrfs-progs >/dev/null
+            apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs catatonit git git-lfs btrfs-progs >/dev/null
             if ! id dev >/dev/null 2>&1; then
               existing=$(getent passwd 1000 | cut -d: -f1 || true)
               if [ -n "$existing" ]; then pkill -u "$existing" || true; userdel -r "$existing" >/dev/null 2>&1 || userdel "$existing"; fi
@@ -315,7 +315,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             mkdir -p /suites
             loginctl enable-linger dev
             for attempt in $(seq 1 30); do [ -d /run/user/1000 ] && break; sleep 1; done
-            touch /etc/dev-provisioned
+            touch /etc/dev-provisioned-2
             """;
         await Root(script, [], cancellation);
     }

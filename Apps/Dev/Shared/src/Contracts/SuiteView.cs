@@ -23,6 +23,9 @@ public sealed record SuiteView
     /// <summary>The products the viewer may see.</summary>
     public IReadOnlyList<ProductSummary> Products { get; init; } = [];
 
+    /// <summary>The products being imported, for those who may create products.</summary>
+    public IReadOnlyList<ProductImport> Imports { get; init; } = [];
+
     /// <summary>What the viewer may do in the suite.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 

@@ -25,4 +25,7 @@ internal sealed record MachineCommand
 
     /// <summary>Is given standard output and standard error as they arrive.</summary>
     public Action<string>? Written { get; init; }
+
+    /// <summary>Whether cancelling must also end it on a machine that would otherwise let it run on; it then takes no secrets.</summary>
+    public bool IsStoppable { get; init; } = false;
 }

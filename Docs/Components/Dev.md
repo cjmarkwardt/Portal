@@ -134,10 +134,31 @@ Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally
 `<version>` and `<version>/files/<name>`. A product whose downloads are not public takes a download token, as a
 bearer token or `?token=`; only its hash is kept. A portal installs modules through this API.
 
+## Binary files
+
+Git LFS keeps what a product's `.gitattributes` tracks, which the AI's instructions tell it to do for binary files.
+The worker adds no rules of its own. A change's git metadata is apart from its product's repository, so git is told
+to keep content in the repository, where it goes when the product is deleted. Checkouts leave pointers, which the
+worker replaces with copy-on-write copies of the content, rather than having Git LFS copy it. What cannot be merged,
+a file kept by Git LFS or one that is binary anyway, reaches the merging AI as both versions to choose between.
+
+## Importing
+
+The module keeps a product being imported apart from the products (`Imports`), so there is nothing to reach or to
+guard against until the worker has made its whole repository, and a failure only has to forget it. Where it is
+fetched from, token included, is held only in the module's memory, so a restart ends the import and says so.
+
+The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and copies only the
+objects of its files into a new repository, committed afresh, so that nothing of where it came from comes along. The
+repository is moved into place in one step. The token reaches git and Git LFS through a credential helper limited to
+the repository's host, from a file only Dev reads, so other places the repository names never get it. Ending the
+client of a command in the virtual machine leaves the command running, so those of an import run as units that are
+stopped.
+
 ## Backups
 
-A backup is a folder holding the suite's repositories as ordinary bare git repositories, its large files as plain
-files, its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
+A backup is a folder holding the suite's repositories as ordinary bare git repositories, each with its Git LFS
+content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
 last, so a folder that has them is whole. The newest seven are kept. A suite without a backup folder has none.
 
 Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup gets a new

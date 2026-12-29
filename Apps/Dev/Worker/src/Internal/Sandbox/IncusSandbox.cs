@@ -7,9 +7,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="incus">The virtual machine.</param>
 /// <param name="images">The images of containers.</param>
 /// <param name="host">This computer.</param>
-/// <param name="large">Keeps large files.</param>
+/// <param name="lfs">Git LFS.</param>
 /// <param name="settings">The limits.</param>
-internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILargeFiles large, ISettingsStore settings) : ISandbox
+internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILfs lfs, ISettingsStore settings) : ISandbox
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
 
@@ -24,7 +24,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         await incus.Ensure(null, cancellation);
         string root = await incus.Attach(suite, cancellation);
         SuiteSpace space = new() { Suite = suite, Machine = incus.Machine, Root = root, Gate = gates.GetOrAdd(suite.Id, _ => new SemaphoreSlim(1, 1)) };
-        await large.Prepare(space, cancellation);
+        await lfs.Prepare(space, cancellation);
         return space;
     }
 

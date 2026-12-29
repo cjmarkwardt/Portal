@@ -45,16 +45,21 @@ public sealed class MergeTests
         Assert.Equal("second\n", await worker.Text(worker.Change("c2"), "a.txt"));
     }
 
-    [Fact]
-    public async Task ALargeFileStaysOutOfGitAndIsChosenBetweenInAConflict()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABinaryFileIsChosenBetweenInAConflictWhetherOrNotGitLfsKeepsIt(bool isTracked)
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await worker.Do("c1", "run head -c 6000000 /dev/zero > big.bin");
-        await worker.Do("c2", "run head -c 7000000 /dev/zero > big.bin");
+        string rule = isTracked ? "write .gitattributes *.bin filter=lfs diff=lfs merge=lfs -text\n" : "";
+        await worker.Do("c1", rule + "run head -c 6000000 /dev/zero > big.bin");
+        await worker.Do("c2", rule + "run head -c 7000000 /dev/zero > big.bin");
 
-        string blob = await Git(worker, "cat-file", "-s", "changes/c1:big.bin");
-        Assert.True(int.Parse(blob.Trim()) < 200);
-        Assert.Single(Directory.GetFiles(Path.Combine(worker.Suite.Location, "data", "large")), file => new FileInfo(file).Length == 6000000);
+        // Git holds only a pointer when the rules say so, however large the file is when they do not.
+        int blob = int.Parse((await Git(worker, "cat-file", "-s", "changes/c1:big.bin")).Trim(), CultureInfo.InvariantCulture);
+        Assert.Equal(isTracked, blob < 200);
+        string store = Path.Combine(worker.Suite.Location, "data", "repos", "p1.git", "lfs", "objects");
+        Assert.Equal(isTracked, Directory.Exists(store) && Directory.GetFiles(store, "*", SearchOption.AllDirectories).Any(file => new FileInfo(file).Length == 6000000));
 
         Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c1", "Merge", JobKind.Merge)).Kind);
         StartJob merge = worker.Work("c2", "Merge", JobKind.Merge);
@@ -66,6 +71,21 @@ public sealed class MergeTests
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Line() });
         Assert.Equal(7000000, files.Files.Single(file => file.Name == "big.bin").Size);
         Assert.DoesNotContain(files.Files, file => file.Name.EndsWith(".from-line", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASmallBinaryFileInConflictIsNotHandedOverAsText()
+    {
+        await using WorkerFixture worker = await WorkerFixture.Start();
+        await worker.Do("c1", "run printf '\\000\\377\\376one' > icon.dat");
+        await worker.Do("c2", "run printf '\\000\\377\\376second' > icon.dat");
+        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c1", "Merge", JobKind.Merge)).Kind);
+
+        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c2", "Merge", JobKind.Merge)).Kind);
+
+        // The stand-in rewrites as text the files it is told have markers, which would change these bytes.
+        FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Line() });
+        Assert.Equal(9, files.Files.Single(file => file.Name == "icon.dat").Size);
     }
 
     private static async Task<string> Git(WorkerFixture worker, params string[] arguments)

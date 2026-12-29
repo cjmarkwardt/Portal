@@ -5,9 +5,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// </summary>
 /// <param name="options">How the worker was started.</param>
 /// <param name="host">This computer.</param>
-/// <param name="large">Keeps large files.</param>
+/// <param name="lfs">Git LFS.</param>
 /// <param name="reader">Finds the Setup script.</param>
-internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILargeFiles large, IActionsReader reader) : ISandbox
+internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs lfs, IActionsReader reader) : ISandbox
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
 
@@ -21,7 +21,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILarge
     {
         SuiteSpace space = new() { Suite = suite, Machine = host, Root = Path.Combine(Path.GetFullPath(suite.Location), "data"), Gate = gates.GetOrAdd(suite.Id, _ => new SemaphoreSlim(1, 1)) };
         Directory.CreateDirectory(space.Root);
-        await large.Prepare(space, cancellation);
+        await lfs.Prepare(space, cancellation);
         return space;
     }
 

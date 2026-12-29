@@ -36,15 +36,21 @@ internal sealed class Git : IGit
             "-c", "core.autocrlf=false",
             "-c", "core.attributesFile=/dev/null",
             "-c", "core.excludesFile=/dev/null",
-            "-c", $"filter.devlarge.clean=sh {$"{space.Root}/tools/clean.sh".Quoted()} {space.Large.Quoted()}",
-            "-c", "filter.devlarge.smudge=cat",
-            "-c", "filter.devlarge.required=true",
+            "-c", "filter.lfs.clean=git-lfs clean -- %f",
+            "-c", "filter.lfs.smudge=cat",
+            "-c", "filter.lfs.required=true",
             $"--git-dir={call.Directory}"
         ];
 
         if (call.WorkTree is not null)
         {
             arguments.Add($"--work-tree={call.WorkTree}");
+        }
+
+        // A copy's metadata is apart from its product's repository, where the content belongs.
+        if (call.LfsStorage is not null)
+        {
+            arguments.InsertRange(1, ["-c", $"lfs.storage={call.LfsStorage}"]);
         }
 
         arguments.AddRange(call.Arguments);

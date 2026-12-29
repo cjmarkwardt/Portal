@@ -11,7 +11,7 @@
     <Dialog Title="@Text" OnClose="() => asking = false">
         <p>@Confirm</p>
         <div class="row end">
-            <button type="button" class="quiet" @onclick="() => asking = false">Cancel</button>
+            <button type="button" class="quiet" @onclick="() => asking = false">@DismissText</button>
             <button type="button" class="@(Class?.Contains("danger", StringComparison.Ordinal) == true ? "danger" : null)" @onclick="Go">@Text</button>
         </div>
     </Dialog>
@@ -33,6 +33,10 @@
     /// <summary>Gets or sets what is asked before doing it.</summary>
     [Parameter]
     public string? Confirm { get; set; }
+
+    /// <summary>Gets or sets what the button that does not do it says, when asked.</summary>
+    [Parameter]
+    public string DismissText { get; set; } = "Cancel";
 
     /// <summary>Gets or sets the button's style.</summary>
     [Parameter]

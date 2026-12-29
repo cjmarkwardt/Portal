@@ -151,7 +151,7 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
 
         foreach (string path in merge.Chosen)
         {
-            text.AppendLine($"The large file {path} was altered on both sides and cannot be merged, only chosen between: it is this change's version and {path}.from-line is the line's. Keep one of them as {path}, then delete the .from-line file.");
+            text.AppendLine($"The binary file {path} was altered on both sides and cannot be merged, only chosen between: it is this change's version and {path}.from-line is the line's. Keep one of them as {path}, then delete the .from-line file.");
         }
 
         text.AppendLine("If you cannot make it work, end your reply with a line `CANNOT: <reason>`. Otherwise do not write such a line.");

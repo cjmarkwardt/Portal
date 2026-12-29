@@ -13,6 +13,14 @@ internal interface IRepositoryStore
     /// <returns>A task that completes once it is there.</returns>
     Task Create(SuiteSpace space, string productId, string lineId, CancellationToken cancellation = default);
 
+    /// <summary>Makes a new repository in a folder, with its first line holding nothing.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="repository">The folder.</param>
+    /// <param name="lineId">The line.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The line's first commit.</returns>
+    Task<string> Initialize(SuiteSpace space, string repository, string lineId, CancellationToken cancellation = default);
+
     /// <summary>Makes a line from another, unless it is there.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="productId">The product.</param>
@@ -67,14 +75,14 @@ internal interface IRepositoryStore
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
-/// <param name="large">Keeps large files.</param>
-internal sealed class RepositoryStore(IGit git, ILargeFiles large) : IRepositoryStore
+/// <param name="lfs">Git LFS.</param>
+internal sealed class RepositoryStore(IGit git, ILfs lfs) : IRepositoryStore
 {
     /// <inheritdoc />
     public async Task Create(SuiteSpace space, string productId, string lineId, CancellationToken cancellation = default)
     {
         using IDisposable held = await space.Lock(cancellation);
-        await large.Prepare(space, cancellation);
+        await lfs.Prepare(space, cancellation);
         string repository = space.Repository(productId);
         string branch = Line(lineId);
 
@@ -83,11 +91,19 @@ internal sealed class RepositoryStore(IGit git, ILargeFiles large) : IRepository
             return;
         }
 
+        await Initialize(space, repository, lineId, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<string> Initialize(SuiteSpace space, string repository, string lineId, CancellationToken cancellation = default)
+    {
+        string branch = Line(lineId);
         await space.Machine.Shell("git init --bare --quiet --initial-branch=main \"$1\"", [repository], cancellation);
         string tree = (await git.Run(space, new GitCall { Directory = repository, Arguments = ["hash-object", "-t", "tree", "-w", "--stdin"], Input = "" }, cancellation)).Trim();
         string commit = (await git.Run(space, new GitCall { Directory = repository, Arguments = ["commit-tree", tree, "-m", "Start"] }, cancellation)).Trim();
         await git.Run(space, new GitCall { Directory = repository, Arguments = ["update-ref", branch, commit] }, cancellation);
         await git.Run(space, new GitCall { Directory = repository, Arguments = ["symbolic-ref", "HEAD", branch] }, cancellation);
+        return commit;
     }
 
     /// <inheritdoc />

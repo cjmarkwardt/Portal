@@ -70,6 +70,9 @@ aside .blank{padding:1.25rem 1rem}
 .card.list{padding:0;margin-bottom:1rem}
 .list>li{border-bottom:1px solid var(--line)}
 .list>li:last-child{border-bottom:0}
+.list>li.importing{display:flex;align-items:center;gap:.5rem;padding-right:1rem}
+.importing>.item{flex:1}
+.importing>.act>button{margin:0}
 .plain>li{padding:.4rem 0;border-bottom:1px solid var(--line)}
 .plain>li:last-child{border-bottom:0}
 .item{display:flex;align-items:center;gap:.6rem;min-width:0;min-height:2.5rem;padding:.4rem 1rem;color:inherit;text-decoration:none}

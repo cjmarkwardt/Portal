@@ -65,11 +65,11 @@ internal interface ITreeReader
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
-/// <param name="large">Keeps large files.</param>
+/// <param name="lfs">Git LFS.</param>
 /// <param name="repositories">The repositories.</param>
 /// <param name="copies">Gives the shared copies of states.</param>
 /// <param name="host">This computer.</param>
-internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore repositories, ICopyStore copies, IMachine host) : ITreeReader
+internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories, ICopyStore copies, IMachine host) : ITreeReader
 {
     private readonly int textLimit = 500_000;
 
@@ -96,7 +96,7 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
         string directory = space.Repository(request.Tree.ProductId);
         string folder = request.Path.Trim('/').Length == 0 ? "" : request.Path.AsRelativePath() + "/";
         string output = await git.Run(space, new GitCall { Directory = directory, Arguments = folder.Length == 0 ? ["ls-tree", "-l", "-z", commit] : ["ls-tree", "-l", "-z", commit, "--", folder] }, cancellation);
-        IReadOnlyDictionary<string, (string Sha256, long Size)> stored = await large.List(space, directory, commit, cancellation);
+        IReadOnlyDictionary<string, LfsObject> stored = await lfs.List(space, directory, commit, cancellation);
         List<FileEntry> files = [];
 
         foreach (string entry in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -105,7 +105,7 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
             string[] parts = entry[..tab].Split(' ', StringSplitOptions.RemoveEmptyEntries);
             string path = entry[(tab + 1)..];
             bool isFolder = parts[1] != "blob";
-            long size = stored.TryGetValue(path, out (string Sha256, long Size) pointed) ? pointed.Size : long.TryParse(parts[3], CultureInfo.InvariantCulture, out long own) ? own : 0;
+            long size = stored.TryGetValue(path, out LfsObject? pointed) ? pointed.Size : long.TryParse(parts[3], CultureInfo.InvariantCulture, out long own) ? own : 0;
             files.Add(new FileEntry { Path = path, Name = path[(path.LastIndexOf('/') + 1)..], IsFolder = isFolder, Size = isFolder ? 0 : size });
         }
 
@@ -129,10 +129,10 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
         string source = $"{commit}:{path}";
         string? stored = null;
 
-        if (size < 200 && large.Pointer(await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source] }, cancellation)) is { } pointed)
+        if (size < 1024 && lfs.Pointer(await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source] }, cancellation)) is { } pointed)
         {
             size = pointed.Size;
-            stored = $"{space.Large}/{pointed.Sha256}";
+            stored = lfs.Location(space, request.Tree.ProductId, pointed.Id);
         }
 
         bool isImage = images.TryGetValue(Path.GetExtension(path), out string? type);
@@ -203,8 +203,8 @@ internal sealed class TreeReader(IGit git, ILargeFiles large, IRepositoryStore r
         string[] counts = (await Run("--numstat", "-z")).Split('\0');
         string patch = await Run("--patch");
         string[] sections = Regex.Split(patch, "^(?=diff --git )", RegexOptions.Multiline).Where(section => section.Length > 0).ToArray();
-        IReadOnlyDictionary<string, (string Sha256, long Size)> before = await large.List(space, directory, from, cancellation);
-        IReadOnlyDictionary<string, (string Sha256, long Size)> after = await large.List(space, directory, to, cancellation);
+        IReadOnlyDictionary<string, LfsObject> before = await lfs.List(space, directory, from, cancellation);
+        IReadOnlyDictionary<string, LfsObject> after = await lfs.List(space, directory, to, cancellation);
         List<(string Status, string Path, string Old)> files = [];
 
         for (int index = 0; index + 1 < statuses.Length;)

@@ -35,6 +35,7 @@ public sealed class VirtualMachineTests
             await Stopping(worker, instance);
             await Actions(worker);
             await Keeping(worker);
+            await Importing(worker, instance);
             await RealEngine(worker);
         }
         finally
@@ -77,7 +78,7 @@ public sealed class VirtualMachineTests
     private async Task Files(WorkerFixture worker)
     {
         string escaped = $"/tmp/dev-escape-{Guid.NewGuid():N}";
-        WorkerEvent end = await worker.Do("c1", $"write hello.txt hi\nrun cat hello.txt > copy.txt && uname -n > host.txt\nrun ln -s /tmp leak\nwrite leak/{Path.GetFileName(escaped)} x\nrun head -c 6000000 /dev/urandom > big.bin\nrun git init -q inner && echo x > inner/x");
+        WorkerEvent end = await worker.Do("c1", $"write hello.txt hi\nrun cat hello.txt > copy.txt && uname -n > host.txt\nwrite .gitattributes *.bin filter=lfs diff=lfs merge=lfs -text\nrun ln -s /tmp leak\nwrite leak/{Path.GetFileName(escaped)} x\nrun head -c 6000000 /dev/urandom > big.bin\nrun git init -q inner && echo x > inner/x");
 
         Assert.True(end.Kind == WorkerEventKind.Completed, $"{end.Kind} {end.Text}");
         Assert.Equal("hi", await worker.Text(worker.Change("c1"), "copy.txt"));
@@ -189,6 +190,22 @@ public sealed class VirtualMachineTests
         await worker.Stop();
         await worker.Run();
         Assert.Equal("hi", await worker.Text(worker.Line(), "hello.txt"));
+    }
+
+    private async Task Importing(WorkerFixture worker, string instance)
+    {
+        ImportRepository request = new() { Suite = worker.Suite, ProductId = "imported", LineId = "l1", Url = "https://github.com/octocat/Hello-World.git" };
+        await worker.Send(request);
+        Assert.StartsWith("Hello World", await worker.Text(worker.Line("imported"), "README"));
+
+        // An address nothing answers, so that the import is still under way when it is cancelled.
+        Task<ImportResult> stuck = worker.Send(request with { ProductId = "stuck", Url = "https://192.0.2.1/a.git" });
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, (await Command("incus", "exec", instance, "--", "pgrep", "-f", "192.0.2.1")).Code);
+        await worker.Send(new CancelImport { ProductId = "stuck" });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => stuck);
+        Assert.NotEqual(0, (await Command("incus", "exec", instance, "--", "pgrep", "-f", "192.0.2.1")).Code);
     }
 
     // Uses the sign-in of the claude command of this computer, with a small model and a tiny prompt.

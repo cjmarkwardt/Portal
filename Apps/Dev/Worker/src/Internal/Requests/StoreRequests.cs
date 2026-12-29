@@ -9,9 +9,10 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="reader">Reads states.</param>
 /// <param name="actions">Reads the actions of states.</param>
 /// <param name="backups">Backs up and restores.</param>
+/// <param name="importer">Imports repositories.</param>
 /// <param name="queue">The jobs.</param>
 /// <param name="engine">Holds conversations.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IJobQueue queue, IEngine engine) : IRequestGroup
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -22,6 +23,8 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<Checkpoint, CheckpointResult>(Commit);
         routes.Add<ApplyWork, CheckpointResult>(Apply);
         routes.Add<ImportFolder>(Import);
+        routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<CancelImport>(async (request, _) => await importer.Cancel(request.ProductId));
         routes.Add<DeleteCopy>(DeleteCopy);
         routes.Add<DeleteRepository>(DeleteRepository);
         routes.Add<DeleteSuiteData>(DeleteSuite);

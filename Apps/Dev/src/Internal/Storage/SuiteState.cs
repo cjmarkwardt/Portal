@@ -10,7 +10,7 @@ internal sealed class SuiteState
     {
         Id = id;
         Location = location;
-        All = [Root, Products, Lines, Changes, Releases, Jobs, Runs, Attachments];
+        All = [Root, Products, Lines, Changes, Releases, Jobs, Runs, Attachments, Imports];
     }
 
     /// <summary>The suite's identifier.</summary>
@@ -51,6 +51,9 @@ internal sealed class SuiteState
 
     /// <summary>Attached files.</summary>
     public Documents<AttachmentData> Attachments { get; } = new("attachment", item => item.Id);
+
+    /// <summary>Products being imported.</summary>
+    public Documents<ImportData> Imports { get; } = new("import", item => item.Id);
 
     private Documents<SuiteData> Root { get; } = new("suite", item => item.Id);
 }

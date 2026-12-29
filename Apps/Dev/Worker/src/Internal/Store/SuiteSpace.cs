@@ -17,9 +17,6 @@ internal sealed record SuiteSpace
     /// <summary>Held while git changes something.</summary>
     public required SemaphoreSlim Gate { get; init; }
 
-    /// <summary>The store of large files.</summary>
-    public string Large => $"{Root}/large";
-
     /// <summary>Gets a product's repository.</summary>
     /// <param name="productId">The product.</param>
     /// <returns>The folder.</returns>

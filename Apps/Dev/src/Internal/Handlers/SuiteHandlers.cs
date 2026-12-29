@@ -13,7 +13,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="worker">The worker.</param>
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="addresses">The readable addresses.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses) : IHandlers
+/// <param name="imports">The products being imported.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -145,6 +146,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
             })],
+            Imports = !access.Has(data, viewer, PermissionKeys.CreateProducts) ? [] : [.. suite.Imports.Select(import => new ProductImport { Id = import.Id, Name = import.Product.Name })
+                .OrderBy(import => import.Name, StringComparer.OrdinalIgnoreCase)],
             Can = access.Can(data, viewer),
             Labels = views.Labels(suite, [.. seen.Select(product => product.Id)]),
             BackupWarning = data.BackupError is { } error && access.Has(data, viewer, PermissionKeys.SuiteSettings) ? $"Backups are failing: {error}" : null,
@@ -210,6 +213,11 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 || suite.Changes.Any(change => change.State == ChangeState.Merging))
             {
                 throw new DevException("Wait until no AI work, merge or release is under way.");
+            }
+
+            foreach (ImportData import in suite.Imports.ToList())
+            {
+                imports.Cancel(suite, import, caller.Id);
             }
 
             foreach (ReleaseData release in suite.Releases.Where(release => release.IsPublished && !release.IsRetired))

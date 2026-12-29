@@ -63,7 +63,7 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
 
                 if (Directory.Exists(source.ReleaseFolder))
                 {
-                    await space.Machine.Push(host, source.ReleaseFolder, folder, cancellation);
+                    await space.Machine.Push(host, source.ReleaseFolder, folder, cancellation: cancellation);
                 }
             }
             else

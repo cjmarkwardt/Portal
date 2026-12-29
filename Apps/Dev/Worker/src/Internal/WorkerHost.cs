@@ -23,12 +23,13 @@ internal static class WorkerHost
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         services.AddSingleton<IMachine, HostMachine>();
         services.AddSingleton<IGit, Git>();
-        services.AddSingleton<ILargeFiles, LargeFiles>();
+        services.AddSingleton<ILfs, Lfs>();
         services.AddSingleton<IRepositoryStore, RepositoryStore>();
         services.AddSingleton<ICopyStore, CopyStore>();
         services.AddSingleton<ITreeReader, TreeReader>();
         services.AddSingleton<IActionsReader, ActionsReader>();
         services.AddSingleton<IBackupStore, BackupStore>();
+        services.AddSingleton<IImporter, Importer>();
 
         if (options.IsDirect)
         {

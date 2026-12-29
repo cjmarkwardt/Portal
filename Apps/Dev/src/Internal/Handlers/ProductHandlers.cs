@@ -14,14 +14,19 @@ namespace Markwardt.Portal.Dev;
 /// <param name="time">The clock.</param>
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="addresses">The readable addresses.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses) : IHandlers
+/// <param name="factory">Makes products.</param>
+/// <param name="imports">Imports products.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductFactory factory, IImports imports) : IHandlers
 {
     private readonly Regex productName = new(@"^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9_-])?\z");
+
+    private readonly Regex startingVersion = new(@"^([0-9]{1,6})\.([0-9]{1,6})\z");
 
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Add<CreateProduct, IdResult>(Create);
+        rpc.Do<CancelProductImport>(CancelImport);
         rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
@@ -52,7 +57,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         SuiteState suite = guard.Suite(request.SuiteId, caller);
         guard.Require(suite, caller, PermissionKeys.CreateProducts);
         guard.Active(suite);
-        if (!productName.IsMatch(request.Name.Trim()) || suite.Products.Any(product => product.Name.Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+        if (!productName.IsMatch(request.Name.Trim()) || suite.Products.Select(product => product.Name).Concat(suite.Imports.Select(import => import.Product.Name))
+            .Any(name => name.Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
             throw new DevException("A product needs a name of its own, of up to 40 letters, digits, spaces, dots, hyphens and underscores, as it names a folder.");
         }
@@ -64,43 +70,85 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     }
 
     private string UrlId(SuiteState suite, CreateProduct request)
-        => urlIds.Choose(request.UrlId, string.Empty, value => suite.Products.Any(product => product.UrlId == value));
+        => urlIds.Choose(request.UrlId, string.Empty, value => IsTaken(suite, value, null));
+
+    // A product being imported holds its name and URL ID already.
+    private bool IsTaken(SuiteState suite, string urlId, string? productId)
+        => suite.Products.Any(product => product.Id != productId && product.UrlId == urlId) || suite.Imports.Any(import => import.Product.UrlId == urlId);
 
     private TextResult SetUrlId(SetProductUrlId request, Caller caller)
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.CreateProducts);
-        product.UrlId = urlIds.Choose(request.UrlId, product.UrlId, value => suite.Products.Any(other => other.Id != product.Id && other.UrlId == value));
+        product.UrlId = urlIds.Choose(request.UrlId, product.UrlId, value => IsTaken(suite, value, product.Id));
         return new() { Text = addresses.Product(suite, product) };
+    }
+
+    private (int Major, int Minor) Starting(CreateProduct request)
+    {
+        // Major 0 starts at minor 1, so that its first release is 0.1.0.
+        if (request.Kind != ProductKind.Maintained || request.StartingVersion.Trim().Length == 0)
+        {
+            return (0, 1);
+        }
+
+        return startingVersion.Match(request.StartingVersion.Trim()) is { Success: true } match
+            ? (int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture))
+            : throw new DevException("A starting version is a major and a minor number, such as 2.3.");
+    }
+
+    private void Require(ImportSource source)
+    {
+        if (!Uri.TryCreate(source.Url.Trim(), UriKind.Absolute, out Uri? address) || address.Scheme != Uri.UriSchemeHttps || address.UserInfo.Length > 0)
+        {
+            throw new DevException("The address of a repository starts with https:// and holds no user name or token.");
+        }
+
+        if (source.UserName.Trim().Length > 0 && source.Token.Trim().Length == 0)
+        {
+            throw new DevException("Give the access token that goes with the user name.");
+        }
     }
 
     private async Task<IdResult> Create(CreateProduct request, Caller caller, CancellationToken cancellation = default)
     {
-        SuiteRef reference = await store.Run(() => Creating(request, caller).Ref, cancellation);
+        (int major, int minor) = Starting(request);
+        NewProductData Planned(SuiteState suite, string id)
+            => new() { Id = id, Name = request.Name.Trim(), Kind = request.Kind, UrlId = UrlId(suite, request), LineId = Ids.New(), Major = major, Minor = minor };
+
         string productId = Ids.New();
+
+        if (request.Import is { } source)
+        {
+            Require(source);
+            await store.Run(
+                () =>
+                {
+                    SuiteState suite = Creating(request, caller);
+                    imports.Start(suite, new() { Id = productId, Product = Planned(suite, productId), UserId = caller.Require().Id }, source);
+                },
+                cancellation);
+            return new() { Id = productId };
+        }
+
+        SuiteRef reference = await store.Run(() => Creating(request, caller).Ref, cancellation);
         string lineId = Ids.New();
         await worker.Send(new CreateRepository { Suite = reference, ProductId = productId, LineId = lineId }, cancellation);
         await store.Run(
             () =>
             {
                 SuiteState suite = Creating(request, caller);
-                suite.Products.Add(new() { Id = productId, Name = request.Name.Trim(), Kind = request.Kind, UrlId = UrlId(suite, request) });
-                LineData line = new() { Id = lineId, ProductId = productId, Created = time.GetUtcNow() };
-                if (request.Kind == ProductKind.Maintained)
-                {
-                    // Major 0 starts at minor 1, so that its first release is 0.1.0.
-                    line.Major = 0;
-                    line.Minor = 1;
-                }
-
-                suite.Lines.Add(line);
-                foreach (InstructionData instruction in suite.Data.Instructions.Where(instruction => !instruction.DefaultOn))
-                {
-                    instruction.OffLineIds.Add(lineId);
-                }
+                factory.Create(suite, Planned(suite, productId) with { LineId = lineId });
             },
             cancellation);
         return new() { Id = productId };
+    }
+
+    private void CancelImport(CancelProductImport request, Caller caller)
+    {
+        SuiteState suite = guard.Suite(request.SuiteId, caller);
+        guard.Require(suite, caller, PermissionKeys.CreateProducts);
+        imports.Cancel(suite, suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import"), caller.Id);
     }
 
     private ProductView Page(string productId, Caller caller)

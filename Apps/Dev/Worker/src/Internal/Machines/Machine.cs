@@ -108,15 +108,16 @@ internal static class MachineExtensions
         /// <param name="host">This computer.</param>
         /// <param name="source">The folder of this computer.</param>
         /// <param name="destination">The folder of the machine.</param>
+        /// <param name="excluded">A folder of the source to leave out too, such as <c>./lfs</c>.</param>
         /// <param name="cancellation">Cancels the copy.</param>
         /// <returns>A task that completes once the files are there.</returns>
-        public async Task Push(IMachine host, string source, string destination, CancellationToken cancellation = default)
+        public async Task Push(IMachine host, string source, string destination, string? excluded = null, CancellationToken cancellation = default)
         {
             string archive = Path.Combine(Path.GetTempPath(), $"dev-{Guid.NewGuid():N}.tar");
 
             try
             {
-                await host.Must(new MachineCommand { Arguments = ["tar", "-cf", archive, "-C", source, "--exclude=.git", "."] }, cancellation);
+                await host.Must(new MachineCommand { Arguments = ["tar", "-cf", archive, "-C", source, "--exclude=.git", .. excluded is null ? Array.Empty<string>() : [$"--exclude={excluded}"], "."] }, cancellation);
                 await using FileStream stream = File.OpenRead(archive);
                 await machine.Must(new MachineCommand { Arguments = ["sh", "-c", "mkdir -p \"$1\" && tar -xf - -C \"$1\"", "sh", destination], Input = stream }, cancellation);
             }
