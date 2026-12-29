@@ -286,7 +286,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
 - A Maintained product lists its active or its retired lines, by a switch beside the controls of the list, active to begin with, and retired lines look set aside. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management screens are in a menu in the page's corner rather than the sidebar.
-- Extra screens of a suite, product, line or change (management, uses, files, a run's output) are large popups that are closed, or saved, over the page they were opened from. Releases and changes are pages.
+- Extra screens of a suite, product, line or change (management, uses, files, a run's output) are large popups that are closed, or saved, over the page they were opened from. Releases and changes are pages. Where a change shows one section at a time, as on a phone, browsing its files is a section like the others, not a popup.
 - A product or line page's title is its path from the suite, each part of which goes there.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions, zip and instructions) is on the line's page, and lines are made and retired in the product's list.

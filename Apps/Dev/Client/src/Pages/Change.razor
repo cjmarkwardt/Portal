@@ -24,7 +24,7 @@
             </Badges>
             <Actions>
                 <ChangeActions View="view" Page="this" />
-                @if (wide == true || Section != "files")
+                @if (wide == true || !IsFileSection)
                 {
                     <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
                 }
@@ -123,14 +123,23 @@
                 {
                     <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
                 }
+                else if (wide == false && Section == "browse")
+                {
+                    @Files
+                }
             </div>
-            @if (wide == true || Section != "files")
+            @if (wide == true || !IsFileSection)
             {
                 <aside class="side">
                     <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="details" />
                 </aside>
             }
         </div>
+
+        @if (wide == true && Files is not null)
+        {
+            <Panel Title="Files" OnClose="OnCloseFiles">@Files</Panel>
+        }
     }
 </Loading>
 
@@ -155,12 +164,20 @@
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
+    /// <summary>Gets or sets what browses the change's files, when the address asks for them.</summary>
+    [Parameter]
+    public RenderFragment? Files { get; set; }
+
+    /// <summary>Gets or sets what closes the files where they are over the page.</summary>
+    [Parameter]
+    public EventCallback OnCloseFiles { get; set; }
+
     /// <inheritdoc />
     protected override string Key => Id;
 
     private string Layout => wide == true
         ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(details ? " shown" : string.Empty)}"
-        : Section == "files" ? "stacked" : details ? "with-side shown" : "with-side";
+        : IsFileSection ? "stacked" : details ? "with-side shown" : "with-side";
 
     private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
 
@@ -168,7 +185,9 @@
     private RenderFragment Separator(string label)
         => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
 
-    private string Section => Tab is "work" or "files" ? Tab : "discussion";
+    private string Section => Files is not null && wide == false ? "browse" : Tab is "work" or "files" ? Tab : "discussion";
+
+    private bool IsFileSection => Section is "files" or "browse";
 
     /// <inheritdoc />
     protected override void Reset()

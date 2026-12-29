@@ -176,7 +176,8 @@ is a large popup (`Panel`) over the page it was opened from, not a page of its o
 still has its own address (`?tab=` or `/files`), so links, the back button and a phone's sections reach it. A screen
 whose edits are saved together registers them with its panel, which then has the one Save button and asks before
 throwing unsaved edits away. Other screens save each action as it is made. Releases and changes are things rather
-than screens, so they stay pages.
+than screens, so they stay pages. A narrow change view shows one section at a time, and browsing its files is one of
+them rather than a popup.
 
 A control has one place. What belongs to one line (its files, actions, zip and instructions) is on the line's page,
 and lines are made and retired in the product's list, so no page repeats another's control, and an empty list has no
