@@ -6,21 +6,21 @@ namespace Markwardt.Portal.Dev.Runner;
 internal interface IActionRunner
 {
     /// <summary>Runs the script and tells Dev how it went.</summary>
+    /// <param name="client">Tells Dev, signed in as whoever the run is for.</param>
     /// <param name="job">The job.</param>
     /// <param name="copy">The copy to run in.</param>
     /// <param name="cancellation">Stops the script.</param>
     /// <returns>A task that completes once Dev knows.</returns>
-    Task Run(RunnerJob job, ICopy copy, CancellationToken cancellation = default);
+    Task Run(IDevClient client, RunnerJob job, ICopy copy, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
-/// <param name="client">Tells Dev.</param>
 /// <param name="dotnet">Gives the SDK.</param>
-internal sealed class ActionRunner(RunnerPaths paths, IDevClient client, IDotnet dotnet) : IActionRunner
+internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet) : IActionRunner
 {
     /// <inheritdoc />
-    public async Task Run(RunnerJob job, ICopy copy, CancellationToken cancellation = default)
+    public async Task Run(IDevClient client, RunnerJob job, ICopy copy, CancellationToken cancellation = default)
     {
         string output = Path.Combine(paths.Temporary, job.Id);
         Directory.CreateDirectory(output);

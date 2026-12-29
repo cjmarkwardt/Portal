@@ -52,6 +52,10 @@
             @if (View.IsMoving)
             {
                 <span class="badge warn">Moving</span>
+                @if (Can(PermissionKeys.RunAi))
+                {
+                    <Act Text="Cancel Move" Class="quiet small" Run="@(() => Page.Do(new CancelMove { ChangeId = View.Summary.Id }))" />
+                }
             }
             else if (Can(PermissionKeys.RunAi) && Active && !Finished && (CanSwitch || CanMove))
             {

@@ -21,5 +21,11 @@ public enum RunnerJobKind
     Send,
 
     /// <summary>Cancel a run.</summary>
-    Cancel
+    Cancel,
+
+    /// <summary>Forget a removed engine, with its key and a sign-in nothing else uses.</summary>
+    Forget,
+
+    /// <summary>Install the tool an engine's provider needs, if it is not there.</summary>
+    Install
 }

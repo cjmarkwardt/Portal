@@ -39,6 +39,11 @@ internal interface IJobs
     /// <returns>The request.</returns>
     StartJob Request(SuiteState suite, ChangeData change, JobData job);
 
+    /// <summary>Gives up what was prepared for an update done away from the server.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    void Abandon(SuiteState suite, ChangeData change);
+
     /// <summary>The job as a runner gets it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
@@ -53,7 +58,9 @@ internal interface IJobs
 /// <param name="briefs">What the AI is given.</param>
 /// <param name="lines">The line rules.</param>
 /// <param name="people">The users.</param>
-internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IPeople people) : IJobs
+/// <param name="engines">The suites' engines.</param>
+/// <param name="link">Wakes runners.</param>
+internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IPeople people, IEngines engines, IRunnerLink link) : IJobs
 {
     /// <inheritdoc />
     public void Submit(SuiteState suite, ChangeData change, JobData job)
@@ -65,7 +72,8 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
         }
         else
         {
-            job.Activity = $"Waiting for {store.Global.Computers.Find(job.ComputerId)?.Name ?? "a computer"}";
+            job.Activity = $"Waiting for {store.Global.Runners.Find(job.ComputerId)?.Name ?? "a computer"}";
+            link.Queue(new() { Id = Ids.New(), ComputerId = job.ComputerId, SuiteId = suite.Id, WorkId = job.Id });
         }
     }
 
@@ -133,6 +141,10 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     }
 
     /// <inheritdoc />
+    public void Abandon(SuiteState suite, ChangeData change)
+        => outbox.Add(new AbortUpdate { Suite = suite.Ref, ChangeId = change.Id });
+
+    /// <inheritdoc />
     public void Forget(SuiteState suite, ChangeData change)
     {
         if (change.WorkedOn || change.IsPinned)
@@ -146,7 +158,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     {
         LineData line = briefs.LineOf(suite, change);
         ProductData product = suite.Products.Find(change.ProductId)!;
-        EngineData engine = suite.Data.Engines.First(item => item.Id == job.EngineId);
+        EngineData engine = engines.Find(suite, job.EngineId) ?? throw new DevException("Its engine is gone. Move it to another.");
         return new()
         {
             JobId = job.Id,
@@ -155,7 +167,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             ChangeId = change.Id,
             Product = briefs.Source(suite, line),
             Uses = briefs.Uses(suite, line),
-            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, Server = engine.Server, Model = job.Model, Effort = job.Effort },
+            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = job.Model, Effort = job.Effort },
             Prompt = job.Prompt ?? "",
             Instructions = job.Instructions ?? "",
             Attachments = Attachments(suite, job.AttachmentIds),
@@ -164,6 +176,8 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             Credits = people.Contributors(change.CreditIds.Append(job.UserId)),
             Continue = job.Continue,
             IsAside = job.IsAside,
+            MayReject = job.MayReject,
+            Priority = job.Priority,
         };
     }
 
@@ -172,7 +186,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     {
         LineData line = briefs.LineOf(suite, change);
         ProductData product = suite.Products.Find(change.ProductId)!;
-        EngineData engine = suite.Data.Engines.First(item => item.Id == job.EngineId);
+        EngineData engine = engines.Find(suite, job.EngineId) ?? throw new DevException("Its engine is gone. Move it to another.");
         return new()
         {
             Id = job.Id,
@@ -185,7 +199,9 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             Prompt = job.Prompt,
             Instructions = job.Instructions,
             Provider = engine.Provider.ToString().ToLowerInvariant(),
-            ApiKey = engine.ApiKey,
+            EngineId = engine.Id,
+            Priority = job.Priority,
+            SignInId = engine.SignInId,
             Server = engine.Server,
             Model = job.Model,
             Effort = job.Effort,
@@ -202,10 +218,9 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     {
         string id = Ids.New();
         ChangeData change = suite.Changes.Find(job.ChangeId)!;
-        store.Global.Controls.Add(new()
+        link.Queue(new()
         {
             Id = id,
-            Order = store.Global.NextOrder(),
             ComputerId = job.ComputerId!,
             Job = new()
             {

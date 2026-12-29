@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// Sets up the server's providers, and says how they are.
+/// Installs the providers' tools on the server, and says which are there.
 /// </summary>
 public sealed record ManageProviders : IRequest<ProviderList>
 {
@@ -10,7 +10,4 @@ public sealed record ManageProviders : IRequest<ProviderList>
 
     /// <summary>With which provider.</summary>
     public ProviderKind Provider { get; init; } = ProviderKind.Claude;
-
-    /// <summary>The code of a sign-in.</summary>
-    public string? Code { get; init; }
 }

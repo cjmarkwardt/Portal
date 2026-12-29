@@ -26,10 +26,5 @@ internal sealed class ProductFactory(TimeProvider time) : IProductFactory
         }
 
         suite.Lines.Add(line);
-
-        foreach (InstructionData instruction in suite.Data.Instructions.Where(instruction => !instruction.DefaultOn))
-        {
-            instruction.OffLineIds.Add(product.LineId);
-        }
     }
 }

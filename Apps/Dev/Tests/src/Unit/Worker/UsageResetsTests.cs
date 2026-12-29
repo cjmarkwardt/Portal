@@ -49,7 +49,7 @@ public sealed class UsageResetsTests
         UsageWindow known = Window("Week") with { Resets = DateTimeOffset.UnixEpoch };
 
         Assert.Equal([known], await Fill(known));
-        cli.Verify(item => item.Run(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()), Times.Never);
+        cli.Verify(item => item.Run(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class UsageResetsTests
         => new() { Name = name, Percent = 1 };
 
     private void Reports(string output)
-        => cli.Setup(item => item.Run("claude", It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+        => cli.Setup(item => item.Run("claude", It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CliResult { Success = true, Output = output });
 
     private Task<IReadOnlyList<UsageWindow>> Fill(params UsageWindow[] windows)

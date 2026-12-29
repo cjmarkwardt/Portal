@@ -16,4 +16,7 @@ public sealed record PollJobs : IRequest<RunnerJobs>
 
     /// <summary>The jobs it is running.</summary>
     public IReadOnlyList<string> ActiveJobIds { get; init; } = [];
+
+    /// <summary>What the computer calls itself to the pages on it.</summary>
+    public string MachineId { get; init; } = string.Empty;
 }

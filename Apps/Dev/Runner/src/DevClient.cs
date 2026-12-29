@@ -38,11 +38,12 @@ internal interface IDevClient
 }
 
 /// <inheritdoc />
-/// <param name="http">Sends the requests.</param>
-/// <param name="config">The sign-in.</param>
-internal sealed class DevClient(HttpClient http, RunnerConfig config) : IDevClient
+/// <param name="http">Sends.</param>
+/// <param name="url">The address of Dev.</param>
+/// <param name="token">A registration's token or a run's ticket; empty for what needs none.</param>
+internal sealed class DevClient(HttpClient http, string url, string token) : IDevClient
 {
-    private readonly Uri root = new(config.Url.TrimEnd('/') + "/");
+    private readonly Uri root = new(url.TrimEnd('/') + "/");
 
     /// <inheritdoc />
     public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
@@ -87,9 +88,9 @@ internal sealed class DevClient(HttpClient http, RunnerConfig config) : IDevClie
         HttpRequestMessage message = new(method, address);
 
         // The token is for Dev alone, wherever an address it gave may lead.
-        if (address.Authority == root.Authority)
+        if (address.Authority == root.Authority && token.Length > 0)
         {
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.Token);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
         return message;
@@ -100,7 +101,25 @@ internal sealed class DevClient(HttpClient http, RunnerConfig config) : IDevClie
         if (!response.IsSuccessStatusCode)
         {
             string body = await response.Content.ReadAsStringAsync(cancellation);
-            throw new HttpRequestException($"Dev refused ({(int)response.StatusCode}): {(body.Length > 300 ? body[..300] : body)}", null, response.StatusCode);
+            throw new HttpRequestException($"Dev refused ({(int)response.StatusCode}): {Reason(body)}", null, response.StatusCode);
         }
+    }
+
+    // Dev says why in an "error" property, which reads better than the whole answer.
+    private string Reason(string body)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind == JsonValueKind.Object && document.RootElement.TryGetProperty("error", out JsonElement error) && error.ValueKind == JsonValueKind.String)
+            {
+                return error.GetString()!;
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        return body.Length > 300 ? body[..300] : body;
     }
 }

@@ -12,7 +12,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="importer">Imports repositories.</param>
 /// <param name="queue">The jobs.</param>
 /// <param name="engine">Holds conversations.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine) : IRequestGroup
+/// <param name="updates">Updates done away from the server.</param>
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -25,6 +26,9 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<PinChange>(Pin);
         routes.Add<MoveChange, ChangeMoved>(Move);
         routes.Add<ApplyWork, CheckpointResult>(Apply);
+        routes.Add<PrepareUpdate, PreparedUpdate>(async (request, cancellation) => await updates.Prepare(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<ApplyUpdate, CheckpointResult>(async (request, cancellation) => await updates.Apply(await Open(request.Work.Suite, cancellation), request, cancellation));
+        routes.Add<AbortUpdate>(async (request, cancellation) => await updates.Abort(await Open(request.Suite, cancellation), request.ChangeId, cancellation));
         routes.Add<ImportFolder>(Import);
         routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<CancelImport>(async (request, _) => await importer.Cancel(request.ProductId));

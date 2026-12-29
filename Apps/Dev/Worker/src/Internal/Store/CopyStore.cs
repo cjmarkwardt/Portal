@@ -57,6 +57,14 @@ internal interface ICopyStore
     /// <returns>The checkpoint.</returns>
     Task<CheckpointResult> Checkpoint(SuiteSpace space, ChangeCopy copy, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default);
 
+    /// <summary>Keeps a copy's files as they are, unfinished merge included, as a commit beside the change's own.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="copy">The copy.</param>
+    /// <param name="credits">Who has a part in it.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The commit, which the product's repository has.</returns>
+    Task<string> Snapshot(SuiteSpace space, ChangeCopy copy, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default);
+
     /// <summary>Undoes a merge that was begun and not finished, if there is one.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="copy">The copy.</param>
@@ -297,6 +305,20 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
         await Abort(space, copy, cancellation);
         using IDisposable held = await space.Lock(cancellation);
         return await Commit(space, copy, title, credits, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<string> Snapshot(SuiteSpace space, ChangeCopy copy, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default)
+    {
+        using IDisposable held = await space.Lock(cancellation);
+        await Stage(space, copy, cancellation);
+        string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
+        string head = (await git.Run(space, Work(space, copy, ["rev-parse", "refs/heads/change"]), cancellation)).Trim();
+        string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, "-p", head, "-F", "-"], "Update under way", credits), cancellation)).Trim();
+        string kept = $"refs/updating/{copy.ChangeId}";
+        await git.Run(space, Work(space, copy, ["update-ref", kept, commit]), cancellation);
+        await git.Run(space, new GitCall { Directory = space.Repository(copy.ProductId), Arguments = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", space.Metadata(copy.ChangeId), $"+{kept}:{kept}"] }, cancellation);
+        return commit;
     }
 
     /// <inheritdoc />

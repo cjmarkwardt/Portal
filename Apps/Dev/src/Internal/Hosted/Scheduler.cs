@@ -19,11 +19,18 @@ internal sealed class Scheduler : IScheduler
     private readonly TimeSpan inviteEvery = TimeSpan.FromMinutes(1);
     private readonly TimeSpan usageEvery = TimeSpan.FromMinutes(5);
     private readonly IStore store;
+    private readonly IEngines engines;
     private readonly IChangeMachine machine;
     private readonly IChangeFactory changes;
     private readonly IDependencies dependencies;
     private readonly IPins pins;
     private readonly IBriefs briefs;
+
+    private readonly ILocalEngines local;
+
+    private readonly TimeSpan untaken = TimeSpan.FromMinutes(5);
+
+    private readonly TimeSpan silent = TimeSpan.FromMinutes(2);
     private readonly IAccess access;
     private readonly IEngineLimits limits;
     private readonly IInvites invites;
@@ -53,8 +60,12 @@ internal sealed class Scheduler : IScheduler
     /// <param name="logger">Reports failures.</param>
     /// <param name="dependencies">What changes wait on.</param>
     /// <param name="pins">Records where changes start.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins)
+    /// <param name="engines">The suite's engines.</param>
+    /// <param name="local">The local engines.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, ILocalEngines local)
     {
+        this.engines = engines;
+        this.local = local;
         this.store = store;
         this.machine = machine;
         this.changes = changes;
@@ -95,6 +106,8 @@ internal sealed class Scheduler : IScheduler
                 foreach (SuiteState suite in store.Suites.ToList())
                 {
                     ExpireLocks(suite);
+                    Try(() => local.Prune(suite));
+                    Try(() => Lost(suite));
                     Try(() => actions.Sweep(suite));
                     if (suite.Data.State == LifeState.Active)
                     {
@@ -166,6 +179,23 @@ internal sealed class Scheduler : IScheduler
     private bool IsActive(SuiteState suite, ChangeData change)
         => suite.Products.Find(change.ProductId)?.State == LifeState.Active && suite.Lines.Find(change.LineId)?.State != LifeState.Retired;
 
+    // A local run that no runner took, or whose runner went quiet, will never end by itself.
+    private void Lost(SuiteState suite)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        foreach (RunData run in suite.Runs.Where(run => !run.IsRemote && run.State is RunState.Waiting or RunState.Running).ToList())
+        {
+            if (run.Delivered is null && run.Time < now - untaken)
+            {
+                actions.Finish(suite, run, false, "No runner took the run.");
+            }
+            else if (run.Delivered is not null && run.Heard < now - silent)
+            {
+                actions.Finish(suite, run, false, "The runner stopped before the run ended.");
+            }
+        }
+    }
+
     private void ExpireLocks(SuiteState suite)
     {
         DateTimeOffset now = time.GetUtcNow();
@@ -186,7 +216,7 @@ internal sealed class Scheduler : IScheduler
             return;
         }
 
-        if (briefs.EngineOf(suite, change) is not { } engine || limits.IsOver(engine))
+        if (briefs.EngineOf(suite, change) is not { } engine || engine.NeedsKey || limits.IsOver(engine))
         {
             return;
         }
@@ -218,20 +248,36 @@ internal sealed class Scheduler : IScheduler
         }
 
         LineData? line = suite.Lines.Find(cycle.LineId);
-        EngineData? engine = briefs.DefaultEngine(suite, product);
+        List<string> named = cycle.EngineIds.Count > 0 ? cycle.EngineIds : briefs.DefaultEngine(suite, product) is { } usual ? [usual.Id] : [];
+        bool MayPut(EngineData engine) => access.MayUse(suite.Data, cycle.UserId, engine, product);
+
+        // In turn from whose it is, so that one that cannot work now is skipped and the turns go on from the next.
+        List<(int Index, EngineData Engine)> turns = [.. Enumerable.Range(0, named.Count)
+            .Select(step => (cycle.Turn + step) % named.Count)
+            .Select(index => (Index: index, Engine: engines.Find(suite, named[index])))
+            .Where(item => item.Engine is not null)
+            .Select(item => (item.Index, item.Engine!))];
         cycle.Problem = line is null ? "Its line is gone."
             : line.State == LifeState.Retired ? "Its line is retired."
-            : engine is null ? "There is no default engine."
-            : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || !access.MayUse(suite.Data, cycle.UserId, engine, product)
+            : turns.Count == 0 ? cycle.EngineIds.Count > 0 ? "Its engines are gone." : "There is no default engine."
+            : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || !turns.Any(item => MayPut(item.Engine))
                 ? "Whoever set it up may no longer run it."
             : cycle.AutoMerge && !access.Has(suite.Data, cycle.UserId, PermissionKeys.Merge, product) ? "Whoever set it up may no longer merge."
             : null;
-        if (cycle.Problem is not null || limits.IsOver(engine!))
+        if (cycle.Problem is not null)
+        {
+            return;
+        }
+
+        (int turn, EngineData? chosen) = turns.FirstOrDefault(item => MayPut(item.Engine) && engines.IsReady(item.Engine) && !limits.IsOver(item.Engine));
+        if (chosen is null)
         {
             return;
         }
 
         ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, [], "", []);
+        change.EngineId = chosen.Id;
+        cycle.Turn = (turn + 1) % named.Count;
         cycle.Runs++;
         cycle.LastStart = now;
         cycle.LastChangeId = change.Id;
@@ -254,9 +300,9 @@ internal sealed class Scheduler : IScheduler
                     .Where(change => change.State == ChangeState.Paused && change.Pause is { } pause && (pause.IsLimit || pause.BelowUsage is not null))
                     .Select(change => briefs.EngineOf(suite, change))
                     .OfType<EngineData>()
-                    .Where(engine => !engine.IsLocal && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex)
+                    .Where(engine => !engine.IsLocal && !engine.NeedsKey && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex)
                     .Distinct()
-                    .Select(engine => (suite.Id, engine.Id, new GetUsage { Engine = new() { EngineId = engine.Id, Provider = engine.Provider } })))
+                    .Select(engine => (suite.Id, engine.Id, new GetUsage { Engine = new() { EngineId = engine.Id, Provider = engine.Provider, SignIn = engine.SignInId } })))
                 .ToList(),
             cancellation);
         foreach ((string suiteId, string engineId, GetUsage request) in ask)

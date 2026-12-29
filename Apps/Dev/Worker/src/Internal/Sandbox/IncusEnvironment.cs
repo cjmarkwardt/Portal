@@ -9,7 +9,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="container">The change's container.</param>
 /// <param name="server">The container serving the files.</param>
 /// <param name="problem">What setting up said when it failed.</param>
-internal sealed class IncusEnvironment(IMachine machine, IFileMount mount, IIncus incus, string container, string server, string? problem) : IWorkEnvironment
+/// <param name="hold">The memory a command waits for.</param>
+/// <param name="running">Counts a command while it runs.</param>
+internal sealed class IncusEnvironment(IMachine machine, IFileMount mount, IIncus incus, string container, string server, string? problem, Func<long> hold, Action<Process> running) : IWorkEnvironment
 {
     // Killing the incus client leaves the program in the container running, so a watcher that outlives the client kills what carries the command's mark, unless the command ended itself.
     private readonly string tether = """
@@ -36,7 +38,7 @@ internal sealed class IncusEnvironment(IMachine machine, IFileMount mount, IIncu
         string run = Guid.NewGuid().ToString("N");
         ProcessStartInfo placed = machine.Start(new MachineCommand
         {
-            Arguments = ["podman", "exec", "-e", $"DEV_RUN={run}", "-w", Map(workingFolder), container, "sh", "-c", "touch \"/tmp/.dev-$DEV_RUN\"; /bin/sh -c \"$1\"; code=$?; rm -f \"/tmp/.dev-$DEV_RUN\"; exit $code", "sh", command]
+            Arguments = ["podman", "exec", "-e", $"DEV_RUN={run}", "-e", $"DEV_HOLD_KB={hold()}", "-w", Map(workingFolder), container, "sh", "-c", "n=0; while [ \"$DEV_HOLD_KB\" -gt 0 ] && [ \"$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)\" -lt \"$DEV_HOLD_KB\" ] && [ $n -lt 300 ]; do sleep 1; n=$((n+1)); done; touch \"/tmp/.dev-$DEV_RUN\"; /bin/sh -c \"$1\"; code=$?; rm -f \"/tmp/.dev-$DEV_RUN\"; exit $code", "sh", command]
         });
         ProcessStartInfo start = new("/bin/sh") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
 
@@ -45,7 +47,9 @@ internal sealed class IncusEnvironment(IMachine machine, IFileMount mount, IIncu
             start.ArgumentList.Add(argument);
         }
 
-        return Process.Start(start) ?? throw new InvalidOperationException("The command could not be started.");
+        Process started = Process.Start(start) ?? throw new InvalidOperationException("The command could not be started.");
+        running(started);
+        return started;
     }
 
     /// <inheritdoc />

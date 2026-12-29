@@ -263,3 +263,25 @@ export function resizable(element) {
         }
     });
 }
+
+// A runner is for Linux and Windows computers; phones and Macs are not asked.
+export function platform() {
+    const agent = navigator.userAgent;
+    if (/Android|iPhone|iPad|iPod|Macintosh|CrOS/.test(agent)) {
+        return "other";
+    }
+
+    return /Windows/.test(agent) ? "windows" : /Linux/.test(agent) ? "linux" : "other";
+}
+
+// Browsers name the permission differently, and those without it do not ask at all.
+export async function isLoopbackBlocked() {
+    for (const name of ["loopback-network", "local-network-access"]) {
+        try {
+            return (await navigator.permissions.query({ name })).state === "denied";
+        } catch {
+        }
+    }
+
+    return false;
+}

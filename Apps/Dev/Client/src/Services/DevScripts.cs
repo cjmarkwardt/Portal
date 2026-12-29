@@ -11,6 +11,16 @@ internal interface IDevScripts
     /// <returns>A task.</returns>
     Task Assume(Assumption? assumption, CancellationToken cancellation = default);
 
+    /// <summary>What the computer the browser is on runs, as far as a runner goes.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>linux, windows or other.</returns>
+    Task<string> Platform(CancellationToken cancellation = default);
+
+    /// <summary>Whether the person told the browser not to let pages reach programs on this computer.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>Whether so.</returns>
+    Task<bool> IsLoopbackBlocked(CancellationToken cancellation = default);
+
     /// <summary>Starts recording from the microphone.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     Task Record(CancellationToken cancellation = default);
@@ -90,6 +100,14 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task Assume(Assumption? assumption, CancellationToken cancellation = default)
         => await Call("assume", cancellation, DevRoutes.AssumptionCookie, assumption?.Write());
+
+    /// <inheritdoc />
+    public async Task<string> Platform(CancellationToken cancellation = default)
+        => await (await Module(cancellation)).InvokeAsync<string>("platform", cancellation);
+
+    /// <inheritdoc />
+    public async Task<bool> IsLoopbackBlocked(CancellationToken cancellation = default)
+        => await (await Module(cancellation)).InvokeAsync<bool>("isLoopbackBlocked", cancellation);
 
     /// <inheritdoc />
     public async Task Record(CancellationToken cancellation = default)

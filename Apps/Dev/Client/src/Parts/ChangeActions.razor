@@ -41,13 +41,16 @@
         <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
     }
 }
-@if (Can(PermissionKeys.Merge) && State == ChangeState.Complete && !Waits)
+@if (Can(PermissionKeys.Merge) && State is ChangeState.Complete or ChangeState.Failed && !Waits)
 {
-    <Act Text="Merge" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
-}
-@if (Can(PermissionKeys.Merge) && State == ChangeState.Failed && !Waits)
-{
-    <Act Text="Retry" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
+    @if (View.RejectionReason is null)
+    {
+        <Act Text="@(State == ChangeState.Failed ? "Retry" : "Merge")" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
+    }
+    else if (Can(PermissionKeys.MergeRejected))
+    {
+        <Act Text="Merge Despite Rejection" Class="danger" Confirm="@($"The AI rejected this change: {View.RejectionReason} Merge it anyway?")" Run="@(() => Page.Do(new MergeChange { ChangeId = Id, Despite = true }))" />
+    }
 }
 @if (Can(PermissionKeys.RunAi) && State is ChangeState.Complete or ChangeState.Failed)
 {

@@ -47,8 +47,11 @@ public sealed record RunnerJob
     /// <summary>claude, codex or local.</summary>
     public string? Provider { get; init; }
 
-    /// <summary>The engine's API key.</summary>
-    public string? ApiKey { get; init; }
+    /// <summary>The local engine the job is for.</summary>
+    public string? EngineId { get; init; }
+
+    /// <summary>The sign-in the job is for.</summary>
+    public string? SignInId { get; init; }
 
     /// <summary>The model server of local models.</summary>
     public string? Server { get; init; }
@@ -64,4 +67,7 @@ public sealed record RunnerJob
 
     /// <summary>A summary of the earlier conversation, when there is no session yet.</summary>
     public string? History { get; init; }
+
+    /// <summary>What goes first when work waits: the lower.</summary>
+    public int Priority { get; init; }
 }

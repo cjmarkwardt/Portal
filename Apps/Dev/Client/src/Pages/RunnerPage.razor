@@ -1,0 +1,259 @@
+@page "/runner"
+@page "/computers"
+@inherits LiveView
+@inject ILocalRunner Local
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <PageHead Title="Runner" />
+        @if (error is not null)
+        {
+            <p class="bad" role="alert">@error</p>
+        }
+        <div class="runner-columns">
+            @if (here is null)
+            {
+                <section>
+                    <h2>This Computer</h2>
+                    <div class="card"><p class="muted">Looking for the runner...</p></div>
+                </section>
+            }
+            else if (here.Platform != "other")
+            {
+                <section>
+                    <div class="section-head">
+                        <h2>This Computer</h2>
+                        <button type="button" class="quiet small" @onclick="Look">Check Again</button>
+                    </div>
+                    @if (here.Status is { } status)
+                    {
+                        <div class="card">
+                            <p>
+                                <strong>@status.Name</strong>
+                                <span class="badge good">Running</span>
+                                <span class="muted small">@status.Version</span>
+                            </p>
+                            @if (status.Platform != "linux")
+                            {
+                                <p class="muted">Runs local actions.</p>
+                            }
+                            else
+                            {
+                                @if (status.IsIsolationReady)
+                                {
+                                    <p class="muted">Ready for local actions and engines.</p>
+                                }
+                                else if (status.IsPreparing)
+                                {
+                                    <p class="muted">@(status.IsolationProblem)…</p>
+                                }
+                                else
+                                {
+                                    <p class="warn">@(status.IsolationProblem ?? "Not ready for local engines.")</p>
+                                    @if (status.ManualCommand is { } manual)
+                                    {
+                                        <label>Run Once In A Terminal</label>
+                                        <CopyText Text="@manual" />
+                                    }
+                                    <div class="row foot"><Act Text="Set Up Isolation" Run="SetUp" /></div>
+                                }
+                                @if (status.Machine is { } machine)
+                                {
+                                    <h3>Limits</h3>
+                                    <div class="fields">
+                                        <LimitField Id="runner-cpus" Label="CPUs" @bind-Value="cpus" Total="machine.Cpus" Default="machine.DefaultCpus" />
+                                        <LimitField Id="runner-memory" Label="Memory (GB)" @bind-Value="memory" Total="machine.MemoryGb" Default="machine.DefaultMemoryGb" Unit="GB" />
+                                        <LimitField Id="runner-disk" Label="Disk Per Suite (GB)" @bind-Value="disk" Total="machine.DiskGb" Default="machine.DefaultSuiteDiskGb" Unit="GB" />
+                                    </div>
+                                    @if (cpus != status.Limits.Cpus || memory != status.Limits.MemoryGb || disk != status.Limits.DiskGb)
+                                    {
+                                        <div class="row foot"><Act Text="Save Limits" Run="SaveLimits" /></div>
+                                    }
+                                }
+                                @if (Registered is null && view.CanRegister)
+                                {
+                                    <p class="muted small">Register it to define local engines on it and manage them from anywhere.</p>
+                                    <div class="row foot"><Act Text="Register" Run="Register" /></div>
+                                }
+                            }
+                        </div>
+                    }
+                    else if (here.IsBlocked)
+                    {
+                        <div class="card">
+                            <p>The browser does not let Dev reach programs on this computer. Allow local network access for this site in the browser's settings, then check again.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="card">
+                            <p>Set up the runner to run actions and engines on this computer.</p>
+                            @if (view.Downloads.Count == 0)
+                            {
+                                <p class="bad">This build of Dev has no runner to install.</p>
+                            }
+                            <label>@(here.Platform == "windows" ? "Run In PowerShell" : "Run In A Terminal")</label>
+                            <CopyText Text="@(here.Platform == "windows" ? view.WindowsCommand : view.Command)" />
+                        </div>
+                    }
+                </section>
+            }
+            <section>
+                <h2>Registered Runners</h2>
+                @if (view.Runners.Count == 0)
+                {
+                    <div class="card"><Blank Icon="computer" Text="No registered runners" /></div>
+                }
+                @foreach (Runner runner in Ordered)
+                {
+                    <div class="card flush runner" @key="runner.Id">
+                        <div class="card-head">
+                            <h3>
+                                <Icon Name="computer" />
+                                @runner.Name
+                                @if (runner.Id == Registered?.Id)
+                                {
+                                    <span class="badge accent">This Computer</span>
+                                }
+                                <span class="badge @(runner.IsOnline ? "good" : null)">@(runner.IsOnline ? "Online" : "Offline")</span>
+                            </h3>
+                            <div class="row">
+                                @if (runner.IsIsolationReady)
+                                {
+                                    <button type="button" class="small" @onclick="() => Edit(runner, null)"><Icon Name="plus" />Add Engine</button>
+                                }
+                                <More Small="true" Label="@runner.Name">
+                                    <Act Text="Unregister" Icon="close" Class="danger" Confirm="@($"Unregister {runner.Name}? Its engines are removed from every suite.")" Run="@(() => Do(new RemoveRunner { RunnerId = runner.Id }))" />
+                                </More>
+                            </div>
+                        </div>
+                        @if (!runner.IsOnline && runner.LastSeen is { } seen)
+                        {
+                            <p class="muted small inset">Seen <When Time="seen" /></p>
+                        }
+                        @if (!runner.IsIsolationReady)
+                        {
+                            <p class="warn small inset">@(runner.IsolationProblem ?? "Not ready for local engines.")</p>
+                        }
+                        @if (runner.Engines.Count > 0)
+                        {
+                            <ul class="list">
+                                @foreach (LocalEngine engine in runner.Engines)
+                                {
+                                    <li class="with-links" @key="engine.Engine.Id">
+                                        <div class="item">
+                                            <span class="mark"><Icon Name="engine" /></span>
+                                            <span class="item-text">
+                                                <span class="item-title">@engine.Engine.Name</span>
+                                                <span class="item-meta">
+                                                    <span>@engine.Engine.Provider · @(engine.Engine.UsesApiKey ? "API Key" : engine.Engine.Provider == ProviderKind.Local ? "Local Models" : "Subscription")</span>
+                                                    <span>@(engine.Suites.Count == 0 ? "In no suite" : string.Join(", ", engine.Suites))</span>
+                                                </span>
+                                                <UsageMeters Windows="engine.Engine.Usage" />
+                                            </span>
+                                        </div>
+                                        <span class="links">
+                                            <button type="button" class="quiet small" @onclick="() => Edit(runner, engine.Engine)">Edit</button>
+                                            <Act Text="Remove" Class="quiet danger small" Confirm="@($"Remove the engine {engine.Engine.Name}? It leaves every suite.")" Run="@(() => Do(new RemoveLocalEngine { EngineId = engine.Engine.Id }))" />
+                                        </span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+    }
+</Loading>
+
+@if (editing is { } open)
+{
+    <EngineEditor Engine="open.Engine" RunnerId="@open.RunnerId" Siblings="@(view!.Runners.FirstOrDefault(runner => runner.Id == open.RunnerId)?.Engines.Select(engine => engine.Engine).ToList() ?? [])" Saved="Reload" OnClose="() => editing = null" />
+}
+
+@code {
+    private RunnersView? view;
+    private LocalRunnerState? here;
+    private (string RunnerId, EngineInfo? Engine)? editing;
+    private string? error;
+    private bool isLooking;
+    private bool isFollowing;
+    private bool isGone;
+    private int cpus;
+    private int memory;
+    private int disk;
+
+    // The registration of this computer under this account.
+    private Runner? Registered => here?.Status is { } status ? view?.Runners.FirstOrDefault(runner => status.Registrations.Contains(runner.Id)) : null;
+
+    private IEnumerable<Runner> Ordered => view!.Runners.OrderByDescending(runner => runner.Id == Registered?.Id).ThenBy(runner => runner.Name);
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Send(new GetRunners());
+        if (!isLooking && here is null)
+        {
+            _ = Look();
+        }
+    }
+
+    // Asking this computer can wait on the browser asking the person, which the page does not wait for.
+    private async Task Look()
+    {
+        isLooking = true;
+        here = await Local.Find(view?.Version ?? string.Empty);
+        (cpus, memory, disk) = here.Status?.Limits is { } limits ? (limits.Cpus, limits.MemoryGb, limits.DiskGb) : (0, 0, 0);
+        isLooking = false;
+        StateHasChanged();
+        await Follow();
+    }
+
+    // The virtual machine takes a while to prepare, which shows as it goes without touching what is being typed.
+    private async Task Follow()
+    {
+        if (isFollowing)
+        {
+            return;
+        }
+
+        isFollowing = true;
+        while (!isGone && here?.Status is { IsPreparing: true })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            here = await Local.Find(view?.Version ?? string.Empty);
+            StateHasChanged();
+        }
+
+        isFollowing = false;
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => isGone = true;
+
+    private void Edit(Runner runner, EngineInfo? engine)
+        => editing = (runner.Id, engine);
+
+    private async Task SaveLimits()
+    {
+        await Local.Send(new LocalSetLimits { Limits = new() { Cpus = cpus, MemoryGb = memory, DiskGb = disk } });
+        await Look();
+    }
+
+    private async Task SetUp()
+    {
+        await Local.Send(new LocalSetUp());
+        await Look();
+    }
+
+    private async Task Register()
+    {
+        error = null;
+        PairingCode code = await Api.Send(new CreatePairing());
+        await Local.Send(new LocalRegister { Code = code.Code });
+        await Look();
+        await Reload();
+    }
+}

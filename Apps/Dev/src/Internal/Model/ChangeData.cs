@@ -159,6 +159,12 @@ internal sealed record ChangeData
     /// <summary>Why the merge failed.</summary>
     public string? FailureReason { get; set; }
 
+    /// <summary>Why the AI rejected the change at a merge, until a prompt's work alters its files.</summary>
+    public string? RejectionReason { get; set; }
+
+    /// <summary>Whether the merge under way was asked for despite a rejection.</summary>
+    public bool MergesDespite { get; set; }
+
     /// <summary>Who asked for the merge.</summary>
     public string? MergeUserId { get; set; }
 

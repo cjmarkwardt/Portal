@@ -13,4 +13,7 @@ public sealed record ReportJob : IRequest<Done>
 
     /// <summary>A status update of the AI.</summary>
     public string? Status { get; init; }
+
+    /// <summary>What it is doing or waiting for, which is shown only while so.</summary>
+    public string? Activity { get; init; }
 }

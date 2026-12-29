@@ -138,7 +138,7 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
             .OrderByDescending(change => change.Updated);
         return new()
         {
-            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, Server = engine.Server, Model = model, Effort = effort },
+            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = model, Effort = effort },
             Prompt = adviser.Ask(suite, product, changes),
             Instructions = adviser.Instructions,
         };

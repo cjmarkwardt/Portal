@@ -6,8 +6,6 @@ public sealed class JobQueueTests
 
     private readonly Mock<IEventLog> events = new();
 
-    private readonly Mock<ISettingsStore> settings = new();
-
     private readonly Mock<IJobRunner> runner = new();
 
     private readonly List<string> started = [];
@@ -17,7 +15,6 @@ public sealed class JobQueueTests
     public JobQueueTests()
     {
         files.Setup(item => item.List(It.IsAny<string>())).Returns([]);
-        settings.Setup(item => item.Current).Returns(new WorkerSettings { MaxConcurrent = 3 });
         runner.Setup(item => item.Run(It.IsAny<IJobContext>(), It.IsAny<CancellationToken>()))
             .Returns<IJobContext, CancellationToken>(async (context, cancellation) =>
             {
@@ -62,14 +59,52 @@ public sealed class JobQueueTests
         Assert.Empty(started);
     }
 
-    private JobQueue Queue()
-        => new(files.Object, events.Object, settings.Object, _ => runner.Object);
+    [Fact]
+    public async Task WorkWaitsWhileThereIsNoMemoryForItExceptOneAtATimeAndTitles()
+    {
+        long gigabyte = 1024L * 1024 * 1024;
+        MemoryUse use = new(7 * gigabyte, 8 * gigabyte);
+        Mock<IMemoryGauge> gauge = new();
+        gauge.Setup(item => item.Read(It.IsAny<CancellationToken>())).ReturnsAsync(() => use);
+        JobQueue queue = Queue(gauge.Object);
+
+        await queue.Add(Job("a", "c1", ProviderKind.Claude));
+        await queue.Add(Job("b", "c2", ProviderKind.Claude));
+        JobRecord title = Job("t", "c3", ProviderKind.Claude);
+        title.Work = title.Work! with { Kind = JobKind.Title };
+        await queue.Add(title);
+        await Wait(() => started.Count == 2);
+        await Wait(() => events.Invocations.Any(call => call.Arguments[0] is WorkerEvent { JobId: "b", Kind: WorkerEventKind.Queued, Text: "Waiting for memory" }));
+
+        Assert.Equal(["a", "t"], started.Order());
+        finish.SetResult();
+        await Wait(() => started.Count == 3);
+    }
+
+    [Fact]
+    public async Task WhatWaitsStartsByPriorityThenAge()
+    {
+        JobQueue queue = Queue();
+        await queue.Add(Job("first", "c1", ProviderKind.Local));
+        await queue.Add(Job("cycle", "c2", ProviderKind.Local, 2));
+        await queue.Add(Job("queued", "c3", ProviderKind.Local, 1));
+        await queue.Add(Job("merge", "c4", ProviderKind.Local));
+        await Wait(() => started.Count == 1);
+
+        finish.SetResult();
+        await Wait(() => started.Count == 4);
+
+        Assert.Equal(["first", "merge", "queued", "cycle"], started);
+    }
+
+    private JobQueue Queue(IMemoryGauge? gauge = null)
+        => new(files.Object, events.Object, _ => runner.Object, gauge: gauge);
 
     private ProductSource Product()
         => new() { ProductId = "p", Name = "app", LineId = "l" };
 
-    private JobRecord Job(string id, string change, ProviderKind provider)
-        => new() { Work = new StartJob { JobId = id, Kind = JobKind.Work, Suite = new SuiteRef { Id = "s1", Location = "l" }, ChangeId = change, Product = Product(), Engine = new EngineSpec { EngineId = "e", Provider = provider }, Prompt = "p", Instructions = "" } };
+    private JobRecord Job(string id, string change, ProviderKind provider, int priority = 0)
+        => new() { Work = new StartJob { JobId = id, Kind = JobKind.Work, Suite = new SuiteRef { Id = "s1", Location = "l" }, ChangeId = change, Product = Product(), Engine = new EngineSpec { EngineId = "e", Provider = provider }, Prompt = "p", Instructions = "", Priority = priority } };
 
     private async Task Wait(Func<bool> met)
     {

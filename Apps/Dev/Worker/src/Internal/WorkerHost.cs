@@ -46,22 +46,26 @@ internal static class WorkerHost
 
         services.AddSingleton<IProviderCli, ProviderCli>();
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IResources, Resources>();
+        services.AddSingleton<IMemoryGauge>(provider => new MemoryGauge(provider.GetRequiredService<IResources>(), provider.GetService<IIncus>()));
         services.AddSingleton<IUsageResets, UsageResets>();
+        services.AddSingleton<ISignInFolders, SignInFolders>();
         services.AddSingleton<IProviderAccounts, ProviderAccounts>();
         services.AddSingleton<IEngine>(provider => new EngineRouter(
             options,
-            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<IUsageResets>()),
+            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<IUsageResets>(), provider.GetRequiredService<ISignInFolders>()),
             new StandInEngine(provider.GetRequiredService<IDataFiles>())));
         services.AddSingleton<IEventLog, EventLog>();
         services.AddSingleton<IJobFiles, JobFiles>();
         services.AddSingleton<WorkJob>();
+        services.AddSingleton<IMergePrompts, MergePrompts>();
+        services.AddSingleton<ILocalUpdates, LocalUpdates>();
         services.AddSingleton<MergeJob>();
         services.AddSingleton<ScriptJob>();
         services.AddSingleton<BuildJob>();
         services.AddSingleton<IJobQueue>(provider => new JobQueue(
             provider.GetRequiredService<IDataFiles>(),
             provider.GetRequiredService<IEventLog>(),
-            provider.GetRequiredService<ISettingsStore>(),
             job => job switch
             {
                 { Script: not null } => provider.GetRequiredService<ScriptJob>(),
@@ -69,7 +73,8 @@ internal static class WorkerHost
                 { Work.Kind: JobKind.Merge or JobKind.Update } => provider.GetRequiredService<MergeJob>(),
                 _ => provider.GetRequiredService<WorkJob>()
             },
-            provider.GetRequiredService<ILogger<JobQueue>>()));
+            provider.GetRequiredService<ILogger<JobQueue>>(),
+            provider.GetRequiredService<IMemoryGauge>()));
         services.AddSingleton<IWaveReader, WaveReader>();
         services.AddSingleton<ISpeech, Speech>();
         services.AddSingleton<IRequestGroup, JobRequests>();

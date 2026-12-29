@@ -14,24 +14,6 @@ public sealed class EngineTests
     private static EngineInfo Added(ProviderKind provider = ProviderKind.Claude)
         => new() { Id = "", Name = "Other", Provider = provider };
 
-    private static async Task<string> Paired(Rig rig, string user, string name)
-    {
-        string code = (await rig.Send(user, new CreatePairing())).Code;
-        string id = (await rig.Get<IRunnerService>().Pair(new() { Code = code, ComputerName = name, Platform = "linux" })).ComputerId;
-        rig.Get<IStore>().Global.Computers.Find(id)!.LastSeen = rig.Time.GetUtcNow();
-        rig.Get<IStore>().Global.Computers.Find(id)!.IsIsolationReady = true;
-        return id;
-    }
-
-    // Stands in for the computer's runner: takes the next question with a poll and answers it.
-    private static async Task<ModelQuery> Answer(Rig rig, string computer, ModelList models)
-    {
-        RunnerJobs jobs = await rig.Get<IRunnerService>().Poll(computer, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true });
-        ModelQuery query = Assert.Single(jobs.ModelQueries);
-        rig.Get<IComputerModels>().Answer(computer, new() { QueryId = query.Id, Models = models });
-        return query;
-    }
-
     private static async Task<EngineInfo> Engine(Rig rig, string name)
         => (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines.Single(engine => engine.Name == name);
 
@@ -239,68 +221,59 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task ALocalEngineHasTheModelsOfItsComputer()
+    public async Task ALocalEngineHasTheModelsOfItsRunner()
     {
         await using Rig rig = await Rig.Create();
-        string computer = await Paired(rig, "owner", "Laptop");
-        ModelList sonnet = new() { Models = [new() { Name = "sonnet 5.5", Efforts = ["low", "high"] }] };
-        EngineInfo local = Added() with { IsLocal = true, ComputerId = computer };
+        RunnerRig runner = await RunnerRig.Register(rig, "owner");
 
-        Task<ModelList> listing = rig.Send("owner", new ListModels { SuiteId = rig.SuiteId, Provider = ProviderKind.Claude, ComputerId = computer });
-        ModelQuery query = await Answer(rig, computer, sonnet);
+        Task<ModelList> listing = rig.Send("owner", new ListLocalModels { RunnerId = runner.Id, Provider = ProviderKind.Claude });
+        RunnerQuery query = await runner.Offer();
 
-        Assert.Equal((ProviderKind.Claude, "Laptop"), (query.Provider, query.Place));
-        Assert.Equal("sonnet 5.5", Assert.Single((await listing).Models).Name);
+        Assert.Equal((RunnerQueryKind.Models, ProviderKind.Claude, "Laptop"), (query.Kind, query.Provider, query.Place));
+        Assert.Equal("sonnet", Assert.Single((await listing).Models).Name);
 
-        Task<IdResult> saving = rig.Send("owner", Save(rig, local, new ModelOption { Name = "sonnet 5.5", Efforts = ["low"] }));
-        await Answer(rig, computer, sonnet);
-        await saving;
+        Task<IdResult> refused = rig.Send("owner", new SaveLocalEngine { RunnerId = runner.Id, Engine = Added() with { IsLocal = true, Models = [new() { Name = "opus" }] } });
+        await runner.Answer(asked => new() { QueryId = asked.Id, Problem = "Claude is not signed in on Laptop." });
 
-        Task<IdResult> refused = rig.Send("owner", Save(rig, local with { Name = "Third" }, new ModelOption { Name = "opus" }));
-        await Answer(rig, computer, new() { Problem = "Claude is not signed in on Laptop." });
-
-        Assert.Equal("Claude is not signed in on Laptop.", (await Assert.ThrowsAsync<DevException>(() => refused)).Message);
-        Assert.DoesNotContain(rig.Worker.Of<ListProviderModels>(), request => request.Place == "Laptop");
+        Assert.Contains("Laptop", (await Assert.ThrowsAsync<DevException>(() => refused)).Message);
     }
 
     [Fact]
-    public async Task OnlyAnOwnOnlineComputerIsAsked()
+    public async Task OnlyAnOwnOnlineRunnerIsAsked()
     {
         await using Rig rig = await Rig.Create();
-        string others = await Paired(rig, "developer", "Theirs");
-        string own = await Paired(rig, "owner", "Laptop");
+        RunnerRig others = await RunnerRig.Register(rig, "developer", "Theirs");
+        RunnerRig own = await RunnerRig.Register(rig, "owner");
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new ListModels { SuiteId = rig.SuiteId, Provider = ProviderKind.Claude, ComputerId = others }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new ListLocalModels { RunnerId = others.Id, Provider = ProviderKind.Claude }));
         rig.Time.Pass(TimeSpan.FromMinutes(5));
-        ModelList list = await rig.Send("owner", new ListModels { SuiteId = rig.SuiteId, Provider = ProviderKind.Claude, ComputerId = own });
+        ModelList list = await rig.Send("owner", new ListLocalModels { RunnerId = own.Id, Provider = ProviderKind.Claude });
 
         Assert.Equal("Laptop is not online.", list.Problem);
     }
 
     [Fact]
-    public async Task TheKeyOfAServerEngineIsNotSentToAComputer()
+    public async Task TheKeyOfAServerEngineIsNotSentToARunner()
     {
         await using Rig rig = await Rig.Create();
         string id = (await rig.Send("owner", Save(rig, Added() with { ApiKey = "saved-key" }))).Id;
-        string computer = await Paired(rig, "owner", "Laptop");
+        RunnerRig runner = await RunnerRig.Register(rig, "owner");
 
-        Task<ModelList> listing = rig.Send("owner", new ListModels { SuiteId = rig.SuiteId, Provider = ProviderKind.Claude, EngineId = id, ComputerId = computer });
-
-        Assert.Null((await Answer(rig, computer, new())).ApiKey);
-        await listing;
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new ListLocalModels { RunnerId = runner.Id, Provider = ProviderKind.Claude, EngineId = id }));
     }
 
     [Fact]
-    public async Task OnlyWhoSetsUpDevSignsInTheServersProviders()
+    public async Task OnlyWhoSetsUpDevInstallsTheServersTools()
     {
         await using Rig rig = await Rig.Create();
-        ManageProviders request = new() { Action = ProviderAction.SendCode, Provider = ProviderKind.Claude, Code = "a#b" };
+        ManageProviders request = new() { Action = ProviderAction.Install, Provider = ProviderKind.Claude };
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", request));
         await rig.Send("owner", request);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", request with { Action = ProviderAction.SignIn }));
 
         RunProviderAction asked = Assert.Single(rig.Worker.Of<RunProviderAction>());
-        Assert.Equal((ProviderAction.SendCode, ProviderKind.Claude, "a#b"), (asked.Action, asked.Provider, asked.Code));
+        Assert.Equal((ProviderAction.Install, ProviderKind.Claude, (string?)null), (asked.Action, asked.Provider, asked.SignIn));
     }
 
     [Fact]

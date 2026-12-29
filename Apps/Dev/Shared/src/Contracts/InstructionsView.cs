@@ -1,16 +1,16 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// A suite's instructions.
+/// The instructions of a suite or of a product.
 /// </summary>
 public sealed record InstructionsView
 {
-    /// <summary>The instructions.</summary>
-    public IReadOnlyList<Instruction> Items { get; init; } = [];
+    /// <summary>The text of each kind that has one.</summary>
+    public IReadOnlyDictionary<InstructionKind, string> Texts { get; init; } = new Dictionary<InstructionKind, string>();
 
-    /// <summary>The lines.</summary>
-    public IReadOnlyList<InstructionLine> Lines { get; init; } = [];
+    /// <summary>What the suite says, which a product's own are added to, when a product was asked for.</summary>
+    public IReadOnlyDictionary<InstructionKind, string> Suite { get; init; } = new Dictionary<InstructionKind, string>();
 
-    /// <summary>Whether the viewer may edit items.</summary>
+    /// <summary>Whether the viewer may edit the texts.</summary>
     public bool CanEdit { get; init; } = false;
 }

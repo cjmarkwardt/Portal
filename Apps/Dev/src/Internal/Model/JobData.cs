@@ -60,6 +60,9 @@ internal sealed record JobData
     /// <summary>The instructions.</summary>
     public string? Instructions { get; set; }
 
+    /// <summary>Whether a merge may end with the AI rejecting the change.</summary>
+    public bool MayReject { get; set; }
+
     /// <summary>Continues interrupted work.</summary>
     public bool Continue { get; set; }
 
@@ -95,4 +98,7 @@ internal sealed record JobData
 
     /// <summary>Prompts sent to the work after it started.</summary>
     public List<PromptData> Joined { get; set; } = [];
+
+    /// <summary>What goes first when work waits: the lower.</summary>
+    public int Priority { get; set; }
 }

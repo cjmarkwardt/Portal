@@ -59,11 +59,6 @@ internal interface IViews
     /// <param name="caller">Who asks.</param>
     /// <returns>The result.</returns>
     IReadOnlyList<Attachment> Attachments(SuiteState suite, IEnumerable<string> ids, Caller caller);
-
-    /// <summary>A computer.</summary>
-    /// <param name="computer">The computer.</param>
-    /// <returns>The result.</returns>
-    Computer Computer(ComputerData computer);
 }
 
 /// <inheritdoc />
@@ -75,7 +70,8 @@ internal interface IViews
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="dependencies">What changes wait on.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies) : IViews
+/// <param name="engines">The suites' engines.</param>
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies, IEngines engines) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -137,8 +133,19 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
 
     /// <inheritdoc />
     public IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId)
-        => [.. suite.Data.Engines.Where(engine => access.MayUse(suite.Data, userId, engine, product))
-            .Select(engine => new EngineChoice { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models, DefaultModel = engine.DefaultModel, DefaultEffort = engine.DefaultEffort })];
+        => [.. engines.Of(suite).Where(engine => access.MayUse(suite.Data, userId, engine, product)).Select(Choice)];
+
+    private EngineChoice Choice(EngineData engine)
+        => new() { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models, DefaultModel = engine.DefaultModel, DefaultEffort = engine.DefaultEffort };
+
+    // The engine a change is on is offered to whoever may go on with it, though they could not put a change on it.
+    private IReadOnlyList<EngineChoice> Choices(SuiteState suite, ProductData product, string? userId, ChangeData change)
+    {
+        IReadOnlyList<EngineChoice> choices = Engines(suite, product, userId);
+        return engines.Find(suite, change.EngineId) is { } held && choices.All(choice => choice.Id != held.Id) && access.MayGoOn(suite.Data, userId, held, product)
+            ? [.. choices, Choice(held)]
+            : choices;
+    }
 
     /// <inheritdoc />
     public IReadOnlyList<Label> Labels(SuiteState suite, IReadOnlyList<string> productIds)
@@ -235,7 +242,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             Model = change.Model ?? job?.Model,
             Effort = change.Effort ?? job?.Effort,
             Usage = Usage(item, viewer),
-            Engines = !Has(PermissionKeys.RunAi) ? [] : Engines(suite, product, viewer),
+            Engines = !Has(PermissionKeys.RunAi) ? [] : Choices(suite, product, viewer, change),
             DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && Has(PermissionKeys.RunAi) && access.MayUse(suite.Data, viewer, usual, product) ? usual.Id : null,
             CheckpointTime = change.CheckpointTime,
             CheckpointBehind = change.CheckpointBehind,
@@ -246,6 +253,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             CancelReason = change.CancelReason,
             DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? Link(suite, original) : null,
             FailureReason = change.FailureReason,
+            RejectionReason = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : change.RejectionReason,
             UpdateFailure = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : change.UpdateFailure,
             QueuePosition = position,
             Activity = job?.Activity is { Length: > 0 } activity ? activity
@@ -364,19 +372,6 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             IsImage = images.Contains(Path.GetExtension(file.Name).ToLowerInvariant()),
             Url = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Attachments}/{file.Id}",
         })];
-
-    /// <inheritdoc />
-    public Computer Computer(ComputerData computer)
-        => new()
-        {
-            Id = computer.Id,
-            Name = computer.Name,
-            Platform = computer.Platform,
-            LastSeen = computer.LastSeen,
-            IsOnline = computer.LastSeen > time.GetUtcNow().AddMinutes(-2),
-            IsIsolationReady = computer.IsIsolationReady,
-            IsolationProblem = computer.IsolationProblem,
-        };
 
     private bool AutoResumes(PauseData? pause)
         => pause is not null && (pause.ResumeAt is not null || pause.BelowUsage is not null || pause.IsLimit);

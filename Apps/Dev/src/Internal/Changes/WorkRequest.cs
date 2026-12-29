@@ -6,6 +6,9 @@ internal sealed record WorkRequest
     /// <summary>The text.</summary>
     public required string Text { get; init; }
 
+    /// <summary>What goes first when work waits: 0 what someone just started, 1 what was queued, 2 a change cycle's.</summary>
+    public int Priority { get; init; }
+
     /// <summary>Whose authority it has.</summary>
     public required string UserId { get; init; }
 

@@ -7,12 +7,14 @@ namespace Markwardt.Portal.Dev.Runner;
 internal interface IWorkRunner
 {
     /// <summary>Runs the work and tells Dev how it went.</summary>
+    /// <param name="registrationId">The registration it is for, whose engines, keys and sign-ins it uses.</param>
+    /// <param name="client">Talks to Dev as that registration.</param>
     /// <param name="job">The job.</param>
     /// <param name="manifest">The files of the job.</param>
     /// <param name="copy">The copy holding them.</param>
     /// <param name="cancellation">Stops the work and reports nothing.</param>
     /// <returns>A task that completes once Dev knows.</returns>
-    Task Run(RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default);
+    Task Run(string registrationId, IDevClient client, RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default);
 
     /// <summary>Pauses, stops or adds to work under way.</summary>
     /// <param name="control">The job saying what.</param>
@@ -23,9 +25,9 @@ internal interface IWorkRunner
 
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
-/// <param name="client">Talks to Dev.</param>
 /// <param name="worker">The local worker.</param>
-internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWorker worker) : IWorkRunner
+/// <param name="accounts">The keys of engines.</param>
+internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccountStore accounts) : IWorkRunner
 {
     private readonly SemaphoreSlim reading = new(1, 1);
 
@@ -34,7 +36,7 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
     private long seen;
 
     /// <inheritdoc />
-    public async Task Run(RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default)
+    public async Task Run(string registrationId, IDevClient client, RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -45,7 +47,15 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
         string export = Path.Combine(paths.Temporary, job.Id);
         try
         {
-            SuiteRef suite = new() { Id = job.SuiteId, Location = Path.Combine(paths.Suites, job.SuiteId) };
+            // Each account's suites are apart, so that no account's work sees another's files.
+            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            string engineId = job.EngineId ?? "local";
+            if (job.SignInId is { } signIn)
+            {
+                await accounts.Change(registrationId, engineId, secret => secret with { SignIn = signIn }, cancellation);
+            }
+
+            string? key = (await accounts.Find(registrationId, engineId, cancellation)).ApiKey;
             string change = job.SessionKey ?? job.Id;
             Directory.CreateDirectory(suite.Location);
             List<ProductSource> products = [];
@@ -71,20 +81,22 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
                 Uses = [.. products.Skip(1)],
                 Engine = new EngineSpec
                 {
-                    EngineId = "local",
+                    EngineId = engineId,
                     Provider = Enum.TryParse(job.Provider, true, out ProviderKind provider) ? provider : ProviderKind.Claude,
-                    ApiKey = job.ApiKey,
+                    ApiKey = key,
+                    SignIn = job.SignInId,
                     Server = job.Server,
                     Model = job.Model,
                     Effort = job.Effort,
                 },
-                Prompt = job.Prompt ?? string.Empty,
+                Prompt = manifest.Prompt ?? job.Prompt ?? string.Empty,
                 Instructions = job.Instructions ?? string.Empty,
                 History = job.History,
+                Priority = job.Priority,
             }, cancellation);
 
-            WorkerEvent end = await Follow(job.Id, cancellation);
-            await SendBack(job, manifest, suite, products[0], change, end, export, cancellation);
+            (WorkerEvent end, IReadOnlyList<UsageWindow> windows) = await Follow(client, job.Id, cancellation);
+            await SendBack(client, windows, job, manifest, suite, products[0], change, end, export, cancellation);
         }
         catch (OperationCanceledException)
         {
@@ -119,16 +131,24 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
     }
 
     // Reads the worker's events until the job ends, passing on what the AI says on the way.
-    private async Task<WorkerEvent> Follow(string jobId, CancellationToken cancellation)
+    private async Task<(WorkerEvent End, IReadOnlyList<UsageWindow> Windows)> Follow(IDevClient client, string jobId, CancellationToken cancellation)
     {
         long tokens = 0;
+        IReadOnlyList<UsageWindow> windows = [];
         while (true)
         {
             foreach (WorkerEvent item in await Next(jobId, cancellation))
             {
                 tokens += item.Tokens;
+                windows = item.Windows.Count > 0 ? item.Windows : windows;
                 switch (item.Kind)
                 {
+                    case WorkerEventKind.Queued when item.Text.Length > 0:
+                        await client.Send(new ReportJob { JobId = jobId, Activity = item.Text }, cancellation);
+                        break;
+                    case WorkerEventKind.Started:
+                        await client.Send(new ReportJob { JobId = jobId, Activity = "Working" }, cancellation);
+                        break;
                     case WorkerEventKind.Status:
                         await client.Send(new ReportJob { JobId = jobId, Status = item.Text }, cancellation);
                         break;
@@ -136,7 +156,7 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
                         await client.Send(new ReportJob { JobId = jobId, Output = item.Text }, cancellation);
                         break;
                     case WorkerEventKind.Completed or WorkerEventKind.Paused or WorkerEventKind.Failed or WorkerEventKind.LimitReached:
-                        return item with { Tokens = tokens };
+                        return (item with { Tokens = tokens }, windows);
                     default:
                         break;
                 }
@@ -187,7 +207,7 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
         }
     }
 
-    private async Task SendBack(RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, WorkerEvent end, string export, CancellationToken cancellation)
+    private async Task SendBack(IDevClient client, IReadOnlyList<UsageWindow> windows, RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, WorkerEvent end, string export, CancellationToken cancellation)
     {
         await worker.Send(new Checkpoint { Suite = suite, ProductId = product.ProductId, ChangeId = change, Title = change }, cancellation);
         SourceManifest after = await worker.Send(new ExportSources
@@ -215,6 +235,7 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
             Changed = changed,
             Deleted = [.. before.Keys.Where(path => !remaining.Contains(path))],
             Tokens = end.Tokens,
+            Windows = windows,
             IsUnprompted = end.IsUnprompted,
         }, cancellation);
     }

@@ -16,7 +16,6 @@ internal static class WorkerForm
                     VmMemoryGb = settings.VmMemoryGb,
                     VmDiskGb = settings.VmDiskGb,
                     SuiteDiskGb = settings.SuiteDiskGb,
-                    MaxConcurrent = settings.MaxConcurrent,
                     DictationEnabled = settings.DictationEnabled,
                     ImageService = settings.ImageService,
                     ImageKey = settings.ImageKey,

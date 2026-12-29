@@ -51,14 +51,26 @@ internal sealed record SuiteData
     /// <summary>Members by user.</summary>
     public Dictionary<string, MemberData> Members { get; set; } = new();
 
-    /// <summary>Instructions.</summary>
+    /// <summary>The named items instructions were before they were by kind of work, kept for an earlier version.</summary>
     public List<InstructionData> Instructions { get; set; } = [];
+
+    /// <summary>Whether what was switched on of the old items is in the instructions for work.</summary>
+    public bool IsCarried { get; set; }
+
+    /// <summary>The instructions of each kind of work.</summary>
+    public Dictionary<InstructionKind, string> Guides { get; set; } = new();
 
     /// <summary>Labels of the suite and its products.</summary>
     public List<LabelData> Labels { get; set; } = [];
 
     /// <summary>Engines.</summary>
     public List<EngineData> Engines { get; set; } = [];
+
+    /// <summary>The local engines added to it, each with whether any developer can put a change on it.</summary>
+    public Dictionary<string, bool> LocalEngines { get; set; } = new();
+
+    /// <summary>Whether local engines are not allowed.</summary>
+    public bool IsLocalOff { get; set; }
 
     /// <summary>Invite links made for this suite.</summary>
     public List<InviteData> Invites { get; set; } = [];

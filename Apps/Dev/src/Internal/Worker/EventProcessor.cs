@@ -188,7 +188,7 @@ internal sealed class EventProcessor : IEventProcessor
         {
             case WorkerEventKind.Queued when isMain:
                 job.Position = item.Position;
-                job.Activity = "Waiting for a slot";
+                job.Activity = item.Text.Length > 0 ? item.Text : "Waiting";
                 break;
             case WorkerEventKind.Started when change is not null:
                 job.IsStarted = true;
@@ -220,7 +220,15 @@ internal sealed class EventProcessor : IEventProcessor
             case WorkerEventKind.Failed:
                 change?.HasCopy |= job.ComputerId is null && job.Kind == JobKind.Work && job.IsStarted;
                 job.IsStarted &= !item.IsUnprompted;
-                machine.Failed(suite, job, item.Text);
+                if (item.IsRejection)
+                {
+                    machine.Rejected(suite, job, item.Text);
+                }
+                else
+                {
+                    machine.Failed(suite, job, item.Text);
+                }
+
                 break;
             case WorkerEventKind.LimitReached:
                 job.IsStarted &= !item.IsUnprompted;

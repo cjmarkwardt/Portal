@@ -63,8 +63,8 @@
 
     <div class="setting" id="providers">
         <div>
-            <h2>AI Providers</h2>
-            <p class="muted">The server's engines use these sign-ins.</p>
+            <h2>AI Tools</h2>
+            <p class="muted">What the server's engines run. Subscriptions are signed in on each engine.</p>
         </div>
         <div class="card">
             <ProviderAccounts />
@@ -79,26 +79,10 @@
                     <h2>Limits</h2>
                 </div>
                 <div class="card fields">
-                    <div>
-                        <label for="vm-cpus">VM CPUs</label>
-                        <input id="vm-cpus" type="number" min="1" @bind="cpus" @bind:after="Edited" />
-                    </div>
-                    <div>
-                        <label for="vm-memory">VM Memory (GB)</label>
-                        <input id="vm-memory" type="number" min="1" @bind="memory" @bind:after="Edited" />
-                    </div>
-                    <div>
-                        <label for="vm-disk">VM Disk (GB)</label>
-                        <input id="vm-disk" type="number" min="10" @bind="disk" @bind:after="Edited" />
-                    </div>
-                    <div>
-                        <label for="suite-disk">Suite Disk Limit (GB)</label>
-                        <input id="suite-disk" type="number" min="1" @bind="suiteDisk" @bind:after="Edited" />
-                    </div>
-                    <div>
-                        <label for="concurrent">Concurrent Jobs</label>
-                        <input id="concurrent" type="number" min="1" @bind="concurrent" @bind:after="Edited" />
-                    </div>
+                    <LimitField Id="vm-cpus" Label="CPUs" @bind-Value="cpus" @bind-Value:after="Edited" Total="@(machine?.Cpus ?? 0)" Default="@(machine?.DefaultCpus ?? 0)" />
+                    <LimitField Id="vm-memory" Label="Memory (GB)" @bind-Value="memory" @bind-Value:after="Edited" Total="@(machine?.MemoryGb ?? 0)" Default="@(machine?.DefaultMemoryGb ?? 0)" Unit="GB" />
+                    <LimitField Id="vm-disk" Label="VM Disk (GB)" @bind-Value="disk" @bind-Value:after="Edited" Total="@(machine?.DiskGb ?? 0)" Default="@(machine?.DefaultVmDiskGb ?? 0)" Unit="GB" />
+                    <LimitField Id="suite-disk" Label="Disk Per Suite (GB)" @bind-Value="suiteDisk" @bind-Value:after="Edited" Total="@(machine?.DiskGb ?? 0)" Default="@(machine?.DefaultSuiteDiskGb ?? 0)" Unit="GB" />
                 </div>
             </div>
             <div class="setting">
@@ -151,7 +135,7 @@
     private int memory;
     private int disk;
     private int suiteDisk;
-    private int concurrent;
+    private MachineInfo? machine;
     private string images = "none";
     private string imageKey = string.Empty;
     private string imageServer = string.Empty;
@@ -175,7 +159,6 @@
             memory = settings.VmMemoryGb;
             disk = settings.VmDiskGb;
             suiteDisk = settings.SuiteDiskGb;
-            concurrent = settings.MaxConcurrent;
             dictation = settings.DictationEnabled;
             images = settings.ImageService;
             imageServer = settings.ImageServer ?? string.Empty;
@@ -186,6 +169,20 @@
         {
             asked = true;
             _ = Check();
+            _ = Measure();
+        }
+    }
+
+    // The page does not wait for the computer to be looked over.
+    private async Task Measure()
+    {
+        try
+        {
+            machine = await Api.Send(new GetMachine());
+            StateHasChanged();
+        }
+        catch (DevError)
+        {
         }
     }
 
@@ -260,7 +257,6 @@
                     VmMemoryGb = memory,
                     VmDiskGb = disk,
                     SuiteDiskGb = suiteDisk,
-                    MaxConcurrent = concurrent,
                     DictationEnabled = dictation,
                     ImageService = images,
                     ImageServer = imageServer.Length > 0 ? imageServer : null,

@@ -17,7 +17,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="maker">Adds products.</param>
 /// <param name="names">The names and folders.</param>
 /// <param name="imports">Imports products.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports) : IHandlers
+/// <param name="engines">The suite's engines.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IEngines engines) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -142,11 +143,14 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 AutoComplete = cycle.AutoComplete,
                 AutoMerge = cycle.AutoMerge,
                 IsPaused = cycle.IsPaused,
+                EngineIds = cycle.EngineIds,
                 Problem = cycle.Problem,
             })],
             DefaultEngineId = product.DefaultEngineId,
+            Engines = Has(PermissionKeys.RunAi) ? views.Engines(suite, product, caller.Id) : [],
+            UsualEngineId = briefs.DefaultEngine(suite, product)?.Id,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
-            Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, Actions = [.. secret.Actions] })],
+            Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, Actions = [.. secret.Actions], IsMissing = secret.Value.Length == 0 })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
             NextMajor = suite.Lines.Where(line => line.ProductId == product.Id).Select(line => line.Major ?? 0).DefaultIfEmpty(0).Max() + 1,
         };
@@ -338,7 +342,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         foreach (LineData line in suite.Lines.Where(line => line.ProductId == product.Id).ToList())
         {
             suite.Lines.Remove(line.Id);
-            suite.Data.Instructions.ForEach(instruction => instruction.OffLineIds.Remove(line.Id));
         }
 
         foreach (MemberData member in suite.Data.Members.Values)
@@ -346,7 +349,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             member.ProductRoles.Remove(product.Id);
         }
 
-        suite.Data.Instructions.ForEach(instruction => instruction.MajorRules.RemoveAll(rule => rule.ProductId == product.Id));
         suite.Data.Labels.RemoveAll(label => label.ProductId == product.Id);
         suite.Products.Remove(product.Id);
         outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = product.Id });
@@ -373,7 +375,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.ManageEngines, product);
         RequireOwn(suite, product);
-        if (request.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id && !engine.IsLocal))
+        if (request.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id))
         {
             throw new DevException("A default engine is one of the server's.");
         }
@@ -428,15 +430,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
                 // A new line starts by using what the line it was made from uses.
                 suite.Lines.Add(new() { Id = lineId, ProductId = product.Id, Major = major, Minor = minor, FromLineId = from.Id, Uses = [.. from.Uses], Created = time.GetUtcNow() });
-                foreach (InstructionData instruction in suite.Data.Instructions)
-                {
-                    bool on = instruction.MajorRules.FirstOrDefault(rule => rule.ProductId == product.Id && rule.Major == major)?.On ?? instruction.DefaultOn;
-                    if (!on)
-                    {
-                        instruction.OffLineIds.Add(lineId);
-                    }
-                }
-
                 lines.Check(suite);
             },
             cancellation);
@@ -554,10 +547,16 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             throw new DevException("A cycle needs a name, a prompt and at least a minute between changes.");
         }
 
-        EngineData engine = briefs.DefaultEngine(suite, product) ?? throw new DevException("A cycle runs on the default engine, and there is none.");
-        if (!access.MayUse(suite.Data, user.Id, engine, product))
+        IReadOnlyList<string> named = info.EngineIds.Count > 0 ? [.. info.EngineIds.Distinct()]
+            : briefs.DefaultEngine(suite, product) is { } usual ? [usual.Id]
+            : throw new DevException("Choose an engine for the cycle.");
+        foreach (string engineId in named)
         {
-            throw DevException.Forbidden("A cycle runs on the default engine, which you may not use.");
+            EngineData engine = engines.Find(suite, engineId) ?? throw DevException.Missing("The engine");
+            if (!access.MayUse(suite.Data, user.Id, engine, product))
+            {
+                throw DevException.Forbidden($"You may not put a change on {engine.Name}.");
+            }
         }
 
         CycleData? cycle = product.Cycles.FirstOrDefault(item => item.Id == info.Id);
@@ -577,6 +576,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
             cycle = new() { Id = Ids.New() };
             product.Cycles.Add(cycle);
+        }
+
+        if (!cycle.EngineIds.SequenceEqual(named))
+        {
+            cycle.EngineIds = [.. named];
+            cycle.Turn = 0;
         }
 
         cycle.LineId = info.LineId;
@@ -602,10 +607,20 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         if (!request.IsPaused)
         {
             guard.Active(suite, product, suite.Lines.Find(cycle.LineId));
-            EngineData engine = briefs.DefaultEngine(suite, product) ?? throw new DevException("A cycle runs on the default engine, and there is none.");
-            if (!access.MayUse(suite.Data, caller.Require().Id, engine, product))
+            List<EngineData> named = [.. cycle.EngineIds.Select(id => engines.Find(suite, id)).OfType<EngineData>()];
+            if (cycle.EngineIds.Count == 0 && briefs.DefaultEngine(suite, product) is { } usual)
             {
-                throw DevException.Forbidden("A cycle runs on the default engine, which you may not use.");
+                named = [usual];
+            }
+
+            if (named.Count == 0)
+            {
+                throw new DevException("Its engines are gone. Edit it and choose another.");
+            }
+
+            if (named.FirstOrDefault(engine => !access.MayUse(suite.Data, caller.Require().Id, engine, product)) is { } closed)
+            {
+                throw DevException.Forbidden($"You may not put a change on {closed.Name}.");
             }
 
             if (cycle.AutoMerge)

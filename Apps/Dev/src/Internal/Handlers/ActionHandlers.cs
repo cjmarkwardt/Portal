@@ -16,7 +16,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
     public void Register(IRpc rpc)
     {
         rpc.Add<GetActions, ActionList>(List);
-        rpc.Add<RunAction, IdResult>(Run);
+        rpc.Add<RunAction, RunStarted>(Run);
         rpc.Do<SaveSecret>(SaveSecret);
         rpc.Do<RemoveSecret>((request, caller) =>
         {
@@ -126,7 +126,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
         return actions.MayRun(suite, product, userId) ? (suite, product, userId) : throw DevException.Forbidden("Running actions needs seeing the files.");
     }
 
-    private async Task<IdResult> Run(RunAction request, Caller caller, CancellationToken cancellation = default)
+    private async Task<RunStarted> Run(RunAction request, Caller caller, CancellationToken cancellation = default)
     {
         ReadActions read = await store.Run(
             () =>
@@ -153,7 +153,8 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
                     throw DevException.Forbidden("Running an action on the server takes the developer role.");
                 }
 
-                return new IdResult { Id = actions.Run(suite, product, action, userId, request).Id };
+                (RunData run, string? ticket) = actions.Run(suite, product, action, userId, request);
+                return new RunStarted { Id = run.Id, Ticket = ticket };
             },
             cancellation);
     }

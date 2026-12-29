@@ -17,7 +17,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="names">The names of products.</param>
 /// <param name="maker">Adds products.</param>
 /// <param name="unfinished">Removes a suite left without its product.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished) : IHandlers
+/// <param name="engines">Removes the sign-ins of a deleted suite.</param>
+/// <param name="local">Takes local engines out of a suite that no longer allows them.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IEngines engines, ILocalEngines local) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -312,7 +314,9 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                     store.Global.Notifications.Remove(notification.Id);
                 }
 
+                List<string?> signIns = [.. store.Suite(request.SuiteId)!.Data.Engines.Select(engine => engine.SignInId)];
                 store.Remove(request.SuiteId);
+                signIns.ForEach(engines.DropSignIn);
                 store.Defer(_ =>
                 {
                     folders.Delete(reference.Location);
@@ -332,6 +336,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Name = data.Name,
             SourceRole = data.SourceRole,
             IsPublic = data.IsPublic,
+            IsLocalOn = !data.IsLocalOff,
             StatusMinutes = data.StatusMinutes,
             Location = suite.Location,
             BackupLocation = data.BackupLocation,
@@ -378,6 +383,16 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         data.SourceRole = request.SourceRole;
         data.IsPublic = request.IsPublic;
         lines.Check(suite);
+        if (!request.IsLocalOn)
+        {
+            // Turning them off takes them out, and turning them on again brings none back.
+            foreach (string engineId in data.LocalEngines.Keys.ToList())
+            {
+                local.Leave(suite, engineId);
+            }
+        }
+
+        data.IsLocalOff = !request.IsLocalOn;
         data.StatusMinutes = request.StatusMinutes;
         data.BackupHours = request.BackupHours;
         string backup = folders.Backup(request.BackupLocation, suite.Location);

@@ -41,6 +41,9 @@ public sealed record BuildRelease : IRequest<Done>
     /// <summary>The instructions for the AI.</summary>
     public string Instructions { get; init; } = "";
 
+    /// <summary>What to tell the AI that summarizes the release.</summary>
+    public string SummaryInstructions { get; init; } = "";
+
     /// <summary>The changes being released, to summarize.</summary>
     public IReadOnlyList<string> ChangeTitles { get; init; } = [];
 

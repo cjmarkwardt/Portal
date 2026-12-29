@@ -1,10 +1,13 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>The real runner against the server, both with real workers, without isolation and with the stand-in engine.</summary>
+/// <summary>
+/// The real runner against the server, both with real workers, without isolation and with the stand-in engine: what a
+/// developer does from registering it to removing the engine, asking the runner the way Dev's pages do.
+/// </summary>
 public sealed class RunnerFlowTests
 {
     [Fact]
-    public async Task ARunnerRunsALocalActionAndALocalEnginesWork()
+    public async Task ARunnerIsRegisteredGivenAnEngineThatWorksOnAChangeRunsAnActionAndLosesTheEngine()
     {
         string root = Directory.CreateTempSubdirectory("devr-").FullName;
         await using WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "s.sock"), Data = Path.Combine(root, "server"), IsDirect = true, IsStandIn = true });
@@ -16,13 +19,9 @@ public sealed class RunnerFlowTests
             await using Rig rig = await Rig.Create(listen: true, socket: Path.Combine(root, "s.sock"));
             using CancellationTokenSource stop = new(TimeSpan.FromSeconds(100));
             Task events = Follow(rig, stop.Token);
-
-            PairingCode code = await rig.Send("developer", new CreatePairing());
-            using HttpClient http = new();
             string url = rig.App.Urls.First();
-            DevClient pairing = new(http, new() { Url = url, Token = "", ComputerId = "" });
-            PairResult paired = await pairing.Send(new PairRunner { Code = code.Code, ComputerName = "laptop", Platform = "linux" });
 
+            using HttpClient http = new();
             Mock<IPortal> localPortal = new();
             localPortal.Setup(item => item.WorkerSocket).Returns(Path.Combine(root, "l.sock"));
             await using LocalWorkerStand localWorker = new(new WorkerClient(localPortal.Object));
@@ -30,21 +29,44 @@ public sealed class RunnerFlowTests
             paths.Create();
             Directory.CreateDirectory(paths.Temporary);
             Directory.CreateDirectory(paths.Blobs);
-            DevClient client = new(http, new() { Url = url, Token = paired.Token, ComputerId = paired.ComputerId });
+            ConfigStore configs = new(paths);
+            await configs.Change(_ => new() { Url = url, MachineId = "machine" }, stop.Token);
             Mock<IDotnet> dotnet = new();
             dotnet.Setup(item => item.Sdk(It.IsAny<CancellationToken>())).ReturnsAsync("dotnet");
             Mock<IUpdater> updater = new();
             updater.Setup(item => item.Version).Returns("1.0.0");
-            Agent agent = new(client, new CopyStore(paths, client), new ActionRunner(paths, client, dotnet.Object), new WorkRunner(paths, client, localWorker), localWorker, updater.Object, TextWriter.Null);
+            AccountStore accounts = new(paths);
+            int port = FreePort();
+            Agent agent = new(
+                paths,
+                configs,
+                token => new DevClient(http, url, token),
+                new CopyStore(paths),
+                new ActionRunner(paths, dotnet.Object),
+                new WorkRunner(paths, localWorker, accounts),
+                new EngineDesk(localWorker, accounts, TextWriter.Null),
+                new IsolationState(localWorker),
+                localWorker,
+                updater.Object,
+                new LocalServer(url, new LocalCallers(), [port], TextWriter.Null),
+                TextWriter.Null);
             Task running = agent.Run(stop.Token);
+            Page page = new(http, $"http://127.0.0.1:{port}/", new Uri(url).GetLeftPart(UriPartial.Authority));
 
-            await Until(async () => (await rig.Send("developer", new GetComputers())).Computers is [{ IsOnline: true }], stop.Token);
-            await rig.Store.Run(() => rig.Store.Global.Computers.Find(paired.ComputerId)!.IsIsolationReady = true);
-            string engine = (await rig.Send("developer", new SaveEngine
+            // Set up but registered nowhere, then registered to the developer's account from their page.
+            await Until(async () => await page.Listens(stop.Token), stop.Token);
+            LocalStatus before = await page.Ask(new GetLocalStatus(), stop.Token);
+            PairingCode code = await rig.Send("developer", new CreatePairing());
+            string runner = (await page.Ask(new LocalRegister { Code = code.Code }, stop.Token)).Id;
+            Assert.Empty(before.Registrations);
+            Assert.Equal([runner], (await page.Ask(new GetLocalStatus(), stop.Token)).Registrations);
+
+            string engine = (await rig.Send("developer", new SaveLocalEngine
             {
-                SuiteId = rig.SuiteId,
-                Engine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, IsLocal = true, ComputerId = paired.ComputerId },
+                RunnerId = runner,
+                Engine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, IsLocal = true },
             })).Id;
+            await rig.Send("developer", new AddLocalEngine { SuiteId = rig.SuiteId, EngineId = engine });
 
             string change = await rig.Report(text: "Add a script");
             await rig.Send("developer", new SendPrompt
@@ -59,11 +81,35 @@ public sealed class RunnerFlowTests
             Assert.True(view.Summary.State == ChangeState.Ready, view.Pause?.Reason);
             Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "Play.cs");
 
-            string run = (await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", ChangeId = change, ComputerId = paired.ComputerId })).Id;
-            await Until(async () => (await rig.Send("developer", new GetRun { RunId = run })).State is RunState.Succeeded or RunState.Failed, stop.Token);
-            RunInfo info = await rig.Send("developer", new GetRun { RunId = run });
+            RunStarted run = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", ChangeId = change });
+            await page.Ask(new LocalRun { RunId = run.Id, Ticket = run.Ticket! }, stop.Token);
+            await Until(async () => (await rig.Send("developer", new GetRun { RunId = run.Id })).State is RunState.Succeeded or RunState.Failed, stop.Token);
+            RunInfo info = await rig.Send("developer", new GetRun { RunId = run.Id });
             Assert.True(info.State == RunState.Succeeded, info.Output);
             Assert.Equal("made", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "made.txt")));
+
+            // The line gains another change, and the local engine's own update brings it in.
+            await Land(rig, "write other.txt more", stop.Token);
+            Assert.Equal(1, (await rig.Change(change)).Summary.Behind);
+            await rig.Send("developer", new UpdateChange { ChangeId = change });
+            await Until(async () => (await rig.Change(change)).Summary is { IsUpdating: false, State: not ChangeState.Working }, stop.Token);
+            ChangeView updated = await rig.Change(change);
+            Assert.True(updated.Summary.Behind == 0, string.Join('\n', updated.Thread.Select(entry => entry.Text)));
+            Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "Play.cs");
+
+            // The stand-in engine resolves nothing, so a conflicting update fails and leaves the change as it was.
+            await Land(rig, "write Play.cs // theirs", stop.Token);
+            await rig.Send("developer", new UpdateChange { ChangeId = change });
+            await Until(async () => (await rig.Change(change)).Summary is { IsUpdating: false, State: not ChangeState.Working }, stop.Token);
+            ChangeView conflicted = await rig.Change(change);
+            Assert.Equal((updated.Summary.State, 1), (conflicted.Summary.State, conflicted.Summary.Behind));
+            Assert.Contains(conflicted.Thread, entry => entry.Text.Contains("unresolved", StringComparison.Ordinal));
+            Assert.DoesNotContain("<<<<<<<", (await rig.Send("developer", new ReadFile { Target = new() { ProductId = rig.ProductId, ChangeId = change }, Path = "Play.cs" })).Text ?? "", StringComparison.Ordinal);
+
+            await rig.Send("developer", new RemoveLocalEngine { EngineId = engine });
+            Assert.DoesNotContain((await rig.Send("developer", new GetEngines { SuiteId = rig.SuiteId })).Engines, item => item.Id == engine);
+            await rig.Send("developer", new RemoveRunner { RunnerId = runner });
+            await Until(async () => (await configs.Read(stop.Token))!.Registrations.Count == 0, stop.Token);
 
             await stop.CancelAsync();
             await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
@@ -76,6 +122,24 @@ public sealed class RunnerFlowTests
             using System.Diagnostics.Process remove = System.Diagnostics.Process.Start("sh", ["-c", "chmod -R u+w \"$1\"; rm -rf \"$1\"", "sh", root]);
             await remove.WaitForExitAsync();
         }
+    }
+
+    // Takes a change of the server's engine all the way into the line.
+    private static async Task Land(Rig rig, string prompt, CancellationToken cancellation)
+    {
+        string other = await rig.Report(text: prompt);
+        await rig.Send("developer", new SendPrompt { ChangeId = other, Text = prompt });
+        await Until(async () => (await rig.Change(other)).Summary.State == ChangeState.Ready, cancellation);
+        await rig.Send("developer", new SetComplete { ChangeId = other, Complete = true });
+        await rig.Send("developer", new MergeChange { ChangeId = other });
+        await Until(async () => (await rig.Change(other)).Summary.State == ChangeState.Merged, cancellation);
+    }
+
+    private static int FreePort()
+    {
+        using System.Net.Sockets.TcpListener listener = new(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static async Task Follow(Rig rig, CancellationToken cancellation)
@@ -92,6 +156,36 @@ public sealed class RunnerFlowTests
         while (!await done())
         {
             await Task.Delay(200, cancellation);
+        }
+    }
+
+    /// <summary>What a page of Dev open on the runner's computer sends it.</summary>
+    private sealed class Page(HttpClient http, string url, string origin)
+    {
+        public async Task<bool> Listens(CancellationToken cancellation)
+        {
+            try
+            {
+                await Ask(new GetLocalStatus(), cancellation);
+                return true;
+            }
+            catch (HttpRequestException)
+            {
+                return false;
+            }
+        }
+
+        public async Task<T> Ask<T>(IRequest<T> request, CancellationToken cancellation)
+        {
+            using HttpRequestMessage message = new(HttpMethod.Post, url + request.GetType().Name)
+            {
+                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(request, request.GetType(), DevJson.Options), System.Text.Encoding.UTF8, "application/json"),
+            };
+            message.Headers.Add("Origin", origin);
+            using HttpResponseMessage response = await http.SendAsync(message, cancellation);
+            string body = await response.Content.ReadAsStringAsync(cancellation);
+            Assert.True(response.IsSuccessStatusCode, body);
+            return System.Text.Json.JsonSerializer.Deserialize<T>(body, DevJson.Options)!;
         }
     }
 

@@ -49,4 +49,10 @@ public sealed record StartJob : IRequest<Done>
 
     /// <summary>Whether the change's own conversation is left alone, the job's being thrown away with it.</summary>
     public bool IsAside { get; init; } = false;
+
+    /// <summary>Whether a merge may end with the AI rejecting the change, as the instructions for merging say.</summary>
+    public bool MayReject { get; init; } = false;
+
+    /// <summary>What goes first when work waits: the lower.</summary>
+    public int Priority { get; init; }
 }

@@ -5,9 +5,10 @@ internal interface IUsageResets
 {
     /// <summary>Gives each window that lacks a reset time the one Claude Code reports for it.</summary>
     /// <param name="windows">The windows read.</param>
+    /// <param name="variables">Variables that make Claude Code use the sign-in the windows are of.</param>
     /// <param name="cancellation">Cancels the read.</param>
     /// <returns>The windows, unchanged where no time is found.</returns>
-    Task<IReadOnlyList<UsageWindow>> Fill(IReadOnlyList<UsageWindow> windows, CancellationToken cancellation = default);
+    Task<IReadOnlyList<UsageWindow>> Fill(IReadOnlyList<UsageWindow> windows, IReadOnlyDictionary<string, string>? variables = null, CancellationToken cancellation = default);
 }
 
 /// <summary>
@@ -25,7 +26,7 @@ internal sealed class UsageResets(IProviderCli cli, TimeProvider time) : IUsageR
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Multiline);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<UsageWindow>> Fill(IReadOnlyList<UsageWindow> windows, CancellationToken cancellation = default)
+    public async Task<IReadOnlyList<UsageWindow>> Fill(IReadOnlyList<UsageWindow> windows, IReadOnlyDictionary<string, string>? variables = null, CancellationToken cancellation = default)
     {
         if (windows.All(window => window.Resets is not null))
         {
@@ -35,7 +36,7 @@ internal sealed class UsageResets(IProviderCli cli, TimeProvider time) : IUsageR
         CliResult result;
         try
         {
-            result = await cli.Run(cli.Find("claude"), ["-p", "/usage", "--strict-mcp-config", "--no-session-persistence"], limit, cancellation);
+            result = await cli.Run(cli.Find("claude"), ["-p", "/usage", "--strict-mcp-config", "--no-session-persistence"], limit, variables, cancellation);
         }
         catch (Win32Exception)
         {

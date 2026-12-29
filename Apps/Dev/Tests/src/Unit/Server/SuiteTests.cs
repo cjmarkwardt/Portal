@@ -60,40 +60,6 @@ public sealed class SuiteTests
     }
 
     [Fact]
-    public async Task InstructionsFollowTheirSwitchesAndRulesAndReachTheAi()
-    {
-        await using Rig rig = await Rig.Create();
-        string first = (await rig.Send("owner", new SaveInstruction { SuiteId = rig.SuiteId, Name = "Style", Text = "Use tabs.", DefaultOn = true })).Id;
-        string second = (await rig.Send("owner", new SaveInstruction
-        {
-            SuiteId = rig.SuiteId,
-            Name = "Care",
-            Text = "Be careful.",
-            DefaultOn = false,
-            MajorRules = [new() { ProductId = rig.ProductId, Major = 0, On = true }],
-        })).Id;
-
-        // A new item is on everywhere.
-        Assert.All((await rig.Send("owner", new GetInstructions { SuiteId = rig.SuiteId })).Items, item => Assert.Empty(item.OffLineIds));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SwitchInstruction { SuiteId = rig.SuiteId, InstructionId = first, LineId = rig.LineId, On = false }));
-        await rig.Send("manager", new SwitchInstruction { SuiteId = rig.SuiteId, InstructionId = first, LineId = rig.LineId, On = false });
-        string change = await rig.Report();
-        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
-        Assert.Contains("Be careful.", rig.Job(change).Instructions, StringComparison.Ordinal);
-        Assert.DoesNotContain("Use tabs.", rig.Job(change).Instructions, StringComparison.Ordinal);
-
-        string minor = (await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = 0 })).Id;
-        string major = (await rig.Send("manager", new CreateLine { ProductId = rig.ProductId })).Id;
-
-        InstructionsView view = await rig.Send("owner", new GetInstructions { SuiteId = rig.SuiteId });
-        Assert.DoesNotContain(minor, view.Items.Single(item => item.Id == second).OffLineIds);
-        Assert.Contains(major, view.Items.Single(item => item.Id == second).OffLineIds);
-        Assert.DoesNotContain(major, view.Items.Single(item => item.Id == first).OffLineIds);
-        await rig.Send("owner", new RemoveInstruction { SuiteId = rig.SuiteId, InstructionId = first });
-        Assert.Single((await rig.Send("owner", new GetInstructions { SuiteId = rig.SuiteId })).Items);
-    }
-
-    [Fact]
     public async Task NewLinesStartFromThePreviousOneAndUseWhatItUses()
     {
         await using Rig rig = await Rig.Create();
@@ -125,6 +91,32 @@ public sealed class SuiteTests
 
         Assert.Empty((await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Invites);
         Assert.Empty(await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Invites));
+    }
+
+    [Fact]
+    public async Task ABackupLeavesOutKeysAndSecretsWhichARestoreInPlaceKeeps()
+    {
+        await using Rig rig = await Rig.Create();
+        string keyed = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Keyed", Provider = ProviderKind.Claude, ApiKey = "key-to-keep-out" } })).Id;
+        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "TOKEN", Value = "secret-to-keep-out", Actions = ["Publish"] });
+        string location = Path.Combine(rig.Folder, "backups");
+        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Developer, IsPublic = false, StatusMinutes = 5, BackupHours = 24, BackupLocation = location });
+
+        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
+
+        string records = Directory.GetFiles(Path.Combine(location, rig.SuiteId), "suite.db", SearchOption.AllDirectories).Single();
+        string content = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(records));
+        Assert.DoesNotContain("key-to-keep-out", content, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-to-keep-out", content, StringComparison.Ordinal);
+        Assert.Contains("TOKEN", content, StringComparison.Ordinal);
+
+        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups.Single();
+        await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
+
+        SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
+        EngineData engine = suite.Data.Engines.Single(item => item.Id == keyed);
+        Assert.Equal(("key-to-keep-out", false), (engine.ApiKey, engine.NeedsKey));
+        Assert.Equal("secret-to-keep-out", suite.Products.Find(rig.ProductId)!.Secrets.Single().Value);
     }
 
     [Fact]
@@ -188,25 +180,6 @@ public sealed class SuiteTests
         Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
         Assert.Equal(ChangeState.Ready, (await rig.Change(change)).Summary.State);
         Assert.Null((await rig.Change(change)).Loop);
-    }
-
-    [Fact]
-    public async Task ALocalEngineIsOnlyItsOwnersUntilShared()
-    {
-        await using Rig rig = await Rig.Create();
-        await rig.Store.Run(() =>
-        {
-            rig.Store.Global.Computers.Add(new() { Id = "pc", UserId = "developer", Name = "PC", IsIsolationReady = true });
-        });
-        EngineInfo mine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, IsLocal = true, ComputerId = "pc" };
-        mine = mine with { Id = (await rig.Send("developer", new SaveEngine { SuiteId = rig.SuiteId, Engine = mine })).Id };
-        string change = await rig.Report();
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SendPrompt { ChangeId = change, EngineId = mine.Id, Text = "Fix it." }));
-
-        await rig.Send("developer", new SaveEngine { SuiteId = rig.SuiteId, Engine = mine with { IsShared = true } });
-
-        await rig.Send("manager", new SendPrompt { ChangeId = change, EngineId = mine.Id, Text = "Fix it." });
-        Assert.DoesNotContain(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
     }
 
     [Fact]

@@ -13,6 +13,11 @@ internal interface IJobReporter : IAsyncDisposable
 /// <inheritdoc />
 internal sealed class JobReporter : IJobReporter
 {
+    // Dev takes a run that says nothing for too long to be lost.
+    private readonly TimeSpan quietLimit = TimeSpan.FromSeconds(30);
+
+    private readonly Stopwatch quiet = Stopwatch.StartNew();
+
     private readonly Lock gate = new();
 
     private readonly StringBuilder pending = new();
@@ -75,14 +80,16 @@ internal sealed class JobReporter : IJobReporter
             pending.Clear();
         }
 
-        if (output.Length == 0)
+        if (output.Length == 0 && quiet.Elapsed < quietLimit)
         {
             return;
         }
 
+        quiet.Restart();
+
         try
         {
-            await client.Send(new ReportJob { JobId = jobId, Output = output });
+            await client.Send(new ReportJob { JobId = jobId, Output = output.Length == 0 ? null : output });
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {

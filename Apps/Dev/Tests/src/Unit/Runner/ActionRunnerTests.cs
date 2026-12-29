@@ -36,9 +36,9 @@ public sealed class ActionRunnerTests : IDisposable
         RunnerPaths paths = new(Path.Combine(folder, "home")) { Downloads = Path.Combine(folder, "downloads") };
         Mock<ICopy> held = new();
         held.Setup(item => item.Folder).Returns(copy);
-        ActionRunner runner = new(paths, client.Object, dotnet.Object);
+        ActionRunner runner = new(paths, dotnet.Object);
 
-        await runner.Run(new RunnerJob { Id = "run", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductFolder = "App", CopyKey = "key", Folders = ["App", "My Library"], Script = "hello.cs" }, held.Object);
+        await runner.Run(client.Object, new RunnerJob { Id = "run", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductFolder = "App", CopyKey = "key", Folders = ["App", "My Library"], Script = "hello.cs" }, held.Object);
 
         FinishJob finished = Assert.Single(sent.OfType<FinishJob>());
         Assert.True(finished.Success, finished.Error);

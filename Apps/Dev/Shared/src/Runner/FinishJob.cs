@@ -34,4 +34,7 @@ public sealed record FinishJob : IRequest<Done>
 
     /// <summary>Tokens the work used.</summary>
     public long Tokens { get; init; } = 0;
+
+    /// <summary>What the provider said of its usage while it worked.</summary>
+    public IReadOnlyList<UsageWindow> Windows { get; init; } = [];
 }

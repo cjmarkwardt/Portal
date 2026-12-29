@@ -43,6 +43,9 @@ internal sealed record ProductData
     /// <summary>Default engine.</summary>
     public string? DefaultEngineId { get; set; }
 
+    /// <summary>What the product adds to the suite's instructions of each kind of work.</summary>
+    public Dictionary<InstructionKind, string> Guides { get; set; } = new();
+
     /// <summary>Secrets.</summary>
     public List<SecretData> Secrets { get; set; } = [];
 

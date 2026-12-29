@@ -8,24 +8,24 @@ internal interface ICopyStore
     /// <summary>
     /// Makes a copy hold a job's files, waiting while something runs from it. Files a run made stay.
     /// </summary>
+    /// <param name="client">Fetches contents, signed in as whoever the job is for.</param>
     /// <param name="job">The job.</param>
     /// <param name="manifest">What the copy is to hold.</param>
     /// <param name="cancellation">Cancels the work.</param>
     /// <returns>The copy, which is another's to use once disposed.</returns>
-    Task<ICopy> Prepare(RunnerJob job, SourceManifest manifest, CancellationToken cancellation = default);
+    Task<ICopy> Prepare(IDevClient client, RunnerJob job, SourceManifest manifest, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
-/// <param name="client">Fetches contents.</param>
-internal sealed class CopyStore(RunnerPaths paths, IDevClient client) : ICopyStore
+internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
 {
     private readonly long largestCache = 4L * 1024 * 1024 * 1024;
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> locks = new();
 
     /// <inheritdoc />
-    public async Task<ICopy> Prepare(RunnerJob job, SourceManifest manifest, CancellationToken cancellation = default)
+    public async Task<ICopy> Prepare(IDevClient client, RunnerJob job, SourceManifest manifest, CancellationToken cancellation = default)
     {
         string name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(job.CopyKey)))[..20];
         SemaphoreSlim gate = locks.GetOrAdd(name, _ => new SemaphoreSlim(1, 1));
@@ -53,7 +53,7 @@ internal sealed class CopyStore(RunnerPaths paths, IDevClient client) : ICopySto
 
             foreach (SourceFile file in manifest.Files)
             {
-                await Place(job.Id, file, paths.Within(files, $"{file.Product}/{file.Path}"), cancellation);
+                await Place(client, job.Id, file, paths.Within(files, $"{file.Product}/{file.Path}"), cancellation);
             }
 
             await File.WriteAllTextAsync(record, JsonSerializer.Serialize(manifest, DevJson.Options), cancellation);
@@ -67,7 +67,7 @@ internal sealed class CopyStore(RunnerPaths paths, IDevClient client) : ICopySto
         }
     }
 
-    private async Task Place(string jobId, SourceFile file, string target, CancellationToken cancellation)
+    private async Task Place(IDevClient client, string jobId, SourceFile file, string target, CancellationToken cancellation)
     {
         if (!File.Exists(target) || new FileInfo(target).Length != file.Size || await Hash(target, cancellation) != file.Sha256)
         {

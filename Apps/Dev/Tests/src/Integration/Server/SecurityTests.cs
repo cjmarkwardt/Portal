@@ -127,7 +127,7 @@ public sealed class SecurityTests
         using HttpClient stranger = Client(rig, ownPage: false);
 
         using HttpResponseMessage unsigned = await stranger.PostAsJsonAsync("api/runner/PollJobs", new { version = "1.0.0" });
-        using HttpResponseMessage guessed = await stranger.PostAsJsonAsync("api/runner/PairRunner", new { code = "ABCDEFGHJK", computerName = "x", platform = "linux" });
+        using HttpResponseMessage guessed = await stranger.PostAsJsonAsync("api/runner/PairRunner", new { code = "ABCDEFGHJK", machineId = "x", computerName = "x", platform = "linux" });
 
         Assert.Equal(HttpStatusCode.Unauthorized, unsigned.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, guessed.StatusCode);
@@ -145,21 +145,24 @@ public sealed class SecurityTests
             File.WriteAllText(Path.Combine(folder, "Play.cs"), "// play");
             return new SourceManifest { Files = [new() { Product = "App", Path = "Play.cs", Sha256 = "abc", Size = 7 }] };
         };
-        using HttpClient mine = await Paired(rig, "developer");
-        using HttpClient other = await Paired(rig, "manager");
-        Computer computer = Assert.Single((await rig.Send("developer", new GetComputers())).Computers);
-        string run = (await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId, ComputerId = computer.Id })).Id;
+        RunStarted started = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId });
+        using HttpClient mine = Client(rig, ownPage: false);
+        mine.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", started.Ticket);
+        (HttpClient other, _) = await Paired(rig, "manager");
+        using HttpClient others = other;
 
-        RunnerJob job = Assert.Single((await Runner(mine, new PollJobs { Version = "1.0.0" })).Jobs);
-        using HttpResponseMessage stolen = await other.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = job.Id });
+        using HttpResponseMessage early = await mine.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = started.Id });
+        RunnerJob job = await Runner(mine, new ClaimRun { RunId = started.Id });
+        using HttpResponseMessage stolen = await others.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = job.Id });
         await Runner(mine, new GetSourceManifest { JobId = job.Id });
         Assert.Equal("// play", await mine.GetStringAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc"));
-        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await others.GetAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc")).StatusCode);
         await Runner(mine, new FinishJob { JobId = job.Id, Success = true, OutputFiles = ["result.txt"] });
 
-        Assert.Equal(run, job.Id);
+        Assert.Equal(started.Id, job.Id);
+        Assert.False(early.IsSuccessStatusCode);
         Assert.False(stolen.IsSuccessStatusCode);
-        RunInfo info = await rig.Send("developer", new GetRun { RunId = run });
+        RunInfo info = await rig.Send("developer", new GetRun { RunId = started.Id });
         Assert.Equal(RunState.Succeeded, info.State);
         Assert.Contains("result.txt", info.Output, StringComparison.Ordinal);
     }
@@ -168,18 +171,14 @@ public sealed class SecurityTests
     public async Task ALocalEnginesWorkIsAppliedToItsChange()
     {
         await using Rig rig = await Rig.Create(listen: true);
-        using HttpClient runner = await Paired(rig, "developer");
-        Computer computer = Assert.Single((await rig.Send("developer", new GetComputers())).Computers);
-        await rig.Store.Run(() => rig.Store.Global.Computers.Find(computer.Id)!.IsIsolationReady = true);
-        string engine = (await rig.Send("developer", new SaveEngine
-        {
-            SuiteId = rig.SuiteId,
-            Engine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, IsLocal = true, ComputerId = computer.Id },
-        })).Id;
+        (HttpClient client, string id) = await Paired(rig, "developer");
+        using HttpClient runner = client;
+        string engine = await new RunnerRig(rig, id).Engine("developer");
+        await rig.Send("developer", new AddLocalEngine { SuiteId = rig.SuiteId, EngineId = engine });
         string change = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it.", EngineId = engine });
 
-        RunnerJob job = Assert.Single((await Runner(runner, new PollJobs { Version = "1.0.0" })).Jobs, item => item.Kind == RunnerJobKind.Work);
+        RunnerJob job = Assert.Single((await Runner(runner, new PollJobs { Version = "1.0.0", IsIsolationReady = true })).Jobs, item => item.Kind == RunnerJobKind.Work);
         using HttpResponseMessage escaping = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=..%2Fevil", new ByteArrayContent([1]));
         using HttpResponseMessage uploaded = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=a.cs", new ByteArrayContent([1]));
         await Runner(runner, new FinishJob { JobId = job.Id, Success = true, Summary = "Done here.", Changed = [new() { Product = "App", Path = "a.cs", Sha256 = "x", Size = 1 }] });
@@ -192,12 +191,12 @@ public sealed class SecurityTests
         Assert.Contains(view.Thread, entry => entry.Text == "Done here.");
     }
 
-    private static async Task<HttpClient> Paired(Rig rig, string user)
+    private static async Task<(HttpClient Client, string Id)> Paired(Rig rig, string user)
     {
         PairingCode code = await rig.Send(user, new CreatePairing());
         HttpClient client = Client(rig, ownPage: false);
-        PairResult paired = await Runner(client, new PairRunner { Code = code.Code, ComputerName = user + "-pc", Platform = "linux" });
+        PairResult paired = await Runner(client, new PairRunner { Code = code.Code, MachineId = user, ComputerName = user + "-pc", Platform = "linux", IsIsolationReady = true });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", paired.Token);
-        return client;
+        return (client, paired.ComputerId);
     }
 }

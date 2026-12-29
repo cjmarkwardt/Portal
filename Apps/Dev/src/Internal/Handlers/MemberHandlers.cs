@@ -10,7 +10,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="portal">The portal.</param>
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
-internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, ILineRules lines, IInvites invites, IPortal portal, IPeople people, TimeProvider time) : IHandlers
+/// <param name="local">Takes out the engines of those who stop being a developer.</param>
+internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, ILineRules lines, IInvites invites, IPortal portal, IPeople people, TimeProvider time, ILocalEngines local) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -165,6 +166,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
 
         RequireOwner(data);
         lines.Check(suite);
+        local.Prune(suite);
     }
 
     private void Remove(RemoveMember request, Caller caller)
@@ -186,6 +188,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
         }
 
         RequireOwner(suite.Data);
+        local.Prune(suite);
     }
 
     private void RequireOwner(SuiteData data)

@@ -17,7 +17,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="dependencies">What changes wait on.</param>
 /// <param name="pins">Records where a change starts.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins) : IHandlers
+/// <param name="engines">The suites' engines.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins, IEngines engines) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -72,8 +73,13 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         {
             ChangeRef item = guard.Change(request.ChangeId, caller);
             guard.Require(item.Suite, caller, PermissionKeys.Merge, item.Product);
+            if (request.Despite)
+            {
+                guard.Require(item.Suite, caller, PermissionKeys.MergeRejected, item.Product);
+            }
+
             guard.Active(item);
-            machine.Merge(item.Suite, item.Change, caller.Require().Id);
+            machine.Merge(item.Suite, item.Change, caller.Require().Id, request.Despite);
         });
     }
 
@@ -250,8 +256,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             return null;
         }
 
-        EngineData engine = (request.EngineId is null ? briefs.DefaultEngine(suite, product) : suite.Data.Engines.FirstOrDefault(other => other.Id == request.EngineId))
-            ?? throw new DevException(suite.Data.Engines.Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
+        EngineData engine = (request.EngineId is null ? briefs.DefaultEngine(suite, product) : engines.Find(suite, request.EngineId))
+            ?? throw new DevException(engines.Of(suite).Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
         if (!access.MayUse(suite.Data, caller.Id, engine, product))
         {
             throw DevException.Forbidden($"You may not use {engine.Name}.");

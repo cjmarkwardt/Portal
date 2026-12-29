@@ -1,0 +1,88 @@
+@* The instructions of each kind of AI work: a suite's, or what a product adds to them. *@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        @foreach ((InstructionKind kind, string title, string hint) in kinds)
+        {
+            string? own = view.Texts.GetValueOrDefault(kind);
+            string? inherited = view.Suite.GetValueOrDefault(kind);
+            <div class="card" @key="kind">
+                <div class="section-head">
+                    <h3><Tip Text="@hint">@title</Tip></h3>
+                    @if (view.CanEdit)
+                    {
+                        <button type="button" class="ghost" aria-label="@($"Edit {title} Instructions")" title="Edit" @onclick="() => Edit(kind)"><Icon Name="edit" /></button>
+                    }
+                </div>
+                @if (inherited is not null)
+                {
+                    <div class="muted">
+                        <p class="small">From The Suite</p>
+                        <Markdown Text="@inherited" />
+                    </div>
+                }
+                @if (own is not null)
+                {
+                    <Markdown Text="@own" />
+                }
+                else if (inherited is null)
+                {
+                    <p class="muted small">None.</p>
+                }
+            </div>
+        }
+    }
+</Loading>
+
+@if (editing is { } edited)
+{
+    <FormDialog Title="@($"{edited} Instructions")" Wide="true" OnSubmit="Save" OnClose="() => editing = null">
+        <textarea rows="16" aria-label="Instructions" @bind="text" maxlength="20000"></textarea>
+    </FormDialog>
+}
+
+@code {
+    private readonly (InstructionKind Kind, string Title, string Hint)[] kinds =
+    [
+        (InstructionKind.Work, "Work", "Every prompt on a change, and any other work that writes code."),
+        (InstructionKind.Merge, "Merge", "Merging a change. May say which changes to reject."),
+        (InstructionKind.Update, "Update", "Bringing a change up to date with its line."),
+        (InstructionKind.Release, "Release", "Checking, fixing and summarizing a release."),
+        (InstructionKind.Reports, "Reports", "Titling and labeling a change."),
+    ];
+
+    private InstructionsView? view;
+    private InstructionKind? editing;
+    private string text = string.Empty;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product whose own instructions are shown, else the suite's.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{SuiteId}/{ProductId}";
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        editing = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load() => view = await Api.Send(new GetInstructions { SuiteId = SuiteId, ProductId = ProductId });
+
+    private void Edit(InstructionKind kind)
+    {
+        text = view?.Texts.GetValueOrDefault(kind) ?? string.Empty;
+        editing = kind;
+    }
+
+    private async Task Save()
+        => await Do(new SaveInstruction { SuiteId = SuiteId, ProductId = ProductId, Kind = editing!.Value, Text = text });
+}

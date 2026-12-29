@@ -74,6 +74,9 @@ public sealed record ChangeView
     /// <summary>Why its merge failed.</summary>
     public string? FailureReason { get; init; }
 
+    /// <summary>Why the AI rejected it at a merge, while only a manager can merge it.</summary>
+    public string? RejectionReason { get; init; }
+
     /// <summary>Why its last update from its line did not happen.</summary>
     public string? UpdateFailure { get; init; }
 

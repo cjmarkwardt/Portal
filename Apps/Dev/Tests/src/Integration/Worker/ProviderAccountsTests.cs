@@ -35,9 +35,9 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
             """);
         ProviderCli real = new();
         cli.Setup(item => item.Find(It.IsAny<string>())).Returns((string name) => Path.Combine(folder, name));
-        cli.Setup(item => item.Run(It.Is<string>(command => command != "bash"), It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .Returns((string command, IReadOnlyList<string> arguments, TimeSpan limit, CancellationToken cancellation) => real.Run(command, arguments, limit, cancellation));
-        accounts = new(cli.Object);
+        cli.Setup(item => item.Run(It.Is<string>(command => command != "bash"), It.IsAny<IReadOnlyList<string>>(), It.IsAny<TimeSpan>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
+            .Returns((string command, IReadOnlyList<string> arguments, TimeSpan limit, IReadOnlyDictionary<string, string>? variables, CancellationToken cancellation) => real.Run(command, arguments, limit, variables, cancellation));
+        accounts = new(cli.Object, new SignInFolders(new WorkerOptions { Socket = "s", Data = folder }));
     }
 
     public async Task DisposeAsync()
@@ -114,7 +114,7 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
 
         File.Delete(Path.Combine(folder, "codex"));
         TaskCompletionSource<CliResult> install = new();
-        cli.Setup(item => item.Run("bash", It.Is<IReadOnlyList<string>>(arguments => arguments[1].Contains("chatgpt.com/codex/install.sh")), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+        cli.Setup(item => item.Run("bash", It.Is<IReadOnlyList<string>>(arguments => arguments[1].Contains("chatgpt.com/codex/install.sh")), It.IsAny<TimeSpan>(), It.IsAny<IReadOnlyDictionary<string, string>?>(), It.IsAny<CancellationToken>()))
             .Returns(install.Task);
 
         ProviderState installing = await Take(ProviderAction.Install, ProviderKind.Codex);
@@ -131,8 +131,36 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
         Assert.Equal((false, false, "The install failed. curl: no such host"), (failed.IsInstalling, failed.IsInstalled, failed.Problem));
     }
 
-    private async Task<ProviderState> Take(ProviderAction action, ProviderKind provider, string? code = null)
-        => (await accounts.Run(new() { Action = action, Provider = provider, Code = code })).Providers.Single(state => state.Provider == provider);
+    [Fact]
+    public async Task EachSignInIsKeptApartFromTheOthers()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await Tool("claude", """
+            case "$*" in
+              "auth status") if [ -f "$CLAUDE_CONFIG_DIR/in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; exit 1; fi;;
+              "auth login --claudeai")
+                echo "https://example.test/authorize "; printf 'Paste code here if prompted > '
+                read -r code; touch "$CLAUDE_CONFIG_DIR/in"; echo "Login successful.";;
+            esac
+            """);
+
+        await Take(ProviderAction.SignIn, ProviderKind.Claude, signIn: "one");
+        Assert.True((await Take(ProviderAction.SendCode, ProviderKind.Claude, "good#code", "one")).IsSignedIn);
+        Assert.False((await Take(ProviderAction.Check, ProviderKind.Claude, signIn: "two")).IsSignedIn);
+        Assert.True(File.Exists(Path.Combine(folder, "sign-ins", "one", "claude", "in")));
+
+        await Take(ProviderAction.Forget, ProviderKind.Claude, signIn: "one");
+        Assert.False(Directory.Exists(Path.Combine(folder, "sign-ins", "one")));
+        await Assert.ThrowsAsync<WorkerException>(() => Take(ProviderAction.Forget, ProviderKind.Claude));
+        await Assert.ThrowsAsync<WorkerException>(() => Take(ProviderAction.Check, ProviderKind.Claude, signIn: "../elsewhere"));
+    }
+
+    private async Task<ProviderState> Take(ProviderAction action, ProviderKind provider, string? code = null, string? signIn = null)
+        => (await accounts.Run(new() { Action = action, Provider = provider, Code = code, SignIn = signIn })).Providers.Single(state => state.Provider == provider);
 
     private async Task Tool(string name, string script)
     {

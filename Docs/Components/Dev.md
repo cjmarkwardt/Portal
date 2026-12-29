@@ -10,7 +10,7 @@ Records are JSON documents in SQLite: `dev.db` in the module's data folder for w
 are held in memory and changed one at a time. A change that throws is undone, and one that succeeds is saved
 whole. The schema is one table, so it only ever grows.
 
-Secrets and engine API keys are stored as they are in the suite's records, so its backups hold them.
+Secrets and engine API keys are stored as they are in the suite's records.
 
 ## Addresses
 
@@ -85,6 +85,13 @@ One state machine moves changes, whether a person, a job's result or the schedul
 is due at a time: resuming paused work, change cycles, queued merges, releasing abandoned prompt locks and
 backups.
 
+A change cycle names any number of engines, local ones too, and its changes are put on them in turn. One that cannot
+work at the time (gone, not ready, at its limit or closed to whoever set the cycle up) is passed over, and the turns go
+on from the one after whichever was used. With none named it uses the default engine.
+
+A move to another engine can be cancelled until it is done, and is by itself when the engine it goes to leaves the
+suite. The change stays on the engine it had.
+
 A report is a discussion, a prompt or both, kept apart: the discussion is what people read, and the AI is sent only
 prompts. It can settle at once what its reporter's permissions would let them settle afterwards: engine, model,
 effort, labels, auto complete, auto merge and starting the work on the prompt. All of it is checked before the
@@ -118,9 +125,35 @@ them uncommitted, so it decides, and the module starts the update below where it
 
 That update is a merge stopped short: the worker takes the line into the change's copy, the AI resolves, and the result
 is committed on the change alone. It runs on the change's own engine, so the AI that knows the change keeps knowing
-its files. A change on a local engine cannot merge there, so the default engine does it in a conversation that is
-thrown away. After either, the change goes back to the state it was in, paused work included, except that a failed one
+its files. For a local engine the server's worker makes the merge and commits it unfinished for the runner to fetch,
+and takes what the runner sends back in as the result. Either way the change goes back to the state it was in, paused work included, except that a failed one
 is complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
+
+## Engines and runners
+
+A server engine belongs to a suite. A local engine belongs to a person and lives on a runner they registered: it is
+defined and edited from the Runner page on any computer, added by them to the suites they are a developer in, and has
+the same options and one usage limit in all of them. The suite only records that it is there and whether others may put
+changes on it. It leaves when they or an owner take it out, when the suite turns local engines off, when they stop being
+a developer anywhere in it, or when it or its runner is removed. Work cut off by that leaves its change paused, to be
+moved. A local engine never merges, as it is trusted less than a server one and a merge alters the line.
+
+A runner is registered once for each account that uses it, each with its own token and engines. It holds one request
+open for each, which the module answers only when something is queued for that registration: work, a pause or cancel, a
+question about models, usage or sign-in, or a change to its engines. Such a question, with any API key it needs, waits
+in memory until the runner takes it and answers from its worker. API keys of local engines stay on the runner.
+
+Every subscription engine has a sign-in of its own, so that engines under different subscriptions work at the same
+time, and a new one may take that of another. It is signed in from the engine's dialog, wherever it runs. An engine
+from before engines had their own keeps using the server's, which only whoever may set up Dev signs in or out.
+
+## Instructions
+
+A suite has one text of instructions for each kind of AI work (work, merge, update, release and reports), which a
+product can add to. Work instructions also go to the other work that writes code. They are records, not files, so a
+change cannot alter the ones it is judged by. Where merge instructions exist, the merge AI may reject the change with a
+reason. That fails it without moving the line, and it stays rejected until a prompt's work alters its files, unless a
+manager merges it despite that.
 
 ## Dependencies
 
@@ -233,6 +266,9 @@ stopped.
 A backup is a folder holding the suite's repositories as ordinary bare git repositories, each with its Git LFS
 content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
 last, so a folder that has them is whole. The newest seven are kept. A suite without a backup folder has none.
+
+Engines' keys and sign-ins and the values of secrets are not in a backup, so that whoever gets hold of one cannot use
+them. They are given again after a restore, except that restoring a suite in place keeps those it has.
 
 Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup gets a new
 URL ID, with a notice, if another suite has its old one.

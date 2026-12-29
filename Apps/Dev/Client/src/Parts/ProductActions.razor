@@ -1,5 +1,6 @@
 @* The actions the files of a line, a release or a change define, each with a button to run it. *@
 @inherits LiveView
+@inject ILocalRunner Local
 @if (Compact)
 {
     @if (list is not null && (list.Problem is not null || Custom.Any(May)))
@@ -65,29 +66,26 @@ else
 }
 @if (chosen is not null)
 {
-    <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && computerId.Length == 0)">
+    <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && here?.Status is null)">
         @if (chosen.IsRemote)
         {
             <p>Runs <code>@chosen.Script</code> on the server.</p>
         }
-        else if (computers is null)
+        else if (here is null)
         {
-            <p class="muted">Loading...</p>
+            <p class="muted">Looking for the runner...</p>
         }
-        else if (computers.Count == 0)
+        else if (here.Status is not null)
         {
-            <p>It runs on your computer. <a href="computers">Add One</a> first.</p>
+            <p>Runs <code>@chosen.Script</code> on this computer, with your rights.</p>
+        }
+        else if (here.IsBlocked)
+        {
+            <p>The browser does not let Dev reach the runner of this computer. Allow local network access for this site.</p>
         }
         else
         {
-            <p>Runs <code>@chosen.Script</code> on your computer, with your rights.</p>
-            <label for="run-computer">Computer</label>
-            <select id="run-computer" @bind="computerId">
-                @foreach (Computer computer in computers)
-                {
-                    <option value="@computer.Id">@computer.Name@(computer.IsOnline ? string.Empty : " (Offline)")</option>
-                }
-            </select>
+            <p>It runs on this computer. <a href="runner">Set Up The Runner</a> first.</p>
         }
     </FormDialog>
 }
@@ -96,8 +94,7 @@ else
     private ActionList? list;
     private ActionInfo? chosen;
     private (string Id, string Name)? running;
-    private IReadOnlyList<Computer>? computers;
-    private string computerId = string.Empty;
+    private LocalRunnerState? here;
 
     /// <summary>Gets or sets the product.</summary>
     [Parameter, EditorRequired]
@@ -141,35 +138,28 @@ else
     private async Task Start(ActionInfo action)
     {
         chosen = action;
-        computerId = string.Empty;
-        computers = null;
-        if (action.IsRemote)
+        here = null;
+        if (!action.IsRemote)
         {
-            return;
-        }
-
-        try
-        {
-            computers = (await Api.Send(new GetComputers())).Computers;
-            computerId = computers.OrderByDescending(computer => computer.IsOnline).Select(computer => computer.Id).FirstOrDefault() ?? string.Empty;
-        }
-        catch (DevError)
-        {
-            computers = [];
+            here = await Local.Find();
         }
     }
 
     private async Task Run()
     {
-        IdResult made = await Api.Send(new RunAction
+        RunStarted made = await Api.Send(new RunAction
         {
             ProductId = ProductId,
             Name = chosen!.Name,
             LineId = LineId,
             ReleaseId = ReleaseId,
             ChangeId = ChangeId,
-            ComputerId = chosen.IsRemote ? null : computerId,
         });
+        if (made.Ticket is { } ticket)
+        {
+            await Local.Send(new LocalRun { RunId = made.Id, Ticket = ticket });
+        }
+
         running = (made.Id, chosen.Name);
     }
 }

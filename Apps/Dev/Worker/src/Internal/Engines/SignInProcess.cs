@@ -40,13 +40,19 @@ internal sealed class SignInProcess : ISignInProcess
     /// <summary>Starts the command.</summary>
     /// <param name="command">The command.</param>
     /// <param name="arguments">Its arguments.</param>
+    /// <param name="variables">Variables that make it use a sign-in.</param>
     /// <exception cref="Win32Exception">There is no such command.</exception>
-    public SignInProcess(string command, IReadOnlyList<string> arguments)
+    public SignInProcess(string command, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? variables = null)
     {
         ProcessStartInfo start = new(command, arguments) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
 
         // The page is opened by whoever asked, not where the worker runs.
         start.Environment["BROWSER"] = "false";
+        foreach ((string name, string value) in variables ?? new Dictionary<string, string>())
+        {
+            start.Environment[name] = value;
+        }
+
         process = Process.Start(start)!;
         reading = Task.WhenAll(Read(process.StandardOutput), Read(process.StandardError));
         expiry.Token.Register(Stop);

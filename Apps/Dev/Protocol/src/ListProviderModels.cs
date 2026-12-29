@@ -11,6 +11,9 @@ public sealed record ListProviderModels : IRequest<ModelList>
     /// <summary>A key.</summary>
     public string? ApiKey { get; init; }
 
+    /// <summary>The sign-in used where no key is given, or null for the machine's own.</summary>
+    public string? SignIn { get; init; }
+
     /// <summary>The model server of local models.</summary>
     public string? Server { get; init; }
 

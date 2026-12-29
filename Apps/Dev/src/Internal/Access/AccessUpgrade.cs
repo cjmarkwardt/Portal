@@ -19,6 +19,7 @@ internal sealed class AccessUpgrade : IAccessUpgrade
     public void Apply(SuiteState suite)
     {
         SuiteData data = suite.Data;
+        Carry(suite);
         if (data.AccessVersion > 0 || (data.Roles.Count == 0 && data.Ticks.Count == 0))
         {
             return;
@@ -41,10 +42,8 @@ internal sealed class AccessUpgrade : IAccessUpgrade
             invite.Role = Carried(invite.RoleId);
         }
 
-        foreach (EngineData engine in data.Engines.Where(engine => engine.IsLocal))
-        {
-            engine.IsShared = engine.RoleIds.Any(id => Carried(id) is Role.Reporter or Role.Developer);
-        }
+        // Local engines are now their person's, who adds them to a suite.
+        data.Engines.RemoveAll(engine => engine.IsLocal);
 
         string[] ladder = ["anyone", "signed-in", .. roles.Select(role => role.Id)];
         bool Granted(ProductData? product, int rank, string key)
@@ -84,5 +83,25 @@ internal sealed class AccessUpgrade : IAccessUpgrade
         }
 
         data.AccessVersion = 1;
+    }
+
+    // Instructions used to be named items switched per line; what was on anywhere is now in those for work.
+    private void Carry(SuiteState suite)
+    {
+        SuiteData data = suite.Data;
+        if (data.IsCarried || data.Instructions.Count == 0)
+        {
+            return;
+        }
+
+        string[] on = [.. data.Instructions
+            .Where(item => item.DefaultOn || suite.Lines.Any(line => !item.OffLineIds.Contains(line.Id)))
+            .Select(item => $"## {item.Name}\n{item.Text.Trim()}")];
+        if (on.Length > 0)
+        {
+            data.Guides[InstructionKind.Work] = string.Join("\n\n", on.Prepend(data.Guides.GetValueOrDefault(InstructionKind.Work)).Where(text => !string.IsNullOrEmpty(text)));
+        }
+
+        data.IsCarried = true;
     }
 }

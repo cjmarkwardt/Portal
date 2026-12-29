@@ -1,11 +1,11 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>What runners ask, signed in by their token rather than by the portal.</summary>
+/// <summary>What runners ask, signed in by their token or a run's ticket rather than by the portal.</summary>
 /// <param name="web">The shared handling.</param>
 /// <param name="runners">The runners.</param>
 /// <param name="downloads">The runner packages.</param>
-/// <param name="models">Takes the answers to what computers were asked.</param>
-internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IComputerModels models) : IEndpoints
+/// <param name="asks">Takes the answers to what runners were asked.</param>
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks) : IEndpoints
 {
     private readonly long requestLimit = 16L * 1024 * 1024;
     private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
@@ -40,12 +40,12 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
     {
         string header = context.Request.Headers.Authorization.ToString();
         string token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : "";
-        return await runners.Authenticate(token, context.RequestAborted) ?? throw new DevException("This computer is not signed in. Pair it again.", StatusCodes.Status401Unauthorized);
+        return await runners.Authenticate(token, context.RequestAborted) ?? throw new DevException("This runner is not signed in.", StatusCodes.Status401Unauthorized);
     }
 
     private async Task<IResult> Request(HttpContext context, string name)
     {
-        // Pairing is the one request without a token: the code is what it has to show.
+        // Registering is the one request without a token: the code is what it has to show.
         string computerId = name == nameof(PairRunner) ? "" : await Require(context);
         web.Allow(context, requestLimit);
         CancellationToken cancellation = context.RequestAborted;
@@ -65,9 +65,12 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 await runners.Report(computerId, await Read<ReportJob>(context), cancellation);
                 response = new Done();
                 break;
-            case nameof(ReportModels):
-                models.Answer(computerId, await Read<ReportModels>(context));
+            case nameof(ReportAnswer):
+                asks.Answer(computerId, await Read<ReportAnswer>(context));
                 response = new Done();
+                break;
+            case nameof(ClaimRun):
+                response = await runners.Claim(computerId, await Read<ClaimRun>(context), cancellation);
                 break;
             case nameof(FinishJob):
                 await runners.Finish(computerId, await Read<FinishJob>(context), cancellation);

@@ -1,16 +1,10 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// A code that signs a runner in.
+/// A code that registers the runner of the computer it is handed to under the account that asked for it.
 /// </summary>
 public sealed record PairingCode
 {
-    /// <summary>The code, good for ten minutes.</summary>
+    /// <summary>The code, good once and for a few minutes.</summary>
     public required string Code { get; init; }
-
-    /// <summary>The command to run.</summary>
-    public required string Command { get; init; }
-
-    /// <summary>Gets what to run in PowerShell on a Windows computer.</summary>
-    public required string WindowsCommand { get; init; }
 }

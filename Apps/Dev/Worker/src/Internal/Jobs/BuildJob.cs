@@ -203,7 +203,7 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
 
         try
         {
-            await using IEngineSession session = await engine.Open(new EngineTask { Kind = EngineTaskKind.Highlights, ChangeId = $"highlights-{job.JobId}", Engine = job.Engine }, context, cancellation);
+            await using IEngineSession session = await engine.Open(new EngineTask { Kind = EngineTaskKind.Highlights, ChangeId = $"highlights-{job.JobId}", Engine = job.Engine, Instructions = job.SummaryInstructions }, context, cancellation);
             EngineOutcome outcome = await session.Run($"Write a short high-level bulleted summary, for its users, of what is new in this release of {job.ProductName}, from the titles of its changes. Reply with the bullets only, each line starting with \"- \".\n\n{titles}", [], cancellation);
             return outcome.Kind == EngineOutcomeKind.Completed && outcome.Text.Length > 0 ? outcome.Text : titles;
         }

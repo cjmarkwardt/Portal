@@ -15,6 +15,13 @@ internal interface IBriefs
     /// <returns>The instructions.</returns>
     string Instructions(SuiteState suite, LineData line);
 
+    /// <summary>What a suite says of one kind of work, with what the product adds to it.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product worked on.</param>
+    /// <param name="kind">The kind of work.</param>
+    /// <returns>The text, empty when nothing is said.</returns>
+    string Guide(SuiteState suite, ProductData product, InstructionKind kind);
+
     /// <summary>A line as a job sees it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="line">The line.</param>
@@ -67,7 +74,8 @@ internal interface IBriefs
 
 /// <inheritdoc />
 /// <param name="lines">The line rules.</param>
-internal sealed class Briefs(ILineRules lines) : IBriefs
+/// <param name="engines">The suite's engines.</param>
+internal sealed class Briefs(ILineRules lines, IEngines engines) : IBriefs
 {
     /// <inheritdoc />
     public string Instructions(SuiteState suite, ChangeData change)
@@ -119,13 +127,17 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
             }
         }
 
-        foreach (InstructionData instruction in suite.Data.Instructions.Where(item => !item.OffLineIds.Contains(line.Id)))
+        if (Guide(suite, product, InstructionKind.Work) is { Length: > 0 } work)
         {
-            text.AppendLine().AppendLine($"## {instruction.Name}").AppendLine(instruction.Text);
+            text.AppendLine().AppendLine("## Instructions").AppendLine(work);
         }
 
         return text.ToString();
     }
+
+    /// <inheritdoc />
+    public string Guide(SuiteState suite, ProductData product, InstructionKind kind)
+        => string.Join("\n\n", new[] { suite.Data.Guides.GetValueOrDefault(kind), suite.Data.IsSingle ? null : product.Guides.GetValueOrDefault(kind) }.Where(text => !string.IsNullOrEmpty(text)));
 
     /// <inheritdoc />
     public ProductSource Source(SuiteState suite, LineData line)
@@ -160,12 +172,12 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
     /// <inheritdoc />
     public EngineData? DefaultEngine(SuiteState suite, ProductData product)
-        => Find(suite, product.DefaultEngineId) ?? Find(suite, suite.Data.DefaultEngineId);
+        => engines.Find(suite, product.DefaultEngineId) ?? engines.Find(suite, suite.Data.DefaultEngineId);
 
     /// <inheritdoc />
     public EngineData? EngineOf(SuiteState suite, ChangeData change)
         => change.EngineId is not null
-            ? Find(suite, change.EngineId)
+            ? engines.Find(suite, change.EngineId)
             : DefaultEngine(suite, suite.Products.Find(change.ProductId)!);
 
     /// <inheritdoc />
@@ -191,8 +203,6 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
         }
     }
 
-    private EngineData? Find(SuiteState suite, string? engineId)
-        => suite.Data.Engines.FirstOrDefault(engine => engine.Id == engineId);
 
     private string Short(string text)
         => text.Length <= 2000 ? text : text[..2000] + "...";

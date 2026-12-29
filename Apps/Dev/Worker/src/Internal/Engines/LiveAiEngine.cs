@@ -20,7 +20,10 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
     private readonly ISettingsStore settings;
 
-    private readonly IPrompter prompter;
+    // Claude Code and Codex keep a sign-in and its conversations in one folder, so each sign-in has a prompter of its own.
+    private readonly ConcurrentDictionary<string, IPrompter> prompters = new();
+
+    private readonly ISignInFolders folders;
 
     private readonly IProviderCli cli;
 
@@ -32,16 +35,16 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <param name="settings">Says how images are made.</param>
     /// <param name="cli">The providers' tools.</param>
     /// <param name="resets">Says when usage resets.</param>
-    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli, IUsageResets resets)
+    /// <param name="folders">Where each sign-in is kept.</param>
+    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli, IUsageResets resets, ISignInFolders folders)
     {
         this.options = options;
         this.files = files;
         this.settings = settings;
         this.cli = cli;
         this.resets = resets;
-        prompter = new Prompter(Path.Combine(options.Data, "liveai"));
-        settings.Changed += Configure;
-        Configure();
+        this.folders = folders;
+        settings.Changed += Reconfigure;
     }
 
     /// <inheritdoc />
@@ -52,7 +55,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         StoredSession? stored = task.IsAside || task.Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Question ? null : files.Read<StoredSession>(key);
         string workspace = task.Environment?.Folder ?? stored?.Workspace ?? Path.Combine(options.Data, "scratch", task.ChangeId);
         Directory.CreateDirectory(workspace);
-        string setup = Checksum($"{task.Engine.Provider}\n{task.Engine.ApiKey}\n{task.Engine.Server}");
+        string setup = Checksum($"{task.Engine.Provider}\n{task.Engine.ApiKey}\n{task.Engine.Server}{(SignIn(task.Engine) is { } own ? $"\n{own}" : "")}");
+        IPrompter prompter = Prompter(SignIn(task.Engine));
         IPromptSession? session = null;
 
         if (stored is not null && stored.Setup == setup)
@@ -82,10 +86,10 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         {
             if (stored is not null && stored.Id != session.Id)
             {
-                await prompter.Delete(stored.Id, cancellation);
+                await Prompter(stored.SignIn).Delete(stored.Id, cancellation);
             }
 
-            await files.Write(key, new StoredSession { Id = session.Id, Setup = setup, Workspace = workspace }, cancellation);
+            await files.Write(key, new StoredSession { Id = session.Id, Setup = setup, SignIn = SignIn(task.Engine), Workspace = workspace }, cancellation);
         }
 
         // Once work goes on in this conversation, one an earlier engine of the change held is behind it: moving back starts anew.
@@ -94,7 +98,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             await Delete($"sessions/{task.ChangeId}", file => file != key, cancellation);
         }
 
-        Apply(session.Configuration, task, isQuiet);
+        Apply(session.Configuration, task, isQuiet, prompter.Environment.ImageGeneration is not null);
 
         if (task.Environment is not null)
         {
@@ -130,12 +134,13 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         }
 
         string command = cli.Find(provider == ProviderKind.Claude ? "claude" : "codex");
-        if (await cli.Problem(provider, command, request.ApiKey, request.Place, cancellation) is { } problem)
+        string? signIn = request.ApiKey is null ? request.SignIn : null;
+        if (await cli.Problem(provider, command, request.ApiKey, request.Place, folders.Variables(signIn), cancellation) is { } problem)
         {
             return new ModelList { Problem = problem };
         }
 
-        IReadOnlyList<PromptModelChoice> choices = await prompter.ListModels(Setup(new EngineSpec { EngineId = "list", Provider = provider, ApiKey = request.ApiKey }, null), cancellation);
+        IReadOnlyList<PromptModelChoice> choices = await Prompter(signIn).ListModels(Setup(new EngineSpec { EngineId = "list", Provider = provider, ApiKey = request.ApiKey }, null), cancellation);
 
         // Live AI gives a list of its own when Claude cannot be asked, which is told apart by naming no version.
         if (provider == ProviderKind.Claude && choices.All(choice => choice.Versions.All(version => version.Number is null)))
@@ -163,9 +168,9 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             return new EngineUsage();
         }
 
-        PromptTestResult result = await prompter.Test(Setup(engine, engine.Model), cancellation);
+        PromptTestResult result = await Prompter(engine.SignIn).Test(Setup(engine, engine.Model), cancellation);
         IReadOnlyList<UsageWindow> windows = Windows(result.Windows ?? []);
-        return new EngineUsage { Windows = engine.Provider == ProviderKind.Claude ? await resets.Fill(windows, cancellation) : windows };
+        return new EngineUsage { Windows = engine.Provider == ProviderKind.Claude ? await resets.Fill(windows, folders.Variables(engine.SignIn), cancellation) : windows };
     }
 
     /// <inheritdoc />
@@ -188,7 +193,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
-        settings.Changed -= Configure;
+        settings.Changed -= Reconfigure;
         return ValueTask.CompletedTask;
     }
 
@@ -201,7 +206,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
                 try
                 {
                     Directory.CreateDirectory(stored.Workspace);
-                    await prompter.Delete(stored.Id, cancellation);
+                    await Prompter(stored.SignIn).Delete(stored.Id, cancellation);
                 }
                 catch (Exception exception) when (exception is PromptSessionException or IOException or ArgumentException)
                 {
@@ -212,7 +217,27 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         }
     }
 
-    private void Configure()
+    // A key takes the place of a sign-in.
+    private string? SignIn(EngineSpec engine)
+        => engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex ? engine.SignIn : null;
+
+    private IPrompter Prompter(string? signIn)
+        => prompters.GetOrAdd(signIn ?? string.Empty, _ =>
+        {
+            IPrompter made = new Prompter(folders.Sessions(signIn));
+            Configure(made, signIn);
+            return made;
+        });
+
+    private void Reconfigure()
+    {
+        foreach ((string signIn, IPrompter prompter) in prompters)
+        {
+            Configure(prompter, signIn.Length == 0 ? null : signIn);
+        }
+    }
+
+    private void Configure(IPrompter prompter, string? signIn)
     {
         WorkerSettings current = settings.Current;
         PromptImageSetup? images = current.ImageService switch
@@ -226,6 +251,8 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             ClaudeCommand = cli.Find("claude"),
             CodexCommand = cli.Find("codex"),
             LocalCommand = cli.Find("opencode"),
+            ClaudeConfigFolder = folders.Claude(signIn),
+            CodexConfigFolder = folders.Codex(signIn),
             ImageGeneration = images,
             ToolProcesses = this
         };
@@ -243,12 +270,12 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             _ => throw new WorkerException("The stand-in engine is only there for tests.")
         };
 
-    private void Apply(IPromptSessionConfiguration configuration, EngineTask task, bool isQuiet)
+    private void Apply(IPromptSessionConfiguration configuration, EngineTask task, bool isQuiet, bool hasImages)
     {
         configuration.IsShellAllowed = !isQuiet && task.Environment is not null;
         configuration.IsSystemAccessAllowed = false;
         configuration.IsWebAllowed = !isQuiet;
-        configuration.IsImageGenerationAllowed = !isQuiet && prompter.Environment.ImageGeneration is not null;
+        configuration.IsImageGenerationAllowed = !isQuiet && hasImages;
 
         if (task.Instructions.Length > 0)
         {

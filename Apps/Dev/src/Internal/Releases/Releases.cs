@@ -445,7 +445,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         ProductData product = suite.Products.Find(release.ProductId)!;
         LineData line = suite.Lines.Find(release.LineId)!;
         EngineData? engine = briefs.DefaultEngine(suite, product);
-        if (engine is not null && limits.IsOver(engine))
+        if (engine is not null && (engine.NeedsKey || limits.IsOver(engine)))
         {
             engine = null;
         }
@@ -455,7 +455,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         release.JobId = Ids.New();
         string[] releasing = [nameof(ActionKind.Check), nameof(ActionKind.Publish)];
         Dictionary<string, string> secrets = product.Secrets
-            .Where(secret => secret.Actions.Any(name => releasing.Contains(name, StringComparer.OrdinalIgnoreCase)))
+            .Where(secret => secret.Value.Length > 0 && secret.Actions.Any(name => releasing.Contains(name, StringComparer.OrdinalIgnoreCase)))
             .ToDictionary(secret => secret.Name, secret => secret.Value);
         List<ProductSource> uses = [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
         {
@@ -479,8 +479,11 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
                 Commit = commit,
                 Uses = uses,
                 Secrets = secrets,
-                Engine = engine is null ? null : new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, Server = engine.Server, Model = model, Effort = effort },
-                Instructions = briefs.Instructions(suite, line),
+                Engine = engine is null ? null : new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = model, Effort = effort },
+                Instructions = briefs.Guide(suite, product, InstructionKind.Release) is { Length: > 0 } guide
+                    ? $"{briefs.Instructions(suite, line)}\n\n## Instructions for releasing\n{guide}"
+                    : briefs.Instructions(suite, line),
+                SummaryInstructions = briefs.Guide(suite, product, InstructionKind.Release),
                 ChangeTitles = [.. release.ChangeIds.Select(suite.Changes.Find).OfType<ChangeData>().Select(change => change.Title)],
                 OutputFolder = Folder(suite, release.Id),
                 Credits = people.Contributors([userId]),

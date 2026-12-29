@@ -21,5 +21,8 @@ public enum ProviderAction
     Cancel,
 
     /// <summary>Sign out.</summary>
-    SignOut
+    SignOut,
+
+    /// <summary>Remove a sign-in that no engine uses any more.</summary>
+    Forget
 }

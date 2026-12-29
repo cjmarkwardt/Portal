@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Worker;
 
 /// <summary>
-/// Installing Claude and Codex where the worker runs and signing in their subscriptions, without a terminal.
+/// Installing the providers' tools where the worker runs and signing in subscriptions, without a terminal.
 /// </summary>
 internal interface IProviderAccounts : IAsyncDisposable
 {
@@ -15,7 +15,8 @@ internal interface IProviderAccounts : IAsyncDisposable
 
 /// <inheritdoc />
 /// <param name="cli">The tools.</param>
-internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
+/// <param name="folders">Where each sign-in is kept.</param>
+internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders) : IProviderAccounts
 {
     private readonly ProviderKind[] providers = [ProviderKind.Claude, ProviderKind.Codex];
 
@@ -39,16 +40,17 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
 
     private readonly ConcurrentDictionary<ProviderKind, Task> installs = new();
 
-    private readonly ConcurrentDictionary<ProviderKind, ISignInProcess> signIns = new();
+    private readonly ConcurrentDictionary<(ProviderKind Provider, string? SignIn), ISignInProcess> signIns = new();
 
-    private readonly ConcurrentDictionary<ProviderKind, string> problems = new();
+    private readonly ConcurrentDictionary<(ProviderKind Provider, string? SignIn), string> problems = new();
 
     /// <inheritdoc />
     public async Task<ProviderList> Run(RunProviderAction request, CancellationToken cancellation = default)
     {
         if (request.Action != ProviderAction.Check)
         {
-            if (!providers.Contains(request.Provider))
+            // Local models are only installed: there is nothing to sign in to.
+            if (request.Action != ProviderAction.Forget && !providers.Contains(request.Provider) && (request.Provider, request.Action) != (ProviderKind.Local, ProviderAction.Install))
             {
                 throw new WorkerException("That provider has no sign-in.");
             }
@@ -56,7 +58,7 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
             await gate.WaitAsync(cancellation);
             try
             {
-                problems.TryRemove(request.Provider, out _);
+                problems.TryRemove((request.Provider, request.SignIn), out _);
                 await Take(request, cancellation);
             }
             finally
@@ -65,7 +67,9 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
             }
         }
 
-        return new ProviderList { Providers = await Task.WhenAll(providers.Select(provider => State(provider, cancellation))) };
+        string? signIn = request.Action == ProviderAction.Forget ? null : request.SignIn;
+        ProviderState[] states = await Task.WhenAll(providers.Select(provider => State(provider, signIn, cancellation)));
+        return new ProviderList { Providers = [.. states, LocalState()] };
     }
 
     /// <inheritdoc />
@@ -82,7 +86,12 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
     }
 
     private string Name(ProviderKind provider)
-        => provider == ProviderKind.Claude ? "claude" : "codex";
+        => provider switch
+        {
+            ProviderKind.Claude => "claude",
+            ProviderKind.Codex => "codex",
+            _ => "opencode",
+        };
 
     private async Task Take(RunProviderAction request, CancellationToken cancellation)
     {
@@ -97,57 +106,77 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
 
                 break;
             case ProviderAction.SignIn:
-                await SignIn(provider, cancellation);
+                await SignIn(provider, request.SignIn, cancellation);
                 break;
             case ProviderAction.SendCode:
-                await SendCode(provider, request.Code?.Trim() ?? string.Empty, cancellation);
+                await SendCode((provider, request.SignIn), request.Code?.Trim() ?? string.Empty, cancellation);
                 break;
             case ProviderAction.Cancel:
-                Drop(provider);
+                Drop((provider, request.SignIn));
                 break;
             case ProviderAction.SignOut:
-                Drop(provider);
-                await SignOut(provider, cancellation);
+                Drop((provider, request.SignIn));
+                await SignOut(provider, request.SignIn, cancellation);
+                break;
+            case ProviderAction.Forget:
+                await Forget(request.SignIn ?? throw new WorkerException("The machine's own sign-in is not removed."), cancellation);
                 break;
             default:
                 throw new WorkerException("That is not a step.");
         }
     }
 
+    private async Task Forget(string signIn, CancellationToken cancellation)
+    {
+        foreach (ProviderKind provider in providers)
+        {
+            Drop((provider, signIn));
+            problems.TryRemove((provider, signIn), out _);
+            await SignOut(provider, signIn, cancellation);
+            problems.TryRemove((provider, signIn), out _);
+        }
+
+        folders.Delete(signIn);
+    }
+
     // The providers' own installers, which put the tools in the home folder and need no other rights.
     private async Task Install(ProviderKind provider)
     {
-        string script = provider == ProviderKind.Claude
-            ? "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"
-            : "set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh";
+        string script = provider switch
+        {
+            ProviderKind.Claude => "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash",
+            ProviderKind.Codex => "set -o pipefail; curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+            _ => "set -o pipefail; curl -fsSL https://opencode.ai/install | bash",
+        };
         try
         {
-            CliResult result = await cli.Run("bash", ["-c", script], installLimit, stopped.Token);
+            CliResult result = await cli.Run("bash", ["-c", script], installLimit, cancellation: stopped.Token);
             if (!result.Success)
             {
-                problems[provider] = $"The install failed. {LastLine(result.Output)}".Trim();
+                problems[(provider, null)] = $"The install failed. {LastLine(result.Output)}".Trim();
             }
         }
         catch (Exception exception) when (exception is Win32Exception or IOException)
         {
-            problems[provider] = $"The install failed. {exception.Message}";
+            problems[(provider, null)] = $"The install failed. {exception.Message}";
         }
         catch (OperationCanceledException)
         {
         }
     }
 
-    private async Task SignIn(ProviderKind provider, CancellationToken cancellation)
+    private async Task SignIn(ProviderKind provider, string? account, CancellationToken cancellation)
     {
-        Drop(provider);
+        (ProviderKind, string?) key = (provider, account);
+        Drop(key);
         ISignInProcess signIn;
         try
         {
-            signIn = new SignInProcess(cli.Find(Name(provider)), provider == ProviderKind.Claude ? ["auth", "login", "--claudeai"] : ["login", "--device-auth"]);
+            signIn = new SignInProcess(cli.Find(Name(provider)), provider == ProviderKind.Claude ? ["auth", "login", "--claudeai"] : ["login", "--device-auth"], folders.Variables(account));
         }
         catch (Win32Exception)
         {
-            problems[provider] = $"{provider} is not installed.";
+            problems[key] = $"{provider} is not installed.";
             return;
         }
 
@@ -162,25 +191,25 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
 
         if (IsAsking() && !signIn.HasEnded)
         {
-            signIns[provider] = signIn;
+            signIns[key] = signIn;
             return;
         }
 
-        problems[provider] = $"The sign-in did not start. {LastLine(signIn.Output)}".Trim();
+        problems[key] = $"The sign-in did not start. {LastLine(signIn.Output)}".Trim();
         signIn.Dispose();
     }
 
-    private async Task SendCode(ProviderKind provider, string code, CancellationToken cancellation)
+    private async Task SendCode((ProviderKind Provider, string? SignIn) key, string code, CancellationToken cancellation)
     {
         if (code.Length is 0 or > 2000 || code.Any(char.IsControl))
         {
             throw new WorkerException("That is not a code.");
         }
 
-        if (!signIns.TryGetValue(provider, out ISignInProcess? signIn) || signIn.HasEnded)
+        if (!signIns.TryGetValue(key, out ISignInProcess? signIn) || signIn.HasEnded)
         {
-            Drop(provider);
-            problems[provider] = "That sign-in has ended. Start it again.";
+            Drop(key);
+            problems[key] = "That sign-in has ended. Start it again.";
             return;
         }
 
@@ -208,65 +237,78 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
         if (!signIn.HasEnded)
         {
             string said = LastLine(signIn.Output[from..]);
-            problems[provider] = said.Length > 0 ? said : "The code was not answered.";
+            problems[key] = said.Length > 0 ? said : "The code was not answered.";
         }
         else
         {
-            Settle(provider, signIn);
+            Settle(key, signIn);
         }
     }
 
-    private async Task SignOut(ProviderKind provider, CancellationToken cancellation)
+    private async Task SignOut(ProviderKind provider, string? signIn, CancellationToken cancellation)
     {
         try
         {
-            CliResult result = await cli.Run(cli.Find(Name(provider)), provider == ProviderKind.Claude ? ["auth", "logout"] : ["logout"], statusLimit, cancellation);
+            CliResult result = await cli.Run(cli.Find(Name(provider)), provider == ProviderKind.Claude ? ["auth", "logout"] : ["logout"], statusLimit, folders.Variables(signIn), cancellation);
             if (!result.Success)
             {
-                problems[provider] = $"The sign-out failed. {LastLine(result.Output)}".Trim();
+                problems[(provider, signIn)] = $"The sign-out failed. {LastLine(result.Output)}".Trim();
             }
         }
         catch (Win32Exception)
         {
-            problems[provider] = $"{provider} is not installed.";
+            problems[(provider, signIn)] = $"{provider} is not installed.";
         }
     }
 
-    private void Drop(ProviderKind provider)
+    private void Drop((ProviderKind Provider, string? SignIn) key)
     {
-        if (signIns.TryRemove(provider, out ISignInProcess? signIn))
+        if (signIns.TryRemove(key, out ISignInProcess? signIn))
         {
             signIn.Dispose();
         }
     }
 
     // Keeps why an ended sign-in failed, and lets go of it.
-    private void Settle(ProviderKind provider, ISignInProcess signIn)
+    private void Settle((ProviderKind Provider, string? SignIn) key, ISignInProcess signIn)
     {
         string? failure = signIn.Succeeded ? null : LastLine(signIn.Output);
-        if (signIns.TryRemove(new KeyValuePair<ProviderKind, ISignInProcess>(provider, signIn)))
+        if (signIns.TryRemove(new KeyValuePair<(ProviderKind, string?), ISignInProcess>(key, signIn)))
         {
             if (failure is not null)
             {
-                problems[provider] = failure.Length > 0 ? failure : "The sign-in ended.";
+                problems[key] = failure.Length > 0 ? failure : "The sign-in ended.";
             }
 
             signIn.Dispose();
         }
     }
 
-    private async Task<ProviderState> State(ProviderKind provider, CancellationToken cancellation)
+    private ProviderState LocalState()
     {
-        if (signIns.TryGetValue(provider, out ISignInProcess? signIn) && signIn.HasEnded)
+        bool isInstalling = installs.TryGetValue(ProviderKind.Local, out Task? install) && !install.IsCompleted;
+        return new ProviderState
         {
-            Settle(provider, signIn);
+            Provider = ProviderKind.Local,
+            IsInstalled = !isInstalling && File.Exists(cli.Find(Name(ProviderKind.Local))),
+            IsInstalling = isInstalling,
+            Problem = problems.GetValueOrDefault((ProviderKind.Local, null)),
+        };
+    }
+
+    private async Task<ProviderState> State(ProviderKind provider, string? account, CancellationToken cancellation)
+    {
+        (ProviderKind, string?) key = (provider, account);
+        if (signIns.TryGetValue(key, out ISignInProcess? signIn) && signIn.HasEnded)
+        {
+            Settle(key, signIn);
             signIn = null;
         }
 
         bool isInstalling = installs.TryGetValue(provider, out Task? install) && !install.IsCompleted;
         string command = cli.Find(Name(provider));
         bool isInstalled = !isInstalling && File.Exists(command);
-        (bool isSignedIn, string? account) = isInstalled ? await Account(provider, command, cancellation) : (false, null);
+        (bool isSignedIn, string? name) = isInstalled ? await Account(provider, command, account, cancellation) : (false, null);
         string? output = signIn?.Output;
         return new ProviderState
         {
@@ -274,20 +316,20 @@ internal sealed class ProviderAccounts(IProviderCli cli) : IProviderAccounts
             IsInstalled = isInstalled,
             IsInstalling = isInstalling,
             IsSignedIn = isSignedIn,
-            Account = account,
+            Account = name,
             SignInUrl = output is null ? null : link.Match(output).Value,
             SignInCode = output is null || provider != ProviderKind.Codex ? null : oneTimeCode.Match(output).Value,
             NeedsCode = signIn is not null && provider == ProviderKind.Claude,
-            Problem = problems.GetValueOrDefault(provider),
+            Problem = problems.GetValueOrDefault(key) ?? problems.GetValueOrDefault((provider, null)),
         };
     }
 
-    private async Task<(bool IsSignedIn, string? Account)> Account(ProviderKind provider, string command, CancellationToken cancellation)
+    private async Task<(bool IsSignedIn, string? Account)> Account(ProviderKind provider, string command, string? signIn, CancellationToken cancellation)
     {
         CliResult result;
         try
         {
-            result = await cli.Run(command, provider == ProviderKind.Claude ? ["auth", "status"] : ["login", "status"], statusLimit, cancellation);
+            result = await cli.Run(command, provider == ProviderKind.Claude ? ["auth", "status"] : ["login", "status"], statusLimit, folders.Variables(signIn), cancellation);
         }
         catch (Win32Exception)
         {

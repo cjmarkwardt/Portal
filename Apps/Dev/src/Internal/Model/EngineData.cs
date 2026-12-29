@@ -18,11 +18,23 @@ internal sealed record EngineData
     /// <summary>Whose local engine it is.</summary>
     public string? OwnerId { get; set; }
 
-    /// <summary>Its computer.</summary>
+    /// <summary>The registered runner it is on.</summary>
     public string? ComputerId { get; set; }
 
-    /// <summary>The API key.</summary>
+    /// <summary>Whether its runner keeps an API key for a local engine, which the server does not.</summary>
+    public bool HasKey { get; set; }
+
+    /// <summary>The models last read from a local engine's provider, to choose from while its runner is away.</summary>
+    public List<ModelOption> Offered { get; set; } = [];
+
+    /// <summary>The API key of a server engine.</summary>
     public string? ApiKey { get; set; }
+
+    /// <summary>Whether it ran on an API key that a backup left out, to be given again before it works.</summary>
+    public bool NeedsKey { get; set; }
+
+    /// <summary>The sign-in of its subscription, or null for the server's own.</summary>
+    public string? SignInId { get; set; }
 
     /// <summary>The model server.</summary>
     public string? Server { get; set; }
@@ -44,12 +56,6 @@ internal sealed record EngineData
 
     /// <summary>The period.</summary>
     public int LimitPeriodHours { get; set; }
-
-    /// <summary>Whether developers may use this local engine besides its owner.</summary>
-    public bool IsShared { get; set; }
-
-    /// <summary>The roles from before roles were fixed that it was ticked for, only read to carry the suite over.</summary>
-    public HashSet<string> RoleIds { get; set; } = [];
 
     /// <summary>Recent token use.</summary>
     public List<TokenUse> Uses { get; set; } = [];

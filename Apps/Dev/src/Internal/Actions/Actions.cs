@@ -40,8 +40,8 @@ internal interface IActions
     /// <param name="action">The action, as the target's files define it.</param>
     /// <param name="userId">The user.</param>
     /// <param name="request">The request.</param>
-    /// <returns>The run.</returns>
-    RunData Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request);
+    /// <returns>The run, and for a local one what a runner shows to carry it out.</returns>
+    (RunData Run, string? Ticket) Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request);
 
     /// <summary>The run as a runner gets it.</summary>
     /// <param name="suite">The suite.</param>
@@ -125,7 +125,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         => Path.Combine(suite.Location, "runs", runId);
 
     /// <inheritdoc />
-    public RunData Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request)
+    public (RunData Run, string? Ticket) Run(SuiteState suite, ProductData product, ActionEntry action, string userId, RunAction request)
     {
         if (product.State == LifeState.Retired || suite.Data.State == LifeState.Retired)
         {
@@ -138,15 +138,12 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             throw new DevException("It is retired.");
         }
 
-        ComputerData? computer = null;
-        if (!action.IsRemote)
-        {
-            computer = store.Global.Computers.Find(request.ComputerId) is { } own && own.UserId == userId ? own : throw new DevException("Choose one of your computers.");
-        }
-
+        // A local run is handed to the runner of the computer it was asked on, which shows this to take it.
+        string id = Ids.New();
+        string? ticket = action.IsRemote ? null : $"run.{suite.Id}.{id}.{Ids.Secret()}";
         RunData run = new()
         {
-            Id = Ids.New(),
+            Id = id,
             ProductId = product.Id,
             ActionName = action.Name,
             Script = action.Script,
@@ -155,7 +152,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             IsRemote = action.IsRemote,
             Time = time.GetUtcNow(),
             State = RunState.Waiting,
-            ComputerId = computer?.Id,
+            TicketHash = ticket is null ? null : Ids.Hash(ticket),
             LineId = target.Line.Id,
             ReleaseId = target.Release?.Id,
             ChangeId = request.ChangeId,
@@ -166,7 +163,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         {
             // What is not merged is given no secrets.
             Dictionary<string, string> secrets = request.ChangeId is null
-                ? product.Secrets.Where(secret => secret.Actions.Contains(action.Name, StringComparer.OrdinalIgnoreCase)).ToDictionary(secret => secret.Name, secret => secret.Value)
+                ? product.Secrets.Where(secret => secret.Value.Length > 0 && secret.Actions.Contains(action.Name, StringComparer.OrdinalIgnoreCase)).ToDictionary(secret => secret.Name, secret => secret.Value)
                 : [];
             Directory.CreateDirectory(Folder(suite, run.Id));
             outbox.Add(
@@ -185,7 +182,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
                 run.Id);
         }
 
-        return run;
+        return (run, ticket);
     }
 
     /// <inheritdoc />

@@ -9,8 +9,11 @@ internal sealed class RunnerPaths(string? home)
     /// <summary>Gets the runner's folder.</summary>
     public string Root { get; } = Path.GetFullPath(string.IsNullOrEmpty(home) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "dev-runner") : home);
 
-    /// <summary>Gets the file with the server and token.</summary>
+    /// <summary>Gets the file with the server and registrations.</summary>
     public string Config => Path.Combine(Root, "config.json");
+
+    /// <summary>Gets the folder of what is kept for each registration.</summary>
+    public string Accounts => Path.Combine(Root, "accounts");
 
     /// <summary>Gets the folder of the copies.</summary>
     public string Copies => Path.Combine(Root, "copies");
@@ -32,6 +35,12 @@ internal sealed class RunnerPaths(string? home)
 
     /// <summary>Gets the user's downloads folder, where files handed back by actions go.</summary>
     public string Downloads { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    /// <summary>Gives the folder of one registration.</summary>
+    /// <param name="registrationId">The registration.</param>
+    /// <returns>The folder.</returns>
+    public string Account(string registrationId)
+        => Within(Accounts, registrationId);
 
     /// <summary>Makes the runner's folder, readable by its user alone.</summary>
     public void Create()

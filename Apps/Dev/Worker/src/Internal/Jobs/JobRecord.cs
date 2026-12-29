@@ -33,5 +33,11 @@ internal sealed record JobRecord
     public string Key => Work is { Kind: not JobKind.Title } work ? $"{work.Suite.Id}/{work.ChangeId}" : Id;
 
     /// <summary>Whether it runs a local model.</summary>
+    /// <summary>What goes first when work waits: the lower. Merges, releases and actions are first.</summary>
+    public int Priority => Work?.Priority ?? 0;
+
+    /// <summary>Whether it only names a change, which waits for nothing but its own like.</summary>
+    public bool IsSmall => Work?.Kind == JobKind.Title;
+
     public bool IsLocalModel => (Work?.Engine ?? Build?.Engine)?.Provider == ProviderKind.Local;
 }

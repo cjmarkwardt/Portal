@@ -40,4 +40,7 @@ public static class DevRoutes
 
     /// <summary>The cookie that holds an <see cref="Assumption" />.</summary>
     public static readonly string AssumptionCookie = "dev-assumption";
+
+    /// <summary>The ports a runner listens on, for the pages of its own computer, at the first free one.</summary>
+    public static readonly IReadOnlyList<int> LocalPorts = [47821, 47822, 47823, 47824];
 }

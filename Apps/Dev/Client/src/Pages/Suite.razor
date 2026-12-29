@@ -96,7 +96,7 @@
                         <SuiteEngines @key="Id" SuiteId="@Id" />
                         break;
                     case "instructions":
-                        <SuiteInstructions @key="Id" SuiteId="@Id" />
+                        <Instructions @key="Id" SuiteId="@Id" />
                         break;
                     case "labels":
                         <LabelEditor SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"

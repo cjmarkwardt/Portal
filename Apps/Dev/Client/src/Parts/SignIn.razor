@@ -1,0 +1,154 @@
+@* One engine's subscription sign-in, on the server or on the computer of a local engine, without a terminal. *@
+@implements IDisposable
+@if (error is not null)
+{
+    <p class="bad" role="alert">@error</p>
+}
+@if (state is null)
+{
+    <p class="muted">@(error is null ? "Checking the sign-in..." : "The sign-in is unknown.")</p>
+}
+else
+{
+    <div class="spread">
+        <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed In" : state.IsInstalled ? "Not Signed In" : "Not Installed")</span>
+        <span class="muted small">@state.Account</span>
+    </div>
+    @if (state.Problem is not null)
+    {
+        <p class="bad" role="alert">@state.Problem</p>
+    }
+    @if (state.SignInUrl is not null)
+    {
+        <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open Sign-In Page</a></p>
+        @if (state.SignInCode is not null)
+        {
+            <label>Code To Enter</label>
+            <CopyText Text="@state.SignInCode" />
+            <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
+            <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the sign-in</p>
+        }
+        @if (state.NeedsCode)
+        {
+            <label for="sign-in-code">Code</label>
+            <div class="row nowrap">
+                <input id="sign-in-code" type="text" class="grow" autocomplete="off" @bind="code" @bind:event="oninput" />
+                <Act Text="Finish" Disabled="@(code.Trim().Length == 0)" Run="@(() => Step(ProviderAction.SendCode))" />
+            </div>
+        }
+    }
+    <div class="row foot">
+        @if (state.SignInUrl is not null)
+        {
+            <Act Text="Cancel Sign-In" Class="quiet" Run="@(() => Step(ProviderAction.Cancel))" />
+        }
+        else if (state.IsSignedIn)
+        {
+            <Act Text="Sign Out" Class="quiet" Confirm="Sign out? Engines using this sign-in stop working until it is signed in again." Run="@(() => Step(ProviderAction.SignOut))" />
+        }
+        else if (state.IsInstalled)
+        {
+            <Act Text="Sign In" Run="@(() => Step(ProviderAction.SignIn))" />
+        }
+    </div>
+}
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+    private ProviderState? state;
+    private string code = string.Empty;
+    private string? error;
+    private bool isPolling;
+
+    /// <summary>Gets or sets how a step is taken where the engine runs: the step, a code and a cancellation.</summary>
+    [Parameter, EditorRequired]
+    public Func<ProviderAction, string?, CancellationToken, Task<ProviderState>> Take { get; set; } = null!;
+
+    /// <summary>Gets or sets what happens once a sign-in is there.</summary>
+    [Parameter]
+    public EventCallback SignedIn { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => _ = Run(ProviderAction.Check);
+
+    // A sign-in finished on the provider's page, and an install, end by themselves.
+    private bool IsWaiting => state is { IsInstalling: true } or { SignInCode: not null };
+
+    private async Task Run(ProviderAction action)
+    {
+        try
+        {
+            await Step(action);
+        }
+        catch (DevError problem)
+        {
+            error = problem.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task Step(ProviderAction action)
+    {
+        bool was = state?.IsSignedIn == true;
+        ProviderState next = await Take(action, action == ProviderAction.SendCode ? code.Trim() : null, gone.Token);
+        if (action != ProviderAction.Check)
+        {
+            code = string.Empty;
+        }
+
+        await Show(next, was);
+        if (IsWaiting && !isPolling)
+        {
+            _ = Poll();
+        }
+    }
+
+    private async Task Show(ProviderState next, bool was)
+    {
+        state = next;
+        error = null;
+        StateHasChanged();
+        if (next.IsSignedIn && !was)
+        {
+            await SignedIn.InvokeAsync();
+        }
+    }
+
+    private async Task Poll()
+    {
+        isPolling = true;
+        try
+        {
+            while (IsWaiting)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), gone.Token);
+                await Show(await Take(ProviderAction.Check, null, gone.Token), state?.IsSignedIn == true);
+            }
+        }
+        catch (DevError problem)
+        {
+            error = problem.Message;
+            StateHasChanged();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            isPolling = false;
+        }
+    }
+}

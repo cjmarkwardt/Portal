@@ -39,11 +39,14 @@ internal sealed record RunData
     /// <summary>Files handed back.</summary>
     public List<WorkerFile> Files { get; set; } = [];
 
-    /// <summary>The computer.</summary>
-    public string? ComputerId { get; set; }
+    /// <summary>The hash of what a runner shows to carry out a local run.</summary>
+    public string? TicketHash { get; set; }
 
-    /// <summary>When the runner took it.</summary>
+    /// <summary>When a runner took it.</summary>
     public DateTimeOffset? Delivered { get; set; }
+
+    /// <summary>When the runner carrying it out was last heard from.</summary>
+    public DateTimeOffset? Heard { get; set; }
 
     /// <summary>Line run on.</summary>
     public string? LineId { get; set; }

@@ -17,6 +17,12 @@ internal interface IDatabase
     /// <returns>A task.</returns>
     Task Save(string file, IReadOnlyList<DocumentWrite> writes, CancellationToken cancellation = default);
 
+    /// <summary>Rewrites a file so that nothing of what was deleted or replaced stays in it.</summary>
+    /// <param name="file">The file.</param>
+    /// <param name="cancellation">Stops it.</param>
+    /// <returns>A task that ends when it is done.</returns>
+    Task Compact(string file, CancellationToken cancellation = default);
+
     /// <summary>Copies a database that may be in use.</summary>
     /// <param name="file">The file.</param>
     /// <param name="destination">The copy.</param>
@@ -76,6 +82,15 @@ internal sealed class Database : IDatabase
         await using SqliteConnection source = await Open(file, cancellation);
         await using SqliteConnection target = await Open(destination, cancellation);
         source.BackupDatabase(target);
+    }
+
+    /// <inheritdoc />
+    public async Task Compact(string file, CancellationToken cancellation = default)
+    {
+        await using SqliteConnection connection = await Open(file, cancellation);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "VACUUM";
+        await command.ExecuteNonQueryAsync(cancellation);
     }
 
     private async Task<SqliteConnection> Open(string file, CancellationToken cancellation = default)

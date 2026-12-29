@@ -28,15 +28,15 @@ public sealed class CopyStoreTests : IDisposable
     [Fact]
     public async Task Fetches_only_what_the_copy_lacks_and_keeps_what_runs_made()
     {
-        CopyStore store = new(new RunnerPaths(folder), client.Object);
+        CopyStore store = new(new RunnerPaths(folder));
         RunnerJob job = Job("line-1");
-        using (ICopy first = await store.Prepare(job, Manifest(("a.txt", "one"), ("b.txt", "two"))))
+        using (ICopy first = await store.Prepare(client.Object, job, Manifest(("a.txt", "one"), ("b.txt", "two"))))
         {
             await File.WriteAllTextAsync(Path.Combine(first.Folder, "App", "built.bin"), "made by a run");
         }
 
         downloaded.Clear();
-        using ICopy second = await store.Prepare(job, Manifest(("a.txt", "one"), ("c.txt", "three")));
+        using ICopy second = await store.Prepare(client.Object, job, Manifest(("a.txt", "one"), ("c.txt", "three")));
 
         Assert.Equal([Sha("three")], downloaded);
         Assert.False(File.Exists(Path.Combine(second.Folder, "App", "b.txt")));
@@ -47,18 +47,18 @@ public sealed class CopyStoreTests : IDisposable
     [Fact]
     public async Task Refuses_a_path_that_leads_out_of_the_copy()
     {
-        CopyStore store = new(new RunnerPaths(folder), client.Object);
+        CopyStore store = new(new RunnerPaths(folder));
 
-        await Assert.ThrowsAsync<InvalidDataException>(() => store.Prepare(Job("line-2"), Manifest(("../../outside.txt", "bad"))));
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.Prepare(client.Object, Job("line-2"), Manifest(("../../outside.txt", "bad"))));
     }
 
     [Fact]
     public async Task Waits_while_something_runs_from_the_copy()
     {
-        CopyStore store = new(new RunnerPaths(folder), client.Object);
-        ICopy held = await store.Prepare(Job("line-3"), Manifest(("a.txt", "one")));
+        CopyStore store = new(new RunnerPaths(folder));
+        ICopy held = await store.Prepare(client.Object, Job("line-3"), Manifest(("a.txt", "one")));
 
-        Task<ICopy> next = store.Prepare(Job("line-3"), Manifest(("a.txt", "two")));
+        Task<ICopy> next = store.Prepare(client.Object, Job("line-3"), Manifest(("a.txt", "two")));
         await Task.Delay(100);
         Assert.False(next.IsCompleted);
         held.Dispose();

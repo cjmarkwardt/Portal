@@ -3,9 +3,13 @@
     @if (view is not null)
     {
         <div class="section-head">
-            @if (view.CanManage || view.CanAddLocal)
+            @if (view.CanManage)
             {
                 <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+            }
+            @if (view.CanAddLocal)
+            {
+                <button type="button" class="quiet" @onclick="() => isAdding = true"><Icon Name="computer" />Add Local Engine</button>
             }
         </div>
         @if (view.Engines.Count == 0)
@@ -28,20 +32,39 @@
                             {
                                 <span class="badge">Local</span>
                             }
-                            @if (engine.IsShared)
+                            @if (engine.IsLocal)
                             {
-                                <span class="badge">Shared</span>
+                                <span class="badge">@(engine.IsShared ? "Any Developer" : "Owner Only")</span>
+                                @if (!engine.IsOnline)
+                                {
+                                    <span class="badge warn">Offline</span>
+                                }
+                            }
+                            @if (engine.NeedsKey)
+                            {
+                                <span class="badge warn">Needs Key</span>
                             }
                         </h3>
-                        @if (engine.CanManage)
+                        @if (engine.CanManage || engine.CanRemove)
                         {
                             <More Small="true" Label="@engine.Name">
-                                @if (!engine.IsLocal && engine.Id != view.DefaultEngineId)
+                                @if (!engine.IsLocal)
                                 {
-                                    <Act Text="Make Default" Icon="check" Run="@(() => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                                    @if (engine.Id != view.DefaultEngineId)
+                                    {
+                                        <Act Text="Make Default" Icon="check" Run="@(() => Do(new SaveSuiteDefaults { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                                    }
+                                    <button type="button" @onclick="() => Edit(engine)"><Icon Name="edit" />Edit</button>
+                                    <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
                                 }
-                                <button type="button" @onclick="() => Edit(engine)"><Icon Name="edit" />Edit</button>
-                                <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove the engine {engine.Name}?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                                else
+                                {
+                                    @if (engine.Owner?.Id == Session.User?.Id)
+                                    {
+                                        <Act Text="@(engine.IsShared ? "Allow Only Me" : "Allow Any Developer")" Icon="check" Run="@(() => Do(new AddLocalEngine { SuiteId = SuiteId, EngineId = engine.Id, IsShared = !engine.IsShared }))" />
+                                    }
+                                    <Act Text="Remove From Suite" Icon="close" Class="danger" Confirm="@($"Take the engine {engine.Name} out of this suite?")" Run="@(() => Do(new RemoveEngine { SuiteId = SuiteId, EngineId = engine.Id }))" />
+                                }
                             </More>
                         }
                     </div>
@@ -53,7 +76,7 @@
                         }
                         @if (engine.Owner is not null)
                         {
-                            <span> · of <Who Person="engine.Owner" /></span>
+                            <span> · of <Who Person="engine.Owner" /> on @engine.RunnerName</span>
                         }
                         @if (engine.LimitPercent is { } percent)
                         {
@@ -83,182 +106,49 @@
             }
         </div>
 
-        <details class="output-box">
-            <summary>Subscription Sign-In</summary>
-            <div class="card">
-                @foreach (string help in view.SignInHelp)
-                {
-                    <p>@help</p>
-                }
-                @if (Session.CanManageDev)
-                {
-                    <p><a href="settings">Settings</a></p>
-                }
-            </div>
-        </details>
     }
 </Loading>
 
-@if (editing is not null)
+@if (isAdding && view is not null)
 {
-    <FormDialog Title="@(editing.Id.Length == 0 ? "Add Engine" : "Engine")" OnSubmit="Save" OnClose="() => editing = null">
-        <label for="engine-name">Name</label>
-        <input id="engine-name" type="text" @bind="name" maxlength="40" required />
-        @if (editing.Id.Length == 0 && view!.CanAddLocal && view.CanManage)
+    <FormDialog Title="Add Local Engine" SubmitText="Add" OnSubmit="Add" OnClose="() => isAdding = false" Disabled="@(view.Addable.Count == 0)">
+        @if (view.Addable.Count == 0)
         {
-            <label class="check"><input type="checkbox" @bind="isLocal" @bind:after="Placed" /> On My Computer</label>
-        }
-        @if (isLocal)
-        {
-            <label for="engine-computer">Computer</label>
-            @if (view!.Computers.Count == 0)
-            {
-                <p class="muted">No computer is ready for local engines. <a href="computers">Computers</a></p>
-            }
-            else
-            {
-                <select id="engine-computer" @bind="computerId" @bind:after="Placed">
-                    @foreach (Computer computer in view.Computers)
-                    {
-                        <option value="@computer.Id">@computer.Name</option>
-                    }
-                </select>
-            }
-            <label class="check"><input type="checkbox" @bind="isShared" /> Shared With Developers</label>
-        }
-        <label for="engine-provider">Provider</label>
-        <select id="engine-provider" @bind="provider" @bind:after="ProviderChanged" disabled="@(editing.Id.Length > 0)">
-            <option value="@ProviderKind.Claude">Claude</option>
-            <option value="@ProviderKind.Codex">Codex</option>
-            <option value="@ProviderKind.Local">Local Models</option>
-        </select>
-        @if (provider == ProviderKind.Local)
-        {
-            <label for="engine-server">Server Address</label>
-            <input id="engine-server" type="url" @bind="server" placeholder="http://localhost:11434" />
+            <p class="muted">Define an engine on a registered runner first. <a href="runner">Runner</a></p>
         }
         else
         {
-            <label for="engine-key">API Key (Empty For Subscription)</label>
-            <input id="engine-key" type="password" @bind="apiKey" @bind:after="Read" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
-            @if (editing.UsesApiKey)
-            {
-                <label class="check"><input type="checkbox" @bind="removeKey" @bind:after="Read" /> Remove Saved Key</label>
-            }
-        }
-        <label>Models</label>
-        @if (IsListed)
-        {
-            <ModelChoices Offered="offered" Chosen="chosen" Saved="editing.Models" Changed="StateHasChanged" />
-            @if (isReading)
-            {
-                <p class="muted">Loading models...</p>
-            }
-            else if (unread is not null)
-            {
-                <p class="bad" role="alert">@unread</p>
-                @if (!isLocal && Session.CanManageDev)
+            <label for="local-engine">Engine</label>
+            <select id="local-engine" @bind="adding">
+                <option value="">Choose...</option>
+                @foreach (LocalChoice choice in view.Addable)
                 {
-                    <p><a href="settings">Set Up</a></p>
-                }
-                <button type="button" class="quiet" @onclick="Read">Retry</button>
-            }
-        }
-        else
-        {
-            @foreach (ModelRow row in models)
-            {
-                <div class="row nowrap" @key="row">
-                    <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
-                    <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, Comma Separated" @bind="row.Efforts" />
-                    <button type="button" class="ghost" aria-label="Remove Model" title="Remove" @onclick="() => models.Remove(row)"><Icon Name="close" /></button>
-                </div>
-            }
-            <button type="button" class="quiet" @onclick="() => models.Add(new())">Add Model</button>
-            @if (!isLocal || computerId.Length > 0)
-            {
-                <Act Text="Fetch Models" Class="quiet" Run="Fetch" />
-            }
-        }
-        @if (Preferred is { } preferred)
-        {
-            <label for="engine-default-model">Default Model</label>
-            <select id="engine-default-model" value="@preferred.Name" @onchange="args => defaultModel = (string)args.Value!">
-                @foreach (ModelOption model in Usable)
-                {
-                    <option value="@model.Name">@model.Name.Capitalized</option>
+                    <option value="@choice.Id" @key="choice.Id">@choice.Name (@choice.Provider, @choice.Runner)</option>
                 }
             </select>
-            @if (preferred.Efforts.Count > 0)
-            {
-                <label for="engine-default-effort">Default Effort</label>
-                <select id="engine-default-effort" value="@preferred.EffortFor(defaultEffort)" @onchange="args => defaultEffort = (string)args.Value!">
-                    @foreach (string effort in preferred.Efforts)
-                    {
-                        <option value="@effort">@effort.Capitalized</option>
-                    }
-                </select>
-            }
-        }
-        @if (UsesKey)
-        {
-            <label for="engine-tokens">Token Limit (Optional)</label>
-            <input id="engine-tokens" type="number" min="1" @bind="limitTokens" />
-            <label for="engine-period">Limit Period (Hours)</label>
-            <input id="engine-period" type="number" min="1" max="744" @bind="period" />
-        }
-        else
-        {
-            <label for="engine-percent">Subscription Usage Limit % (Optional)</label>
-            <input id="engine-percent" type="number" min="1" max="100" @bind="limitPercent" />
+            <label class="check"><input type="checkbox" @bind="isShared" /> Any Developer Can Use It</label>
         }
     </FormDialog>
 }
+@if (isEditing && view is not null)
+{
+    <EngineEditor Engine="editing" SuiteId="@SuiteId" Siblings="@([.. view.Engines.Where(engine => !engine.IsLocal)])" Saved="Reload" OnClose="() => isEditing = false" />
+}
 
 @code {
-    private readonly List<ModelRow> models = [];
-    private readonly List<ModelOption> chosen = [];
     private readonly HashSet<string> requested = [];
     private readonly HashSet<string> reading = [];
     private readonly HashSet<string> unreadUsage = [];
-    private IReadOnlyList<ModelOption> offered = [];
-    private Task listing = Task.CompletedTask;
-    private string? unread;
-    private bool isReading;
-    private bool isNew;
-    private int asked;
     private EnginesView? view;
     private EngineInfo? editing;
-    private string name = string.Empty;
-    private string? defaultModel;
-    private string? defaultEffort;
-    private string apiKey = string.Empty;
-    private string server = string.Empty;
-    private string computerId = string.Empty;
-    private bool isLocal;
-    private bool removeKey;
-    private ProviderKind provider;
-    private double? limitPercent;
-    private long? limitTokens;
-    private int period = 24;
+    private bool isEditing;
+    private bool isAdding;
     private bool isShared;
+    private string adding = string.Empty;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
-
-    private bool UsesKey => provider == ProviderKind.Local || apiKey.Length > 0 || (editing?.UsesApiKey == true && !removeKey);
-
-    // Claude and Codex say which models they have; those of a local server are written by hand.
-    private bool IsListed => provider is ProviderKind.Claude or ProviderKind.Codex;
-
-    // The models the engine would have if saved now, and the one it would run when none is named.
-    private IReadOnlyList<ModelOption> Usable => IsListed ? chosen : [.. models.Where(row => row.Name.Trim().Length > 0)
-        .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })];
-
-    private ModelOption? Preferred => Usable.FirstOrDefault(model => model.Name == defaultModel) ?? Usable.FirstOrDefault();
-
-    private string? GivenKey => apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null;
 
     /// <inheritdoc />
     protected override void Reset()
@@ -297,161 +187,21 @@
         StateHasChanged();
     }
 
-    private async Task Edit(EngineInfo? engine)
+    private async Task Add()
     {
-        editing = engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude, IsLocal = !view!.CanManage };
-        name = editing.Name;
-        defaultModel = editing.DefaultModel;
-        defaultEffort = editing.DefaultEffort;
-        provider = editing.Provider;
-        isLocal = editing.IsLocal;
-        isShared = editing.IsShared;
-        computerId = editing.ComputerId ?? (view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty);
-        server = editing.Server ?? string.Empty;
-        apiKey = string.Empty;
-        removeKey = false;
-        limitPercent = editing.LimitPercent;
-        limitTokens = editing.LimitTokens;
-        period = editing.LimitPeriodHours;
-        models.Clear();
-        chosen.Clear();
-        isNew = engine is null;
-        if (IsListed)
+        if (adding.Length == 0)
         {
-            chosen.AddRange(editing.Models);
-        }
-        else
-        {
-            models.AddRange(editing.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
+            throw new DevError("Choose an engine.");
         }
 
-        await Read();
+        await Do(new AddLocalEngine { SuiteId = SuiteId, EngineId = adding, IsShared = isShared });
+        adding = string.Empty;
+        isShared = false;
     }
 
-    private async Task ProviderChanged()
+    private void Edit(EngineInfo? engine)
     {
-        models.Clear();
-        chosen.Clear();
-        isNew = true;
-        await Read();
-    }
-
-    private Task Read()
-        => listing = ReadModels();
-
-    private async Task ReadModels()
-    {
-        int mine = ++asked;
-        offered = [];
-        unread = null;
-        isReading = IsListed;
-        // A local engine's models are its computer's, so without one there are none to ask for.
-        if (!IsListed || editing is null || (isLocal && computerId.Length == 0))
-        {
-            isReading = false;
-            return;
-        }
-
-        try
-        {
-            ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, EngineId = editing.Id.Length > 0 ? editing.Id : null, ApiKey = GivenKey, ComputerId = isLocal ? computerId : null });
-            if (mine != asked)
-            {
-                return;
-            }
-
-            offered = list.Models;
-            if (offered.Count == 0)
-            {
-                unread = list.Problem ?? "The provider lists no models.";
-            }
-            else if (isNew)
-            {
-                // A new engine starts with every family at its newest; later readings leave the choice alone.
-                chosen.Clear();
-                chosen.AddRange(offered.Newest());
-                isNew = false;
-            }
-        }
-        catch (DevError error)
-        {
-            if (mine != asked)
-            {
-                return;
-            }
-
-            unread = error.Message;
-        }
-
-        isReading = false;
-        StateHasChanged();
-    }
-
-    // Where an engine runs says which provider is asked.
-    private async Task Placed()
-    {
-        if (isLocal && computerId.Length == 0)
-        {
-            computerId = view!.Computers.Count > 0 ? view.Computers[0].Id : string.Empty;
-        }
-
-        if (editing is { Id.Length: 0 } && IsListed)
-        {
-            chosen.Clear();
-            isNew = true;
-        }
-
-        await Read();
-    }
-
-    private async Task Fetch()
-    {
-        ModelList list = await Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, Server = server.Length > 0 ? server : null, ComputerId = isLocal ? computerId : null });
-        if (list.Models.Count == 0 && list.Problem is { } problem)
-        {
-            throw new DevError(problem);
-        }
-
-        models.Clear();
-        models.AddRange(list.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
-        StateHasChanged();
-    }
-
-    private async Task Save()
-    {
-        await listing;
-        if (IsListed && chosen.FirstOrDefault(model => model.Efforts.Count == 0 && offered.Any(option => option.Name == model.Name && option.Efforts.Count > 0)) is { } bare)
-        {
-            throw new DevError($"Choose an effort for {bare.Name.Capitalized}.");
-        }
-
-        await Do(new SaveEngine
-        {
-            SuiteId = SuiteId,
-            Engine = new()
-            {
-                Id = editing!.Id,
-                Name = name,
-                Provider = provider,
-                IsLocal = isLocal,
-                IsShared = isLocal && isShared,
-                ComputerId = isLocal ? computerId : null,
-                ApiKey = provider == ProviderKind.Local ? null : apiKey.Length > 0 ? apiKey : removeKey ? string.Empty : null,
-                Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
-                Models = [.. Usable],
-                DefaultModel = Preferred?.Name,
-                DefaultEffort = Preferred?.EffortFor(defaultEffort),
-                LimitPercent = UsesKey ? null : limitPercent,
-                LimitTokens = UsesKey ? limitTokens : null,
-                LimitPeriodHours = period,
-            },
-        });
-    }
-
-    private sealed class ModelRow
-    {
-        public string Name { get; set; } = string.Empty;
-
-        public string Efforts { get; set; } = string.Empty;
+        editing = engine;
+        isEditing = true;
     }
 }

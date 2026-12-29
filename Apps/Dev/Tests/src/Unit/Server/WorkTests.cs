@@ -133,6 +133,23 @@ public sealed class WorkTests
     }
 
     [Fact]
+    public async Task ACancelledMoveLeavesTheChangeOnTheEngineItHad()
+    {
+        await using Rig rig = await Rig.Create();
+        string other = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        (string change, _) = await Working(rig);
+        await rig.Complete(change);
+        string had = (await rig.Change(change)).EngineId!;
+        await rig.Send("developer", new MoveEngine { ChangeId = change, EngineId = other });
+
+        await rig.Send("developer", new CancelMove { ChangeId = change });
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal((false, had, ChangeState.Ready), (view.IsMoving, view.EngineId, view.Summary.State));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new CancelMove { ChangeId = change }));
+    }
+
+    [Fact]
     public async Task APromptOfAChangeWhoseEngineWasRemovedWaitsForAnother()
     {
         await using Rig rig = await Rig.Create();

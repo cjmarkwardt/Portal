@@ -14,12 +14,12 @@ public sealed record EnginesView
     /// <summary>Whether the viewer may manage remote engines and the default.</summary>
     public bool CanManage { get; init; } = false;
 
-    /// <summary>Whether the viewer may add local engines.</summary>
+    /// <summary>Whether the viewer may add local engines of theirs.</summary>
     public bool CanAddLocal { get; init; } = false;
 
-    /// <summary>The viewer's computers that can run local engines.</summary>
-    public IReadOnlyList<Computer> Computers { get; init; } = [];
+    /// <summary>Whether the suite allows local engines.</summary>
+    public bool IsLocalOn { get; init; } = true;
 
-    /// <summary>How to sign in a subscription on the server.</summary>
-    public IReadOnlyList<string> SignInHelp { get; init; } = [];
+    /// <summary>The viewer's local engines that can be added.</summary>
+    public IReadOnlyList<LocalChoice> Addable { get; init; } = [];
 }

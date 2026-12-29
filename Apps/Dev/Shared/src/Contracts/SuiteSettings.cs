@@ -34,4 +34,7 @@ public sealed record SuiteSettings
 
     /// <summary>The backups there are, newest first.</summary>
     public IReadOnlyList<string> Backups { get; init; } = [];
+
+    /// <summary>Whether developers can add local engines.</summary>
+    public bool IsLocalOn { get; init; } = true;
 }

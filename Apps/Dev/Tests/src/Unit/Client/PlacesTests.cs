@@ -32,9 +32,9 @@ public sealed class PlacesTests
         Assert.Equal("Dev", place.Title);
         Assert.Equal([new("Portal", "https://portal.test/") { Icon = "module" }], place.Trail);
         Assert.Equal(place.Trail[0], place.Up);
-        Assert.Equal(["Suites", "Notices", "Computers", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Suites", "Notices", "Runner", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal(2, place.Menu[1].Count);
-        Assert.Equal("computers", place.Current);
+        Assert.Equal("runner", place.Current);
     }
 
     [Fact]
@@ -116,7 +116,6 @@ public sealed class PlacesTests
     public async Task ALineShowsItsSectionsItselfAndLeavesDownloadingToItsMenu()
     {
         Answer<GetProduct, ProductView>(Product());
-        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
         Answer<GetLine, LineView>(new()
         {
             Line = new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl },
@@ -138,7 +137,6 @@ public sealed class PlacesTests
     public async Task ARollingProductOffersWhatItsLineDoes()
     {
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles, PermissionKeys.Download));
-        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find(productUrl, signedIn);
 
@@ -152,7 +150,6 @@ public sealed class PlacesTests
     public async Task TheListOfARollingProductsChangesIsPartOfItsBoard()
     {
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges));
-        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find($"{productUrl}?tab=changes", signedIn);
 
@@ -177,7 +174,6 @@ public sealed class PlacesTests
     public async Task WhoMayNotSeeChangesStartsOnTheReleasesOfARollingProduct()
     {
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.Download));
-        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find(productUrl, signedIn with { User = null });
 
@@ -228,7 +224,6 @@ public sealed class PlacesTests
         Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", Address = suiteUrl, State = LifeState.Active, IsSingle = true }] });
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges) with { IsSingle = true });
         Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.Resources, PermissionKeys.SuiteSettings) with { IsSingle = true });
-        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
 
         Place place = await Find(productUrl, signedIn);
 

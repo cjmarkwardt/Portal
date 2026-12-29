@@ -15,6 +15,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Shared\Dev.Shared.csproj" />
     <ProjectReference Include="..\Protocol\Dev.Protocol.csproj" />
     <!-- Local engines are run by the same program as on the server, isolated the same way. -->

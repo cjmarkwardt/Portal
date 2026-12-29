@@ -43,4 +43,7 @@ public sealed record WorkerEvent
 
     /// <summary>Whether AI work ended before the AI had its prompt.</summary>
     public bool IsUnprompted { get; init; } = false;
+
+    /// <summary>Whether a merge failed because the AI rejected the change.</summary>
+    public bool IsRejection { get; init; } = false;
 }

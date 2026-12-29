@@ -64,6 +64,12 @@ public sealed record ProductView
     /// <summary>The engine it uses when none is named, or null for the suite's.</summary>
     public string? DefaultEngineId { get; init; }
 
+    /// <summary>The engines the viewer may put a change of it on, for those who run AI work.</summary>
+    public IReadOnlyList<EngineChoice> Engines { get; init; } = [];
+
+    /// <summary>The engine a change of it goes to when none is named, or null when there is none the viewer may use.</summary>
+    public string? UsualEngineId { get; init; }
+
     /// <summary>Download tokens, for those who manage releases.</summary>
     public IReadOnlyList<DownloadToken> Tokens { get; init; } = [];
 

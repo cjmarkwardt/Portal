@@ -62,11 +62,22 @@ internal interface IJobQueue
 /// <inheritdoc />
 /// <param name="files">Keeps the jobs.</param>
 /// <param name="events">Keeps events.</param>
-/// <param name="settings">Says how many run at once.</param>
 /// <param name="runner">Gives what carries a job out.</param>
 /// <param name="logger">Records why a job broke.</param>
-internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStore settings, Func<JobRecord, IJobRunner> runner, ILogger<JobQueue>? logger = null) : IJobQueue
+/// <param name="gauge">The memory in use, when work waits for it.</param>
+internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecord, IJobRunner> runner, ILogger<JobQueue>? logger = null, IMemoryGauge? gauge = null) : IJobQueue
 {
+    // Kept free for each piece that just started and has not yet taken what it needs.
+    private readonly long reserve = 1024L * 1024 * 1024;
+
+    private readonly TimeSpan fresh = TimeSpan.FromSeconds(2);
+
+    private readonly TimeSpan startsSettle = TimeSpan.FromMinutes(1);
+
+    private readonly TimeSpan recheck = TimeSpan.FromSeconds(5);
+
+    private readonly Dictionary<string, long> startedAt = [];
+
     private readonly Lock gate = new();
 
     private readonly List<JobRecord> queued = [];
@@ -76,6 +87,14 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
     private readonly Dictionary<string, int> positions = [];
 
     private long order;
+
+    private MemoryUse? memory;
+
+    private long readAt;
+
+    private bool isReading;
+
+    private bool isRechecking;
 
     private bool isStopping;
 
@@ -294,6 +313,83 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
         await Task.WhenAny(Task.WhenAll(active.Select(item => item.Done)), Task.Delay(TimeSpan.FromSeconds(30)));
     }
 
+    // What a job waits for besides memory.
+    private string? Blocked(JobRecord job)
+        => running.Values.Any(active => active.Context.Record.Key == job.Key) ? "Waiting for the change's other work"
+            : !job.IsSmall && job.IsLocalModel && running.Values.Any(active => active.Context.Record.IsLocalModel && !active.Context.Record.IsSmall) ? "Waiting for the local model"
+            : null;
+
+    // Whether there is memory for one more piece of work. One always runs, whatever it takes.
+    private bool HasRoom()
+    {
+        if (gauge is null || running.Count == 0)
+        {
+            return true;
+        }
+
+        if (memory is null || Stopwatch.GetElapsedTime(readAt) > fresh)
+        {
+            Read();
+            return false;
+        }
+
+        int starting = startedAt.Values.Count(started => Stopwatch.GetElapsedTime(started) < startsSettle);
+        return memory.Used + (starting + 1) * reserve <= memory.Limit;
+    }
+
+    private void Read()
+    {
+        if (isReading)
+        {
+            return;
+        }
+
+        isReading = true;
+        _ = Task.Run(async () =>
+        {
+            MemoryUse use = new(0, long.MaxValue);
+            try
+            {
+                use = await gauge!.Read();
+            }
+            catch (Exception exception)
+            {
+                // Work is not held back for want of a measurement.
+                logger?.LogWarning(exception, "The memory in use could not be measured.");
+            }
+
+            lock (gate)
+            {
+                memory = use;
+                readAt = Stopwatch.GetTimestamp();
+                isReading = false;
+            }
+
+            Pump();
+        });
+    }
+
+    private void Recheck()
+    {
+        if (isRechecking)
+        {
+            return;
+        }
+
+        isRechecking = true;
+        _ = Task.Delay(recheck).ContinueWith(
+            _ =>
+            {
+                lock (gate)
+                {
+                    isRechecking = false;
+                }
+
+                Pump();
+            },
+            TaskScheduler.Default);
+    }
+
     private void Pump()
     {
         List<WorkerEvent> waits = [];
@@ -305,9 +401,23 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
                 return;
             }
 
-            while (running.Count < Math.Max(1, settings.Current.MaxConcurrent))
+            bool isShort = false;
+            while (true)
             {
-                JobRecord? next = queued.FirstOrDefault(job => !running.Values.Any(active => active.Context.Record.Key == job.Key || (job.IsLocalModel && active.Context.Record.IsLocalModel)));
+                JobRecord? next = null;
+                foreach (JobRecord job in queued.OrderBy(job => job.Priority).ThenBy(job => job.Order))
+                {
+                    if (Blocked(job) is not null)
+                    {
+                        continue;
+                    }
+
+                    if (job.IsSmall || !(isShort |= !HasRoom()))
+                    {
+                        next = job;
+                        break;
+                    }
+                }
 
                 if (next is null)
                 {
@@ -320,15 +430,25 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
                 JobContext context = new(next, events, files, stop);
                 TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 running[next.Id] = (context, done.Task);
+                startedAt[next.Id] = Stopwatch.GetTimestamp();
                 _ = Task.Run(() => Execute(context, stop, done));
             }
 
-            foreach ((JobRecord job, int index) in queued.Select((job, index) => (job, index)))
+            if (isShort && !isReading)
             {
-                if (positions.GetValueOrDefault(job.Id) != index + 1)
+                Recheck();
+            }
+
+            // While memory is being measured nothing is said, as what looks to wait may start at once.
+            if (!isReading)
+            {
+                foreach ((JobRecord job, int index) in queued.OrderBy(job => job.Priority).ThenBy(job => job.Order).Select((job, index) => (job, index)))
                 {
-                    positions[job.Id] = index + 1;
-                    waits.Add(new WorkerEvent { Number = 0, JobId = job.Id, Kind = WorkerEventKind.Queued, Position = index + 1 });
+                    if (positions.GetValueOrDefault(job.Id) != index + 1)
+                    {
+                        positions[job.Id] = index + 1;
+                        waits.Add(new WorkerEvent { Number = 0, JobId = job.Id, Kind = WorkerEventKind.Queued, Position = index + 1, Text = Blocked(job) ?? "Waiting for memory" });
+                    }
                 }
             }
 
@@ -392,6 +512,7 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
             lock (gate)
             {
                 running.Remove(job.Id);
+                startedAt.Remove(job.Id);
             }
 
             stop.Dispose();

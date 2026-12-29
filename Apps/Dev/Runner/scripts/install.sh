@@ -1,9 +1,8 @@
 #!/bin/sh
-# Installs the Dev runner: sh install.sh <address of Dev> <pairing code>
+# Installs the Dev runner: sh install.sh <address of Dev>
 set -eu
 
 url="${1%/}"
-code="$2"
 home="${DEV_RUNNER_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/dev-runner}"
 mkdir -p "$home"
 chmod 700 "$home"
@@ -25,4 +24,4 @@ else
 fi
 rm "$home/package.zip"
 
-DEV_RUNNER_HOME="$home" "$dotnet" "$home/app/install/dev-runner.dll" install "$url" "$code"
+DEV_RUNNER_HOME="$home" "$dotnet" "$home/app/install/dev-runner.dll" install "$url"

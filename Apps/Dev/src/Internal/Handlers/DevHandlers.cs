@@ -31,6 +31,11 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             RequireSettings(caller);
             return await worker.Send(new CheckIsolation(), cancellation);
         });
+        rpc.Add<GetMachine, MachineInfo>(async (_, caller, cancellation) =>
+        {
+            RequireSettings(caller);
+            return await worker.Send(new GetMachine(), cancellation);
+        });
         rpc.Add<ConfigureIsolation, IsolationSetup>(async (_, caller, cancellation) =>
         {
             RequireSettings(caller);
@@ -39,7 +44,11 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         rpc.Add<ManageProviders, ProviderList>(async (request, caller, cancellation) =>
         {
             RequireSettings(caller);
-            return await worker.Send(new RunProviderAction { Action = request.Action, Provider = request.Provider, Code = request.Code }, cancellation);
+
+            // Subscriptions are signed in where their engines are edited.
+            return request.Action is ProviderAction.Check or ProviderAction.Install
+                ? await worker.Send(new RunProviderAction { Action = request.Action, Provider = request.Provider }, cancellation)
+                : throw new DevException("Sign in where the engine is edited.");
         });
         rpc.Run<ListFolders, FolderListing>((request, caller) =>
         {
@@ -128,8 +137,9 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
     {
         RequireSettings(caller);
         DevSettings next = request.Settings;
-        if (next.VmCpus is < 1 or > 256 || next.VmMemoryGb is < 1 or > 4096 || next.VmDiskGb is < 10 or > 10_000 || next.SuiteDiskGb is < 1 or > 100_000
-            || next.MaxConcurrent is < 1 or > 100 || next.ImageService is not ("none" or "openai" or "local"))
+        // Nothing set follows the computer.
+        if (next.VmCpus is < 0 or > 256 || next.VmMemoryGb is < 0 or > 4096 || next.VmDiskGb is < 0 or (> 0 and < 10) or > 10_000 || next.SuiteDiskGb is < 0 or > 100_000
+            || next.ImageService is not ("none" or "openai" or "local"))
         {
             throw new DevException("A value is out of range.");
         }

@@ -11,12 +11,14 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="speech">Dictation.</param>
 /// <param name="accounts">The providers' installs and sign-ins.</param>
 /// <param name="asker">Asks engines questions of no change.</param>
-internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech, IProviderAccounts accounts, IEngineAsker asker) : IRequestGroup
+/// <param name="resources">The machine.</param>
+internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolation, IEngine engine, ISandbox sandbox, IJobQueue queue, ISpeech speech, IProviderAccounts accounts, IEngineAsker asker, IResources resources) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
     {
         routes.Add<Configure>((request, cancellation) => settings.Set(request.Settings, cancellation));
+        routes.Add<GetMachine, MachineInfo>((_, _) => Task.FromResult(resources.Machine));
         routes.Add<CheckIsolation, IsolationSetup>((_, cancellation) => isolation.Check(cancellation));
         routes.Add<SetUpIsolation, IsolationSetup>((_, cancellation) => isolation.SetUp(cancellation));
         routes.Add<ListProviderModels, ModelList>(engine.Models);

@@ -152,7 +152,7 @@ that does not start goes back too, and module updates that need it are dropped.
 
 **Dev** is a module released with the portal: install it under **Modules**. It needs a computer with hardware
 virtualization, and Incus, `sshfs` and `git`, which it sets up itself under its **Settings** with passwordless
-`sudo`, or shows the command for. Its AI engines use the programs signed in for the portal's account.
+`sudo`, or shows the command for. Each AI engine is signed in, or given an API key, where it is added.
 
 A suite is stored in a folder you choose, and a backup folder is optional. Both are folders of the server, chosen
 in a dialog. Dev uses them as the portal's account, which is normally kept out of other accounts' home folders:
@@ -163,7 +163,12 @@ A suite or product is found at the **URL ID** you give it, or a generated one, s
 `suites/orchard/products/harvest`, and each product numbers its changes from 1. Change a URL ID under the suite's or
 product's **Settings**; links using the old one then stop working.
 
-People install its runner from **Computers**, which shows the command for Linux and for Windows.
+People install its runner from **Runner**, which shows the command for Linux and for Windows, on their own
+computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. The browser may ask
+to let Dev reach programs on the local network, which that page needs. On Linux the installer prepares a virtual
+machine for those engines, or shows the command to run once.
+`dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner but leaves that machine
+(`dev-...` in `incus list`).
 
 Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names
 the machine (`dev-...`), then

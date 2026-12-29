@@ -52,6 +52,8 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
 
     private sealed record Named(string Suite, Dictionary<string, (string UrlId, int NextNumber)> Products);
 
+    private sealed record Kept(Dictionary<string, string> Keys, Dictionary<string, string> Secrets);
+
     /// <inheritdoc />
     public IReadOnlyList<string> List(string backupLocation, string suiteId)
     {
@@ -108,7 +110,12 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                 }
 
                 // The records go last: a folder with them is a whole backup.
-                await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(folder, "suite.db"), cancellation);
+                string records = Path.Combine(folder, "records");
+                Directory.CreateDirectory(records);
+                await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(records, "suite.db"), cancellation);
+                await Scrub(suiteId, records, cancellation);
+                File.Move(Path.Combine(records, "suite.db"), Path.Combine(folder, "suite.db"));
+                Paths.Delete(records);
                 foreach (string old in List(location, suiteId).Skip(kept))
                 {
                     Paths.Delete(Path.Combine(location, suiteId, old));
@@ -162,7 +169,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         await one.WaitAsync(cancellation);
         try
         {
-            (SuiteRef reference, string source, string location, int hours, Named named) = await store.Run(
+            (SuiteRef reference, string source, string location, int hours, Named named, Kept kept) = await store.Run(
                 () =>
                 {
                     SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
@@ -177,7 +184,10 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                     }
 
                     return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours,
-                        new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))));
+                        new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))),
+                        new Kept(
+                            suite.Data.Engines.Where(engine => engine.ApiKey is not null).ToDictionary(engine => engine.Id, engine => engine.ApiKey!),
+                            suite.Products.SelectMany(product => product.Secrets).ToDictionary(secret => secret.Id, secret => secret.Value)));
                 },
                 cancellation);
             await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
@@ -191,6 +201,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                     suite.Data.BackupLocation = location;
                     suite.Data.BackupHours = hours;
                     Keep(suite, named);
+                    Keep(suite, kept);
                 },
                 cancellation);
         }
@@ -257,6 +268,52 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         finally
         {
             one.Release();
+        }
+    }
+
+    // Keys and secrets are not in a backup, so that whoever gets hold of one cannot use them.
+    private async Task Scrub(string suiteId, string folder, CancellationToken cancellation)
+    {
+        SuiteState copy = new(suiteId, folder);
+        await database.Load(copy.File, copy.All, cancellation);
+        foreach (EngineData engine in copy.Data.Engines.Where(engine => engine.ApiKey is not null))
+        {
+            engine.ApiKey = null;
+            engine.NeedsKey = true;
+        }
+
+        foreach (ProductData product in copy.Products)
+        {
+            foreach (SecretData secret in product.Secrets)
+            {
+                secret.Value = "";
+            }
+        }
+
+        List<DocumentWrite> writes = [.. copy.All.SelectMany(documents => documents.Commit())];
+        if (writes.Count > 0)
+        {
+            await database.Save(copy.File, writes);
+        }
+
+        await database.Compact(copy.File, cancellation);
+    }
+
+    // What a suite still has when it is restored in place is not asked for again.
+    private void Keep(SuiteState suite, Kept kept)
+    {
+        foreach (EngineData engine in suite.Data.Engines.Where(engine => engine.NeedsKey))
+        {
+            if (kept.Keys.TryGetValue(engine.Id, out string? key))
+            {
+                engine.ApiKey = key;
+                engine.NeedsKey = false;
+            }
+        }
+
+        foreach (SecretData secret in suite.Products.SelectMany(product => product.Secrets).Where(secret => secret.Value.Length == 0))
+        {
+            secret.Value = kept.Secrets.GetValueOrDefault(secret.Id, "");
         }
     }
 

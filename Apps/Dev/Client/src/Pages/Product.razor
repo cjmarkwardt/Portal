@@ -2,7 +2,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (product is not null && BoardLine is { } board)
     {
-        @* A rolling product is its one line, so its own page has the line's board, releases, uses and instructions. *@
+        @* A rolling product is its one line, so its own page has the line's board, releases and uses. *@
         <Line @key="board" Id="@board" Tab="@(Sheet is null ? Tab : null)" />
     }
     else if (product is not null)
@@ -122,12 +122,7 @@
                 <SuiteEngines @key="Id" SuiteId="@product.SuiteId" />
                 break;
             case "instructions":
-                @* A rolling product's page has its line's instructions beside it where there is room. *@
-                @if (!Desktop && product is { Kind: ProductKind.Rolling, Lines: [var only] })
-                {
-                    <LineInstructions SuiteId="@product.SuiteId" LineId="@only.Id" />
-                }
-                <SuiteInstructions @key="Id" SuiteId="@product.SuiteId" />
+                <Instructions @key="Id" SuiteId="@product.SuiteId" ProductId="@(Sole ? null : product.Id)" />
                 break;
             case "labels":
                 @if (suite is not null)
@@ -258,7 +253,7 @@
     // The product a single product suite shows, whose page is the suite's too.
     private bool Sole => product is { IsSingle: true, State: LifeState.Active };
 
-    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" || (Sole && Tab is "search" or "engines" or "instructions" or "labels" or "resources") ? Tab : null;
+    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" or "instructions" || (Sole && Tab is "search" or "engines" or "labels" or "resources") ? Tab : null;
 
     private string SheetTitle => Sheet switch
     {
@@ -280,7 +275,7 @@
     private IReadOnlyList<LineSummary> Listed => [.. product!.Lines.Where(line => line.State == (retired ? LifeState.Retired : LifeState.Active))];
 
     private string? BoardLine
-        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "changes" or "releases" or "uses" or "instructions" ? only.Id : null;
+        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "changes" or "releases" or "uses" ? only.Id : null;
 
     private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
 

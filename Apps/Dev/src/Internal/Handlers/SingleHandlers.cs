@@ -120,6 +120,13 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
             label.ProductId = null;
         }
 
+        foreach ((InstructionKind kind, string text) in product.Guides)
+        {
+            data.Guides[kind] = data.Guides.TryGetValue(kind, out string? own) ? $"{own}\n\n{text}" : text;
+        }
+
+        product.Guides.Clear();
+
         product.Folder = product.FolderName;
         product.Name = data.Name;
         product.UrlId = data.UrlId;

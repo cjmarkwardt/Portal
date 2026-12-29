@@ -7,4 +7,7 @@ public sealed record SourceManifest
 {
     /// <summary>Every file.</summary>
     public IReadOnlyList<SourceFile> Files { get; init; } = [];
+
+    /// <summary>What the work is to be told in place of its own prompt, when only the files made say it.</summary>
+    public string? Prompt { get; init; }
 }

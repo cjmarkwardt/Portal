@@ -11,6 +11,9 @@ public sealed record RunProviderAction : IRequest<ProviderList>
     /// <summary>With which provider.</summary>
     public ProviderKind Provider { get; init; } = ProviderKind.Claude;
 
+    /// <summary>The sign-in acted on, or null for the machine's own.</summary>
+    public string? SignIn { get; init; }
+
     /// <summary>The code of a sign-in.</summary>
     public string? Code { get; init; }
 }

@@ -9,11 +9,14 @@ public sealed record RunnerJobs
     public IReadOnlyList<RunnerJob> Jobs { get; init; } = [];
 
     /// <summary>What Dev wants to know of this computer's providers.</summary>
-    public IReadOnlyList<ModelQuery> ModelQueries { get; init; } = [];
+    public IReadOnlyList<RunnerQuery> Queries { get; init; } = [];
 
     /// <summary>The runner version Dev offers, which the runner updates itself to.</summary>
     public required string Version { get; init; }
 
     /// <summary>Where to download it.</summary>
     public required string DownloadUrl { get; init; }
+
+    /// <summary>Whether the account unregistered this runner, which then forgets its engines, keys and sign-ins.</summary>
+    public bool IsUnregistered { get; init; } = false;
 }

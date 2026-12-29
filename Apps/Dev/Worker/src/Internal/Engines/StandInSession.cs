@@ -137,6 +137,13 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
             return new EngineOutcome { Kind = EngineOutcomeKind.Failed, Text = "The conflict cannot be resolved.", IsRefusal = true };
         }
 
+        // Instructions for merging such as "reject secret" turn away a change whose conversation has that line.
+        string[] banned = [.. task.Instructions.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("reject ", StringComparison.Ordinal)).Select(line => line["reject ".Length..])];
+        if (Conversation().SelectMany(prompt => prompt.Split('\n')).Select(line => line.Trim()).FirstOrDefault(line => banned.Any(word => line.Contains(word, StringComparison.Ordinal))) is { } found)
+        {
+            return Completed($"REJECT: It has the line \"{found}\".");
+        }
+
         foreach (string conflict in task.Conflicts)
         {
             string file = Path.Combine(Folder(), conflict);

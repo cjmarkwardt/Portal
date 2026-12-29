@@ -6,9 +6,12 @@ portal restarts. The module talks to it in HTTP over a Unix socket, with the rec
 
 ## Jobs
 
-AI work, merges, script runs and release builds are jobs. So many run at once and the rest wait; those of one
-change never run together, merges into one line happen one after another, and local models one at a time. Jobs
-are kept on disk: AI work cut off by a restart continues its conversation, while a script, which may already have
+AI work, merges, script runs and release builds are jobs. No count limits how many run at once: a job waits for
+memory, of which the AI's own processes on the computer and what the virtual machine uses are both counted. One may
+always run, some is held back for each just started, and when it runs short new commands in the machine wait while
+running ones finish. What waits goes by priority (merges, releases and what someone just started, then queued prompts,
+then change cycles), and titling never waits. Jobs of one change never run together, merges into one line happen one
+after another, and local models one at a time. A waiting job says why. Jobs are kept on disk: AI work cut off by a restart continues its conversation, while a script, which may already have
 published something, is reported as failed instead of run again.
 
 A pause while a job still prepares its environment (which the first run in a new suite or with a new setup script
@@ -35,10 +38,10 @@ for the next message would hold an update back through all the work after it. Sh
 message is the summary and replaces the update in the thread. A line `CANNOT: <reason>` in the summary means the work
 failed. A conversation belongs to one change and engine; moving a change to another engine passes a summary on.
 
-The server's Claude and Codex are set up from Dev's settings, by whoever may set up Dev, so nobody needs a
-terminal as the portal's user. The worker runs the providers' own installers, which put the tools in its home
-folder, and their own sign-in commands: Claude's gives a page and waits for the code that page shows, Codex's gives
-a page and a one-time code (device sign-in, which works from any machine's browser).
+The server's tools are installed from Dev's settings, so nobody needs a terminal as the portal's user. The worker
+runs the providers' own installers, which put the tools in its home folder, and their own sign-in commands, each
+engine's in a configuration folder of its own: Claude's gives a page and waits for the code that page shows, Codex's
+gives a page and a one-time code (device sign-in, which works from any machine's browser).
 
 An engine of Claude or Codex has models switched on from the list its provider gives: each family at its newest
 version or kept at one, with efforts the provider names. Only the provider where the engine runs is asked, and only

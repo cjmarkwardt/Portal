@@ -72,10 +72,6 @@
                     {
                         <section>@Releases</section>
                     }
-                    @if (instructions is { Items.Count: > 0 } && instructions.Lines.Any(item => item.LineId == Id))
-                    {
-                        <section><LineInstructions SuiteId="@product.SuiteId" LineId="@Id" /></section>
-                    }
                 </div>
             </div>
         }
@@ -85,9 +81,6 @@
             {
                 case "changes" when line.Can.May(PermissionKeys.SeeChanges):
                     @Changes
-                    break;
-                case "instructions":
-                    <LineInstructions SuiteId="@product.SuiteId" LineId="@Id" />
                     break;
                 case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
                     <div class="card">
@@ -123,7 +116,6 @@
     private LineView? line;
     private ProductView? product;
     private SuiteView? suite;
-    private InstructionsView? instructions;
     private bool reporting;
     private bool releasing;
     private bool listed;
@@ -189,7 +181,6 @@
         line = null;
         product = null;
         suite = null;
-        instructions = null;
         reporting = false;
         releasing = false;
     }
@@ -200,15 +191,6 @@
         LineView next = await Api.Send(new GetLine { LineId = Id });
         ProductView owner = await Api.Send(new GetProduct { ProductId = next.Line.ProductId });
         SuiteView around = await Api.Send(new GetSuite { SuiteId = owner.SuiteId });
-        try
-        {
-            instructions = await Api.Send(new GetInstructions { SuiteId = owner.SuiteId });
-        }
-        catch (DevError)
-        {
-            instructions = null;
-        }
-
         suite = around;
         product = owner;
         line = next;

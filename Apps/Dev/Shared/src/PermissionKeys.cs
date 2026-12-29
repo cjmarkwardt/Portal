@@ -53,8 +53,11 @@ public static class PermissionKeys
     /// <summary>The key manage-lines.</summary>
     public static readonly string ManageLines = "manage-lines";
 
-    /// <summary>The key switch-instructions.</summary>
-    public static readonly string SwitchInstructions = "switch-instructions";
+    /// <summary>Edit what a product adds to the instructions.</summary>
+    public static readonly string ProductInstructions = "product-instructions";
+
+    /// <summary>Merge a change the AI rejected.</summary>
+    public static readonly string MergeRejected = "merge-rejected";
 
     /// <summary>The key edit-instructions.</summary>
     public static readonly string EditInstructions = "edit-instructions";

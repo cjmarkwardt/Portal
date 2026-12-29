@@ -34,6 +34,10 @@
                 @(Product.Kind == ProductKind.Maintained ? $"{Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name} · " : null)every @Every(cycle.IntervalMinutes) ·
                 @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
                 @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
+                @if (Named(cycle) is { Length: > 0 } engines)
+                {
+                    <span> · @engines</span>
+                }
             </p>
             <div class="quote">@cycle.Text</div>
             @if (cycle.Problem is not null)
@@ -61,6 +65,24 @@
         }
         <label for="cycle-text">Prompt</label>
         <textarea id="cycle-text" rows="5" @bind="text" required></textarea>
+        <fieldset>
+            <legend>Engines</legend>
+            @foreach (EngineChoice engine in Product.Engines)
+            {
+                <label class="check" @key="engine.Id">
+                    <input type="checkbox" checked="@chosen.Contains(engine.Id)" @onchange="args => Choose(engine.Id, args.Value is true)" />
+                    @engine.Name
+                </label>
+            }
+            @if (Product.Engines.Count == 0)
+            {
+                <p class="muted small">No engine you may use.</p>
+            }
+            else if (chosen.Count > 1)
+            {
+                <p class="muted small">New changes go to them in turn.</p>
+            }
+        </fieldset>
         <label for="cycle-every">Every</label>
         <div class="row nowrap">
             <input id="cycle-every" type="number" min="1" class="grow" @bind="every" />
@@ -81,6 +103,7 @@
 }
 
 @code {
+    private readonly List<string> chosen = [];
     private CycleInfo? editing;
     private string name = string.Empty;
     private string text = string.Empty;
@@ -123,11 +146,36 @@
         most = editing.MaxRuns;
         autoComplete = editing.AutoComplete;
         autoMerge = editing.AutoMerge;
+        chosen.Clear();
+        chosen.AddRange(editing.EngineIds.Where(id => Product.Engines.Any(engine => engine.Id == id)));
+        if (chosen.Count == 0 && Product.UsualEngineId is { } usual)
+        {
+            chosen.Add(usual);
+        }
     }
 
-    private async Task Save()
-        => await SaveOne(new SaveCycle
+    private void Choose(string engineId, bool on)
+    {
+        chosen.Remove(engineId);
+        if (on)
         {
-            Cycle = editing! with { Name = name, Text = text, LineId = lineId, IntervalMinutes = every * unit, MaxRuns = most, AutoComplete = autoComplete, AutoMerge = autoMerge },
+            chosen.Add(engineId);
+        }
+    }
+
+    private string Named(CycleInfo cycle)
+        => string.Join(", ", cycle.EngineIds.Select(id => Product.Engines.FirstOrDefault(engine => engine.Id == id)?.Name).OfType<string>());
+
+    private async Task Save()
+    {
+        if (chosen.Count == 0)
+        {
+            throw new DevError("Choose an engine.");
+        }
+
+        await SaveOne(new SaveCycle
+        {
+            Cycle = editing! with { Name = name, Text = text, LineId = lineId, IntervalMinutes = every * unit, MaxRuns = most, AutoComplete = autoComplete, AutoMerge = autoMerge, EngineIds = [.. chosen] },
         });
+    }
 }

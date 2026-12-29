@@ -11,8 +11,11 @@ public sealed record EngineSpec
     /// <summary>The provider.</summary>
     public required ProviderKind Provider { get; init; }
 
-    /// <summary>Its API key, or null to use the sign-in on the server.</summary>
+    /// <summary>Its API key, or null to use a sign-in.</summary>
     public string? ApiKey { get; init; }
+
+    /// <summary>The sign-in it uses where no key is given, or null for the machine's own.</summary>
+    public string? SignIn { get; init; }
 
     /// <summary>The model server of local models.</summary>
     public string? Server { get; init; }

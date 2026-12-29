@@ -1,4 +1,4 @@
-@* Installing and signing in the server's Claude and Codex, all from the page. *@
+@* Installing the tools of the server's providers from the page. *@
 @implements IDisposable
 @inject IDevApi Api
 @if (error is not null)
@@ -15,35 +15,12 @@ else
     {
         <div class="provider" @key="state.Provider">
             <div class="spread">
-                <h3>@state.Provider</h3>
-                <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed In" : state.IsInstalled ? "Not Signed In" : "Not Installed")</span>
+                <h3>@Name(state.Provider)</h3>
+                <span class="badge @(state.IsInstalled ? "good" : "warn")">@(state.IsInstalled ? "Installed" : "Not Installed")</span>
             </div>
-            @if (state.Account is not null)
-            {
-                <p class="muted small">@state.Account</p>
-            }
             @if (state.Problem is not null)
             {
                 <p class="bad" role="alert">@state.Problem</p>
-            }
-            @if (state.SignInUrl is not null)
-            {
-                <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open Sign-In Page</a></p>
-                @if (state.SignInCode is not null)
-                {
-                    <label>Code To Enter</label>
-                    <CopyText Text="@state.SignInCode" />
-                    <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
-                    <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the sign-in</p>
-                }
-                @if (state.NeedsCode)
-                {
-                    <label for="provider-code">Code</label>
-                    <div class="row nowrap">
-                        <input id="provider-code" type="text" class="grow" autocomplete="off" @bind="code" @bind:event="oninput" />
-                        <Act Text="Finish" Disabled="@(code.Trim().Length == 0)" Run="@(() => Take(ProviderAction.SendCode, state.Provider))" />
-                    </div>
-                }
             }
             <div class="row foot">
                 @if (state.IsInstalling)
@@ -54,18 +31,6 @@ else
                 {
                     <Act Text="Install" Run="@(() => Take(ProviderAction.Install, state.Provider))" />
                 }
-                else if (state.SignInUrl is not null)
-                {
-                    <Act Text="Cancel" Class="quiet" Run="@(() => Take(ProviderAction.Cancel, state.Provider))" />
-                }
-                else if (state.IsSignedIn)
-                {
-                    <Act Text="Sign Out" Class="quiet" Confirm="@($"Sign {state.Provider} out? Its engines stop working until it is signed in again.")" Run="@(() => Take(ProviderAction.SignOut, state.Provider))" />
-                }
-                else
-                {
-                    <Act Text="Sign In" Run="@(() => Take(ProviderAction.SignIn, state.Provider))" />
-                }
             </div>
         </div>
     }
@@ -74,7 +39,6 @@ else
 @code {
     private readonly CancellationTokenSource gone = new();
     private IReadOnlyList<ProviderState>? providers;
-    private string code = string.Empty;
     private string? error;
     private bool isPolling;
 
@@ -89,8 +53,11 @@ else
     protected override void OnInitialized()
         => _ = Check();
 
-    // An install, and a sign-in finished on the provider's page, end by themselves.
-    private bool IsWaiting => providers?.Any(state => state.IsInstalling || state.SignInCode is not null) == true;
+    // An install ends by itself.
+    private bool IsWaiting => providers?.Any(state => state.IsInstalling) == true;
+
+    private string Name(ProviderKind provider)
+        => provider == ProviderKind.Local ? "OpenCode (Local Models)" : provider.ToString();
 
     private async Task Check()
     {
@@ -112,14 +79,8 @@ else
 
     private async Task Take(ProviderAction action, ProviderKind provider)
     {
-        ProviderList list = await Api.Send(new ManageProviders { Action = action, Provider = provider, Code = action == ProviderAction.SendCode ? code.Trim() : null }, gone.Token);
-        providers = list.Providers;
+        providers = (await Api.Send(new ManageProviders { Action = action, Provider = provider }, gone.Token)).Providers;
         error = null;
-        if (action != ProviderAction.Check)
-        {
-            code = string.Empty;
-        }
-
         StateHasChanged();
         if (IsWaiting && !isPolling)
         {

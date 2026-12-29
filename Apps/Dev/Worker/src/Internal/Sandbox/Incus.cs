@@ -61,7 +61,8 @@ internal interface IIncus
 /// <param name="processes">Runs processes.</param>
 /// <param name="host">This computer.</param>
 /// <param name="settings">The limits of the machine.</param>
-internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMachine host, ISettingsStore settings) : IIncus
+/// <param name="resources">The limits in effect.</param>
+internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMachine host, ISettingsStore settings, IResources resources) : IIncus
 {
     private static string Short(string text)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..10];
@@ -69,6 +70,8 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
     private readonly string bridge = "devbr0";
 
     private readonly string image = "images:ubuntu/24.04";
+
+    private readonly int memoryAttempts = 6;
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -101,7 +104,8 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
                 return;
             }
 
-            WorkerSettings limits = settings.Current;
+            WorkerSettings set = settings.Current;
+            WorkerSettings limits = resources.Effective;
             progress?.Invoke("Preparing the network of the virtual machine");
             await Network(cancellation);
             string existing = (await Must(["list", $"^{Instance}$", "-f", "csv", "-c", "n"], cancellation)).Trim();
@@ -119,8 +123,9 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
                     throw new WorkerException($"The virtual machine {Instance} was not made by this worker.");
                 }
 
-                // Some limits only take effect at the next start, which is no reason to fail.
-                await Run(["config", "set", Instance, $"limits.cpu={limits.VmCpus}", $"limits.memory={limits.VmMemoryGb}GiB"], cancellation);
+                // A limit may only take effect at the next start, and one that fails takes back all set with it.
+                await Run(["config", "set", Instance, $"limits.cpu={limits.VmCpus}"], cancellation);
+                await Memory(limits.VmMemoryGb, cancellation);
                 await Run(["config", "device", "set", Instance, "root", $"size={limits.VmDiskGb}GiB"], cancellation);
             }
 
@@ -132,7 +137,8 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
 
             await Wait(["true"], 180, "The virtual machine did not start.", cancellation);
             await Provision(progress, cancellation);
-            applied = limits;
+            await Delegate(cancellation);
+            applied = set;
             ready = true;
         }
         finally
@@ -155,7 +161,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
         string mounted = $"/suites/{suite.Id.AsId()}";
         string location = Path.GetFullPath(suite.Location);
         string disk = Path.Combine(location, "disk.img");
-        long size = settings.Current.SuiteDiskGb * 1024L * 1024 * 1024;
+        long size = resources.Effective.SuiteDiskGb * 1024L * 1024 * 1024;
         await gate.WaitAsync(cancellation);
 
         try
@@ -320,6 +326,10 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
         await Root(script, [], cancellation);
     }
 
+    // Gives containers their own processor share and memory ceiling, from when the user's session next starts.
+    private async Task Delegate(CancellationToken cancellation)
+        => await Root("f=/etc/systemd/system/user@.service.d/dev-delegate.conf; [ -f \"$f\" ] || { mkdir -p \"${f%/*}\" && printf '[Service]\\nDelegate=cpu cpuset io memory pids\\n' > \"$f\" && systemctl daemon-reload; }", [], cancellation);
+
     private async Task Wait(IReadOnlyList<string> command, int seconds, string failure, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
@@ -332,6 +342,18 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             }
 
             await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
+        }
+    }
+
+    // A running machine gives memory back slowly and incus stops waiting part of the way, so it is asked again.
+    private async Task Memory(int gigabytes, CancellationToken cancellation = default)
+    {
+        for (int attempt = 0; attempt < memoryAttempts; attempt++)
+        {
+            if ((await Run(["config", "set", Instance, $"limits.memory={gigabytes}GiB"], cancellation)).IsSuccess)
+            {
+                return;
+            }
         }
     }
 

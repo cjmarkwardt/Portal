@@ -29,6 +29,9 @@ public sealed record CycleInfo
     /// <summary>Changes made.</summary>
     public int Runs { get; init; } = 0;
 
+    /// <summary>The engines its changes go to in turn.</summary>
+    public IReadOnlyList<string> EngineIds { get; init; } = [];
+
     /// <summary>Whether its changes complete by themselves.</summary>
     public bool AutoComplete { get; init; } = false;
 

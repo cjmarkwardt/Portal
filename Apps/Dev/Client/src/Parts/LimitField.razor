@@ -1,0 +1,44 @@
+@* One limit of a computer: left empty, it follows the computer. *@
+<div>
+    <label for="@Id">@Label</label>
+    <div class="row nowrap">
+        <input id="@Id" type="number" class="grow" min="1" placeholder="@(Default > 0 ? $"Default ({Default})" : null)" value="@(Value > 0 ? Value : (int?)null)" @onchange="Changed" />
+        @if (Total > 0)
+        {
+            <span class="muted small">of @Total @Unit</span>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>Gets or sets the id of the input.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what is limited.</summary>
+    [Parameter]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the limit, or 0 to follow the computer.</summary>
+    [Parameter]
+    public int Value { get; set; }
+
+    /// <summary>Gets or sets what is told of a change.</summary>
+    [Parameter]
+    public EventCallback<int> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets what the computer has.</summary>
+    [Parameter]
+    public int Total { get; set; }
+
+    /// <summary>Gets or sets the limit followed when none is set.</summary>
+    [Parameter]
+    public int Default { get; set; }
+
+    /// <summary>Gets or sets the unit of the total.</summary>
+    [Parameter]
+    public string Unit { get; set; } = string.Empty;
+
+    private Task Changed(ChangeEventArgs args)
+        => ValueChanged.InvokeAsync(int.TryParse(args.Value as string, out int value) && value > 0 ? value : 0);
+}

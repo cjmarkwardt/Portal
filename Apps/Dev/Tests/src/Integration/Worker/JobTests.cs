@@ -58,9 +58,8 @@ public sealed class JobTests
     public async Task WorkWaitsForAFreePlaceAndCanBeCancelled()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await worker.Send(new Configure { Settings = new WorkerSettings { MaxConcurrent = 1 } });
         StartJob slow = worker.Work("c1", "status going\nsleep 60");
-        StartJob next = worker.Work("c2", "write a.txt a");
+        StartJob next = worker.Work("c1", "write a.txt a") with { JobId = "after" };
         await worker.Send(slow);
         await worker.Until(item => item.Text == "going");
         await worker.Send(next);

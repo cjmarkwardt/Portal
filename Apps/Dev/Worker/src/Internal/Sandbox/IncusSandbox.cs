@@ -8,14 +8,17 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="images">The images of containers.</param>
 /// <param name="host">This computer.</param>
 /// <param name="lfs">Git LFS.</param>
-/// <param name="settings">The limits.</param>
-internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILfs lfs, ISettingsStore settings) : ISandbox
+/// <param name="resources">The limits of the machine.</param>
+internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILfs lfs, IResources resources) : ISandbox
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
 
     private readonly ConcurrentDictionary<string, IncusEnvironment> entered = new();
 
     /// <inheritdoc />
+    // The AI's commands running now, which the next one gives way to when memory is short.
+    private int commands;
+
     public bool IsIsolated => true;
 
     /// <inheritdoc />
@@ -46,13 +49,15 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         (string image, string? problem) = await images.Product(setup, cancellation);
         string key = Short($"{space.Suite.Id}/{spec.Copy.ChangeId}");
         string container = $"devc-{key}";
-        string specification = Short(string.Join('\n', [image, .. mounts]));
+        // What one piece of work takes too much of fails alone, rather than the machine with all of them.
+        string ceiling = $"{Ceiling()}m";
+        string specification = Short(string.Join('\n', [image, ceiling, .. mounts]));
         CommandResult kept = await machine.Run(new MachineCommand { Arguments = ["sh", "-c", "[ \"$(podman inspect -f '{{index .Config.Labels \"dev.spec\"}}' \"$1\" 2>/dev/null)\" = \"$2\" ] && podman start \"$1\" >/dev/null", "sh", container, specification] }, cancellation);
 
         if (!kept.IsSuccess)
         {
             await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", container] }, cancellation);
-            await machine.Must(new MachineCommand { Arguments = ["podman", "run", "-d", "--init", "--name", container, "--label", $"dev.spec={specification}", "--label", $"dev.suite={space.Suite.Id}", .. mounts, "-w", "/work", image, "sleep", "infinity"] }, cancellation);
+            await machine.Must(new MachineCommand { Arguments = ["podman", "run", "-d", "--init", "--name", container, "--label", $"dev.spec={specification}", "--label", $"dev.suite={space.Suite.Id}", "--memory", ceiling, .. mounts, "-w", "/work", image, "sleep", "infinity"] }, cancellation);
         }
 
         string standard = await images.Base(machine, cancellation);
@@ -60,12 +65,25 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server] }, cancellation);
         FileMount mount = new(Path.Combine(Path.GetFullPath(options.Data), "mounts", Short(space.Suite.Id), spec.Copy.ChangeId.AsId()), host);
         await mount.Open(machine.Start(new MachineCommand { Arguments = ["podman", "run", "--rm", "-i", "--network", "none", "--name", server, "--label", $"dev.suite={space.Suite.Id}", .. mounts, standard, "/usr/lib/openssh/sftp-server"] }), cancellation);
-        IncusEnvironment environment = new(machine, mount, incus, container, server, problem);
+        IncusEnvironment environment = new(machine, mount, incus, container, server, problem, Hold, Running);
         entered[key] = environment;
         return environment;
     }
 
     /// <inheritdoc />
+    private long Ceiling()
+        => Math.Max(2048, resources.Effective.VmMemoryGb * 1024L * 3 / 4);
+
+    // The memory, in kilobytes, a new command waits to see free; none when it would wait for nobody.
+    private long Hold()
+        => Volatile.Read(ref commands) == 0 ? 0 : Math.Min(1024L * 1024, resources.Effective.VmMemoryGb * 1024L * 1024 / 8);
+
+    private void Running(Process command)
+    {
+        Interlocked.Increment(ref commands);
+        _ = command.WaitForExitAsync().ContinueWith(_ => Interlocked.Decrement(ref commands), TaskScheduler.Default);
+    }
+
     public async Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
     {
         IMachine machine = run.Space.Machine;
@@ -78,7 +96,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
 
         string name = $"devr-{Short($"{run.Space.Suite.Id}/{run.JobId}")}";
         await machine.Shell("podman rm -f \"$1\" >/dev/null 2>&1; mkdir -p \"$2\"", [name, run.Output], cancellation);
-        List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Id}", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", $"dev-cache-{run.ProductId.AsId()}:/cache", "-e", "NUGET_PACKAGES=/cache/nuget"];
+        List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Id}", "--memory", $"{Ceiling()}m", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", $"dev-cache-{run.ProductId.AsId()}:/cache", "-e", "NUGET_PACKAGES=/cache/nuget"];
         arguments.AddRange(run.Variables("/output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
 
         foreach (string secret in run.Secrets.Keys)
@@ -145,7 +163,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     /// <inheritdoc />
     public async Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
     {
-        WorkerSettings limits = settings.Current;
+        WorkerSettings limits = resources.Effective;
         ResourceUse use = new() { Cpus = limits.VmCpus, MemoryCapacity = limits.VmMemoryGb * 1024L * 1024 * 1024, DiskCapacity = limits.SuiteDiskGb * 1024L * 1024 * 1024 };
 
         if (!await incus.IsRunning(cancellation))

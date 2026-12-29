@@ -113,6 +113,17 @@ internal interface IAccess
     /// <param name="product">The product worked on, or null for any.</param>
     /// <returns>Whether they may.</returns>
     bool MayUse(SuiteData suite, string? userId, EngineData engine, ProductData? product = null);
+
+    /// <summary>
+    /// Returns whether someone may go on working with an engine a change is already on: for a local engine that is
+    /// whoever may prompt the change, not only who may put a change on it.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="engine">The engine.</param>
+    /// <param name="product">The product worked on.</param>
+    /// <returns>Whether they may.</returns>
+    bool MayGoOn(SuiteData suite, string? userId, EngineData engine, ProductData product);
 }
 
 /// <inheritdoc />
@@ -137,7 +148,8 @@ internal sealed class Access : IAccess
         [PermissionKeys.RunOnServer] = Role.Developer,
         [PermissionKeys.ManageReleases] = Role.Manager,
         [PermissionKeys.ManageLines] = Role.Manager,
-        [PermissionKeys.SwitchInstructions] = Role.Manager,
+        [PermissionKeys.ProductInstructions] = Role.Manager,
+        [PermissionKeys.MergeRejected] = Role.Manager,
         [PermissionKeys.EditInstructions] = Role.Manager,
         [PermissionKeys.ProductLabels] = Role.Manager,
         [PermissionKeys.SuiteLabels] = Role.Manager,
@@ -161,7 +173,7 @@ internal sealed class Access : IAccess
     // Engines are the suite's, so without a product a role on any one of them counts.
     private readonly HashSet<string> ofEngines = [PermissionKeys.UseEngines, PermissionKeys.AddEngines];
 
-    private readonly HashSet<string> needingFiles = [PermissionKeys.EditPrompts, PermissionKeys.RunAi, PermissionKeys.Merge,
+    private readonly HashSet<string> needingFiles = [PermissionKeys.EditPrompts, PermissionKeys.RunAi, PermissionKeys.Merge, PermissionKeys.MergeRejected,
         PermissionKeys.Replicate, PermissionKeys.RunOnServer, PermissionKeys.ManageSecrets];
 
     private readonly AsyncLocal<Assumption?> assumption = new();
@@ -281,10 +293,16 @@ internal sealed class Access : IAccess
             return Has(suite, userId, PermissionKeys.UseEngines, product);
         }
 
-        // A local engine runs on its owner's computer, which gets no source its owner may not.
-        return (product is null || Has(suite, engine.OwnerId, PermissionKeys.SeeFiles, product))
-            && (engine.OwnerId == userId || (engine.IsShared && Has(suite, userId, PermissionKeys.UseEngines, product)));
+        return Reaches(suite, engine, product) && (engine.OwnerId == userId || (suite.LocalEngines[engine.Id] && Has(suite, userId, PermissionKeys.UseEngines, product)));
     }
+
+    /// <inheritdoc />
+    public bool MayGoOn(SuiteData suite, string? userId, EngineData engine, ProductData product)
+        => userId is not null && (engine.IsLocal ? Reaches(suite, engine, product) : MayUse(suite, userId, engine, product));
+
+    // A local engine runs on its owner's computer, which gets no source its owner may not.
+    private bool Reaches(SuiteData suite, EngineData engine, ProductData? product)
+        => !suite.IsLocalOff && suite.LocalEngines.ContainsKey(engine.Id) && (product is null || Has(suite, engine.OwnerId, PermissionKeys.SeeFiles, product));
 
     private Role Highest(SuiteData suite, string? userId)
         => userId is null ? Role.None : Capped(suite, userId, Top(suite, userId));

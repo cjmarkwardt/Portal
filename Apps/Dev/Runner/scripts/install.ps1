@@ -1,5 +1,5 @@
-# Installs the Dev runner: install.ps1 <address of Dev> <pairing code>
-param([Parameter(Mandatory)][string]$Url, [Parameter(Mandatory)][string]$Code)
+# Installs the Dev runner: install.ps1 <address of Dev>
+param([Parameter(Mandatory)][string]$Url)
 $ErrorActionPreference = 'Stop'
 $Url = $Url.TrimEnd('/')
 $runner = if ($env:DEV_RUNNER_HOME) { $env:DEV_RUNNER_HOME } else { Join-Path $env:LOCALAPPDATA 'dev-runner' }
@@ -20,4 +20,4 @@ if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 Expand-Archive $package $app
 Remove-Item $package
 
-& $dotnet (Join-Path $app 'dev-runner.dll') install $Url $Code
+& $dotnet (Join-Path $app 'dev-runner.dll') install $Url

@@ -18,4 +18,5 @@ builder.Services.AddScoped<IPlaces, Places>();
 builder.Services.AddScoped<IMarkdown, MarkdownRenderer>();
 builder.Services.AddScoped<IDevScripts, DevScripts>();
 builder.Services.AddScoped<IDiagrams, Diagrams>();
+builder.Services.AddScoped<ILocalRunner, LocalRunner>();
 await builder.Build().RunAsync();

@@ -1,153 +1,328 @@
 namespace Markwardt.Portal.Dev.Runner;
 
 /// <summary>
-/// The runner at work: asks Dev for jobs and carries them out.
+/// Keeps one idle connection to Dev for each registration, answers Dev's pages on this computer, and carries out what
+/// either asks.
 /// </summary>
-internal interface IAgent
+internal interface IAgent : ILocalDesk
 {
-    /// <summary>Works until stopped, or until a newer runner was installed.</summary>
-    /// <param name="cancellation">Stops it.</param>
-    /// <returns>A task that completes when it stops.</returns>
+    /// <summary>Serves until cancelled, or until another version takes over.</summary>
+    /// <param name="cancellation">Ends it, stopping what runs.</param>
+    /// <returns>Once nothing runs any more.</returns>
     Task Run(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
-/// <param name="client">Talks to Dev.</param>
-/// <param name="copies">The local copies.</param>
+/// <param name="paths">Where things are.</param>
+/// <param name="configs">The setup.</param>
+/// <param name="clients">Makes the client that signs in with a token.</param>
+/// <param name="copies">The copies jobs run in.</param>
 /// <param name="actions">Runs actions.</param>
 /// <param name="work">Runs AI work.</param>
+/// <param name="engines">Answers about engines.</param>
+/// <param name="isolation">Says whether engines can run.</param>
 /// <param name="worker">The local worker.</param>
-/// <param name="updater">Installs newer runners.</param>
-/// <param name="log">Where problems are written.</param>
-internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner actions, IWorkRunner work, ILocalWorker worker, IUpdater updater, TextWriter log) : IAgent
+/// <param name="updater">Replaces the runner.</param>
+/// <param name="server">Listens for Dev's pages.</param>
+/// <param name="log">Says what goes wrong.</param>
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, ILocalServer server, TextWriter log) : IAgent
 {
+    private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
+
+    private readonly TimeSpan longestRetry = TimeSpan.FromMinutes(5);
+
+    // A page asking how the runner is does not wait long for a check of isolation.
+    private readonly TimeSpan statusWait = TimeSpan.FromSeconds(2);
+
+    private readonly string platform = OperatingSystem.IsWindows() ? "windows" : "linux";
+
     private readonly ConcurrentDictionary<string, (CancellationTokenSource Cancel, Task Work)> active = new();
 
-    private readonly List<Task> answering = [];
+    private readonly ConcurrentDictionary<string, (CancellationTokenSource Cancel, Task Loop)> loops = new();
+
+    private readonly ConcurrentDictionary<Task, bool> aside = new();
+
+    private readonly CancellationTokenSource stopping = new();
+
+    // Replaced whenever what a poll says has changed, so that the waiting ones say it anew.
+    private CancellationTokenSource changed = new();
 
     /// <inheritdoc />
     public async Task Run(CancellationToken cancellation = default)
     {
-        (bool ready, string? problem) = (false, null);
-        DateTimeOffset checkedAt = DateTimeOffset.MinValue;
-        while (!cancellation.IsCancellationRequested)
+        using CancellationTokenRegistration stop = cancellation.Register(stopping.Cancel);
+        RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+        await using IAsyncDisposable? listening = await server.Start(this, cancellation);
+        foreach (Registration registration in config.Registrations)
         {
-            try
-            {
-                if (!OperatingSystem.IsWindows() && DateTimeOffset.UtcNow - checkedAt > TimeSpan.FromMinutes(5))
-                {
-                    (ready, problem) = await Isolation(cancellation);
-                    checkedAt = DateTimeOffset.UtcNow;
-                }
-
-                RunnerJobs jobs = await client.Send(new PollJobs
-                {
-                    IsIsolationReady = ready,
-                    IsolationProblem = OperatingSystem.IsWindows() ? "Local engines run on Linux only." : problem,
-                    Version = updater.Version,
-                    ActiveJobIds = [.. active.Keys],
-                }, cancellation);
-                foreach (RunnerJob job in jobs.Jobs)
-                {
-                    await Take(job, cancellation);
-                }
-
-                answering.RemoveAll(answer => answer.IsCompleted);
-                answering.AddRange(jobs.ModelQueries.Select(query => Task.Run(() => Answer(query, cancellation), CancellationToken.None)));
-
-                if (active.IsEmpty && await updater.Update(jobs.Version, jobs.DownloadUrl, cancellation))
-                {
-                    return;
-                }
-            }
-            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException && !cancellation.IsCancellationRequested)
-            {
-                log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
-                await Task.Delay(TimeSpan.FromSeconds(10), cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            }
+            Begin(registration);
         }
 
-        foreach ((CancellationTokenSource cancel, Task running) in active.Values)
+        await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        foreach ((CancellationTokenSource cancel, _) in active.Values.Concat(loops.Values))
         {
             await cancel.CancelAsync();
-            await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
-        await Task.WhenAll(answering).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await Task.WhenAll([.. active.Values.Select(job => job.Work), .. loops.Values.Select(loop => loop.Loop), .. aside.Keys]).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private async Task<(bool Ready, string? Problem)> Isolation(CancellationToken cancellation)
+    /// <inheritdoc />
+    public async Task<LocalStatus> Status(GetLocalStatus request, CancellationToken cancellation = default)
     {
+        RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+        Task<IsolationReport> check = isolation.Current(stopping.Token);
+        IsolationReport report = await Task.WhenAny(check, Task.Delay(statusWait, cancellation)) == check ? await check : new() { Problem = "This computer is still being checked." };
+        if (request.Version.Length > 0 && request.Version != updater.Version && config.Url.Length > 0)
+        {
+            Track(UpdateFromPage(config, request.Version));
+        }
+
+        return new()
+        {
+            Version = updater.Version,
+            MachineId = config.MachineId,
+            Name = Environment.MachineName,
+            Platform = platform,
+            Registrations = [.. config.Registrations.Select(registration => registration.Id)],
+            IsIsolationReady = report.IsReady,
+            IsolationProblem = report.Problem,
+            ManualCommand = report.ManualCommand,
+            IsPreparing = report.IsPreparing,
+            IsBusy = !active.IsEmpty,
+            Machine = await Machine(cancellation),
+            Limits = config.Limits,
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task<Done> Limit(LocalSetLimits request, CancellationToken cancellation = default)
+    {
+        RunnerLimits limits = request.Limits;
+        if (OperatingSystem.IsWindows() || limits.Cpus is < 0 or > 1024 || limits.MemoryGb is < 0 or > 4096 || limits.DiskGb is < 0 or > 100_000)
+        {
+            throw new InvalidOperationException("Those limits cannot be set.");
+        }
+
+        await worker.Send(new Configure { Settings = new() { VmCpus = limits.Cpus, VmMemoryGb = limits.MemoryGb, SuiteDiskGb = limits.DiskGb } }, cancellation);
+        await configs.Change(saved => saved! with { Limits = limits }, cancellation);
+        return new();
+    }
+
+    /// <inheritdoc />
+    public async Task<IdResult> Register(LocalRegister request, CancellationToken cancellation = default)
+    {
+        RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+        IsolationReport report = await isolation.Current(cancellation);
+        PairResult paired = await clients(string.Empty).Send(
+            new PairRunner
+            {
+                Code = request.Code,
+                MachineId = config.MachineId,
+                ComputerName = Environment.MachineName,
+                Platform = platform,
+                IsIsolationReady = report.IsReady,
+                IsolationProblem = report.Problem,
+            },
+            cancellation);
+        Registration added = new() { Id = paired.ComputerId, Token = paired.Token };
+
+        // Kept at once: Dev has it now whether or not the page still waits.
+        await configs.Change(saved => saved! with { Registrations = [.. saved.Registrations.Where(registration => registration.Id != added.Id), added] }, CancellationToken.None);
+        Begin(added);
+        return new() { Id = added.Id };
+    }
+
+    /// <inheritdoc />
+    public async Task<Done> Start(LocalRun request, CancellationToken cancellation = default)
+    {
+        // The ticket signs in for this run alone, so a computer registered nowhere can run it.
+        IDevClient client = clients(request.Ticket);
+        RunnerJob job = await client.Send(new ClaimRun { RunId = request.RunId }, cancellation);
+        Start(null, client, job);
+        return new();
+    }
+
+    /// <inheritdoc />
+    public async Task<IsolationSetup> SetUp(CancellationToken cancellation = default)
+    {
+        IsolationSetup setup = await isolation.SetUp(cancellation);
+        CancellationTokenSource old = Interlocked.Exchange(ref changed, new());
+        await old.CancelAsync();
+        return setup;
+    }
+
+    private async Task<MachineInfo?> Machine(CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
         try
         {
-            IsolationSetup setup = await worker.Send(new CheckIsolation(), cancellation);
-            return (setup.IsReady, setup.IsReady ? null : string.Join(" ", setup.Checks.Where(check => !check.IsMet).Select(check => $"{check.Name}: {check.Detail}")));
+            return await worker.Send(new GetMachine(), cancellation);
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
         {
-            return (false, exception.Message);
+            return null;
         }
     }
 
-    private async Task Take(RunnerJob job, CancellationToken cancellation)
+    private void Begin(Registration registration)
     {
-        switch (job.Kind)
+        if (loops.TryRemove(registration.Id, out (CancellationTokenSource Cancel, Task Loop) old))
         {
-            case RunnerJobKind.Pause or RunnerJobKind.Stop or RunnerJobKind.Send:
-                await work.Control(job, cancellation);
-                break;
-            case RunnerJobKind.Cancel:
-                if (job.TargetJobId is { } target && active.TryGetValue(target, out (CancellationTokenSource Cancel, Task Work) running))
+            old.Cancel.Cancel();
+        }
+
+        CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+        loops[registration.Id] = (cancel, Task.Run(() => Serve(registration, cancel.Token), CancellationToken.None));
+    }
+
+    // One registration's connection: Dev holds each poll open until there is something to say.
+    private async Task Serve(Registration registration, CancellationToken cancellation)
+    {
+        IDevClient client = clients(registration.Token);
+        TimeSpan wait = firstRetry;
+        while (!cancellation.IsCancellationRequested)
+        {
+            CancellationToken news = changed.Token;
+            try
+            {
+                RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+                IsolationReport report = await isolation.Current(cancellation);
+                using CancellationTokenSource poll = CancellationTokenSource.CreateLinkedTokenSource(cancellation, news);
+                RunnerJobs answer = await client.Send(
+                    new PollJobs
+                    {
+                        MachineId = config.MachineId,
+                        IsIsolationReady = report.IsReady,
+                        IsolationProblem = report.Problem,
+                        Version = updater.Version,
+                        ActiveJobIds = [.. active.Keys],
+                    },
+                    poll.Token);
+                wait = firstRetry;
+                if (answer.IsUnregistered)
                 {
-                    await running.Cancel.CancelAsync();
+                    await Unregister(registration, cancellation);
+                    return;
                 }
 
-                break;
-            default:
-                CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                active[job.Id] = (cancel, Task.Run(() => Carry(job, cancel), CancellationToken.None));
-                break;
+                foreach (RunnerJob job in answer.Jobs)
+                {
+                    await Take(registration.Id, client, job, cancellation);
+                }
+
+                foreach (RunnerQuery query in answer.Queries)
+                {
+                    Track(Task.Run(() => engines.Answer(registration.Id, client, query, stopping.Token), CancellationToken.None));
+                }
+
+                if (active.IsEmpty && await updater.Update(answer.Version, answer.DownloadUrl, cancellation))
+                {
+                    await stopping.CancelAsync();
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested || news.IsCancellationRequested)
+            {
+            }
+            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException or JsonException or InvalidDataException)
+            {
+                log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
+                await Task.Delay(wait, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                wait = wait * 2 < longestRetry ? wait * 2 : longestRetry;
+            }
         }
     }
 
-    // Dev asks what this computer's providers offer, for the local engines set up on it.
-    private async Task Answer(ModelQuery query, CancellationToken cancellation)
+    // Dev says the account no longer has this runner: what was kept for it goes.
+    private async Task Unregister(Registration registration, CancellationToken cancellation = default)
     {
-        ModelList models;
+        await configs.Change(config => config! with { Registrations = [.. config.Registrations.Where(kept => kept.Id != registration.Id)] }, cancellation);
         try
         {
-            models = OperatingSystem.IsWindows()
-                ? new() { Problem = "Local engines run on Linux only." }
-                : await worker.Send(new ListProviderModels { Provider = query.Provider, ApiKey = query.ApiKey, Server = query.Server, Place = query.Place }, cancellation);
+            await engines.ForgetAll(registration.Id, cancellation);
+            string suites = paths.Within(paths.Suites, registration.Id);
+            if (Directory.Exists(suites))
+            {
+                Directory.Delete(suites, true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for the registration could be removed. {exception.Message}");
+        }
+
+        loops.TryRemove(registration.Id, out _);
+    }
+
+    private async Task Take(string registrationId, IDevClient client, RunnerJob job, CancellationToken cancellation = default)
+    {
+        try
+        {
+            switch (job.Kind)
+            {
+                case RunnerJobKind.Pause or RunnerJobKind.Stop or RunnerJobKind.Send:
+                    await work.Control(job, cancellation);
+                    break;
+                case RunnerJobKind.Cancel:
+                    if (job.TargetJobId is { } target && active.TryGetValue(target, out (CancellationTokenSource Cancel, Task Work) running))
+                    {
+                        await running.Cancel.CancelAsync();
+                    }
+
+                    break;
+                case RunnerJobKind.Forget:
+                    await engines.Forget(registrationId, job, cancellation);
+                    break;
+                case RunnerJobKind.Install:
+                    await engines.Install(job, cancellation);
+                    break;
+                default:
+                    Start(registrationId, client, job);
+                    break;
+            }
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
         {
-            models = new() { Problem = exception.Message };
-        }
-
-        try
-        {
-            await client.Send(new ReportModels { QueryId = query.Id, Models = models }, cancellation);
-        }
-        catch (HttpRequestException exception)
-        {
-            log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
+            // The others that came with it are still to be taken.
+            log.WriteLine($"{DateTimeOffset.Now:u} {job.Kind} failed. {exception.Message}");
         }
     }
 
-    private async Task Carry(RunnerJob job, CancellationTokenSource cancel)
+    private void Start(string? registrationId, IDevClient client, RunnerJob job)
+    {
+        CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(stopping.Token);
+        TaskCompletionSource listed = new();
+        active[job.Id] = (cancel, Task.Run(
+            async () =>
+            {
+                await listed.Task;
+                await Carry(registrationId, client, job, cancel);
+            },
+            CancellationToken.None));
+        listed.SetResult();
+    }
+
+    private async Task Carry(string? registrationId, IDevClient client, RunnerJob job, CancellationTokenSource cancel)
     {
         try
         {
             SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancel.Token);
-            using ICopy copy = await copies.Prepare(job, manifest, cancel.Token);
             if (job.Kind == RunnerJobKind.Action)
             {
-                await actions.Run(job, copy, cancel.Token);
+                using ICopy copy = await copies.Prepare(client, job, manifest, cancel.Token);
+                await actions.Run(client, job, copy, cancel.Token);
             }
             else
             {
-                await work.Run(job, manifest, copy, cancel.Token);
+                string registration = registrationId ?? throw new InvalidDataException("Only a registration has AI work.");
+
+                // A change's copy belongs to the account that works on it.
+                using ICopy copy = await copies.Prepare(client, job with { CopyKey = $"{registration}-{job.CopyKey}" }, manifest, cancel.Token);
+                await work.Run(registration, client, job, manifest, copy, cancel.Token);
             }
         }
         catch (OperationCanceledException)
@@ -167,10 +342,30 @@ internal sealed class Agent(IDevClient client, ICopyStore copies, IActionRunner 
         }
         finally
         {
-            // The entry goes once the task has been recorded, which it has by the time it gets here.
-            await Task.Yield();
             active.TryRemove(job.Id, out _);
             cancel.Dispose();
         }
+    }
+
+    // An unregistered runner has no connection, so a page is how it hears of a newer version.
+    private async Task UpdateFromPage(RunnerConfig config, string version)
+    {
+        try
+        {
+            if (active.IsEmpty && await updater.Update(version, $"{config.Url.TrimEnd('/')}/{DevRoutes.RunnerDownload}{platform}", stopping.Token))
+            {
+                await stopping.CancelAsync();
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or IOException or InvalidDataException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} The update failed. {exception.Message}");
+        }
+    }
+
+    private void Track(Task task)
+    {
+        aside[task] = true;
+        _ = task.ContinueWith(done => aside.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

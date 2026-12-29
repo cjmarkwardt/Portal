@@ -10,7 +10,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="worker">The worker.</param>
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
-internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IBriefs briefs, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time) : IHandlers
+/// <param name="engines">The suites' engines.</param>
+internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IBriefs briefs, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IEngines engines) : IHandlers
 {
     private readonly TimeSpan lockTime = TimeSpan.FromMinutes(1);
 
@@ -64,13 +65,19 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
             guard.Active(item);
-            EngineData target = item.Suite.Data.Engines.FirstOrDefault(engine => engine.Id == request.EngineId) ?? throw DevException.Missing("The engine");
+            EngineData target = engines.Find(item.Suite, request.EngineId) ?? throw DevException.Missing("The engine");
             if (!access.MayUse(item.Suite.Data, caller.Id, target, item.Product))
             {
                 throw DevException.Forbidden("You may not use that engine.");
             }
 
             machine.Move(item.Suite, item.Change, target, caller.Require().Id);
+        });
+        rpc.Do<CancelMove>((request, caller) =>
+        {
+            ChangeRef item = Runnable(request.ChangeId, caller);
+            guard.Active(item);
+            machine.CancelMove(item.Suite, item.Change, caller.Require().Id);
         });
         rpc.Add<UpdateCheckpoint, Done>(Checkpoint);
         rpc.Do<UpdateChange>((request, caller) =>
@@ -99,7 +106,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     private EngineData RequireEngine(ChangeRef item, Caller caller)
     {
         EngineData engine = briefs.EngineOf(item.Suite, item.Change) ?? throw new DevException("Its engine is gone. Move it to another.");
-        return access.MayUse(item.Suite.Data, caller.Id, engine, item.Product) ? engine : throw DevException.Forbidden($"You may not use {engine.Name}.");
+        return access.MayGoOn(item.Suite.Data, caller.Id, engine, item.Product) ? engine : throw DevException.Forbidden($"You may not use {engine.Name}.");
     }
 
     private PromptData Find(ChangeData change, string promptId)
@@ -259,8 +266,8 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         {
             engine = (request.EngineId is null
                     ? briefs.DefaultEngine(suite, product)
-                    : suite.Data.Engines.FirstOrDefault(other => other.Id == request.EngineId))
-                ?? throw new DevException(suite.Data.Engines.Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
+                    : engines.Find(suite, request.EngineId))
+                ?? throw new DevException(engines.Of(suite).Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
         }
         else
         {
@@ -271,7 +278,8 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             }
         }
 
-        if (!access.MayUse(suite.Data, user.Id, engine, product))
+        // Who may prompt a change already on an engine need not be who may put one on it.
+        if (!(change.EngineId == engine.Id ? access.MayGoOn(suite.Data, user.Id, engine, product) : access.MayUse(suite.Data, user.Id, engine, product)))
         {
             throw DevException.Forbidden($"You may not use {engine.Name}.");
         }

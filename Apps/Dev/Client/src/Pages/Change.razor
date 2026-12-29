@@ -60,6 +60,10 @@
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Merge Failed</strong><br />@view.FailureReason</span></div>
         }
+        else if (view.RejectionReason is not null)
+        {
+            <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Rejected</strong><br />@view.RejectionReason</span></div>
+        }
         @if (view.UpdateFailure is not null)
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Update Failed</strong><br />@view.UpdateFailure</span></div>
