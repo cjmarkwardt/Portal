@@ -431,7 +431,7 @@ internal sealed class RunnerService : IRunnerService
                 : [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
                 {
                     ProductId = used.ProductId,
-                    Name = suite.Products.Find(used.ProductId)!.Name,
+                    Name = suite.Products.Find(used.ProductId)!.FolderName,
                     LineId = used.LineId,
                     Commit = used.Commit,
                 })];
@@ -448,7 +448,7 @@ internal sealed class RunnerService : IRunnerService
 
         return (suite.Ref,
         [
-            new() { Name = product.Name, Tree = tree },
+            new() { Name = product.FolderName, Tree = tree },
             .. uses.Select(used => new TreeSource { Name = used.Name, Tree = new() { ProductId = used.ProductId, LineId = used.Commit is null ? used.LineId : null, Commit = used.Commit } }),
         ]);
     }
@@ -464,7 +464,7 @@ internal sealed class RunnerService : IRunnerService
         (SuiteState suite, JobData job, ChangeData change) = work;
         LineData line = briefs.LineOf(suite, change);
         ProductData product = suite.Products.Find(change.ProductId)!;
-        List<SourceFile> changed = [.. request.Changed.Where(file => file.Product == product.Name)];
+        List<SourceFile> changed = [.. request.Changed.Where(file => file.Product == product.FolderName)];
         List<string> deleted = [.. request.Deleted];
         if (changed.Any(file => !Paths.IsSafe(file.Path)) || deleted.Any(path => !Paths.IsSafe(path)))
         {

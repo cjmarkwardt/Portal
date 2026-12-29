@@ -96,8 +96,9 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
             cancellation);
     }
 
+    // The one product of a single product suite has the suite's roles, so naming it names the suite.
     private ProductData? Named(SuiteState suite, Caller caller, string? productId)
-        => productId is null ? null
+        => productId is null || suite.Sole?.Id == productId ? null
             : suite.Products.Find(productId) is { } product && access.Sees(suite.Data, caller.Id, product) ? product
             : throw DevException.Missing("The product");
 

@@ -6,8 +6,8 @@ public sealed class ActionTests
 
     private readonly string report = """
         string output = Environment.GetEnvironmentVariable("DEV_OUTPUT")!;
-        Console.WriteLine($"line={Environment.GetEnvironmentVariable("DEV_LINE")} secret={Environment.GetEnvironmentVariable("TOKEN")} rebuild={Environment.GetEnvironmentVariable("DEV_REBUILD")}");
-        File.WriteAllText(Path.Combine(output, "made.txt"), Environment.GetEnvironmentVariable("DEV_PRODUCT") + " " + Environment.GetEnvironmentVariable("DEV_VERSION"));
+        Console.WriteLine($"version={Environment.GetEnvironmentVariable("DEV_VERSION")} others={Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_LINE")}{Environment.GetEnvironmentVariable("DEV_USES")}; secret={Environment.GetEnvironmentVariable("TOKEN")} rebuild={Environment.GetEnvironmentVariable("DEV_REBUILD")}");
+        File.WriteAllText(Path.Combine(output, "made.txt"), Path.GetFileName(Environment.CurrentDirectory) + " " + Environment.GetEnvironmentVariable("DEV_VERSION"));
         """;
 
     [Fact]
@@ -17,12 +17,12 @@ public sealed class ActionTests
         await Land(worker, "scripts/report.cs", report);
         string output = worker.Folder("out");
 
-        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Line(), Script = "scripts/report.cs", LineName = "1.0", Version = "1.0.0", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
+        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Line(), Script = "scripts/report.cs", Version = "1.0.0", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
         WorkerEvent end = await worker.End("run1");
 
         string printed = string.Concat(worker.Events.Where(item => item.JobId == "run1" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
         Assert.True(end.Success, end.Text + printed);
-        Assert.Contains("line=1.0", printed);
+        Assert.Contains("version=1.0.0 others=;", printed);
         Assert.DoesNotContain("hunter2", printed);
         Assert.Equal("made.txt", Assert.Single(end.Files).Name);
         Assert.Equal("app 1.0.0", await File.ReadAllTextAsync(Path.Combine(output, "made.txt")));

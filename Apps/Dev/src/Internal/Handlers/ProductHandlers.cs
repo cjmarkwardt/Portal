@@ -14,22 +14,20 @@ namespace Markwardt.Portal.Dev;
 /// <param name="time">The clock.</param>
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="addresses">The readable addresses.</param>
-/// <param name="factory">Makes products.</param>
+/// <param name="maker">Adds products.</param>
+/// <param name="names">The names and folders.</param>
 /// <param name="imports">Imports products.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductFactory factory, IImports imports) : IHandlers
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports) : IHandlers
 {
-    private readonly Regex productName = new(@"^[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,38}[A-Za-z0-9_-])?\z");
-
-    private readonly Regex startingVersion = new(@"^([0-9]{1,6})\.([0-9]{1,6})\z");
-
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
-        rpc.Add<CreateProduct, IdResult>(Create);
+        rpc.Add<CreateProduct, IdResult>(async (request, caller, cancellation) => new IdResult { Id = await maker.Make(request, caller, cancellation) });
         rpc.Do<CancelProductImport>(CancelImport);
         rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
+        rpc.Do<SetProductName>(Rename);
         rpc.Do<DeleteProduct>(Delete);
         rpc.Do<SaveProductDefaults>(Defaults);
         rpc.Do<SetProductAccess>(SetAccess);
@@ -52,97 +50,39 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         });
     }
 
-    private SuiteState Creating(CreateProduct request, Caller caller)
-    {
-        SuiteState suite = guard.Suite(request.SuiteId, caller);
-        guard.Require(suite, caller, PermissionKeys.CreateProducts);
-        guard.Active(suite);
-        if (!productName.IsMatch(request.Name.Trim()) || suite.Products.Select(product => product.Name).Concat(suite.Imports.Select(import => import.Product.Name))
-            .Any(name => name.Equals(request.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new DevException("A product needs a name of its own, of up to 40 letters, digits, spaces, dots, hyphens and underscores, as it names a folder.");
-        }
-
-        // Refused now, before a repository is made for it.
-        UrlId(suite, request);
-
-        return suite;
-    }
-
-    private string UrlId(SuiteState suite, CreateProduct request)
-        => urlIds.Choose(request.UrlId, string.Empty, value => IsTaken(suite, value, null));
-
-    // A product being imported holds its name and URL ID already.
-    private bool IsTaken(SuiteState suite, string urlId, string? productId)
-        => suite.Products.Any(product => product.Id != productId && product.UrlId == urlId) || suite.Imports.Any(import => import.Product.UrlId == urlId);
-
     private TextResult SetUrlId(SetProductUrlId request, Caller caller)
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.CreateProducts);
+        RequireOwn(suite, product);
         product.UrlId = urlIds.Choose(request.UrlId, product.UrlId, value => IsTaken(suite, value, product.Id));
         return new() { Text = addresses.Product(suite, product) };
     }
 
-    private (int Major, int Minor) Starting(CreateProduct request)
+    private void Rename(SetProductName request, Caller caller)
     {
-        // Major 0 starts at minor 1, so that its first release is 0.1.0.
-        if (request.Kind != ProductKind.Maintained || request.StartingVersion.Trim().Length == 0)
-        {
-            return (0, 1);
-        }
+        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
+        guard.Require(suite, caller, PermissionKeys.CreateProducts);
+        RequireOwn(suite, product);
+        string name = names.Check(suite, request.Name, product.Id);
 
-        return startingVersion.Match(request.StartingVersion.Trim()) is { Success: true } match
-            ? (int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture))
-            : throw new DevException("A starting version is a major and a minor number, such as 2.3.");
+        // Written down first: from before names could change, the name is all that says which folder is its.
+        product.Folder = product.FolderName;
+        product.Name = name;
     }
 
-    private void Require(ImportSource source)
+    // What the one product of a single product suite has in common with it is changed on the suite.
+    private void RequireOwn(SuiteState suite, ProductData product)
     {
-        if (!Uri.TryCreate(source.Url.Trim(), UriKind.Absolute, out Uri? address) || address.Scheme != Uri.UriSchemeHttps || address.UserInfo.Length > 0)
+        if (suite.Sole?.Id == product.Id)
         {
-            throw new DevException("The address of a repository starts with https:// and holds no user name or token.");
-        }
-
-        if (source.UserName.Trim().Length > 0 && source.Token.Trim().Length == 0)
-        {
-            throw new DevException("Give the access token that goes with the user name.");
+            throw new DevException("This is the suite's: change it in the suite's settings.");
         }
     }
 
-    private async Task<IdResult> Create(CreateProduct request, Caller caller, CancellationToken cancellation = default)
-    {
-        (int major, int minor) = Starting(request);
-        NewProductData Planned(SuiteState suite, string id)
-            => new() { Id = id, Name = request.Name.Trim(), Kind = request.Kind, UrlId = UrlId(suite, request), LineId = Ids.New(), Major = major, Minor = minor };
-
-        string productId = Ids.New();
-
-        if (request.Import is { } source)
-        {
-            Require(source);
-            await store.Run(
-                () =>
-                {
-                    SuiteState suite = Creating(request, caller);
-                    imports.Start(suite, new() { Id = productId, Product = Planned(suite, productId), UserId = caller.Require().Id }, source);
-                },
-                cancellation);
-            return new() { Id = productId };
-        }
-
-        SuiteRef reference = await store.Run(() => Creating(request, caller).Ref, cancellation);
-        string lineId = Ids.New();
-        await worker.Send(new CreateRepository { Suite = reference, ProductId = productId, LineId = lineId }, cancellation);
-        await store.Run(
-            () =>
-            {
-                SuiteState suite = Creating(request, caller);
-                factory.Create(suite, Planned(suite, productId) with { LineId = lineId });
-            },
-            cancellation);
-        return new() { Id = productId };
-    }
+    // A product being imported holds its URL ID already.
+    private bool IsTaken(SuiteState suite, string urlId, string? productId)
+        => suite.Products.Any(product => product.Id != productId && product.UrlId == urlId) || suite.Imports.Any(import => import.Product.UrlId == urlId);
 
     private void CancelImport(CancelProductImport request, Caller caller)
     {
@@ -166,6 +106,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Address = addresses.Product(suite, product),
             UrlId = product.UrlId,
             CanSetUrlId = access.Has(suite.Data, caller.Id, PermissionKeys.CreateProducts),
+            IsSingle = suite.Data.IsSingle,
+            Folder = Has(PermissionKeys.SeeFiles) ? product.FolderName : null,
             Kind = product.Kind,
             State = product.State,
             Can = access.Can(suite.Data, caller.Id, product),
@@ -296,8 +238,15 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 throw new DevException($"Restore {needed.Name} first, which it uses.");
             }
 
+            // A single product suite shows one product, so with another back it is one no longer.
+            suite.Data.IsSingle = false;
             product.State = LifeState.Active;
             return;
+        }
+
+        if (suite.Sole?.Id == product.Id)
+        {
+            throw new DevException("Retire the suite instead.");
         }
 
         if (suite.Products.FirstOrDefault(other => other.State == LifeState.Active && other.Id != product.Id && UsesNow(suite, other, product)) is { } user)
@@ -397,6 +346,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.ProductAccess, product);
         guard.Active(suite);
+        RequireOwn(suite, product);
         if (request.SourceRole is { } role && !Enum.IsDefined(role))
         {
             throw new DevException("Choose who gets the source.");
@@ -411,6 +361,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         guard.Require(suite, caller, PermissionKeys.ManageEngines, product);
+        RequireOwn(suite, product);
         if (request.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id && !engine.IsLocal))
         {
             throw new DevException("A default engine is one of the server's.");

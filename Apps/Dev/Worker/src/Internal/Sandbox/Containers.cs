@@ -91,8 +91,8 @@ internal sealed class ContainerImages(IActionsReader reader) : IContainerImages
                     arguments.AddRange(["-v", $"{run.Folder}/{used}:/work/{used}:ro"]);
                 }
 
-                arguments.AddRange(run.Variables("/work", "/work/.output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
-                arguments.AddRange([standard, "sh", "-c", "cd \"/work/$DEV_PRODUCT\" && exec dotnet run --file \"$1\"", "sh", script.AsRelativePath()]);
+                arguments.AddRange(run.Variables("/work/.output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
+                arguments.AddRange([standard, "sh", "-c", "cd \"$1\" && exec dotnet run --file \"$2\"", "sh", $"/work/{run.Name}", script.AsRelativePath()]);
                 CommandResult result = await machine.Run(new MachineCommand { Arguments = arguments, Written = run.Written }, cancellation);
 
                 if (!result.IsSuccess)

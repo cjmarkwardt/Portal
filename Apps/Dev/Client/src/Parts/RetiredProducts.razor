@@ -1,0 +1,57 @@
+@* The retired products of a single product suite, which shows none of them elsewhere. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+@if (Retired.Count > 0)
+{
+    <div class="setting">
+        <div>
+            <h2>Retired Products</h2>
+        </div>
+        <div class="card flush">
+            <ul class="list">
+                @foreach (ProductSummary product in Retired)
+                {
+                    <li class="with-links" @key="product.Id">
+                        <a class="item" href="@product.Address"><Icon Name="product" /><span class="item-title">@product.Name</span></a>
+                        <span class="links">
+                            @if (Suite.Can.May(PermissionKeys.RetireProducts))
+                            {
+                                <Act Text="Restore" Class="ghost small" Confirm="@($"Restore {product.Name}? The suite stops being a single product suite.")"
+                                     Run="@(() => Restore(product))" />
+                            }
+                            @if (Suite.Can.May(PermissionKeys.DeleteProducts))
+                            {
+                                <Act Text="Delete" Class="ghost small danger" Confirm="@($"Delete {product.Name}, its changes, code and releases for good? Backups are left.")"
+                                     Run="@(() => Delete(product))" />
+                            }
+                        </span>
+                    </li>
+                }
+            </ul>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public SuiteView Suite { get; set; } = default!;
+
+    /// <summary>Gets or sets what reads the page again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Changed { get; set; } = default!;
+
+    private IReadOnlyList<ProductSummary> Retired => [.. Suite.Products.Where(product => product.State == LifeState.Retired)];
+
+    private async Task Restore(ProductSummary product)
+    {
+        await Api.Send(new SetProductState { ProductId = product.Id, State = LifeState.Active });
+        Navigation.NavigateTo($"{Suite.Address}?tab=settings", replace: true);
+    }
+
+    private async Task Delete(ProductSummary product)
+    {
+        await Api.Send(new DeleteProduct { ProductId = product.Id });
+        await Changed();
+    }
+}

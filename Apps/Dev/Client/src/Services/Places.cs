@@ -96,31 +96,37 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         string url = suite.Address;
         IReadOnlyList<string> can = suite.Can;
         bool member = suite.IsMember;
-        List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }, new("Changes", $"{url}?tab=changes") { Icon = "list" }];
-        if (member || can.Contains(PermissionKeys.ManageMembers))
-        {
-            menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
-        }
+        List<HeaderLink> menu = [new("Overview", url) { Icon = "overview" }];
 
-        if (member || can.Contains(PermissionKeys.ManageEngines) || can.Contains(PermissionKeys.UseEngines))
+        // A single product suite shows itself only while it has no product to show, and then has nothing else.
+        if (!suite.IsSingle)
         {
-            menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
-        }
+            menu.Add(new("Changes", $"{url}?tab=changes") { Icon = "list" });
+            if (member || can.Contains(PermissionKeys.ManageMembers))
+            {
+                menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
+            }
 
-        if (member)
-        {
-            menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
-            menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label" });
-        }
+            if (member || can.Contains(PermissionKeys.ManageEngines) || can.Contains(PermissionKeys.UseEngines))
+            {
+                menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
+            }
 
-        if (can.Contains(PermissionKeys.Resources))
-        {
-            menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge" });
-        }
+            if (member)
+            {
+                menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
+                menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label" });
+            }
 
-        if (can.Contains(PermissionKeys.SuiteSettings) || can.Contains(PermissionKeys.RetireSuite) || can.Contains(PermissionKeys.DeleteSuite))
-        {
-            menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
+            if (can.Contains(PermissionKeys.Resources))
+            {
+                menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge" });
+            }
+
+            if (MaySettle(can))
+            {
+                menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
+            }
         }
 
         return new()
@@ -144,6 +150,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         string url = product.Address;
         bool changes = product.Can.Contains(PermissionKeys.SeeChanges);
         bool files = product.Can.Contains(PermissionKeys.SeeFiles);
+
+        // The product a single product suite shows has what the suite has too.
+        SuiteView? sole = product is { IsSingle: true, State: LifeState.Active } ? await api.Send(new GetSuite { SuiteId = product.SuiteId }, cancellation) : null;
 
         // A rolling product is its one line, so what a line offers is here.
         LineSummary? line = product is { Kind: ProductKind.Rolling, Lines: [var only] } ? only : null;
@@ -170,8 +179,12 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
                 menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
             }
 
-            menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
-            if (await IsInstructed(product.SuiteId, line.Id, cancellation))
+            if (!product.IsSingle)
+            {
+                menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
+            }
+
+            if (sole is null && await IsInstructed(product.SuiteId, line.Id, cancellation))
             {
                 menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
             }
@@ -194,12 +207,31 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Release API", $"{url}?tab=downloads") { Icon = "link" });
         }
 
-        if (changes || product.Can.Contains(PermissionKeys.ManageMembers))
+        if (sole is null ? changes || product.Can.Contains(PermissionKeys.ManageMembers) : sole.IsMember || sole.Can.Contains(PermissionKeys.ManageMembers))
         {
             menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
         }
 
-        if (session.User is not null && changes)
+        if (sole is not null)
+        {
+            if (sole.IsMember || sole.Can.Contains(PermissionKeys.ManageEngines) || sole.Can.Contains(PermissionKeys.UseEngines))
+            {
+                menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
+            }
+
+            if (sole.IsMember)
+            {
+                menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
+                menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label" });
+            }
+
+            if (sole.Can.Contains(PermissionKeys.Resources))
+            {
+                menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge" });
+            }
+        }
+
+        if ((session.User is not null && changes) || (sole is not null && MaySettle(sole.Can)))
         {
             menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
         }
@@ -209,9 +241,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Title = product.Name,
             Icon = "product",
             Url = url,
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation)],
+            Trail = [.. Above(session), .. await SuiteLinks(product.SuiteId, cancellation)],
             Menu = menu,
-            Corner = Corner(menu, url, "changes", "releases", "instructions"),
+            // The instructions a single product suite's entry opens are the suite's, which the page does not show.
+            Corner = Corner(menu, url, sole is null ? ["changes", "releases", "instructions"] : ["changes", "releases"]),
+            SuiteId = sole?.Id,
             // Whoever may not see the changes of a rolling product starts on its releases.
             Current = tab is null or "overview" || (tab == "changes" && line is not null) ? line is null || changes ? url : $"{url}?tab=releases" : $"{url}?tab={tab}",
         };
@@ -239,7 +273,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Releases", $"{url}?tab=releases") { Icon = "release" });
         }
 
-        menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
+        if (!product.IsSingle)
+        {
+            menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
+        }
+
         if (await IsInstructed(product.SuiteId, id, cancellation))
         {
             menu.Add(new("Instructions", $"{url}?tab=instructions") { Icon = "book" });
@@ -257,7 +295,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Title = line.Line.Name,
             Icon = "line",
             Url = url,
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
+            Trail = [.. Above(session), .. await SuiteLinks(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Menu = menu,
             Corner = Corner(menu, url, "releases", "instructions"),
             Current = section == "changes" ? url : $"{url}?tab={section}",
@@ -285,7 +323,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         }
 
         HeaderLink? up = null;
-        List<HeaderLink> trail = [.. Above(session), await SuiteLink(change.SuiteId, cancellation), new(change.ProductName, change.ProductAddress) { Icon = "product" }];
+        List<HeaderLink> trail = [.. Above(session), .. await SuiteLinks(change.SuiteId, cancellation), new(change.ProductName, change.ProductAddress) { Icon = "product" }];
 
         // A rolling product's line is the product itself, which the trail already has.
         if (change.LineAddress is not null && change.LineAddress != change.ProductAddress)
@@ -319,7 +357,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&release={id}") { Icon = "download", Download = true });
         }
 
-        List<HeaderLink> trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }];
+        List<HeaderLink> trail = [.. Above(session), .. await SuiteLinks(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }];
         HeaderLink? up = null;
         if (product.Kind == ProductKind.Maintained)
         {
@@ -350,7 +388,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Title = run.ActionName,
             Icon = "play",
             Url = $"runs/{id}",
-            Trail = [.. Above(session), await SuiteLink(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
+            Trail = [.. Above(session), .. await SuiteLinks(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Up = new(product.Name, product.Address) { Icon = "product" },
         };
     }
@@ -372,12 +410,17 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         return [.. module.Trail, new(module.Title, module.Url) { Icon = module.Icon }];
     }
 
-    private async Task<HeaderLink> SuiteLink(string id, CancellationToken cancellation = default)
+    // A single product suite is not a level of its own: its product is what is under the module.
+    private async Task<IReadOnlyList<HeaderLink>> SuiteLinks(string id, CancellationToken cancellation = default)
     {
         SuiteList suites = await api.Send(new ListSuites(), cancellation);
         SuiteSummary? found = suites.Suites.FirstOrDefault(suite => suite.Id == id);
-        return new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" };
+        return found is { IsSingle: true } ? [] : [new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" }];
     }
+
+    // Whether the suite's settings have anything for the viewer.
+    private bool MaySettle(IReadOnlyList<string> can)
+        => can.Contains(PermissionKeys.SuiteSettings) || can.Contains(PermissionKeys.RetireSuite) || can.Contains(PermissionKeys.DeleteSuite);
 
     private async Task<bool> IsInstructed(string suiteId, string lineId, CancellationToken cancellation = default)
     {

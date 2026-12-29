@@ -79,7 +79,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         string name = $"devr-{Short($"{run.Space.Suite.Id}/{run.JobId}")}";
         await machine.Shell("podman rm -f \"$1\" >/dev/null 2>&1; mkdir -p \"$2\"", [name, run.Output], cancellation);
         List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Id}", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", $"dev-cache-{run.ProductId.AsId()}:/cache", "-e", "NUGET_PACKAGES=/cache/nuget"];
-        arguments.AddRange(run.Variables("/work", "/output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
+        arguments.AddRange(run.Variables("/output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
 
         foreach (string secret in run.Secrets.Keys)
         {
@@ -91,7 +91,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             arguments.AddRange(["-e", secret]);
         }
 
-        arguments.AddRange([image, "sh", "-c", "cd \"/work/$DEV_PRODUCT\" && exec dotnet run --file \"$1\"", "sh", run.Script.AsRelativePath()]);
+        arguments.AddRange([image, "sh", "-c", "cd \"$1\" && exec dotnet run --file \"$2\"", "sh", $"/work/{run.Name}", run.Script.AsRelativePath()]);
 
         try
         {

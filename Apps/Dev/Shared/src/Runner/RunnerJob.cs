@@ -20,11 +20,8 @@ public sealed record RunnerJob
     /// <summary>The product.</summary>
     public required string ProductId { get; init; }
 
-    /// <summary>Its name.</summary>
-    public required string ProductName { get; init; }
-
-    /// <summary>The line.</summary>
-    public required string LineName { get; init; }
+    /// <summary>The folder of the product in the copy.</summary>
+    public required string ProductFolder { get; init; }
 
     /// <summary>The version of a release.</summary>
     public string? Version { get; init; }
@@ -32,8 +29,8 @@ public sealed record RunnerJob
     /// <summary>Which local copy to use; the same key reuses the copy.</summary>
     public required string CopyKey { get; init; }
 
-    /// <summary>The product names whose files the copy holds, the first being the one worked on.</summary>
-    public IReadOnlyList<string> Products { get; init; } = [];
+    /// <summary>The folders of the products whose files the copy holds, the first being the one worked on.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
 
     /// <summary>The script to run.</summary>
     public string? Script { get; init; }

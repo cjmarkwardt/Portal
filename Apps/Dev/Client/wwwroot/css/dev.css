@@ -96,6 +96,9 @@ aside .blank{padding:1.25rem 1rem}
 .links>button,.links>.act>button{margin:0}
 .links.menu-space{min-width:3.2rem}
 .links button.ghost.small{min-width:1.9rem;justify-content:center;color:var(--muted)}
+button.ghost.small.danger{color:var(--bad)}
+.dialog button.ghost.small.danger{background:none;color:var(--bad)}
+.dialog button.ghost.small.danger:hover:not(:disabled){background:color-mix(in srgb,var(--bad) 9%,transparent)}
 .lines-head{padding-right:calc(.9rem + 1px)}
 .lines-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.6rem;margin-left:auto}
 .lines-head button.ghost.small{min-width:1.9rem;justify-content:center}

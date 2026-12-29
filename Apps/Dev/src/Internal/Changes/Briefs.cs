@@ -78,24 +78,27 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
         StringBuilder text = new();
-        text.AppendLine($"You work on the product {product.Name}, in the folder of that name.");
-        string[] used = [.. lines.Closure(suite, line).Select(item => suite.Products.Find(item.ProductId)!.Name)];
+        text.AppendLine($"You work on the product {product.Name}, in the folder `{product.FolderName}`.");
+        string[] used = [.. lines.Closure(suite, line).Select(item => suite.Products.Find(item.ProductId)!).Select(item => $"{item.Name} (`{item.FolderName}`)")];
         if (used.Length > 0)
         {
-            text.AppendLine($"It uses {string.Join(", ", used)}, in folders of those names, which you only read and never alter.");
+            text.AppendLine($"It uses {string.Join(", ", used)}, in the folders named, which you only read and never alter.");
         }
 
         text.AppendLine("Do all of your work in the foreground, and do not reply before it is finished. Leave nothing running.");
         text.AppendLine($"Write a short status update at least every {Math.Max(1, suite.Data.StatusMinutes)} minutes, saying what you have done and what comes next.");
         text.AppendLine("Never use git: versions and history are managed for you.");
         text.AppendLine("Track binary files (images, audio, video, archives, fonts, models, compiled files and the like, not SVG or other text) with Git LFS, whatever their size. "
-            + $"Before adding or altering one, make sure a rule in the .gitattributes at the root of {product.Name} matches it, and add one such as "
+            + $"Before adding or altering one, make sure a rule in the .gitattributes at the root of {product.FolderName} matches it, and add one such as "
             + "*.png filter=lfs diff=lfs merge=lfs -text when none does. Only edit that file: do not run git lfs.");
         text.AppendLine("End with a short final summary of what you did.");
         text.AppendLine($"The actions of {product.Name} are defined only in actions.json at the root of its files, for example "
             + """{"setup":{"script":"Scripts/Setup.cs"},"check":{"script":"Scripts/Check.cs"},"publish":{"script":"Scripts/Publish.cs"},"actions":[{"name":"Seed Data","script":"Scripts/Seed.cs","server":true}]}. """
             + "Every part is optional. setup prepares the isolated environment, check must pass before a release, publish makes a release's files, and actions are run by people, "
             + "on the server or (\"server\": false) on their own computer. A script is a single-file C# app, named by its path from that root.");
+        text.AppendLine("A script runs in its product's folder, with the products it uses in the folders beside it (their source, or their release files when a release is made). "
+            + "Dev tells it only DEV_OUTPUT (the folder to put the files it hands back in), DEV_VERSION (the version of the release it is run for, else empty) "
+            + "and DEV_REBUILD (1 when a retired release is being rebuilt, when nothing is to be published outside Dev, else empty). Secrets come as environment variables.");
         if (product.Kind == ProductKind.Maintained)
         {
             bool isReleased = suite.Releases.Any(release => release.LineId == line.Id && release.IsPublished);
@@ -126,7 +129,7 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
     /// <inheritdoc />
     public ProductSource Source(SuiteState suite, LineData line)
-        => new() { ProductId = line.ProductId, Name = suite.Products.Find(line.ProductId)!.Name, LineId = line.Id };
+        => new() { ProductId = line.ProductId, Name = suite.Products.Find(line.ProductId)!.FolderName, LineId = line.Id };
 
     /// <inheritdoc />
     public IReadOnlyList<ProductSource> Uses(SuiteState suite, LineData line)

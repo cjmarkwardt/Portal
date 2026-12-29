@@ -19,6 +19,11 @@
                         <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
                         <label>Stored In</label>
                         <CopyText Text="@settings.Location" />
+                        @if (Folder is not null)
+                        {
+                            <label>Folder Name</label>
+                            <CopyText Text="@Folder" />
+                        }
                     </div>
                 </div>
                 <div class="setting">
@@ -77,9 +82,27 @@
                 </div>
             </form>
         }
+        else if (Folder is not null)
+        {
+            <div class="setting">
+                <div>
+                    <h2>General</h2>
+                </div>
+                <div class="card">
+                    <label>Folder Name</label>
+                    <CopyText Text="@Folder" />
+                </div>
+            </div>
+        }
+        @ChildContent
         @if (Suite.Can.May(PermissionKeys.SuiteSettings))
         {
+            <SingleProductSwitch Suite="Suite" />
             <UrlIdEditor Value="@Suite.UrlId" Address="@Suite.Address" Save="SetUrlId" />
+        }
+        @if (Suite.IsSingle)
+        {
+            <RetiredProducts Suite="Suite" Changed="Reload" />
         }
         @if (Suite.Can.May(PermissionKeys.RetireSuite) || Suite.Can.May(PermissionKeys.DeleteSuite))
         {
@@ -145,6 +168,14 @@
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public SuiteView Suite { get; set; } = default!;
+
+    /// <summary>Gets or sets the folder name of a single product suite's product, to be shown with what is the suite's.</summary>
+    [Parameter]
+    public string? Folder { get; set; }
+
+    /// <summary>Gets or sets the settings that are only the product's.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
 
     // A select cannot be bound to a bool, which Blazor writes as an attribute that is there or not.
     private string Releases

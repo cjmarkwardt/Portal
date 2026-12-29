@@ -34,6 +34,9 @@ internal sealed class SuiteState
     /// <summary>Products.</summary>
     public Documents<ProductData> Products { get; } = new("product", item => item.Id);
 
+    /// <summary>The product a single product suite shows, which one still being imported does not have yet.</summary>
+    public ProductData? Sole => Data.IsSingle ? Products.FirstOrDefault(product => product.State == LifeState.Active) : null;
+
     /// <summary>Lines.</summary>
     public Documents<LineData> Lines { get; } = new("line", item => item.Id);
 

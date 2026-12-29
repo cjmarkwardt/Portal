@@ -25,7 +25,10 @@ internal sealed class AddressBook(IDevApi api) : IAddressBook
     public async Task<ResolvedAddress> Find(string path, CancellationToken cancellation = default)
     {
         // Only the last is kept: what an address names can change with any renaming.
-        bool isKnown = answer is { IsFaulted: false, IsCanceled: false } && (asked == path || (answer.IsCompleted && answer.Result.Path == path));
+        // A suite's address opens its product only while it is a single product suite, so that answer is not kept.
+        bool isSuite = path.Split('/') is ["suites", _];
+        bool isKnown = answer is { IsFaulted: false, IsCanceled: false }
+            && ((asked == path && !(isSuite && answer.IsCompleted)) || (answer.IsCompleted && answer.Result.Path == path));
         if (!isKnown)
         {
             (asked, answer) = (path, api.Send(new ResolveAddress { Path = path }, cancellation));

@@ -30,13 +30,13 @@ internal sealed class Browser(IGuard guard) : IBrowser
         {
             LineData line = suite.Lines.Find(target.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line");
             tree = new() { ProductId = product.Id, LineId = line.Id };
-            name = product.Kind == ProductKind.Rolling ? product.Name : $"{product.Name}-{line.Major}.{line.Minor}";
+            name = product.Kind == ProductKind.Rolling ? FileName(product) : $"{FileName(product)}-{line.Major}.{line.Minor}";
         }
         else if (target.ReleaseId is not null)
         {
             ReleaseData release = suite.Releases.Find(target.ReleaseId) is { Commit: not null } found && found.ProductId == product.Id ? found : throw DevException.Missing("The release");
             tree = new() { ProductId = product.Id, Commit = release.Commit };
-            name = $"{product.Name}-{release.Version}";
+            name = $"{FileName(product)}-{release.Version}";
         }
         else
         {
@@ -48,9 +48,13 @@ internal sealed class Browser(IGuard guard) : IBrowser
                 ? new() { ProductId = product.Id, Commit = change.Commit }
                 : change.HasCopy ? new() { ProductId = product.Id, ChangeId = change.Id }
                 : new() { ProductId = product.Id, LineId = line.Id };
-            name = $"{product.Name}-change-{change.Number}";
+            name = $"{FileName(product)}-change-{change.Number}";
         }
 
         return new() { Suite = suite.Ref, Tree = tree, Name = name };
     }
+
+    // A name may hold what a file's cannot, on the computer it is downloaded to.
+    private string FileName(ProductData product)
+        => new([.. product.Name.Select(character => char.IsControl(character) || "/\\:*?\"<>|".Contains(character) ? '-' : character)]);
 }

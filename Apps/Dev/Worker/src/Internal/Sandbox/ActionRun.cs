@@ -14,7 +14,7 @@ internal sealed record ActionRun
     /// <summary>The product.</summary>
     public required string ProductId { get; init; }
 
-    /// <summary>The product's name, which is its folder.</summary>
+    /// <summary>The product's folder name.</summary>
     public required string Name { get; init; }
 
     /// <summary>A folder of the machine, thrown away afterwards, holding the product and what it uses.</summary>
@@ -25,9 +25,6 @@ internal sealed record ActionRun
 
     /// <summary>The path of the script in the product.</summary>
     public required string Script { get; init; }
-
-    /// <summary>The line's name.</summary>
-    public string LineName { get; init; } = "";
 
     /// <summary>The version.</summary>
     public string Version { get; init; } = "";

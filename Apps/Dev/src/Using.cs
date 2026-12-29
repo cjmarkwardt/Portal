@@ -12,6 +12,7 @@ global using System.Runtime.InteropServices;
 global using System.Security.Cryptography;
 global using System.Text;
 global using System.Text.Json;
+global using System.Text.Json.Serialization;
 global using System.Text.RegularExpressions;
 global using Markwardt.Portal.Dev;
 global using Markwardt.Portal.Dev.Protocol;

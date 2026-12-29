@@ -9,6 +9,16 @@ internal sealed record ProductData
     /// <summary>The name.</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>
+    /// The folder its files are in wherever they are used, set once; empty for a product from before names could
+    /// change, whose folder is its name.
+    /// </summary>
+    public string Folder { get; set; } = "";
+
+    /// <summary>The folder its files are in.</summary>
+    [JsonIgnore]
+    public string FolderName => Folder.Length > 0 ? Folder : Name;
+
     /// <summary>The kind.</summary>
     public ProductKind Kind { get; set; }
 

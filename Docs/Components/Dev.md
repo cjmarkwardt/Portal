@@ -24,6 +24,30 @@ other programs (notices, invites, downloads, the release API) uses the permanent
 of those (`changes/<guid>`) always works and is replaced by the readable one. A version that was tried more than
 once opens the attempt that came out, else the newest; the others keep their `releases/<guid>` address.
 
+## Product names and folders
+
+A product's files are in a folder of their own in every copy that work and actions see, beside those of the products it
+uses, so code reaches them by folder name. That name is therefore set once, from the product's first name, and renaming
+never moves it. It is what the worker and the runner are sent, and the AI is told it along with the name. Only the
+product's settings show it. A product from before names could change has none recorded, and its name stands in until
+its first rename writes it down.
+
+## Single product suites
+
+A suite can show only its one product. It stays a suite underneath, so nothing below it works differently, and the
+switch can go back and forth.
+
+What both levels have (roles, access, default engine, labels) lives on the suite. Turning the switch on moves what was
+set on the product up there, pinning on retired products whatever held on them, so that nobody's access to them changes.
+The product takes the suite's name and URL ID and afterwards only follows them: requests that would set any of this on
+the product are refused, and those that merely name it mean the suite. Turning the switch off therefore gives back the
+suite's page, but not what differed before. Restoring a retired product turns it off.
+
+The suite's address resolves to the product for whoever sees it, and the web app gives the product's page and sidebar
+what the suite's have. A new one is made with its product, or not at all: if the repository cannot be made or an import
+fails or is cancelled, the suite and its folder go too. While it imports, it is listed as importing and its page offers
+only to cancel.
+
 ## Rolling products
 
 A rolling product is its one line. The line is in the records like any other, but nobody sees or chooses it: its
@@ -139,6 +163,17 @@ false, on the computer of whoever runs one. Scripts are single-file C# apps, giv
 forward slashes. A file with anything wrong or unknown in it defines nothing: it is shown where the actions would
 be, and a release fails on it rather than going out unchecked.
 
+A script runs in its product's folder, with the products it uses in the folders beside it: their source, or their
+release files when a release is made. Dev tells it only these, and the AI is told the same:
+
+| Variable      | Value                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `DEV_OUTPUT`  | The folder to put the files it hands back in                                                |
+| `DEV_VERSION` | The version of the release it is run for, else empty                                        |
+| `DEV_REBUILD` | `1` when a retired release is being rebuilt, so nothing is to be published elsewhere, else empty |
+
+Secrets come as environment variables under their own names, which may not start with `DEV_`.
+
 The worker is the only reader of the file, since it holds every state. The module asks it when actions are listed
 and again when one is run, so what runs is what the file says at that moment.
 
@@ -170,7 +205,8 @@ a file kept by Git LFS or one that is binary anyway, reaches the merging AI as b
 ## Importing
 
 The module keeps a product being imported apart from the products (`Imports`), so there is nothing to reach or to
-guard against until the worker has made its whole repository, and a failure only has to forget it. Where it is
+guard against until the worker has made its whole repository, and a failure only has to forget it (and, of a single
+product suite, the suite). Where it is
 fetched from, token included, is held only in the module's memory, so a restart ends the import and says so.
 
 The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and copies only the
@@ -206,8 +242,8 @@ again. Every rule is enforced by the module.
 The addresses of suites and what is in them all lead to one page (`Entity`), which asks the module what the
 address names and shows that, at its readable address.
 
-The sidebar follows where the viewer is: Portal, Dev, suite, product, line (of a maintained product), change, each
-inside the one before. A button above the current one's name lists the levels above. Releases and runs are shown
+The sidebar follows where the viewer is: Portal, Dev, suite (unless a single product suite), product, line (of a
+maintained product), change, each inside the one before. A button above the current one's name lists the levels above. Releases and runs are shown
 inside the level they belong to. What each level has is worked out from the address alone (`Places`), apart
 from the page.
 

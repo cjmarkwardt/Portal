@@ -29,9 +29,10 @@ internal interface IImports
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="factory">Makes the product.</param>
 /// <param name="notifier">The notifications.</param>
+/// <param name="unfinished">Removes a suite left without its product.</param>
 /// <param name="lifetime">Says when the portal stops.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox, IProductFactory factory, INotifier notifier, IHostApplicationLifetime lifetime, ILogger<Imports> logger) : IImports
+internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox, IProductFactory factory, INotifier notifier, IUnfinishedSuites unfinished, IHostApplicationLifetime lifetime, ILogger<Imports> logger) : IImports
 {
     private readonly ConcurrentDictionary<string, CancellationTokenSource> running = new();
 
@@ -64,11 +65,11 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     public void Cancel(SuiteState suite, ImportData import, string? userId)
     {
         suite.Imports.Remove(import.Id);
-        Discard(suite, import.Id, true);
+        string url = Discard(suite, import.Id, true);
 
         if (import.UserId != userId)
         {
-            notifier.Notify([import.UserId], $"{import.Product.Name}: the import was cancelled", suite.Data.Name, $"suites/{suite.Id}");
+            notifier.Notify([import.UserId], $"{import.Product.Name}: the import was cancelled", suite.Data.Name, url);
         }
 
         store.Defer(async _ =>
@@ -85,13 +86,15 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         => store.Run(
             () =>
             {
-                foreach (SuiteState suite in store.Suites)
+                foreach (SuiteState suite in store.Suites.ToList())
                 {
                     foreach (ImportData import in suite.Imports.Where(import => !running.ContainsKey(import.Id)).ToList())
                     {
                         Fail(suite, import, "The portal restarted while it was imported.");
                     }
                 }
+
+                unfinished.Sweep();
             },
             cancellation);
 
@@ -161,18 +164,26 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     private void Fail(SuiteState suite, ImportData import, string problem)
     {
         suite.Imports.Remove(import.Id);
-        Discard(suite, import.Id, false);
-        notifier.Notify([import.UserId], $"{import.Product.Name}: the import failed", problem, $"suites/{suite.Id}");
+        string url = Discard(suite, import.Id, false);
+        notifier.Notify([import.UserId], $"{import.Product.Name}: the import failed", problem, url);
     }
 
-    // Whatever the worker made of it goes, once it has stopped.
-    private void Discard(SuiteState suite, string productId, bool isRunning)
+    // Whatever the worker made of it goes, once it has stopped, and with it a suite that was only for it. Gives where
+    // to look now.
+    private string Discard(SuiteState suite, string productId, bool isRunning)
     {
         if (isRunning)
         {
             outbox.Add(new CancelImport { ProductId = productId });
         }
 
+        if (suite.Data.IsSingle && !suite.Products.Any() && !suite.Imports.Any())
+        {
+            unfinished.Discard(suite);
+            return "./";
+        }
+
         outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = productId });
+        return $"suites/{suite.Id}";
     }
 }

@@ -35,10 +35,17 @@
             {
                 <li @key="suite.Id">
                     <a class="item" href="@suite.Address">
-                        <span class="mark"><Icon Name="suite" /></span>
+                        <span class="mark"><Icon Name="@(suite.IsSingle ? "product" : "suite")" /></span>
                         <span class="item-text">
                             <span class="item-title">@suite.Name</span>
-                            <span class="item-meta">@(suite.Products == 1 ? "1 product" : $"{suite.Products} products") · @suite.OpenChanges open</span>
+                            @if (suite.IsImporting)
+                            {
+                                <span class="item-meta">Importing…</span>
+                            }
+                            else
+                            {
+                                <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
+                            }
                         </span>
                         <span class="item-end">
                             @if (suite.State == LifeState.Retired)
@@ -71,6 +78,11 @@
         <input id="suite-name" type="text" @bind="name" maxlength="80" required />
         <label for="suite-url">URL ID (Optional)</label>
         <input id="suite-url" type="text" @bind="urlId" maxlength="40" />
+        <label class="check"><input type="checkbox" @bind="single" /> Single Product</label>
+        @if (single)
+        {
+            <NewProductFields Form="product" />
+        }
         <FolderPicker Label="Folder" @bind-Value="location" />
         <FolderPicker Label="Backup Folder (Optional)" @bind-Value="backup" Required="false" />
     </FormDialog>
@@ -89,6 +101,8 @@
     private bool asked;
     private bool creating;
     private bool restoring;
+    private bool single = true;
+    private NewProductForm product = new();
     private string name = string.Empty;
     private string urlId = string.Empty;
     private string location = string.Empty;
@@ -124,6 +138,8 @@
         urlId = string.Empty;
         location = string.Empty;
         backup = string.Empty;
+        single = true;
+        product = new();
         creating = true;
     }
 
@@ -136,8 +152,15 @@
 
     private async Task Create()
     {
-        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup });
-        Navigation.NavigateTo($"suites/{made.Id}");
+        FirstProduct? first = single ? new() { Kind = product.Kind, StartingVersion = product.StartingVersion, Import = product.Source } : null;
+        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup, Single = first });
+        product = new();
+
+        // An imported product is not there to open until all of it is, and a failed import takes its suite with it.
+        if (first?.Import is null)
+        {
+            Navigation.NavigateTo($"suites/{made.Id}");
+        }
     }
 
     private async Task Restore()

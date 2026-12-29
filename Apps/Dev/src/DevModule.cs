@@ -38,7 +38,10 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IChangeMachine, ChangeMachine>();
         services.AddSingleton<IChangeFactory, ChangeFactory>();
         services.AddSingleton<IProductFactory, ProductFactory>();
+        services.AddSingleton<IProductNames, ProductNames>();
+        services.AddSingleton<IUnfinishedSuites, UnfinishedSuites>();
         services.AddSingleton<IImports, Imports>();
+        services.AddSingleton<IProductMaker, ProductMaker>();
         services.AddSingleton<IReleases, Releases>();
         services.AddSingleton<IActions, Actions>();
         services.AddSingleton<IViews, Views>();
@@ -56,6 +59,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IHandlers, DevHandlers>();
         services.AddSingleton<IHandlers, SuiteHandlers>();
         services.AddSingleton<IHandlers, AddressHandlers>();
+        services.AddSingleton<IHandlers, SingleHandlers>();
         services.AddSingleton<IHandlers, MemberHandlers>();
         services.AddSingleton<IHandlers, EngineHandlers>();
         services.AddSingleton<IHandlers, InstructionHandlers>();

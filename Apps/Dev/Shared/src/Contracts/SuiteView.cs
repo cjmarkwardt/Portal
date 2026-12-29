@@ -20,6 +20,9 @@ public sealed record SuiteView
     /// <summary>Whether in use.</summary>
     public required LifeState State { get; init; }
 
+    /// <summary>Whether it shows only its one product.</summary>
+    public bool IsSingle { get; init; } = false;
+
     /// <summary>The products the viewer may see.</summary>
     public IReadOnlyList<ProductSummary> Products { get; init; } = [];
 

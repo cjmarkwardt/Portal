@@ -12,12 +12,20 @@
                 {
                     <span class="badge" title="Latest Release"><Icon Name="release" />@line.Line.LatestVersion</span>
                 }
-                @if (line.State == LifeState.Retired)
+                @if (line.State == LifeState.Retired || (Sole && suite?.State == LifeState.Retired))
                 {
                     <span class="badge warn">Retired</span>
                 }
+                @if (Sole && suite?.RoleName is not null)
+                {
+                    <span class="badge">@suite.RoleName</span>
+                }
             </Badges>
             <Actions>
+                @if (Sole && Desktop)
+                {
+                    <SuiteFind Url="@product.Address" />
+                }
                 @if (line.Can.May(PermissionKeys.SeeChanges))
                 {
                     <nav class="segmented" aria-label="View As">
@@ -31,14 +39,19 @@
                 }
                 @if (Desktop)
                 {
-                    <SectionMenu ChildContent="@(CanRelease ? ReleaseEntry : null)" />
+                    <SectionMenu ChildContent="@(HasEntries ? Entries : null)" />
                 }
-                else if (CanRelease)
+                else if (HasEntries)
                 {
-                    <More>@ReleaseEntry</More>
+                    <More>@Entries</More>
                 }
             </Actions>
         </PageHead>
+
+        @if (Sole)
+        {
+            <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
+        }
 
         @if (product.Can.May(PermissionKeys.SeeFiles) && (Desktop || Tab is null || Section == "changes"))
         {
@@ -61,7 +74,7 @@
                     }
                     @if (instructions is { Items.Count: > 0 } && instructions.Lines.Any(item => item.LineId == Id))
                     {
-                        <section>@Instructions</section>
+                        <section><LineInstructions SuiteId="@product.SuiteId" LineId="@Id" /></section>
                     }
                 </div>
             </div>
@@ -74,7 +87,7 @@
                     @Changes
                     break;
                 case "instructions":
-                    @Instructions
+                    <LineInstructions SuiteId="@product.SuiteId" LineId="@Id" />
                     break;
                 case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
                     <div class="card">
@@ -99,7 +112,7 @@
 {
     <ReleaseDialog LineId="@Id" OnClose="() => releasing = false" />
 }
-@if (Sheet is not null && line is not null)
+@if (Sheet is not null && line is not null && product is { IsSingle: false })
 {
     <Panel Title="Uses" OnClose="Close">
         <LineUses Line="line" CanChange="CanChangeUses" Save="@(used => Do(new SetLineUses { LineId = Id, UsedLineIds = used }))" />
@@ -114,8 +127,6 @@
     private bool reporting;
     private bool releasing;
     private bool listed;
-    private string? refusal;
-    private int attempt;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -148,6 +159,13 @@
     private bool Listing => Behind == "changes" && line?.Can.May(PermissionKeys.SeeChanges) == true;
 
     private bool CanRelease => line is not null && line.Can.May(PermissionKeys.ManageReleases) && Active;
+
+    // The page of a single product suite's rolling product is the suite's page too.
+    private bool Sole => product is { IsSingle: true, State: LifeState.Active, Kind: ProductKind.Rolling };
+
+    private bool HasOwnActions => Sole && suite is not null && (suite.CanTakeOwnership || suite.Assumable.Count > 0);
+
+    private bool HasEntries => CanRelease || HasOwnActions;
 
     // A rolling product is its line.
     private string BoardAddress => line!.Kind == ProductKind.Rolling ? product!.Address : line.Line.Address;
@@ -196,8 +214,17 @@
         line = next;
     }
 
-    private RenderFragment ReleaseEntry
-        => @<button type="button" @onclick="() => releasing = true"><Icon Name="release" />Release@(line!.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>;
+    private RenderFragment Entries
+        => @<text>
+            @if (CanRelease)
+            {
+                <button type="button" @onclick="() => releasing = true"><Icon Name="release" />Release@(line!.Changes.Unreleased.Count > 0 ? $" ({line.Changes.Unreleased.Count})" : null)</button>
+            }
+            @if (HasOwnActions)
+            {
+                <OwnActions Suite="suite!" Changed="Reload" />
+            }
+        </text>;
 
     // The board and the list share the search and filters. A maintained line has its own changes alone; a rolling
     // product's has what has no line yet too.
@@ -227,31 +254,6 @@
             }
         </text>;
 
-    private RenderFragment Instructions
-        => @<text>
-            <h2>Instructions</h2>
-            <div class="card">
-                @if (instructions is { Items.Count: > 0 } && instructions.Lines.FirstOrDefault(item => item.LineId == Id) is { } own)
-                {
-                    @foreach (Instruction item in instructions.Items)
-                    {
-                        <label class="check" @key="(item.Id, attempt)">
-                            <input type="checkbox" checked="@(!item.OffLineIds.Contains(Id))" disabled="@(!own.CanSwitch)" @onchange="args => Switch(item, args.Value is true)" />
-                            <Tip Text="@item.Text">@item.Name</Tip>
-                        </label>
-                    }
-                }
-                else
-                {
-                    <p class="muted">None.</p>
-                }
-                @if (refusal is not null)
-                {
-                    <p class="bad" role="alert">@refusal</p>
-                }
-            </div>
-        </text>;
-
     private RenderFragment Releases
         => @<text>
             <h2>Releases <span class="count">@line!.Releases.Count</span></h2>
@@ -276,19 +278,4 @@
 
     private void Close()
         => Navigation.NavigateTo(listed ? $"{BoardAddress}?tab=changes" : BoardAddress, replace: true);
-
-    private async Task Switch(Instruction item, bool on)
-    {
-        refusal = null;
-        try
-        {
-            await Do(new SwitchInstruction { SuiteId = product!.SuiteId, InstructionId = item.Id, LineId = Id, On = on });
-        }
-        catch (DevError error)
-        {
-            refusal = error.Message;
-            attempt++;
-            await Reload();
-        }
-    }
 }

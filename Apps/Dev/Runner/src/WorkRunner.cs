@@ -49,7 +49,7 @@ internal sealed class WorkRunner(RunnerPaths paths, IDevClient client, ILocalWor
             string change = job.SessionKey ?? job.Id;
             Directory.CreateDirectory(suite.Location);
             List<ProductSource> products = [];
-            foreach (string name in job.Products)
+            foreach (string name in job.Folders)
             {
                 ProductSource product = new() { ProductId = products.Count == 0 ? job.ProductId : $"{job.ProductId}-{products.Count}", Name = name, LineId = $"line-{change}" };
                 await worker.Send(new ImportFolder { Suite = suite, ProductId = product.ProductId, LineId = product.LineId, Folder = paths.Within(copy.Folder, name) }, cancellation);

@@ -1,0 +1,15 @@
+@* Says that backups are failing, to whoever can do something about it. *@
+@if (Text is not null)
+{
+    <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@Text</span><a class="button quiet" href="@($"{Url}?tab=settings")">Settings</a></div>
+}
+
+@code {
+    /// <summary>Gets or sets what is wrong, or null.</summary>
+    [Parameter, EditorRequired]
+    public string? Text { get; set; }
+
+    /// <summary>Gets or sets the address of the page whose settings have the backups.</summary>
+    [Parameter, EditorRequired]
+    public string Url { get; set; } = string.Empty;
+}

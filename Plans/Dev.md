@@ -48,7 +48,9 @@ Keep this file current: record decisions under Decided and unsettled points unde
 
 ### Suites and products
 
-- A suite holds several products, each a folder under the suite root with its own git repository and versions.
+- A suite holds products, each a folder under the suite root with its own git repository and versions.
+- Owners can rename a product, in its settings. A name follows the same rules as a suite's and is unique in its suite. Renaming changes nothing else: changes, releases, code, links and the URL ID stay.
+- A product's folder name is set once, from its first name, and never changes: what cannot be in a folder name is left out, and a clash gets a number such as `-2`. A product from before keeps the folder it has. It is shown only in the product's settings, read-only, so code that reaches a used product takes it from there. A zip download is named by the current name.
 - The root itself is not tracked, and there is no shared folder or product.
 - A new Maintained product can be given the version it starts at.
 - Each line states which lines of other products it uses. A change's copy, builds and links follow from that.
@@ -64,6 +66,18 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Only what is retired can be deleted, which is permanent. Backups are left as they are.
 - A product cannot be retired while one that is not retired uses it, or deleted while any other uses it, and is restored only once what it uses is. Retiring waits until no AI work or merge is under way.
 - A Maintained product's lines can each be retired and restored. A retired line takes no new reports, AI work, merges, releases, action runs, cycles or uses, while its changes can still be discussed, moved off it and replicated from it, and lines can still be made from it. Its releases stay, to be retired one by one. The rules above on using one another and on work under way hold for lines too.
+
+### Single product suites
+
+- A suite can be a single product suite, which shows only its product. It is a switch on the suite, preselected for a new one.
+- An owner turns it on for a suite with exactly one active product and no import under way. Retired products can stay, listed in Settings to be restored or deleted; restoring one turns the switch off, after a confirmation.
+- The suite's address opens the product, keeping the section asked for. Product addresses are unchanged.
+- It is one entry in the list of suites, shown as its product with no product count. Paths and the sidebar leave the suite level out, change lists name no product, and uses are hidden, there being nothing to use.
+- What the suite's page offers is on the product's: search, taking ownership, viewing as a role and the backup warning on the page; members, engines, instructions, labels and resources in its menu.
+- What both levels have is one: a role per person, source access and public releases, default engine, labels, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
+- It has one name and one URL ID, which the product shares, and nothing shows the product's own. Changing either changes both. Turning the switch on gives the product the suite's, shown before confirming, and old addresses by the product's previous URL ID stop working.
+- Turning the switch off brings the suite's page back, both keeping the shared name and URL ID. A second product is added only after that.
+- Creating one asks for one name and URL ID, the product's kind, starting version and import, and the folders. A failed or cancelled import leaves no suite.
 
 ### Importing from git
 
@@ -212,7 +226,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A run is on the newest state of a line, a release, or the checkpoint of a change not yet merged.
 - Remote runs are on Linux. Platforms that need restrictive machines or toolchains of their own, such as iPhone apps, are not supported.
 - Actions are cross-platform: each works on Linux and on Windows.
-- A script is told the product, line and version, where each used product is (its source, or its release files when releasing) and whether it is rebuilding a retired release. Secrets come as environment variables.
+- A script is told where to put files (`DEV_OUTPUT`), the version (`DEV_VERSION`) and whether it is rebuilding a retired release (`DEV_REBUILD`), and nothing else by Dev: it runs in its product's folder, the products it uses being the folders beside it (their source, or their release files when releasing). The AI's instructions and the docs say all of this. Secrets come as environment variables.
 - Publish puts the release's files in a folder it is given. When rebuilding, it publishes nothing outside Dev.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
 - Without a Check, a release is not checked, and the release screen says so. Without a Publish, a release has no files.
@@ -392,6 +406,9 @@ None at present.
   - [x] Tracking, unread marks, search and notifications, also with the page closed.
   - [x] Moderation: deleting comments.
 - [x] The runner: actions on Linux and Windows, local engines on Linux, and zip downloads.
+- [x] Renaming products, with permanent folder names.
+- [x] Single product suites.
+- [x] Scripts told only the three variables, and the AI and the docs told of them. `DEV_PRODUCT`, `DEV_LINE`, `DEV_USES` and `DEV_USE_<NAME>` go.
 
 ### Not yet tried
 

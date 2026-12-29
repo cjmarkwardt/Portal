@@ -1,0 +1,29 @@
+@* What a new product is, apart from its name: its kind, and where its files come from. *@
+<label for="product-kind">Kind</label>
+<select id="product-kind" @bind="Form.Kind">
+    <option value="@ProductKind.Rolling">Rolling (Date Versions)</option>
+    <option value="@ProductKind.Maintained">Maintained (Major And Minor Lines)</option>
+</select>
+<p class="muted">The kind cannot be changed.</p>
+@if (Form.Kind == ProductKind.Maintained)
+{
+    <label for="product-version">Starting Version (Optional)</label>
+    <input id="product-version" type="text" @bind="Form.StartingVersion" maxlength="13" placeholder="0.1" />
+}
+<details class="import">
+    <summary>Import From Git (Optional)</summary>
+    <label for="import-url">Repository URL</label>
+    <input id="import-url" type="url" @bind="Form.ImportUrl" placeholder="https://" />
+    <label for="import-branch">Branch (Optional)</label>
+    <input id="import-branch" type="text" @bind="Form.ImportBranch" />
+    <label for="import-user">User Name (Optional)</label>
+    <input id="import-user" type="text" @bind="Form.ImportUser" autocomplete="off" />
+    <label for="import-token">Access Token (Private Repositories)</label>
+    <input id="import-token" type="password" @bind="Form.ImportToken" autocomplete="new-password" />
+</details>
+
+@code {
+    /// <summary>Gets or sets what is filled in.</summary>
+    [Parameter, EditorRequired]
+    public NewProductForm Form { get; set; } = default!;
+}

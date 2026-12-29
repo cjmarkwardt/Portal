@@ -1,5 +1,4 @@
 @inherits LiveView
-@inject IDevScripts Scripts
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
@@ -15,7 +14,7 @@
                 }
             </Badges>
             <Actions>
-                @if (Desktop)
+                @if (Desktop && !suite.IsSingle)
                 {
                     <SuiteFind Url="@suite.Address" />
                 }
@@ -25,7 +24,7 @@
                 }
                 @if (Desktop)
                 {
-                    <SectionMenu ChildContent="@(HasOwnActions ? OwnActions : null)" />
+                    <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
                 }
                 else if (Section == "overview")
                 {
@@ -35,46 +34,51 @@
                     }
                     @if (HasOwnActions)
                     {
-                        <More>@OwnActions</More>
+                        <More>@OwnEntries</More>
                     }
                 }
             </Actions>
         </PageHead>
-        @if (suite.BackupWarning is not null)
-        {
-            <div class="card notice waiting" role="alert"><Icon Name="alert" /><span class="grow">@suite.BackupWarning</span><a class="button quiet" href="@($"{suite.Address}?tab=settings")">Settings</a></div>
-        }
+        <BackupWarning Text="@suite.BackupWarning" Url="@suite.Address" />
 
-        @switch (Section)
+        @if (suite.IsSingle)
         {
-            case "changes":
-                <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
-                break;
-            default:
-                @if (Desktop)
-                {
-                    <div class="dash">
-                        <div class="dash-side">
-                            <div class="section-head">
-                                <h2>Products <span class="count">@suite.Products.Count</span></h2>
-                                @if (CanCreate)
-                                {
-                                    <button type="button" class="quiet" @onclick="New"><Icon Name="plus" />New</button>
-                                }
+            @* Only shown while its product is being imported, or to one who does not see the product. *@
+            @Products
+        }
+        else
+        {
+            @switch (Section)
+            {
+                case "changes":
+                    <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
+                    break;
+                default:
+                    @if (Desktop)
+                    {
+                        <div class="dash">
+                            <div class="dash-side">
+                                <div class="section-head">
+                                    <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                                    @if (CanCreate)
+                                    {
+                                        <button type="button" class="quiet" @onclick="New"><Icon Name="plus" />New</button>
+                                    }
+                                </div>
+                                @Products
                             </div>
-                            @Products
+                            <div class="dash-main">
+                                <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
+                            </div>
                         </div>
-                        <div class="dash-main">
-                            <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
-                        </div>
-                    </div>
-                }
-                else
-                {
-                    <h2>Products <span class="count">@suite.Products.Count</span></h2>
-                    @Products
-                }
-                break;
+                    }
+                    else
+                    {
+                        <h2>Products <span class="count">@suite.Products.Count</span></h2>
+                        @Products
+                    }
+                    break;
+            }
         }
 
         @if (Sheet is not null)
@@ -114,31 +118,10 @@
 {
     <FormDialog Title="New Product" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
         <label for="product-name">Name</label>
-        <input id="product-name" type="text" @bind="name" maxlength="40" required />
+        <input id="product-name" type="text" @bind="name" maxlength="80" required />
         <label for="product-url">URL ID (Optional)</label>
         <input id="product-url" type="text" @bind="urlId" maxlength="40" />
-        <label for="product-kind">Kind</label>
-        <select id="product-kind" @bind="kind">
-            <option value="@ProductKind.Rolling">Rolling (Date Versions)</option>
-            <option value="@ProductKind.Maintained">Maintained (Major And Minor Lines)</option>
-        </select>
-        <p class="muted">The kind cannot be changed.</p>
-        @if (kind == ProductKind.Maintained)
-        {
-            <label for="product-version">Starting Version (Optional)</label>
-            <input id="product-version" type="text" @bind="startingVersion" maxlength="13" placeholder="0.1" />
-        }
-        <details class="import">
-            <summary>Import From Git (Optional)</summary>
-            <label for="import-url">Repository URL</label>
-            <input id="import-url" type="url" @bind="importUrl" placeholder="https://" />
-            <label for="import-branch">Branch (Optional)</label>
-            <input id="import-branch" type="text" @bind="importBranch" />
-            <label for="import-user">User Name (Optional)</label>
-            <input id="import-user" type="text" @bind="importUser" autocomplete="off" />
-            <label for="import-token">Access Token (Private Repositories)</label>
-            <input id="import-token" type="password" @bind="importToken" autocomplete="new-password" />
-        </details>
+        <NewProductFields Form="form" />
     </FormDialog>
 }
 @if (reporting)
@@ -152,12 +135,8 @@
     private bool reporting;
     private string name = string.Empty;
     private string urlId = string.Empty;
-    private ProductKind kind = ProductKind.Rolling;
-    private string startingVersion = string.Empty;
-    private string importUrl = string.Empty;
-    private string importBranch = string.Empty;
-    private string importUser = string.Empty;
-    private string importToken = string.Empty;
+    private NewProductForm form = new();
+    private bool isCancelled;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -183,28 +162,18 @@
     protected override string Key => Id;
 
     // What a panel shows over the page.
-    private string? Sheet => Tab is "search" or "members" or "engines" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
+    private string? Sheet => suite is { IsSingle: false } && Tab is "search" or "members" or "engines" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
 
     private string SheetTitle => Sheet switch { "search" => $"Results For \"{Q}\"", { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}", _ => string.Empty };
 
     // On a desktop the overview lists the changes too.
     private string Section => Tab == "changes" && !Desktop ? "changes" : "overview";
 
-    private bool CanCreate => suite is { State: LifeState.Active } && suite.Can.May(PermissionKeys.CreateProducts);
+    private bool CanCreate => suite is { State: LifeState.Active, IsSingle: false } && suite.Can.May(PermissionKeys.CreateProducts);
 
     private bool HasOwnActions => suite is not null && (suite.CanTakeOwnership || suite.Assumable.Count > 0);
 
-    private RenderFragment OwnActions
-        => @<text>
-            @if (suite!.CanTakeOwnership)
-            {
-                <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="@(() => Do(new TakeOwnership { SuiteId = Id }))" />
-            }
-            @foreach (Role role in suite.Assumable)
-            {
-                <Act @key="role" Text="@($"View As {role.Shown}")" Icon="shield" Run="@(() => Assume(role))" />
-            }
-        </text>;
+    private RenderFragment OwnEntries => @<OwnActions Suite="suite!" Changed="Reload" />;
 
     private RenderFragment Products
         => @<text>
@@ -227,7 +196,7 @@
                                     <span class="item-meta">Importing…</span>
                                 </span>
                             </span>
-                            <Act Text="Cancel" Class="quiet" Confirm="@($"Stop importing {import.Name}? It will not be created.")" DismissText="Keep Importing" Run="@(() => Do(new CancelProductImport { SuiteId = Id, ProductId = import.Id }))" />
+                            <Act Text="Cancel" Class="quiet" Confirm="@($"Stop importing {import.Name}? It will not be created.")" DismissText="Keep Importing" Run="@(() => Cancel(import))" />
                         </li>
                     }
                     @foreach (ProductSummary product in suite.Products)
@@ -256,30 +225,70 @@
     protected override void Reset() => suite = null;
 
     /// <inheritdoc />
-    protected override async Task Load() => suite = await Api.Send(new GetSuite { SuiteId = Id });
+    protected override async Task Load()
+    {
+        try
+        {
+            suite = await Api.Send(new GetSuite { SuiteId = Id });
+        }
+        catch (DevError error) when (error.Status == HttpStatusCode.NotFound && suite is { IsSingle: true, Imports.Count: > 0 })
+        {
+            // The suite of a single product goes when its import does not succeed, and a notice says why.
+            if (!isCancelled)
+            {
+                Navigation.NavigateTo("./", replace: true);
+            }
+
+            return;
+        }
+
+        // A single product suite is shown as its product, which it may have gained since the address was followed.
+        if (suite.IsSingle && suite.Products.FirstOrDefault(product => product.State == LifeState.Active) is { } sole)
+        {
+            int query = Navigation.Uri.IndexOf('?');
+            Navigation.NavigateTo($"{sole.Address}{(query < 0 ? string.Empty : Navigation.Uri[query..])}", replace: true);
+        }
+    }
 
     private void Close() => Navigation.NavigateTo(suite!.Address, replace: true);
 
-    private async Task Assume(Role role)
+    private async Task Cancel(ProductImport import)
     {
-        await Scripts.Assume(new() { UserId = Session.User!.Id, SuiteId = Id, Role = role });
-        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        // The suite of a single product goes with its import, so the page leaves rather than reads it again.
+        isCancelled = suite!.IsSingle;
+        try
+        {
+            await Api.Send(new CancelProductImport { SuiteId = Id, ProductId = import.Id });
+        }
+        catch (DevError)
+        {
+            isCancelled = false;
+            throw;
+        }
+
+        if (isCancelled)
+        {
+            Navigation.NavigateTo("./");
+        }
+        else
+        {
+            await Reload();
+        }
     }
 
     private void New()
     {
         name = string.Empty;
         urlId = string.Empty;
-        kind = ProductKind.Rolling;
-        startingVersion = importUrl = importBranch = importUser = importToken = string.Empty;
+        form = new();
         creating = true;
     }
 
     private async Task Create()
     {
-        ImportSource? source = string.IsNullOrWhiteSpace(importUrl) ? null : new() { Url = importUrl, Branch = importBranch, UserName = importUser, Token = importToken };
-        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = kind, UrlId = urlId, StartingVersion = startingVersion, Import = source });
-        importToken = string.Empty;
+        ImportSource? source = form.Source;
+        IdResult made = await Api.Send(new CreateProduct { SuiteId = Id, Name = name, Kind = form.Kind, UrlId = urlId, StartingVersion = form.StartingVersion, Import = source });
+        form = new();
 
         // An imported product is not there to open until all of it is.
         if (source is null)

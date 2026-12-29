@@ -12,6 +12,9 @@ internal sealed record SuiteData
     /// <summary>Whether in use.</summary>
     public LifeState State { get; set; }
 
+    /// <summary>Whether it shows only its one product, which shares its name and URL ID.</summary>
+    public bool IsSingle { get; set; }
+
     /// <summary>Minutes between status updates.</summary>
     public int StatusMinutes { get; set; }
 

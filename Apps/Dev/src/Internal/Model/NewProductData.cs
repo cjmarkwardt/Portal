@@ -9,6 +9,9 @@ internal sealed record NewProductData
     /// <summary>The name.</summary>
     public string Name { get; set; } = "";
 
+    /// <summary>The folder its files are in.</summary>
+    public string Folder { get; set; } = "";
+
     /// <summary>The kind.</summary>
     public ProductKind Kind { get; set; }
 

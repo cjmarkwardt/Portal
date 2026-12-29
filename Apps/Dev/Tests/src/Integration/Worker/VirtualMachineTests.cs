@@ -150,7 +150,7 @@ public sealed class VirtualMachineTests
         await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeId = "c4", Folder = work });
         string output = worker.Folder("out");
 
-        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c4"), Script = "action.cs", LineName = "app", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
+        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c4"), Script = "action.cs", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
         WorkerEvent end = await worker.End("run1");
 
         string printed = string.Concat(worker.Events.Where(item => item.JobId == "run1" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));

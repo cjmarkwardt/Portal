@@ -1,0 +1,81 @@
+@* Turning a single product suite into one that holds several, and back, with what that changes said first. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+<div class="setting">
+    <div>
+        <h2>Single Product</h2>
+        <p class="muted">The suite shows only its product.</p>
+    </div>
+    <div class="card">
+        <div class="row">
+            @if (Suite.IsSingle)
+            {
+                <Act Text="Turn Off" Class="quiet" Confirm="Show the suite's own page again? The product keeps the name and URL ID." Run="TurnOff" />
+            }
+            else
+            {
+                <button type="button" class="quiet" @onclick="Ask">Turn On</button>
+            }
+        </div>
+        @if (refusal is not null)
+        {
+            <p class="bad" role="alert">@refusal</p>
+        }
+    </div>
+</div>
+@if (preview is not null)
+{
+    <FormDialog Title="Single Product" SubmitText="Turn On" OnSubmit="TurnOn" OnClose="() => preview = null">
+        @if (preview.ProductName != preview.Name)
+        {
+            <p>@preview.ProductName is renamed to @(preview.Name).</p>
+        }
+        @if (preview.Address != preview.NewAddress)
+        {
+            <p>Its address becomes <code>@preview.NewAddress</code>, and <code>@preview.Address</code> stops working.</p>
+        }
+        @if (preview.Roles.Count > 0)
+        {
+            <p>These roles become those held on the product:</p>
+            <ul class="plain">
+                @foreach (RoleChange change in preview.Roles)
+                {
+                    <li @key="change.User.Id"><Who Person="change.User" />: @change.From.Shown → @change.To.Shown</li>
+                }
+            </ul>
+        }
+        <p class="muted">The suite's list and page no longer show.</p>
+    </FormDialog>
+}
+
+@code {
+    private SingleProductPreview? preview;
+    private string? refusal;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public SuiteView Suite { get; set; } = default!;
+
+    private async Task Ask()
+    {
+        refusal = null;
+        try
+        {
+            preview = await Api.Send(new PreviewSingleProduct { SuiteId = Suite.Id });
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+    }
+
+    private Task TurnOn() => Set(true);
+
+    private Task TurnOff() => Set(false);
+
+    private async Task Set(bool single)
+    {
+        TextResult shown = await Api.Send(new SetSingleProduct { SuiteId = Suite.Id, IsSingle = single });
+        Navigation.NavigateTo($"{shown.Text}?tab=settings", replace: true);
+    }
+}

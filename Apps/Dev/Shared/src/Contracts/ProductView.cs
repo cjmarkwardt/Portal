@@ -23,6 +23,14 @@ public sealed record ProductView
     /// <summary>Whether the viewer may change the URL ID.</summary>
     public bool CanSetUrlId { get; init; } = false;
 
+    /// <summary>
+    /// Whether its suite is a single product suite. The product that is not retired is then what the suite shows.
+    /// </summary>
+    public bool IsSingle { get; init; } = false;
+
+    /// <summary>The folder its files are in wherever they are used, for those who see the files.</summary>
+    public string? Folder { get; init; }
+
     /// <summary>The kind.</summary>
     public required ProductKind Kind { get; init; }
 

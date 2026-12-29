@@ -28,7 +28,7 @@ public sealed class ActionRunnerTests : IDisposable
         Directory.CreateDirectory(Path.Combine(copy, "App"));
         Directory.CreateDirectory(Path.Combine(copy, "My Library"));
         await File.WriteAllTextAsync(Path.Combine(copy, "App", "hello.cs"), """
-            Console.WriteLine($"{Environment.GetEnvironmentVariable("DEV_PRODUCT")} {Environment.GetEnvironmentVariable("DEV_LINE")} {Path.GetFileName(Environment.GetEnvironmentVariable("DEV_USE_MY_LIBRARY"))}");
+            Console.WriteLine($"{Path.GetFileName(Environment.CurrentDirectory)} {Directory.Exists("../My Library")} [{Environment.GetEnvironmentVariable("DEV_VERSION")}{Environment.GetEnvironmentVariable("DEV_REBUILD")}] [{Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_USES")}]");
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("DEV_OUTPUT")!, "out.txt"), "made");
             """);
         Mock<IDotnet> dotnet = new();
@@ -38,12 +38,12 @@ public sealed class ActionRunnerTests : IDisposable
         held.Setup(item => item.Folder).Returns(copy);
         ActionRunner runner = new(paths, client.Object, dotnet.Object);
 
-        await runner.Run(new RunnerJob { Id = "run", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductName = "App", LineName = "1.0", CopyKey = "key", Products = ["App", "My Library"], Script = "hello.cs" }, held.Object);
+        await runner.Run(new RunnerJob { Id = "run", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductFolder = "App", CopyKey = "key", Folders = ["App", "My Library"], Script = "hello.cs" }, held.Object);
 
         FinishJob finished = Assert.Single(sent.OfType<FinishJob>());
         Assert.True(finished.Success, finished.Error);
         Assert.Equal(["out.txt"], finished.OutputFiles);
         Assert.Equal("made", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "out.txt")));
-        Assert.Contains("App 1.0 My Library", string.Concat(sent.OfType<ReportJob>().Select(report => report.Output)));
+        Assert.Contains("App True [] []", string.Concat(sent.OfType<ReportJob>().Select(report => report.Output)));
     }
 }

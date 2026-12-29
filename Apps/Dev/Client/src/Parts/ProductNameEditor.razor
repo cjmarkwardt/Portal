@@ -1,0 +1,88 @@
+@* A product's name, and the folder its files are in, which never changes. *@
+<div class="setting">
+    <div>
+        <h2>General</h2>
+    </div>
+    <div class="card">
+        @if (CanRename)
+        {
+            <label for="product-rename">Name</label>
+            <input id="product-rename" type="text" value="@typed" @oninput="args => Edit((string)args.Value!)" maxlength="80" />
+        }
+        @if (Folder is not null)
+        {
+            <label>Folder Name</label>
+            <CopyText Text="@Folder" />
+        }
+        @if (refusal is not null)
+        {
+            <p class="bad" role="alert">@refusal</p>
+        }
+    </div>
+</div>
+
+@code {
+    private string typed = string.Empty;
+    private string? refusal;
+    private bool dirty;
+
+    /// <summary>Gets or sets the panel whose button saves it.</summary>
+    [CascadingParameter]
+    public Panel? Panel { get; set; }
+
+    /// <summary>Gets or sets the saved name.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the folder name, or null for one who does not see the files.</summary>
+    [Parameter, EditorRequired]
+    public string? Folder { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the name may be changed.</summary>
+    [Parameter, EditorRequired]
+    public bool CanRename { get; set; }
+
+    /// <summary>Gets or sets what saves it.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task> Save { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (!dirty)
+        {
+            typed = Name;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (CanRename)
+        {
+            Panel?.Holds(this, dirty, Submit);
+        }
+    }
+
+    private void Edit(string text)
+    {
+        typed = text;
+        dirty = true;
+    }
+
+    private async Task Submit()
+    {
+        refusal = null;
+        try
+        {
+            await Save(typed);
+            dirty = false;
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+
+        StateHasChanged();
+    }
+}

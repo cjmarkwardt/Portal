@@ -67,7 +67,7 @@ public sealed class CopyStoreTests : IDisposable
     }
 
     private RunnerJob Job(string key)
-        => new() { Id = "job", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductName = "App", LineName = "App", CopyKey = key, Products = ["App"] };
+        => new() { Id = "job", Kind = RunnerJobKind.Action, SuiteId = "suite", ProductId = "product", ProductFolder = "App", CopyKey = key, Folders = ["App"] };
 
     private SourceManifest Manifest(params (string Path, string Content)[] files)
         => new()

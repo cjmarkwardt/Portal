@@ -92,7 +92,7 @@ public sealed class ReleaseFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        await live.Merged("write Say.cs string? key = System.Environment.GetEnvironmentVariable(\"KEY\"); System.Console.WriteLine(key is null ? \"none\" : \"key \" + key); System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"out.txt\"), System.Environment.GetEnvironmentVariable(\"DEV_LINE\")!);\n"
+        await live.Merged("write Say.cs string? key = System.Environment.GetEnvironmentVariable(\"KEY\"); System.Console.WriteLine(key is null ? \"none\" : \"key \" + key); System.IO.File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"out.txt\"), System.IO.Path.GetFileName(System.Environment.CurrentDirectory));\n"
             + "write Setup.cs System.Console.WriteLine(System.Environment.GetEnvironmentVariable(\"KEY\"));\n"
             + "write actions.json {\"setup\":{\"script\":\"Setup.cs\"},\"actions\":[{\"name\":\"Say\",\"script\":\"Say.cs\",\"server\":true}]}");
         await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "KEY", Value = "hunter22-secret", Actions = ["Say"] });
@@ -121,7 +121,7 @@ public sealed class ReleaseFlowTests
         Assert.Contains("none", unmerged.Output, StringComparison.Ordinal);
         Assert.Equal("out.txt", Assert.Single(line.Files).Name);
         using HttpClient browser = live.Browser("developer");
-        Assert.Equal("0.1", await browser.GetStringAsync($"api/runs/{line.Id}/files/out.txt"));
+        Assert.Equal("App", await browser.GetStringAsync($"api/runs/{line.Id}/files/out.txt"));
     }
 
     [Fact]

@@ -16,7 +16,7 @@ internal sealed class ProductFactory(TimeProvider time) : IProductFactory
     /// <inheritdoc />
     public void Create(SuiteState suite, NewProductData product)
     {
-        suite.Products.Add(new() { Id = product.Id, Name = product.Name, Kind = product.Kind, UrlId = product.UrlId });
+        suite.Products.Add(new() { Id = product.Id, Name = product.Name, Folder = product.Folder, Kind = product.Kind, UrlId = product.UrlId });
         LineData line = new() { Id = product.LineId, ProductId = product.Id, Created = time.GetUtcNow() };
 
         if (product.Kind == ProductKind.Maintained)

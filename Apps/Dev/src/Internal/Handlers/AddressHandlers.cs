@@ -31,7 +31,7 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
 
         ResolvedAddress found = parts switch
         {
-            ["suites", string suite] when !isFiles => Suite(Visible(suite, caller)),
+            ["suites", string suite] when !isFiles => Opened(Visible(suite, caller), caller),
             ["suites", string suite, "products", string product] when !isFiles => Product(Named(Visible(suite, caller), product, caller).Product.Id, caller),
             ["suites", string suite, "products", string product] => Line(OnlyLineId(Named(Visible(suite, caller), product, caller)), caller, isFiles),
             ["suites", string suite, "products", string product, "changes", string number] => Change(ChangeId(Named(Visible(suite, caller), product, caller), number), caller),
@@ -52,6 +52,10 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
             && access.MayOpen(found, caller.User)
             ? found
             : throw DevException.Missing("The suite");
+
+    // A single product suite opens its product, for whoever sees it: a portal admin may see the suite alone.
+    private ResolvedAddress Opened(SuiteState suite, Caller caller)
+        => suite.Sole is { } sole && access.Sees(suite.Data, caller.Id, sole) ? Product(sole.Id, caller) : Suite(suite);
 
     private ProductRef Named(SuiteState suite, string name, Caller caller)
         => (suite.Products.FirstOrDefault(product => product.UrlId == name) ?? suite.Products.Find(name)) is { } found

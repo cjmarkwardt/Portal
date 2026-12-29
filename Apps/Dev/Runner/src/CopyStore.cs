@@ -36,7 +36,7 @@ internal sealed class CopyStore(RunnerPaths paths, IDevClient client) : ICopySto
             string files = Path.Combine(folder, "files");
             string record = Path.Combine(folder, "manifest.json");
             Directory.CreateDirectory(files);
-            foreach (string product in job.Products)
+            foreach (string product in job.Folders)
             {
                 Directory.CreateDirectory(paths.Within(files, product));
             }

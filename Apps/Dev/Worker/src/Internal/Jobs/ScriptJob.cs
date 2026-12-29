@@ -25,7 +25,6 @@ internal sealed class ScriptJob(ISandbox sandbox, IRepositoryStore repositories,
             Folder = space.Build(job.JobId),
             Output = space.Build($"{job.JobId}-output"),
             Script = job.Script,
-            LineName = job.LineName,
             Version = job.Version ?? "",
             Secrets = secrets,
             Written = context.Output

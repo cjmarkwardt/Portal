@@ -59,6 +59,12 @@ internal sealed class UrlIds : IUrlIds
             data.UrlId = Ids.New();
         }
 
+        // The one product of a single product suite shares the suite's.
+        if (suite.Sole is { } sole && suite.Products.All(other => other == sole || other.UrlId != data.UrlId))
+        {
+            sole.UrlId = data.UrlId;
+        }
+
         HashSet<string> used = [];
         foreach (ProductData product in suite.Products)
         {

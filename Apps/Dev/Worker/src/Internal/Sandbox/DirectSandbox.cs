@@ -47,7 +47,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
 
         Directory.CreateDirectory(run.Output);
         run.Written?.Invoke("");
-        return await Script($"{run.Folder}/{run.Name}", run.Script, run.Variables(run.Folder, run.Output), run.Secrets, run.Written, cancellation);
+        return await Script($"{run.Folder}/{run.Name}", run.Script, run.Variables(run.Output), run.Secrets, run.Written, cancellation);
     }
 
     /// <inheritdoc />
@@ -124,7 +124,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
                 await host.Shell("mkdir -p \"$2\" && cp -a --reflink=auto \"$1\"/. \"$2\"/ && chmod -R u+w \"$2\"", [folder, copy], cancellation);
                 ActionRun run = new() { Space = space, JobId = "setup", ProductId = productId, Name = name, Folder = copy, Uses = uses, Script = script, Output = $"{copy}/.output" };
                 Directory.CreateDirectory(run.Output);
-                CommandResult result = await Script($"{copy}/{name}", script, run.Variables(copy, run.Output), new Dictionary<string, string>(), null, cancellation);
+                CommandResult result = await Script($"{copy}/{name}", script, run.Variables(run.Output), new Dictionary<string, string>(), null, cancellation);
 
                 if (!result.IsSuccess)
                 {

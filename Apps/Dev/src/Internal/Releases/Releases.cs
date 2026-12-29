@@ -460,7 +460,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         List<ProductSource> uses = [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
         {
             ProductId = used.ProductId,
-            Name = suite.Products.Find(used.ProductId)!.Name,
+            Name = suite.Products.Find(used.ProductId)!.FolderName,
             LineId = used.LineId,
             Commit = used.Commit,
             ReleaseFolder = Folder(suite, used.Id),
@@ -473,6 +473,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
                 Suite = suite.Ref,
                 ProductId = product.Id,
                 ProductName = product.Name,
+                ProductFolder = product.FolderName,
                 LineId = line.Id,
                 Version = release.Version,
                 Commit = commit,

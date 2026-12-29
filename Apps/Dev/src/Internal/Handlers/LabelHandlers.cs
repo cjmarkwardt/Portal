@@ -34,6 +34,10 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
         return product;
     }
 
+    // The one product of a single product suite has the suite's labels.
+    private string? Level(SuiteState suite, string? productId)
+        => productId is not null && suite.Sole?.Id == productId ? null : productId;
+
     private IdResult Save(SaveLabel request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
@@ -43,7 +47,7 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
             throw DevException.Missing("The label");
         }
 
-        string? productId = label is null ? request.Label.ProductId : label.ProductId;
+        string? productId = label is null ? Level(suite, request.Label.ProductId) : label.ProductId;
         Require(suite, caller, productId);
         string name = request.Label.Name.Trim();
         if (name.Length is 0 or > 40 || !Regex.IsMatch(request.Label.Color, "^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$"))
@@ -101,13 +105,13 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
             () =>
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
-                Require(suite, caller, request.ProductId);
+                Require(suite, caller, Level(suite, request.ProductId));
                 if (suite.Data.Engines.FirstOrDefault(engine => engine.Id == question.Engine.EngineId) is { } engine)
                 {
                     limits.Record(engine, answer.Tokens, answer.Windows);
                 }
 
-                return new LabelSuggestions { Items = adviser.Read(suite, request.ProductId, answer.Text) };
+                return new LabelSuggestions { Items = adviser.Read(suite, Level(suite, request.ProductId), answer.Text) };
             },
             cancellation);
 
@@ -119,7 +123,7 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
     private AskEngine Question(SuggestLabels request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
-        ProductData? product = Require(suite, caller, request.ProductId);
+        ProductData? product = Require(suite, caller, Level(suite, request.ProductId));
         guard.Active(suite);
         EngineData engine = (product is null ? suite.Data.Engines.FirstOrDefault(item => item.Id == suite.Data.DefaultEngineId) : briefs.DefaultEngine(suite, product))
             ?? throw new DevException("Add an engine to the suite to have labels suggested.");

@@ -74,18 +74,19 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
     private void Print(IJobContext context, BuildRelease job, string text)
         => context.Output(Masked(job, text));
 
+    private string FolderOf(BuildRelease job)
+        => (job.ProductFolder.Length > 0 ? job.ProductFolder : job.ProductName).AsName();
+
     private ActionRun Action(IJobContext context, BuildRelease job, SuiteSpace space, string script, string step)
         => new()
         {
             Space = space,
             JobId = job.JobId,
             ProductId = job.ProductId,
-            Name = job.ProductName.AsName(),
+            Name = FolderOf(job),
             Folder = space.Build($"{job.JobId}-{step}"),
             Output = space.Build($"{job.JobId}-{step}-output"),
             Script = script,
-            // A rolling line is named after its product, a maintained one by its first two numbers.
-            LineName = job.Version.Split('.') is [string first, string second, _] && int.TryParse(first, CultureInfo.InvariantCulture, out int major) && major < 1000 ? $"{first}.{second}" : job.ProductName,
             Version = job.Version,
             IsRebuild = job.Commit is not null,
             Secrets = job.Secrets ?? new Dictionary<string, string>(),
@@ -122,7 +123,7 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
                 }
 
                 await context.Report(WorkerEventKind.Status, "The check failed; the AI is fixing it.");
-                ChangeCopy copy = await copies.Ensure(space, fixing, new ProductSource { ProductId = job.ProductId, Name = job.ProductName, LineId = job.LineId }, cancellation);
+                ChangeCopy copy = await copies.Ensure(space, fixing, new ProductSource { ProductId = job.ProductId, Name = FolderOf(job), LineId = job.LineId }, cancellation);
 
                 if (session is null)
                 {

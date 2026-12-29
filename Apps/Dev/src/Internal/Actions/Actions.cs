@@ -178,7 +178,6 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
                     Tree = target.Tree,
                     Uses = Uses(suite, target.Line, target.Release),
                     Script = action.Script,
-                    LineName = LineName(product, target.Line),
                     Version = target.Release?.Version,
                     Secrets = secrets,
                     OutputFolder = Folder(suite, run.Id),
@@ -200,11 +199,10 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             Kind = RunnerJobKind.Action,
             SuiteId = suite.Id,
             ProductId = product.Id,
-            ProductName = product.Name,
-            LineName = LineName(product, line),
+            ProductFolder = product.FolderName,
             Version = suite.Releases.Find(run.ReleaseId)?.Version,
             CopyKey = run.ChangeId is null ? $"line-{line.Id}" : $"change-{run.ChangeId}",
-            Products = [product.Name, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.Name)],
+            Folders = [product.FolderName, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.FolderName)],
             Script = run.Script,
         };
     }
@@ -265,6 +263,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         }
     }
 
+    // What a run on the line is said to be on.
     private string LineName(ProductData product, LineData line)
         => product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}";
 
@@ -275,7 +274,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             : [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
             {
                 ProductId = used.ProductId,
-                Name = suite.Products.Find(used.ProductId)!.Name,
+                Name = suite.Products.Find(used.ProductId)!.FolderName,
                 LineId = used.LineId,
                 Commit = used.Commit,
                 ReleaseFolder = releases.Folder(suite, used.Id),

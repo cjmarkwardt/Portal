@@ -17,6 +17,9 @@ public sealed record BuildRelease : IRequest<Done>
     /// <summary>Its name.</summary>
     public required string ProductName { get; init; }
 
+    /// <summary>The folder its files are in, or empty where that is its name.</summary>
+    public string ProductFolder { get; init; } = "";
+
     /// <summary>The line.</summary>
     public required string LineId { get; init; }
 

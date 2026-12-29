@@ -223,6 +223,32 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task TheProductOfASingleProductSuiteOffersWhatTheSuiteDoesAndLeavesItsLevelOut()
+    {
+        Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", Address = suiteUrl, State = LifeState.Active, IsSingle = true }] });
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges) with { IsSingle = true });
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.Resources, PermissionKeys.SuiteSettings) with { IsSingle = true });
+        Answer<GetInstructions, InstructionsView>(new() { Items = [], Lines = [] });
+
+        Place place = await Find(productUrl, signedIn);
+
+        Assert.Equal(["Portal", "Dev"], place.Trail.Select(link => link.Text));
+        Assert.Equal(["Board", "Releases", "Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Corner?.Select(link => link.Text));
+        Assert.Equal("s", place.SuiteId);
+    }
+
+    [Fact]
+    public async Task ASingleProductSuiteWithoutItsProductYetOffersNothingElse()
+    {
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.SuiteSettings) with { IsSingle = true });
+
+        Place place = await Find(suiteUrl, signedIn);
+
+        Assert.Equal(["Overview"], place.Menu.Select(link => link.Text));
+    }
+
+    [Fact]
     public async Task WhatCannotBeReadLeavesTheModule()
     {
         api.Setup(server => server.Send(It.IsAny<GetProduct>(), It.IsAny<CancellationToken>())).ThrowsAsync(new DevError("No such product."));

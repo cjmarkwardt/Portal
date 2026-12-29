@@ -51,7 +51,7 @@ public sealed class JobQueueTests
     [Fact]
     public async Task AScriptThatHadStartedIsNotRunAgainAfterARestart()
     {
-        JobRecord script = new() { Script = new RunScript { JobId = "x", Suite = new SuiteRef { Id = "s1", Location = "l" }, Product = Product(), Tree = new TreeRef { ProductId = "p" }, Script = "a.cs", LineName = "n", OutputFolder = "o" }, IsStarted = true };
+        JobRecord script = new() { Script = new RunScript { JobId = "x", Suite = new SuiteRef { Id = "s1", Location = "l" }, Product = Product(), Tree = new TreeRef { ProductId = "p" }, Script = "a.cs", OutputFolder = "o" }, IsStarted = true };
         files.Setup(item => item.List("jobs")).Returns(["jobs/x.json"]);
         files.Setup(item => item.Read<JobRecord>("jobs/x.json")).Returns(script);
 

@@ -19,6 +19,18 @@ public sealed class AddressBookTests
     }
 
     [Fact]
+    public async Task WhatASuitesAddressOpensIsAskedAgain()
+    {
+        Answer("suites/s", "suites/s/products/s");
+        AddressBook book = new(api.Object);
+
+        await book.Find("suites/s");
+        await book.Find("suites/s");
+
+        api.Verify(server => server.Send(It.IsAny<IRequest<ResolvedAddress>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task AFailureIsNotRemembered()
     {
         api.SetupSequence(server => server.Send(It.IsAny<IRequest<ResolvedAddress>>(), It.IsAny<CancellationToken>()))

@@ -8,7 +8,7 @@ public sealed record ProductSource
     /// <summary>The product.</summary>
     public required string ProductId { get; init; }
 
-    /// <summary>Its name, which is its folder name in the job's copy.</summary>
+    /// <summary>Its folder name, which names it in the job's copy.</summary>
     public required string Name { get; init; }
 
     /// <summary>The line whose newest state is read, unless Commit is set.</summary>

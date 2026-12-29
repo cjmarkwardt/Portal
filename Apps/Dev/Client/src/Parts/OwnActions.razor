@@ -1,0 +1,35 @@
+@* What someone does about their own role in a suite, as entries of a menu. *@
+@inject IDevApi Api
+@inject IDevState State
+@inject IDevScripts Scripts
+@inject NavigationManager Navigation
+@if (Suite.CanTakeOwnership)
+{
+    <Act Text="Take Ownership" Icon="shield" Confirm="Make yourself an owner of this suite?" Run="TakeOwnership" />
+}
+@foreach (Role role in Suite.Assumable)
+{
+    <Act @key="role" Text="@($"View As {role.Shown}")" Icon="shield" Run="@(() => Assume(role))" />
+}
+
+@code {
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public SuiteView Suite { get; set; } = default!;
+
+    /// <summary>Gets or sets what reads the page again.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Changed { get; set; } = default!;
+
+    private async Task TakeOwnership()
+    {
+        await Api.Send(new TakeOwnership { SuiteId = Suite.Id });
+        await Changed();
+    }
+
+    private async Task Assume(Role role)
+    {
+        await Scripts.Assume(new() { UserId = State.Session!.User!.Id, SuiteId = Suite.Id, Role = role });
+        Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+    }
+}

@@ -14,7 +14,10 @@ namespace Markwardt.Portal.Dev;
 /// <param name="urlIds">The URL IDs.</param>
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="imports">The products being imported.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports) : IHandlers
+/// <param name="names">The names of products.</param>
+/// <param name="maker">Adds products.</param>
+/// <param name="unfinished">Removes a suite left without its product.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -102,6 +105,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Name = suite.Data.Name,
             Address = addresses.Suite(suite),
             State = suite.Data.State,
+            IsSingle = suite.Data.IsSingle,
+            IsImporting = suite.Data.IsSingle && suite.Imports.Any(),
             Products = suite.Products.Count(product => access.Sees(suite.Data, viewer, product)),
             OpenChanges = open.Count,
             Waiting = open.Count(change => Waits(suite, change, viewer)),
@@ -134,6 +139,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Address = addresses.Suite(suite),
             UrlId = data.UrlId,
             State = data.State,
+            IsSingle = data.IsSingle,
             Products = [.. seen.Select(product => new ProductSummary
             {
                 Id = product.Id,
@@ -183,25 +189,68 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             throw new DevException("A suite needs a name of up to 80 characters.");
         }
 
+        if (request.Single is { } first)
+        {
+            // Before the folder is made, which a refusal would leave behind.
+            maker.Check(first.Kind, first.StartingVersion, first.Import);
+        }
+
         string id = await store.Run(
             () =>
             {
-                // Before the folder is made, which a refusal would leave behind.
                 string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value));
                 string location = folders.Prepare(request.Location, name);
                 SuiteState suite = store.Create(Ids.New(), location);
                 SuiteData data = suite.Data;
                 data.Name = name;
                 data.UrlId = urlId;
+                data.IsSingle = request.Single is not null;
                 data.StatusMinutes = 5;
                 data.BackupHours = 24;
                 data.BackupLocation = folders.Backup(request.BackupLocation, location);
                 data.AccessVersion = 1;
                 data.Members[user.Id] = new() { Role = Role.Owner };
+                if (data.IsSingle)
+                {
+                    unfinished.Begin(suite.Id);
+                }
+
                 return suite.Id;
             },
             cancellation);
+
+        if (request.Single is { } only)
+        {
+            await MakeOnly(new() { SuiteId = id, Name = name, Kind = only.Kind, StartingVersion = only.StartingVersion, Import = only.Import }, caller, cancellation);
+        }
+
         return new() { Id = id };
+    }
+
+    // A single product suite is only kept with its product.
+    private async Task MakeOnly(CreateProduct request, Caller caller, CancellationToken cancellation = default)
+    {
+        try
+        {
+            await maker.Make(request, caller, cancellation);
+        }
+        catch
+        {
+            await store.Run(
+                () =>
+                {
+                    if (store.Suite(request.SuiteId) is { } suite)
+                    {
+                        unfinished.Discard(suite);
+                    }
+                },
+                CancellationToken.None);
+            throw;
+        }
+        finally
+        {
+            unfinished.End(request.SuiteId);
+        }
     }
 
     private void SetState(SetSuiteState request, Caller caller)
@@ -209,6 +258,11 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.RetireSuite);
         if (request.State == LifeState.Retired)
         {
+            if (suite.Data.IsSingle && suite.Imports.Any())
+            {
+                throw new DevException("Cancel the import first, which removes the suite.");
+            }
+
             if (suite.Jobs.Any(job => job.Kind != JobKind.Title) || suite.Releases.Any(release => release.JobId is not null)
                 || suite.Changes.Any(change => change.State == ChangeState.Merging))
             {
@@ -300,6 +354,23 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             throw new DevException("Choose who gets the source.");
         }
 
+        if (data.IsSingle)
+        {
+            // The product shares the name.
+            if (suite.Sole is { } sole)
+            {
+                names.Check(suite, name, sole.Id);
+                sole.Folder = sole.FolderName;
+                sole.Name = name;
+            }
+
+            foreach (ImportData import in suite.Imports)
+            {
+                names.Check(suite, name, import.Id);
+                import.Product.Name = name;
+            }
+        }
+
         data.Name = name;
         data.SourceRole = request.SourceRole;
         data.IsPublic = request.IsPublic;
@@ -319,8 +390,20 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
     private TextResult SetUrlId(SetSuiteUrlId request, Caller caller)
     {
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
-        suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && other.Data.UrlId == value));
-        return new() { Text = addresses.Suite(suite) };
+        ProductData? sole = suite.Sole;
+        suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && other.Data.UrlId == value)
+            || (suite.Data.IsSingle && suite.Products.Any(product => product != sole && product.UrlId == value)));
+        if (sole is not null)
+        {
+            sole.UrlId = suite.Data.UrlId;
+        }
+
+        foreach (ImportData import in suite.Data.IsSingle ? suite.Imports.ToList() : [])
+        {
+            import.Product.UrlId = suite.Data.UrlId;
+        }
+
+        return new() { Text = sole is null ? addresses.Suite(suite) : addresses.Product(suite, sole) };
     }
 
     private SearchResults Search(Search request, Caller caller)
@@ -349,7 +432,10 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         List<SearchResult> results = [];
         foreach (ProductData product in suite.Products.Where(product => access.Sees(suite.Data, caller.Id, product)))
         {
-            if (Matches(product.Name))
+            // The one product of a single product suite is what is being searched, so it goes unnamed.
+            bool isSole = suite.Sole?.Id == product.Id;
+            string prefix = isSole ? string.Empty : $"{product.Name} ";
+            if (!isSole && Matches(product.Name))
             {
                 results.Add(new() { Kind = "product", Title = product.Name, Url = addresses.Product(suite, product) });
             }
@@ -357,15 +443,15 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             // A rolling product's line is the product itself, found above.
             if (product.Kind == ProductKind.Maintained)
             {
-                results.AddRange(views.Lines(suite, product.Id).Where(line => Matches($"{product.Name} {line.Name}"))
-                    .Select(line => new SearchResult { Kind = "line", Title = $"{product.Name} {line.Name}", Url = line.Address }));
+                results.AddRange(views.Lines(suite, product.Id).Where(line => Matches($"{prefix}{line.Name}"))
+                    .Select(line => new SearchResult { Kind = "line", Title = $"{prefix}{line.Name}", Url = line.Address }));
             }
 
             bool releasesSeen = access.SeesReleases(suite.Data, caller.Id, product);
             results.AddRange(suite.Releases
                 .Where(release => releasesSeen && release.ProductId == product.Id && release.IsPublished
-                    && (Matches($"{product.Name} {release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))
-                .Select(release => new SearchResult { Kind = "release", Title = $"{product.Name} {release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = addresses.Release(suite, release) }));
+                    && (Matches($"{prefix}{release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))
+                .Select(release => new SearchResult { Kind = "release", Title = $"{prefix}{release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = addresses.Release(suite, release) }));
             if (!access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
             {
                 continue;
@@ -378,7 +464,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                     .Select(Snippet).FirstOrDefault(found => found is not null);
                 if (snippet is not null || Matches(change.Title) || text == $"#{change.Number}")
                 {
-                    results.Add(new() { Kind = "change", Title = $"{product.Name} #{change.Number} {change.Title}", Text = snippet, Url = addresses.Change(suite, change) });
+                    results.Add(new() { Kind = "change", Title = $"{prefix}#{change.Number} {change.Title}", Text = snippet, Url = addresses.Change(suite, change) });
                 }
             }
         }

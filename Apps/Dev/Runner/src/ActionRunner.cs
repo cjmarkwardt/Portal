@@ -28,9 +28,8 @@ internal sealed class ActionRunner(RunnerPaths paths, IDevClient client, IDotnet
         List<string> handed = [];
         try
         {
-            string folder = paths.Within(copy.Folder, job.ProductName);
+            string folder = paths.Within(copy.Folder, job.ProductFolder);
             string script = paths.Within(folder, job.Script ?? throw new InvalidDataException("There is no script."));
-            Dictionary<string, string> uses = job.Products.Skip(1).ToDictionary(name => name, name => paths.Within(copy.Folder, name));
             ProcessStartInfo start = new(await dotnet.Sdk(cancellation), ["run", script])
             {
                 WorkingDirectory = folder,
@@ -43,16 +42,9 @@ internal sealed class ActionRunner(RunnerPaths paths, IDevClient client, IDotnet
                 start.Environment[name] = value;
             }
 
-            start.Environment["DEV_PRODUCT"] = job.ProductName;
-            start.Environment["DEV_LINE"] = job.LineName;
             start.Environment["DEV_VERSION"] = job.Version ?? string.Empty;
             start.Environment["DEV_REBUILD"] = string.Empty;
             start.Environment["DEV_OUTPUT"] = output;
-            start.Environment["DEV_USES"] = JsonSerializer.Serialize(uses);
-            foreach ((string name, string path) in uses)
-            {
-                start.Environment[$"DEV_USE_{new string([.. name.Select(character => char.IsAsciiLetterOrDigit(character) ? char.ToUpperInvariant(character) : '_')])}"] = path;
-            }
 
             await using (JobReporter reporter = new(client, job.Id))
             {

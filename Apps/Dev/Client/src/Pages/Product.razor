@@ -10,22 +10,38 @@
         <PageHead ShowsPath="true" Title="@product.Name">
             <Badges>
                 <Tip Text="@(product.Kind == ProductKind.Rolling ? "Versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
-                @if (product.State == LifeState.Retired)
+                @if (product.State == LifeState.Retired || (Sole && suite?.State == LifeState.Retired))
                 {
                     <span class="badge warn">Retired</span>
                 }
+                @if (Sole && suite?.RoleName is not null)
+                {
+                    <span class="badge">@suite.RoleName</span>
+                }
             </Badges>
             <Actions>
+                @if (Sole && Desktop)
+                {
+                    <SuiteFind Url="@product.Address" />
+                }
                 @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
                 @if (Desktop)
                 {
-                    <SectionMenu />
+                    <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
+                }
+                else if (HasOwnActions)
+                {
+                    <More>@OwnEntries</More>
                 }
             </Actions>
         </PageHead>
+        @if (Sole)
+        {
+            <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
+        }
 
         @switch (Section)
         {
@@ -97,10 +113,52 @@
                 <ProductDownloads @key="Id" Product="product" Do="@(request => Do(request))" Make="@(request => Do(request))" />
                 break;
             case "members":
-                <SuiteMembers @key="Id" SuiteId="@product.SuiteId" ProductId="@product.Id" />
+                <SuiteMembers @key="Id" SuiteId="@product.SuiteId" ProductId="@(Sole ? null : product.Id)" />
+                break;
+            case "search":
+                <SuiteSearch SuiteId="@product.SuiteId" Text="@(Q ?? string.Empty)" />
+                break;
+            case "engines":
+                <SuiteEngines @key="Id" SuiteId="@product.SuiteId" />
+                break;
+            case "instructions":
+                @* A rolling product's page has its line's instructions beside it where there is room. *@
+                @if (!Desktop && product is { Kind: ProductKind.Rolling, Lines: [var only] })
+                {
+                    <LineInstructions SuiteId="@product.SuiteId" LineId="@only.Id" />
+                }
+                <SuiteInstructions @key="Id" SuiteId="@product.SuiteId" />
+                break;
+            case "labels":
+                @if (suite is not null)
+                {
+                    <LabelEditor SuiteId="@product.SuiteId" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
+                                 CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
+                }
+                break;
+            case "resources":
+                <SuiteResources @key="Id" SuiteId="@product.SuiteId" />
+                break;
+            case "settings" when Sole:
+                @if (suite is not null)
+                {
+                    <SuiteSettingsView @key="Id" Suite="suite" Folder="@product.Folder">
+                        @if (product.Can.May(PermissionKeys.ManageSecrets))
+                        {
+                            <div>
+                                <ProductSecrets @key="@($"secrets-{Id}")" Product="product" Changed="Reload" />
+                            </div>
+                        }
+                    </SuiteSettingsView>
+                }
                 break;
             case "settings":
                 <div class="setting-grid">
+                    @if (product.CanSetUrlId || product.Folder is not null)
+                    {
+                        <ProductNameEditor @key="@($"name-{Id}")" Name="@product.Name" Folder="@product.Folder" CanRename="product.CanSetUrlId"
+                                           Save="@(name => Do(new SetProductName { ProductId = Id, Name = name }))" />
+                    }
                     @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
                     {
                         <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId"
@@ -146,7 +204,8 @@
                                 {
                                     @if (product.Can.May(PermissionKeys.RetireProducts))
                                     {
-                                        <Act Text="Restore" Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
+                                        <Act Text="Restore" Confirm="@(product.IsSingle ? "Restore the product? The suite stops being a single product suite." : null)"
+                                             Run="@(() => Do(new SetProductState { ProductId = Id, State = LifeState.Active }))" />
                                     }
                                     @if (product.Can.May(PermissionKeys.DeleteProducts))
                                     {
@@ -188,13 +247,30 @@
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
+    /// <summary>Gets or sets what is searched for.</summary>
+    [SupplyParameterFromQuery]
+    public string? Q { get; set; }
+
     /// <inheritdoc />
     protected override string Key => Id;
 
     // What a panel shows over the page.
-    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" ? Tab : null;
+    // The product a single product suite shows, whose page is the suite's too.
+    private bool Sole => product is { IsSingle: true, State: LifeState.Active };
 
-    private string SheetTitle => Sheet switch { "cycles" => "Cycles", "downloads" => "Release API", "members" => "Members", _ => "Settings" };
+    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" || (Sole && Tab is "search" or "engines" or "instructions" or "labels" or "resources") ? Tab : null;
+
+    private string SheetTitle => Sheet switch
+    {
+        "search" => $"Results For \"{Q}\"",
+        "downloads" => "Release API",
+        { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}",
+        _ => string.Empty,
+    };
+
+    private bool HasOwnActions => Sole && suite is not null && (suite.CanTakeOwnership || suite.Assumable.Count > 0);
+
+    private RenderFragment OwnEntries => @<OwnActions Suite="suite!" Changed="Reload" />;
 
     private string Active => Sheet is null ? Tab ?? "overview" : "overview";
 
@@ -229,13 +305,14 @@
             changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id })).Changes : [];
         }
 
-        if (Active == "changes" || Sheet == "settings" || (Section == "overview" && Desktop && next.Kind == ProductKind.Maintained))
+        bool sole = next is { IsSingle: true, State: LifeState.Active };
+        if (sole || Active == "changes" || Sheet == "settings" || (Section == "overview" && Desktop && next.Kind == ProductKind.Maintained))
         {
             suite = await Api.Send(new GetSuite { SuiteId = next.SuiteId });
             labels = [.. suite.Labels.Where(label => label.ProductId == Id)];
         }
 
-        if (Sheet == "settings")
+        if (Tab == "settings" && !sole)
         {
             engines = await Api.Send(new GetEngines { SuiteId = next.SuiteId });
         }
