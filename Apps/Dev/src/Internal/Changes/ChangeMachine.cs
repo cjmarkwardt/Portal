@@ -806,6 +806,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             change.SessionEngineIds.Add(job.EngineId ?? "");
         }
 
+        // A message the AI went on working after was shown as a status, and is the summary if it said nothing more.
+        if (summary.Length > 0 && change.Thread.LastOrDefault() is { Kind: ThreadEntryKind.Status } said && said.Text.StartsWith(summary, StringComparison.Ordinal))
+        {
+            change.Thread.Remove(said);
+        }
+
         Thread(change, ThreadEntryKind.Summary, "", summary, [], suite.Data.Engines.FirstOrDefault(engine => engine.Id == job.EngineId)?.Name);
         change.Commit = commit ?? change.Commit;
         change.CheckpointTime = time.GetUtcNow();

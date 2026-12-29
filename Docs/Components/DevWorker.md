@@ -29,9 +29,11 @@ failed merge lands nothing.
 
 Claude Code, Codex and local models are driven through the Live AI library. Their programs and sign-ins stay on
 the worker's computer, while their file and shell tools are confined to the change's isolated environment. Every
-message of a run but the last is a status update, and the last is its summary. A line `CANNOT: <reason>` in it
-means the work failed. A conversation belongs to one change and engine; moving a change to another engine passes
-a summary on.
+message of a run but the last is a status update, and the last is its summary. Which one is last is only known once
+more follows, so a message is reported when the AI calls a tool or says something else after it, not before: waiting
+for the next message would hold an update back through all the work after it. Should nothing more be said, that
+message is the summary and replaces the update in the thread. A line `CANNOT: <reason>` in the summary means the work
+failed. A conversation belongs to one change and engine; moving a change to another engine passes a summary on.
 
 The server's Claude and Codex are set up from Dev's settings, by whoever may set up Dev, so nobody needs a
 terminal as the portal's user. The worker runs the providers' own installers, which put the tools in its home

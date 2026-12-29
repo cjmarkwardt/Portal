@@ -1,7 +1,38 @@
-<time datetime="@Time.ToString("O", CultureInfo.InvariantCulture)" title="@Time.Full">@Time.Ago(DateTimeOffset.Now)</time>
+@* How long ago a time was, kept true while it is looked at. *@
+@implements IDisposable
+@inject IClock Clock
+<time datetime="@Time.ToString("O", CultureInfo.InvariantCulture)" title="@Time.Full">@words</time>
 
 @code {
+    private string words = string.Empty;
+
     /// <summary>Gets or sets the time.</summary>
     [Parameter, EditorRequired]
     public DateTimeOffset Time { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Clock.Ticked -= Tick;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => Clock.Ticked += Tick;
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+        => words = Time.Ago(Clock.Now);
+
+    private void Tick()
+        => _ = InvokeAsync(Retell);
+
+    // Only what reads differently is drawn again, as a page can show many times.
+    private void Retell()
+    {
+        string now = Time.Ago(Clock.Now);
+        if (now != words)
+        {
+            words = now;
+            StateHasChanged();
+        }
+    }
 }

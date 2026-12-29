@@ -1,7 +1,8 @@
 namespace Markwardt.Portal.Dev.Worker;
 
 /// <summary>
-/// One conversation through Live AI. Every message but the last is a status update; the last is the summary.
+/// One conversation through Live AI. Every message but the last is a status update; the last is the summary. A message is
+/// reported as soon as more follows it, as only then is it known not to be the last.
 /// </summary>
 /// <param name="session">The session.</param>
 /// <param name="sink">Is told what happens.</param>
@@ -33,6 +34,8 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
 
     private string? message;
 
+    private bool isReported;
+
     private string? failure;
 
     private IReadOnlyList<UsageWindow> windows = [];
@@ -56,7 +59,7 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
 
         lock (gate)
         {
-            (finished, isWorking, message, failure) = (done, false, null, null);
+            (finished, isWorking, message, isReported, failure) = (done, false, null, false, null);
 
             if (isCut)
             {
@@ -140,7 +143,11 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
                     finished?.TrySetResult();
                     break;
                 case PromptMessageEvent said when said.Text.Trim().Length > 0:
-                    (status, message) = (message, said.Text.Trim());
+                    (status, message, isReported) = (isReported ? null : message, said.Text.Trim(), false);
+                    break;
+                // It stays the summary should nothing else be said.
+                case PromptToolCallEvent when !isReported:
+                    (status, isReported) = (message, message is not null);
                     break;
                 case PromptFailureEvent failed:
                     failure = failed.Message;

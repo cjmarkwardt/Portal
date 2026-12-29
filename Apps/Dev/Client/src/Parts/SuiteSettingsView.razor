@@ -51,7 +51,20 @@
                 <div class="setting">
                     <div>
                         <h2>Backups</h2>
-                        <p class="muted">@(settings.BackupLocation.Length == 0 ? "Off until a folder is chosen." : $"Last good backup: {settings.LastBackup?.Ago(DateTimeOffset.Now) ?? "none yet"}")</p>
+                        <p class="muted">
+                            @if (settings.BackupLocation.Length == 0)
+                            {
+                                <text>Off until a folder is chosen.</text>
+                            }
+                            else if (settings.LastBackup is { } last)
+                            {
+                                <text>Last good backup: <When Time="last" /></text>
+                            }
+                            else
+                            {
+                                <text>Last good backup: none yet</text>
+                            }
+                        </p>
                     </div>
                     <div class="card">
                         @if (settings.BackupError is not null)

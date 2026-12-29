@@ -9,6 +9,8 @@ builder.Services.AddScoped(_ =>
     http.DefaultRequestHeaders.Add(DevRoutes.Header, "1");
     return http;
 });
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IClock, Clock>();
 builder.Services.AddScoped<IDevApi, DevApi>();
 builder.Services.AddScoped<IDevState, DevState>();
 builder.Services.AddScoped<IAddressBook, AddressBook>();

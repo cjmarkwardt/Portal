@@ -13,6 +13,25 @@ public sealed class WorkTests
     }
 
     [Fact]
+    public async Task AStatusThatTurnsOutToBeTheSummaryIsShownOnce()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, StartJob job) = await Working(rig);
+        foreach (string said in (string[])["Looking.", "Done it.\nCHANGE-TITLE: Fix it"])
+        {
+            rig.Worker.Emit(job.JobId, WorkerEventKind.Status, item => item with { Text = said });
+        }
+
+        await rig.Pump();
+        await rig.Complete(change, summary: "Done it.\nCHANGE-TITLE: Fix it");
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal(
+            [(ThreadEntryKind.Prompt, "Fix it."), (ThreadEntryKind.Status, "Looking."), (ThreadEntryKind.Summary, "Done it.")],
+            view.Thread.Select(entry => (entry.Kind, entry.Text)));
+    }
+
+    [Fact]
     public async Task WorkPausedBeforeTheAiHadItsPromptRunsItAgainWithWhatJoinedIt()
     {
         await using Rig rig = await Rig.Create();

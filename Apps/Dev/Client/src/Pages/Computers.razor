@@ -35,7 +35,16 @@
                                     <span>@computer.Platform</span>
                                     @if (!computer.IsOnline)
                                     {
-                                        <span>@(computer.LastSeen is { } seen ? $"Seen {seen.Ago(DateTimeOffset.Now)}" : "Not seen yet")</span>
+                                        <span>
+                                            @if (computer.LastSeen is { } seen)
+                                            {
+                                                <text>Seen <When Time="seen" /></text>
+                                            }
+                                            else
+                                            {
+                                                <text>Not seen yet</text>
+                                            }
+                                        </span>
                                     }
                                     <span class="@(computer.IsIsolationReady ? null : "warn")">@(computer.IsIsolationReady ? "Ready for local engines" : computer.IsolationProblem ?? "Not ready for local engines")</span>
                                 </span>

@@ -27,6 +27,42 @@ public sealed class LiveAiSessionTests
     }
 
     [Fact]
+    public async Task AMessageTheAiGoesOnWorkingAfterIsAStatusAtOnce()
+    {
+        List<int> reported = [];
+        int count = 0;
+        sink.Setup(item => item.Status(It.IsAny<string>())).Callback(() => count++);
+        prompt.Setup(item => item.Send(It.IsAny<object>(), It.IsAny<Markwardt.LiveAi.PromptSendOptions>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                foreach (Markwardt.LiveAi.PromptEvent item in (Markwardt.LiveAi.PromptEvent[])[Working(), Say("Looking."), Call(), Call(), Say("Done it."), Waiting()])
+                {
+                    Emit(item);
+                    reported.Add(count);
+                }
+
+                return Task.CompletedTask;
+            });
+
+        EngineOutcome outcome = await Session().Run("work", []);
+
+        Assert.Equal([0, 0, 1, 1, 1, 1], reported);
+        Assert.Equal("Done it.", outcome.Text);
+        sink.Verify(item => item.Status("Looking."), Times.Once);
+    }
+
+    [Fact]
+    public async Task AMessageNothingIsSaidAfterIsStillTheSummary()
+    {
+        Answer(Say("All done."), Call());
+
+        EngineOutcome outcome = await Session().Run("work", []);
+
+        Assert.Equal("All done.", outcome.Text);
+        sink.Verify(item => item.Status("All done."), Times.Once);
+    }
+
+    [Fact]
     public async Task HistoryIsGivenOnceBeforeTheFirstPrompt()
     {
         List<object> sent = [];
@@ -160,6 +196,9 @@ public sealed class LiveAiSessionTests
 
     private Markwardt.LiveAi.PromptEvent Say(string text)
         => new Markwardt.LiveAi.PromptMessageEvent { Text = text };
+
+    private Markwardt.LiveAi.PromptEvent Call()
+        => new Markwardt.LiveAi.PromptToolCallEvent { Id = "call", Name = "shell", Input = "{}" };
 
     private Markwardt.LiveAi.PromptEvent Working()
         => new Markwardt.LiveAi.PromptStateEvent { State = Markwardt.LiveAi.PromptSessionState.Responding };
