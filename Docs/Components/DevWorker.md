@@ -17,7 +17,8 @@ interrupts it, and ends its program if it has not stopped within seconds.
 
 ## Repositories
 
-Each product is a bare repository with a branch for each line and unmerged change. A change's copy is a folder of
+Each product is a bare repository with a branch for each line and unmerged change, a change's made at its line's
+commit before anything works on it. A change's copy is a folder of
 plain files whose git data is kept outside it, so nothing the AI writes there can become a git setting or hook.
 Files over 5 MB stay out of git: each content is stored once and the repository holds a small pointer.
 

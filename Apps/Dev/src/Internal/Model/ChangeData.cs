@@ -120,6 +120,9 @@ internal sealed record ChangeData
     /// <summary>Whether ever worked on.</summary>
     public bool WorkedOn { get; set; }
 
+    /// <summary>Whether the worker was told to record the commit of its line it starts from.</summary>
+    public bool IsPinned { get; set; }
+
     /// <summary>Whether the server holds a copy of its files, which a queued job, or one on a local engine, has not made yet.</summary>
     public bool HasCopy { get; set; }
 

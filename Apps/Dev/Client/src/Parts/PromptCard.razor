@@ -41,20 +41,27 @@
     {
         <Markdown Text="@Prompt.Text" />
         <Attached Files="Prompt.Attachments" />
-        @if (CanSend)
+        @if (CanSend || OffersUpdate)
         {
             <div class="row end">
-                @if (CanQueue && !QueueOnly)
+                @if (OffersUpdate)
                 {
-                    <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
+                    <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="@(() => Page.Do(new UpdateChange { ChangeId = ChangeId }))" />
                 }
-                @if (QueueOnly)
+                @if (CanSend)
                 {
-                    <Act Text="Queue" Run="@(() => Send(true))" />
-                }
-                else
-                {
-                    <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
+                    @if (CanQueue && !QueueOnly)
+                    {
+                        <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
+                    }
+                    @if (QueueOnly)
+                    {
+                        <Act Text="Queue" Run="@(() => Send(true))" />
+                    }
+                    else
+                    {
+                        <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
+                    }
                 }
             </div>
         }
@@ -103,6 +110,10 @@
     /// <summary>Gets or sets a value indicating whether it can be queued.</summary>
     [Parameter]
     public bool CanQueue { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the change can be updated before it is sent.</summary>
+    [Parameter]
+    public bool OffersUpdate { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the viewer may take it from another.</summary>
     [Parameter]

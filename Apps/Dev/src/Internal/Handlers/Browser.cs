@@ -46,8 +46,7 @@ internal sealed class Browser(IGuard guard) : IBrowser
             // A merged change's copy is gone, and what it merged as stays.
             tree = change.State is ChangeState.Merged or ChangeState.Released && change.Commit is not null
                 ? new() { ProductId = product.Id, Commit = change.Commit }
-                : change.HasCopy ? new() { ProductId = product.Id, ChangeId = change.Id }
-                : new() { ProductId = product.Id, LineId = line.Id };
+                : new() { ProductId = product.Id, ChangeId = change.Id, LineId = line.Id };
             name = $"{FileName(product)}-change-{change.Number}";
         }
 

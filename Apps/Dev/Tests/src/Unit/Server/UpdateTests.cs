@@ -30,6 +30,101 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task AChangeRecordsItsCommitWhenItsLineIsKnownAndAgainWhenTheLineIsChosenAnew()
+    {
+        await using Rig rig = await Rig.Create();
+        string other = (await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = 0 })).Id;
+
+        string change = await rig.Report();
+        string later = (await rig.Send("reporter", new ReportChange { ProductId = rig.ProductId, Discussion = "Somewhere." })).Id;
+
+        PinChange first = Assert.Single(rig.Worker.Of<PinChange>());
+        Assert.Equal((change, rig.LineId, false), (first.ChangeId, first.LineId, first.Moves));
+
+        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = rig.LineId });
+        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = rig.LineId });
+        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = other });
+
+        Assert.Equal([(rig.LineId, false), (other, true)], rig.Worker.Of<PinChange>().Where(pin => pin.ChangeId == later).Select(pin => (pin.LineId, pin.Moves)));
+
+        await rig.Send("owner", new DeleteChange { ChangeId = change });
+
+        Assert.Contains(rig.Worker.Of<DeleteCopy>(), deleted => deleted.ChangeId == change);
+    }
+
+    [Fact]
+    public async Task AChangeFromBeforeCommitsWereRecordedGetsOneAtATick()
+    {
+        await using Rig rig = await Rig.Create();
+        string change = await rig.Report();
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!.IsPinned = false);
+
+        await rig.Tick();
+        await rig.Tick();
+
+        Assert.Equal([false, false], rig.Worker.Of<PinChange>().Select(pin => pin.Moves));
+    }
+
+    [Fact]
+    public async Task AChangeNotStartedCountsAsBehindAndUpdatesAtOnceWithNoEngine()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)["other"]) };
+        string change = await rig.Report();
+        await rig.Merged();
+        rig.Worker.Answers[typeof(CountBehind)] = _ => new BehindCounts();
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Engines.Clear());
+        Assert.Equal(1, (await rig.Change(change)).Summary.Behind);
+
+        await rig.Send("developer", new UpdateChange { ChangeId = change });
+
+        MoveChange move = Assert.Single(rig.Worker.Of<MoveChange>());
+        Assert.Equal((change, rig.LineId), (move.ChangeId, move.LineId));
+        ChangeView view = await rig.Change(change);
+        Assert.Equal((ChangeState.Open, 0), (view.Summary.State, view.Summary.Behind));
+        Assert.Null(view.UpdateFailure);
+        Assert.DoesNotContain(rig.Worker.Of<StartJob>(), job => job.ChangeId == change && job.Kind != JobKind.Title);
+    }
+
+    [Fact]
+    public async Task ACompleteChangeThatAlteredNothingStaysCompleteThroughAFreeUpdate()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)["other"]) };
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Look only." });
+        rig.Worker.Emit(rig.Job(change).JobId, WorkerEventKind.Completed, item => item with { Text = "Nothing to alter." });
+        await rig.Pump();
+        await rig.Send("developer", new SetComplete { ChangeId = change, Complete = true });
+        await rig.Merged();
+        rig.Worker.Answers[typeof(CountBehind)] = _ => new BehindCounts();
+
+        await rig.Send("developer", new UpdateChange { ChangeId = change });
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal((ChangeState.Complete, 0), (view.Summary.State, view.Summary.Behind));
+        Assert.False(view.Summary.IsUpdating);
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Now alter." });
+        Assert.Contains("an update from the line", rig.Job(change).Instructions);
+    }
+
+    [Fact]
+    public async Task AFreeUpdateTheWorkerCannotMakeSaysWhy()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)["other"]) };
+        string change = await rig.Report();
+        await rig.Merged();
+        rig.Worker.Answers[typeof(MoveChange)] = _ => throw new DevException("The worker is away.");
+
+        await rig.Send("developer", new UpdateChange { ChangeId = change });
+
+        ChangeView view = await rig.Change(change);
+        Assert.Equal((ChangeState.Open, 1), (view.Summary.State, view.Summary.Behind));
+        Assert.Equal("The worker is away.", view.UpdateFailure);
+    }
+
+    [Fact]
     public async Task AnUpdateRunsOnTheChangesEngineAndLeavesTheChangeAsItWas()
     {
         await using Rig rig = await Rig.Create();
@@ -89,6 +184,8 @@ public sealed class UpdateTests
         await rig.Pump();
         await rig.Merged();
 
+        // The paused work left edits in its copy, which only the worker knows of.
+        rig.Worker.Answers[typeof(MoveChange)] = _ => new ChangeMoved();
         await rig.Send("developer", new UpdateChange { ChangeId = change });
         string job = rig.Job(change, JobKind.Update).JobId;
         rig.Worker.Emit(job, WorkerEventKind.Started);

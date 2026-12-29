@@ -68,7 +68,10 @@ internal interface IChangeMachine
     /// <param name="suite">The suite.</param>
     void PumpMerges(SuiteState suite);
 
-    /// <summary>Has the AI merge a change's line into it, leaving the line as it is.</summary>
+    /// <summary>
+    /// Brings a change up to date with its line, leaving the line as it is: one with no file edits at once, any other by
+    /// having the AI merge the line into it.
+    /// </summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
     /// <param name="userId">The user.</param>
@@ -165,7 +168,8 @@ internal interface IChangeMachine
 /// <param name="describer">Titles and labels changes.</param>
 /// <param name="behind">Keeps what changes lack of their lines.</param>
 /// <param name="dependencies">What changes wait on.</param>
-internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer, IBehind behind, IDependencies dependencies) : IChangeMachine
+/// <param name="updates">The updates that need no AI.</param>
+internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer, IBehind behind, IDependencies dependencies, IFreeUpdates updates) : IChangeMachine
 {
     private readonly Regex compatibility = new(@"^[ \t]*COMPATIBILITY:[ \t]*(minor|major)[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
@@ -496,7 +500,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     /// <inheritdoc />
     public void Update(SuiteState suite, ChangeData change, string userId)
     {
-        if (change.State is not (ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed) || change.JobId is not null || change.MoveEngineId is not null)
+        if (change.State is not (ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed) || change.JobId is not null || change.MoveEngineId is not null)
         {
             throw new DevException("A change can be updated while nothing runs.");
         }
@@ -506,6 +510,70 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             throw new DevException("It is already up to date.");
         }
 
+        if (change.HasFiles)
+        {
+            UpdateWithAi(suite, change, userId);
+            return;
+        }
+
+        List<string> includes = [.. change.Missing];
+        change.UpdateFailure = null;
+        change.UpdateTried = Tried(change);
+        updates.Try(suite, change, (found, item, moved, problem) => Advanced(found, item, userId, includes, moved, problem));
+    }
+
+    // What came of updating without the AI, which only a change the worker finds edits in needs.
+    private void Advanced(SuiteState suite, ChangeData change, string userId, List<string> includes, bool moved, string? problem)
+    {
+        if (problem is not null)
+        {
+            // Not an update that did not fit, so it is started again where something waits for it.
+            change.UpdateFailure = problem;
+            change.UpdateTried = null;
+            Touch(change, null);
+            return;
+        }
+
+        bool isIdle = change.JobId is null && change.MoveEngineId is null
+            && change.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed;
+        if (!moved)
+        {
+            if (!isIdle)
+            {
+                return;
+            }
+
+            try
+            {
+                UpdateWithAi(suite, change, userId);
+            }
+            catch (DevException exception)
+            {
+                change.UpdateFailure = exception.Message;
+                Touch(change, null);
+            }
+
+            return;
+        }
+
+        change.Missing.RemoveAll(includes.Contains);
+        change.CheckpointBehind = false;
+        change.ReadAgain |= change.SessionEngineIds.Count > 0;
+        change.TrackerIds.Add(userId);
+        Note(change, $"{people.Person(userId).Name} updated it.");
+        Touch(change, userId);
+        if (isIdle)
+        {
+            GoOn(suite, change, change.State);
+        }
+        else
+        {
+            behind.Count(suite, change.LineId);
+        }
+    }
+
+    private void UpdateWithAi(SuiteState suite, ChangeData change, string userId)
+    {
         // The change's own AI knows the change best. One on a computer cannot merge here, so the default engine does.
         ProductData product = suite.Products.Find(change.ProductId)!;
         EngineData? own = briefs.EngineOf(suite, change);
@@ -1182,7 +1250,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     // A dependency merged but not in the files is fetched without being asked, where something waits for it.
     private void UpdateForDependencies(SuiteState suite, ChangeData change, ProductData product, IReadOnlyList<(DependencyData Dependency, ChangeData On)> unmet)
     {
-        if (change.State is ChangeState.Working or ChangeState.Merging or ChangeState.Open || change.Missing.Count == 0 || change.UpdateTried == Tried(change)
+        if (change.State is ChangeState.Working or ChangeState.Merging || change.Missing.Count == 0 || change.UpdateTried == Tried(change)
             || !change.Dependencies.Any(dependency => change.Missing.Contains(dependency.ChangeId)))
         {
             return;
@@ -1197,7 +1265,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             userId = change.State == ChangeState.Paused ? (resumes ? change.Pause!.UserId : null) : change.Queued.FirstOrDefault()?.UserId ?? change.Loop?.UserId;
         }
 
-        if (userId is null && allMerged && change.State != ChangeState.Paused)
+        if (userId is null && allMerged && change.State is not (ChangeState.Paused or ChangeState.Open))
         {
             userId = change.AutoMerge ? change.AutoMergeBy : change.AutoComplete ? change.AutoCompleteBy : null;
         }
@@ -1233,7 +1301,17 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.HasFiles = hasChanges;
         change.HasCopy = true;
         change.Missing.RemoveAll(job.Includes.Contains);
-        change.State = job.Before ?? ChangeState.Ready;
+        GoOn(suite, change, job.Before ?? ChangeState.Ready);
+        if (change.State != ChangeState.Working)
+        {
+            Tell(suite, change, "Updated", null);
+        }
+    }
+
+    // Takes an updated change on from the state it was in.
+    private void GoOn(SuiteState suite, ChangeData change, ChangeState before)
+    {
+        change.State = before;
 
         // What made its merge fail is not in the files it has now.
         if (change.State == ChangeState.Failed)
@@ -1253,11 +1331,6 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         {
             Loop(suite, change);
             Automate(suite, change);
-        }
-
-        if (change.State != ChangeState.Working)
-        {
-            Tell(suite, change, "Updated", null);
         }
     }
 

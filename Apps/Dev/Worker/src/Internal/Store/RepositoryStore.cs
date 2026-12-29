@@ -63,14 +63,14 @@ internal interface IRepositoryStore
     /// <returns>Whether it moved.</returns>
     Task<bool> Advance(SuiteSpace space, string productId, string lineId, string commit, string expected, CancellationToken cancellation = default);
 
-    /// <summary>Finds the changes merged into a line that a change does not have.</summary>
+    /// <summary>Finds, for changes of a line, the changes merged into it that they do not have.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="productId">The product.</param>
     /// <param name="lineId">The line.</param>
-    /// <param name="changeId">The change.</param>
+    /// <param name="changeIds">The changes.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>Their ids, or null when the change has no copy yet.</returns>
-    Task<IReadOnlyList<string>?> Missing(SuiteSpace space, string productId, string lineId, string changeId, CancellationToken cancellation = default);
+    /// <returns>Their ids for each change, leaving out one with no commit recorded.</returns>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> Missing(SuiteSpace space, string productId, string lineId, IReadOnlyList<string> changeIds, CancellationToken cancellation = default);
 
     /// <summary>Records a commit as what a change brought to its line, so that it can be shown.</summary>
     /// <param name="space">The suite.</param>
@@ -148,7 +148,15 @@ internal sealed class RepositoryStore(IGit git, ILfs lfs) : IRepositoryStore
 
         if (tree.ChangeId is not null)
         {
-            return await Find(space, tree.ProductId, $"refs/heads/changes/{tree.ChangeId.AsId()}", cancellation) ?? throw new WorkerException("The change has no copy yet.");
+            if (await Find(space, tree.ProductId, $"refs/heads/changes/{tree.ChangeId.AsId()}", cancellation) is { } change)
+            {
+                return change;
+            }
+
+            if (tree.LineId is null)
+            {
+                throw new WorkerException("The change has no copy yet.");
+            }
         }
 
         return await Head(space, tree.ProductId, tree.LineId ?? throw new WorkerException("Nothing says which state."), cancellation);
@@ -159,16 +167,30 @@ internal sealed class RepositoryStore(IGit git, ILfs lfs) : IRepositoryStore
         => (await git.Try(space, new GitCall { Directory = space.Repository(productId), Arguments = ["update-ref", Line(lineId), commit, expected] }, cancellation)).IsSuccess;
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>?> Missing(SuiteSpace space, string productId, string lineId, string changeId, CancellationToken cancellation = default)
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> Missing(SuiteSpace space, string productId, string lineId, IReadOnlyList<string> changeIds, CancellationToken cancellation = default)
     {
-        if (await Find(space, productId, $"refs/heads/changes/{changeId.AsId()}", cancellation) is not { } change)
+        string line = await Head(space, productId, lineId, cancellation);
+        string repository = space.Repository(productId);
+        string prefix = "refs/heads/changes/";
+        Dictionary<string, string> commits = (await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname) %(objectname)", prefix] }, cancellation))
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(entry => entry.Split(' '))
+            .ToDictionary(parts => parts[0][prefix.Length..], parts => parts[1]);
+        Dictionary<string, IReadOnlyList<string>> lacking = [];
+
+        // Many changes start from the same commit, which is asked about once.
+        foreach (IGrouping<string, string> at in changeIds.Where(commits.ContainsKey).GroupBy(change => commits[change]))
         {
-            return null;
+            string merged = await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname)", $"--merged={line}", $"--no-merged={at.Key}", "refs/merged/"] }, cancellation);
+            IReadOnlyList<string> missing = [.. merged.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(reference => reference["refs/merged/".Length..])];
+
+            foreach (string change in at)
+            {
+                lacking[change] = missing;
+            }
         }
 
-        string line = await Head(space, productId, lineId, cancellation);
-        string merged = await git.Run(space, new GitCall { Directory = space.Repository(productId), Arguments = ["for-each-ref", "--format=%(refname)", $"--merged={line}", $"--no-merged={change}", "refs/merged/"] }, cancellation);
-        return [.. merged.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(reference => reference["refs/merged/".Length..])];
+        return lacking;
     }
 
     /// <inheritdoc />

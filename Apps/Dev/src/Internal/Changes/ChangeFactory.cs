@@ -19,7 +19,8 @@ internal interface IChangeFactory
 /// <inheritdoc />
 /// <param name="time">The clock.</param>
 /// <param name="rolling">The lines nobody chooses.</param>
-internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling) : IChangeFactory
+/// <param name="pins">Records where each change starts.</param>
+internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IPins pins) : IChangeFactory
 {
     /// <inheritdoc />
     public ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds)
@@ -44,6 +45,8 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling) : 
             Seen = { [reporterId] = now },
             Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };
-        return suite.Changes.Add(change);
+        suite.Changes.Add(change);
+        pins.Pin(suite, change);
+        return change;
     }
 }

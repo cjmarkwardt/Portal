@@ -135,7 +135,7 @@ internal sealed class Dependencies : IDependencies
     /// <inheritdoc />
     public void Landed(SuiteState suite, ChangeData merged)
     {
-        foreach (ChangeData change in suite.Changes.Where(change => change.WorkedOn && change.ProductId == merged.ProductId && change.LineId == merged.LineId
+        foreach (ChangeData change in suite.Changes.Where(change => (change.WorkedOn || change.IsPinned) && change.ProductId == merged.ProductId && change.LineId == merged.LineId
             && change.Id != merged.Id && change.State is not (ChangeState.Merged or ChangeState.Released) && !change.Missing.Contains(merged.Id)))
         {
             change.Missing.Add(merged.Id);

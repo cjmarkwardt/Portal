@@ -14,6 +14,11 @@ internal interface IJobQueue
     /// <returns>A task that completes once it is kept.</returns>
     Task Add(JobRecord record, CancellationToken cancellation = default);
 
+    /// <summary>Whether a job waits or runs that matches.</summary>
+    /// <param name="matches">Which.</param>
+    /// <returns>Whether so.</returns>
+    bool Any(Func<JobRecord, bool> matches);
+
     /// <summary>Stops a job, which reports nothing more.</summary>
     /// <param name="jobId">The job.</param>
     /// <param name="cancellation">Cancels the wait for it to stop.</param>
@@ -83,6 +88,15 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, ISettingsStor
             {
                 return [.. running.Keys, .. queued.Select(job => job.Id)];
             }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool Any(Func<JobRecord, bool> matches)
+    {
+        lock (gate)
+        {
+            return queued.Any(matches) || running.Values.Any(active => matches(active.Context.Record));
         }
     }
 

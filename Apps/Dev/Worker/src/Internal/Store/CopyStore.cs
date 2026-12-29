@@ -21,6 +21,26 @@ internal interface ICopyStore
     /// <returns>The copy.</returns>
     Task<ChangeCopy> Ensure(SuiteSpace space, string changeId, ProductSource product, CancellationToken cancellation = default);
 
+    /// <summary>Records the commit a change starts from, as its branch, unless it has a copy.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="lineId">The line.</param>
+    /// <param name="moves">Whether one recorded before is replaced.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>A task that completes once it is recorded.</returns>
+    Task Pin(SuiteSpace space, string changeId, string productId, string lineId, bool moves, CancellationToken cancellation = default);
+
+    /// <summary>Brings a change with no file edits to its line's newest state, its copy too.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="lineId">The line.</param>
+    /// <param name="isBusy">Whether work is under way for it, which leaves it as it is.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>Whether it was brought there.</returns>
+    Task<bool> Move(SuiteSpace space, string changeId, string productId, string lineId, Func<bool> isBusy, CancellationToken cancellation = default);
+
     /// <summary>Gets a change's copy, when there is one.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="changeId">The change.</param>
@@ -196,6 +216,79 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
         await git.Run(space, new GitCall { Directory = repository, Arguments = ["update-ref", $"refs/heads/changes/{changeId}", start] }, cancellation);
         await Describe(space, wanted, cancellation);
         return wanted;
+    }
+
+    /// <inheritdoc />
+    public async Task Pin(SuiteSpace space, string changeId, string productId, string lineId, bool moves, CancellationToken cancellation = default)
+    {
+        using IDisposable held = await space.Lock(cancellation);
+        string branch = $"refs/heads/changes/{changeId.AsId()}";
+
+        if (await Find(space, changeId, cancellation) is null && (moves || await repositories.Find(space, productId, branch, cancellation) is null))
+        {
+            string line = await repositories.Head(space, productId, lineId, cancellation);
+            await git.Run(space, new GitCall { Directory = space.Repository(productId), Arguments = ["update-ref", branch, line] }, cancellation);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> Move(SuiteSpace space, string changeId, string productId, string lineId, Func<bool> isBusy, CancellationToken cancellation = default)
+    {
+        // Work started from here on waits for the lock before it takes the copy.
+        using IDisposable held = await space.Lock(cancellation);
+
+        if (isBusy())
+        {
+            return false;
+        }
+
+        string line = await repositories.Head(space, productId, lineId, cancellation);
+
+        if (await Find(space, changeId, cancellation) is not { } copy)
+        {
+            string branch = $"refs/heads/changes/{changeId.AsId()}";
+            string repository = space.Repository(productId);
+
+            if (await repositories.Find(space, productId, branch, cancellation) is { } at)
+            {
+                CommandResult shared = await git.Try(space, new GitCall { Directory = repository, Arguments = ["merge-base", at, line] }, cancellation);
+
+                if (!shared.IsSuccess || (await git.Try(space, new GitCall { Directory = repository, Arguments = ["diff", "--quiet", shared.Output.Trim(), at] }, cancellation)).ExitCode != 0)
+                {
+                    return false;
+                }
+            }
+
+            await git.Run(space, new GitCall { Directory = repository, Arguments = ["update-ref", branch, line] }, cancellation);
+            return true;
+        }
+
+        await lfs.Prepare(space, cancellation);
+        CommandResult marker = await space.Machine.Run(new MachineCommand { Arguments = ["cat", $"{space.Metadata(changeId)}/dev-merging"] }, cancellation);
+
+        if (marker.IsSuccess)
+        {
+            await Undo(space, copy, marker.Output.Trim(), cancellation);
+        }
+
+        // Edits that were never committed, as after a pause, count like committed ones.
+        await Stage(space, copy, cancellation);
+        string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
+        string head = (await git.Run(space, Work(space, copy, ["rev-parse", "refs/heads/change"]), cancellation)).Trim();
+        CommandResult common = await git.Try(space, Work(space, copy, ["merge-base", head, line]), cancellation);
+
+        if (!common.IsSuccess || tree != (await git.Run(space, Work(space, copy, ["rev-parse", $"{common.Output.Trim()}^{{tree}}"]), cancellation)).Trim())
+        {
+            return false;
+        }
+
+        // Files git ignores, such as what was built, stay.
+        await git.Run(space, Work(space, copy, ["read-tree", "--reset", "-u", line]), cancellation);
+        await git.Run(space, Work(space, copy, ["update-ref", "refs/heads/change", line]), cancellation);
+        await Publish(space, copy, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
+        await git.Try(space, Work(space, copy, ["update-index", "-q", "--refresh"]), cancellation);
+        return true;
     }
 
     /// <inheritdoc />

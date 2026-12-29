@@ -7,6 +7,12 @@ public sealed class DependencyTests
     {
         Dictionary<string, IReadOnlyList<string>> lacking = new();
         rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, id => lacking.GetValueOrDefault(id) ?? []) };
+        rig.Worker.Answers[typeof(MoveChange)] = request =>
+        {
+            // One moved to its line lacks nothing of it.
+            lacking.Remove(((MoveChange)request).ChangeId);
+            return new ChangeMoved { Moved = true };
+        };
         return lacking;
     }
 
@@ -62,6 +68,46 @@ public sealed class DependencyTests
         Assert.Empty(view.Summary.WaitsOn);
         Assert.True(Assert.Single(view.Dependencies).IsMet);
         Assert.Contains("merged, in your files", rig.Job(second).Instructions);
+    }
+
+    [Fact]
+    public async Task AFollowUpNotStartedYetMovesForFreeBeforeItStarts()
+    {
+        await using Rig rig = await Rig.Create();
+        Dictionary<string, IReadOnlyList<string>> lacking = Lacking(rig);
+        string first = await rig.Report();
+        string second = await Follow(rig, first);
+        lacking[second] = [first];
+
+        await Land(rig, first);
+
+        Assert.Equal(second, Assert.Single(rig.Worker.Of<MoveChange>()).ChangeId);
+        Assert.False(Started(rig, second, JobKind.Update));
+        ChangeView view = await rig.Change(second);
+        Assert.Equal(ChangeState.Working, view.Summary.State);
+        Assert.Equal(0, view.Summary.Behind);
+        Assert.Contains("merged, in your files", rig.Job(second).Instructions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChangeNotStartedIsNotMovedWhereNothingWaitsToRun(bool auto)
+    {
+        await using Rig rig = await Rig.Create();
+        Dictionary<string, IReadOnlyList<string>> lacking = Lacking(rig);
+        string first = await rig.Report();
+        string second = await Follow(rig, first, start: false, auto: auto);
+        lacking[second] = [first];
+
+        await Land(rig, first);
+        await rig.Tick();
+
+        Assert.Empty(rig.Worker.Of<MoveChange>());
+        ChangeView view = await rig.Change(second);
+        Assert.Equal(ChangeState.Open, view.Summary.State);
+        Assert.Equal(1, view.Summary.Behind);
+        Assert.False(Assert.Single(view.Dependencies).IsMet);
     }
 
     [Fact]

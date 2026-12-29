@@ -34,9 +34,11 @@
     {
         <Act Text="Update Checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
     }
-    if (View.Summary.Behind > 0 && !View.IsMoving && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed)
+    // One not started yet has Update beside what starts it.
+    if (View.Summary.Behind > 0 && !View.IsMoving && (State is ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed
+        || (State == ChangeState.Open && View.Prepared.Count == 0)))
     {
-        <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date, the AI resolving what does not fit" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
+        <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
     }
 }
 @if (Can(PermissionKeys.Merge) && State == ChangeState.Complete && !Waits)

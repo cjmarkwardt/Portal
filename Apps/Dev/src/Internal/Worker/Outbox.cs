@@ -202,6 +202,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
             nameof(SendToJob) => Send<SendToJob, Done>(item, cancellation),
             nameof(PauseJob) => Send<PauseJob, Done>(item, cancellation),
             nameof(CancelJob) => Send<CancelJob, Done>(item, cancellation),
+            nameof(PinChange) => Send<PinChange, Done>(item, cancellation),
             nameof(DeleteCopy) => Send<DeleteCopy, Done>(item, cancellation),
             nameof(DeleteRepository) => Send<DeleteRepository, Done>(item, cancellation),
             nameof(DeleteSuiteData) => Send<DeleteSuiteData, Done>(item, cancellation),

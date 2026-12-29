@@ -22,6 +22,7 @@ internal sealed class Scheduler : IScheduler
     private readonly IChangeMachine machine;
     private readonly IChangeFactory changes;
     private readonly IDependencies dependencies;
+    private readonly IPins pins;
     private readonly IBriefs briefs;
     private readonly IAccess access;
     private readonly IEngineLimits limits;
@@ -51,7 +52,8 @@ internal sealed class Scheduler : IScheduler
     /// <param name="time">The clock.</param>
     /// <param name="logger">Reports failures.</param>
     /// <param name="dependencies">What changes wait on.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies)
+    /// <param name="pins">Records where changes start.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins)
     {
         this.store = store;
         this.machine = machine;
@@ -67,6 +69,7 @@ internal sealed class Scheduler : IScheduler
         this.actions = actions;
         this.time = time;
         this.logger = logger;
+        this.pins = pins;
     }
 
     /// <inheritdoc />
@@ -111,6 +114,7 @@ internal sealed class Scheduler : IScheduler
                         }
                     }
 
+                    Try(() => pins.Fill(suite));
                     Try(() => machine.Unblock(suite));
                     Try(() => machine.PumpMerges(suite));
                 }

@@ -86,6 +86,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly IWorkerClient worker;
     private readonly IComputerModels models;
     private readonly TimeProvider time;
+    private readonly IFreeUpdates updates;
 
     /// <summary>Creates it.</summary>
     /// <param name="store">The state.</param>
@@ -102,7 +103,8 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="worker">The worker.</param>
     /// <param name="models">What computers are asked of their providers.</param>
     /// <param name="time">The clock.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IEngineLimits limits, ILineRules lines, IWorkerClient worker, IComputerModels models, TimeProvider time)
+    /// <param name="updates">The updates that need no AI.</param>
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IEngineLimits limits, ILineRules lines, IWorkerClient worker, IComputerModels models, TimeProvider time, IFreeUpdates updates)
     {
         this.store = store;
         this.pairing = pairing;
@@ -118,6 +120,7 @@ internal sealed class RunnerService : IRunnerService
         this.worker = worker;
         this.models = models;
         this.time = time;
+        this.updates = updates;
     }
 
     /// <inheritdoc />
@@ -191,7 +194,15 @@ internal sealed class RunnerService : IRunnerService
     /// <inheritdoc />
     public async Task<SourceManifest> Manifest(string computerId, string jobId, CancellationToken cancellation = default)
     {
-        (SuiteRef suite, List<TreeSource> sources) = await store.Run(() => Sources(computerId, jobId), cancellation);
+        (SuiteRef suite, List<TreeSource> sources, PinChange? pin) = await store.Run(() => Sources(computerId, jobId), cancellation);
+
+        // The work is taken in on the commit the change starts from, so those are the files it is done on.
+        if (pin is not null)
+        {
+            await updates.Settle(pin.ChangeId, cancellation);
+            await worker.Send(pin, cancellation);
+        }
+
         Staged stage = Stage(computerId, jobId, suite);
         string folder = Path.Combine(stage.Folder, "source");
         Paths.Delete(folder);
@@ -400,7 +411,7 @@ internal sealed class RunnerService : IRunnerService
         }
     }
 
-    private (SuiteRef Suite, List<TreeSource> Sources) Sources(string computerId, string jobId)
+    private (SuiteRef Suite, List<TreeSource> Sources, PinChange? Pin) Sources(string computerId, string jobId)
     {
         string userId = Computer(computerId).UserId;
         SuiteState suite;
@@ -408,13 +419,15 @@ internal sealed class RunnerService : IRunnerService
         LineData line;
         TreeRef tree;
         IReadOnlyList<ProductSource> uses;
+        PinChange? pin = null;
         if (Work(computerId, jobId) is { } work)
         {
             suite = work.Suite;
             product = suite.Products.Find(work.Change.ProductId)!;
             line = briefs.LineOf(suite, work.Change);
-            tree = work.Change.HasCopy ? new() { ProductId = product.Id, ChangeId = work.Change.Id } : new() { ProductId = product.Id, LineId = line.Id };
+            tree = new() { ProductId = product.Id, ChangeId = work.Change.Id, LineId = line.Id };
             uses = briefs.Uses(suite, line);
+            pin = new() { Suite = suite.Ref, ProductId = product.Id, LineId = line.Id, ChangeId = work.Change.Id };
         }
         else if (Run(computerId, jobId) is { } found)
         {
@@ -450,7 +463,7 @@ internal sealed class RunnerService : IRunnerService
         [
             new() { Name = product.FolderName, Tree = tree },
             .. uses.Select(used => new TreeSource { Name = used.Name, Tree = new() { ProductId = used.ProductId, LineId = used.Commit is null ? used.LineId : null, Commit = used.Commit } }),
-        ]);
+        ], pin);
     }
 
     // What is to be committed of a job's result: only work, and only in the product that was worked on.

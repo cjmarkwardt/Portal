@@ -102,16 +102,25 @@ lines of the answer that could be saved as they are. Nothing is stored: each one
 
 ## Behind and updating
 
+A change starts from the commit its line was at when the change was made, or when its line was chosen, which the
+worker records as the change's branch. Work on the server and on a computer, and reading its files, all use that
+branch, so what is merged later is missing from the change until an update rather than overwritten by work done on
+older files. What its line uses is read at its latest, as nothing records it.
+
 Which merged changes a change lacks of its line is read by the worker from git: the changes marked as merged that the
 line has and the change's branch does not. The module keeps them, so lists need not ask, and has them read again when a
 merge or a release's fix lands, after an update and on reaching the worker again. A landing is also added to them at
 once, so that nothing counts as having it in the meantime.
 
-An update is a merge stopped short: the worker takes the line into the change's copy, the AI resolves, and the result
+A change with no file edits is updated by moving its branch, and its copy if it has one, to the line: at once, with no
+AI, so whatever its engine. Only the worker knows whether a copy holds edits, as work that was paused or failed leaves
+them uncommitted, so it decides, and the module starts the update below where it finds some.
+
+That update is a merge stopped short: the worker takes the line into the change's copy, the AI resolves, and the result
 is committed on the change alone. It runs on the change's own engine, so the AI that knows the change keeps knowing
 its files. A change on a local engine cannot merge there, so the default engine does it in a conversation that is
-thrown away. The change then goes back to the state it was in, paused work included, except that a failed one is
-complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
+thrown away. After either, the change goes back to the state it was in, paused work included, except that a failed one
+is complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
 
 ## Dependencies
 
@@ -122,8 +131,9 @@ and resuming wait), a loose one only completing and merging. Work already runnin
 
 One step (`Unblock`) takes changes on, after a merge, after their dependencies are edited and on each tick: it runs what
 was queued, completes and merges what was set to, and starts an update where only that stands between a change and
-something waiting on it (queued prompts, a loop, a resume, auto complete or merge). Such an update runs as whoever that
-is, and one that failed or was stopped is not started again until something more is merged.
+something waiting on it (queued prompts, a loop, a resume, or auto complete or merge of work done). This is the only
+update nothing asks for. It runs as whoever that is, and one that failed or was stopped is not started again until
+something more is merged.
 
 ## Permissions
 

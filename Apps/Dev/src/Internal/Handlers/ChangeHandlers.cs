@@ -16,7 +16,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="time">The clock.</param>
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="dependencies">What changes wait on.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies) : IHandlers
+/// <param name="pins">Records where a change starts.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -423,7 +424,12 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
 
         string? lineId = request.LineId ?? rolling.Only(suite, product);
         dependencies.CheckLine(suite, change, lineId);
-        change.LineId = lineId;
+        if (lineId != change.LineId)
+        {
+            change.LineId = lineId;
+            pins.Pin(suite, change);
+        }
+
         machine.Touch(change, caller.Id);
     }
 

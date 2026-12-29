@@ -135,7 +135,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     /// <inheritdoc />
     public void Forget(SuiteState suite, ChangeData change)
     {
-        if (change.WorkedOn)
+        if (change.WorkedOn || change.IsPinned)
         {
             outbox.Add(new DeleteCopy { Suite = suite.Ref, ChangeId = change.Id });
         }

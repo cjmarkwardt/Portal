@@ -69,7 +69,8 @@
 @foreach (Prompt prompt in View.Prepared)
 {
     <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
-                CanSend="CanSend" CanQueue="Working" QueueOnly="View.Summary.IsHeld" CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
+                CanSend="CanSend" CanQueue="Working" QueueOnly="View.Summary.IsHeld" CanModerate="@View.Can.May(PermissionKeys.Moderate)"
+                OffersUpdate="@(prompt.Id == View.Prepared[0].Id && Unstarted)" />
 }
 @if (View.Thread.Count + View.Queued.Count + View.Prepared.Count == 0 && View.Activity is null)
 {
@@ -184,6 +185,9 @@
     private bool NoEngine => View.Engines.Count == 0;
 
     private bool Working => View.Summary.State == ChangeState.Working;
+
+    // Whether it can be brought up to date before anything was done with it.
+    private bool Unstarted => View.Summary.State == ChangeState.Open && View.Summary.Behind > 0 && !View.IsMoving && View.Can.May(PermissionKeys.RunAi);
 
     private bool Paused => View.Summary.State == ChangeState.Paused;
 

@@ -22,6 +22,8 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<GetHead, TextResult>(async (request, cancellation) => new TextResult { Text = await repositories.Head(await Open(request.Suite, cancellation), request.ProductId, request.LineId, cancellation) });
         routes.Add<Checkpoint, CheckpointResult>(Commit);
         routes.Add<CountBehind, BehindCounts>(Count);
+        routes.Add<PinChange>(Pin);
+        routes.Add<MoveChange, ChangeMoved>(Move);
         routes.Add<ApplyWork, CheckpointResult>(Apply);
         routes.Add<ImportFolder>(Import);
         routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
@@ -59,17 +61,20 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     private async Task<BehindCounts> Count(CountBehind request, CancellationToken cancellation)
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
-        Dictionary<string, IReadOnlyList<string>> lacking = [];
+        return new BehindCounts { Changes = await repositories.Missing(space, request.ProductId, request.LineId, request.ChangeIds, cancellation) };
+    }
 
-        foreach (string change in request.ChangeIds)
-        {
-            if (await repositories.Missing(space, request.ProductId, request.LineId, change, cancellation) is { } missing)
-            {
-                lacking[change] = missing;
-            }
-        }
+    private async Task Pin(PinChange request, CancellationToken cancellation)
+    {
+        SuiteSpace space = await Open(request.Suite, cancellation);
+        await copies.Pin(space, request.ChangeId, request.ProductId, request.LineId, request.Moves, cancellation);
+    }
 
-        return new BehindCounts { Changes = lacking };
+    private async Task<ChangeMoved> Move(MoveChange request, CancellationToken cancellation)
+    {
+        SuiteSpace space = await Open(request.Suite, cancellation);
+        bool IsBusy() => queue.Any(job => job.Suite.Id == request.Suite.Id && job.Work is { Kind: JobKind.Work or JobKind.Merge or JobKind.Update } work && work.ChangeId == request.ChangeId);
+        return new ChangeMoved { Moved = await copies.Move(space, request.ChangeId, request.ProductId, request.LineId, IsBusy, cancellation) };
     }
 
     private async Task<CheckpointResult> Apply(ApplyWork request, CancellationToken cancellation)

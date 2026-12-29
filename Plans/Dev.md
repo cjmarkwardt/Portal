@@ -115,6 +115,7 @@ Library (Maintained)          App (Rolling)
 ### Changes
 
 - A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
+- A change records its line's latest commit when it is created, or when its line is chosen, and again if the line changes before any work. Every checkout of it, on the server or a computer, is of that commit, started or not, and only an update moves it. What its line uses is not recorded: it stays at its latest.
 - A report has a discussion, which is for people and starts the change's discussion, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI is told the discussion only where a prompt says it, which anyone who may edit prompts can make from it. Starting work at once takes a prompt.
 - While reporting, whoever may can choose the engine, model, effort and labels, turn on auto complete and auto merge, and start the work at once.
 - A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
@@ -124,10 +125,11 @@ Library (Maintained)          App (Rolling)
 - Merges queue per line. During a merge the AI checks what the change is likely to break, resolves what it finds, and may alter Check and alter or delete tests. The merge only fails if the AI cannot resolve the failures.
 - The AI doing a merge has a summary of the change's conversation.
 - What a merge alters needs no approval. Anything to change afterwards is a new change.
-- A change shows how many changes merged into its line it does not have. While nothing of it runs, a developer can update it: the AI takes the line into the change and resolves what does not fit, without approval, leaving the line alone. It does not finish unfinished work.
-- An update is done by the change's engine, or by the default engine for a change on a local one. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
+- A change shows how many changes merged into its line it does not have, also before it is started, where Update is beside Start. While nothing of it runs, a developer can update it: the AI takes the line into the change and resolves what does not fit, without approval, leaving the line alone. It does not finish unfinished work.
+- Updating a change with no file edits is free: it only moves the recorded commit, at once and with no AI, so it needs no engine and ignores usage limits. An AI that already talked about the change is told with its next prompt that the files moved.
+- Any other update is done by the change's engine, or by the default engine for a change on a local one. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
 - A change can depend on others of its suite, on the same line within a product, without cycles. It is completed and merged only once each is merged and in its files, which on the same line takes an update. A Strict dependency also holds back all work until then, its prompts staying queued; a Loose one does not. Dependencies are Strict unless chosen otherwise, and setting them takes triage.
-- An update that only a dependency stands in need of starts by itself where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
+- Nothing updates by itself but this: an update that only a dependency stands in need of starts where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
 - A cancelled change keeps what depends on it waiting until the dependency is removed. A change that others depend on is not deleted.
 - A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it.
@@ -180,10 +182,12 @@ Auto marks what happens by itself. The others are done by the role named.
 | Ready | Complete | auto complete is on | Auto |
 | Complete | Working | a prompt | Developer |
 | Complete | Ready | mark incomplete | Developer |
-| Paused, Ready, Complete, Failed | Working | update, while the change is behind its line | Developer |
+| Open, Paused, Ready, Complete, Failed | the same, a Failed one Complete | update of a change behind its line with no file edits | Developer |
+| Paused, Ready, Complete, Failed | Working | update of a change behind its line with file edits | Developer |
 | Working | the state before | the update ends, a Failed change being Complete when it succeeds | Auto |
 | Complete, Failed | Ready | a dependency is added that is not merged and in its files | Developer |
-| Paused, Ready, Complete, Failed | Working | update, to bring in a merged dependency that something waits for | Auto |
+| Open, Paused, Ready, Complete, Failed | the same, a Failed one Complete | update with no file edits, to bring in a merged dependency that something waits for | Auto |
+| Paused, Ready, Complete, Failed | Working | update with file edits, to bring in a merged dependency that something waits for | Auto |
 | Complete | Merging | merge, which covers waiting in the line's queue | Developer |
 | Complete | Merging | auto merge is on | Auto |
 | Merging | Merged | the merge succeeds | Auto |
@@ -409,6 +413,7 @@ None at present.
 - [x] Renaming products, with permanent folder names.
 - [x] Single product suites.
 - [x] Scripts told only the three variables, and the AI and the docs told of them. `DEV_PRODUCT`, `DEV_LINE`, `DEV_USES` and `DEV_USE_<NAME>` go.
+- [x] Changes recording their line's commit from the start, and free updates for those with no file edits.
 
 ### Not yet tried
 
