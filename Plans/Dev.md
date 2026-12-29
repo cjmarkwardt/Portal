@@ -112,6 +112,10 @@ Library (Maintained)          App (Rolling)
 - What a merge alters needs no approval. Anything to change afterwards is a new change.
 - A change shows how many changes merged into its line it does not have. While nothing of it runs, a developer can update it: the AI takes the line into the change and resolves what does not fit, without approval, leaving the line alone. It does not finish unfinished work.
 - An update is done by the change's engine, or by the default engine for a change on a local one. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
+- A change can depend on others of its suite, on the same line within a product, without cycles. It is completed and merged only once each is merged and in its files, which on the same line takes an update. A Strict dependency also holds back all work until then, its prompts staying queued; a Loose one does not. Dependencies are Strict unless chosen otherwise, and setting them takes triage.
+- An update that only a dependency stands in need of starts by itself where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
+- A cancelled change keeps what depends on it waiting until the dependency is removed. A change that others depend on is not deleted.
+- A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it.
 - The reporter may edit the prompt they reported a change with. Developers may edit all of them.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
@@ -164,6 +168,8 @@ Auto marks what happens by itself. The others are done by the role named.
 | Complete | Ready | mark incomplete | Developer |
 | Paused, Ready, Complete, Failed | Working | update, while the change is behind its line | Developer |
 | Working | the state before | the update ends, a Failed change being Complete when it succeeds | Auto |
+| Complete, Failed | Ready | a dependency is added that is not merged and in its files | Developer |
+| Paused, Ready, Complete, Failed | Working | update, to bring in a merged dependency that something waits for | Auto |
 | Complete | Merging | merge, which covers waiting in the line's queue | Developer |
 | Complete | Merging | auto merge is on | Auto |
 | Merging | Merged | the merge succeeds | Auto |

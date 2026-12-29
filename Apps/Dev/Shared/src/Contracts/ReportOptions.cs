@@ -11,6 +11,9 @@ public sealed record ReportOptions
     /// <summary>Whether auto merge may be turned on.</summary>
     public bool CanMerge { get; init; } = false;
 
+    /// <summary>Whether it may be set to depend on other changes.</summary>
+    public bool CanDepend { get; init; } = false;
+
     /// <summary>The engines the one asking may use.</summary>
     public IReadOnlyList<EngineChoice> Engines { get; init; } = [];
 

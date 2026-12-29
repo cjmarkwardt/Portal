@@ -82,8 +82,9 @@ internal interface IReleases
 /// <param name="access">The permissions.</param>
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
-/// <param name="behind">Counts how far changes are behind.</param>
-internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IEngineLimits limits, IPeople people, INotifier notifier, IAccess access, TimeProvider time, IAddresses addresses, IBehind behind) : IReleases
+/// <param name="behind">Keeps what changes lack of their lines.</param>
+/// <param name="dependencies">What changes wait on.</param>
+internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IEngineLimits limits, IPeople people, INotifier notifier, IAccess access, TimeProvider time, IAddresses addresses, IBehind behind, IDependencies dependencies) : IReleases
 {
     private readonly int outputLimit = 200_000;
 
@@ -389,6 +390,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         };
         suite.Changes.Add(change);
         release.ChangeIds.Add(change.Id);
+        dependencies.Landed(suite, change);
         behind.Count(suite, release.LineId);
     }
 

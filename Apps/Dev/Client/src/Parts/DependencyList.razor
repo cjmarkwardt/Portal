@@ -1,0 +1,100 @@
+@* What a change depends on, each with how strictly, and what may be added. *@
+@if (Items.Count > 0)
+{
+    <ul class="list depends">
+        @foreach (ChangeDependency item in Items)
+        {
+            <li @key="item.ChangeId">
+                @if (item.Link is { } link)
+                {
+                    <a class="item" href="@link.Address">
+                        <StateIcon State="item.State" />
+                        <span class="number">@item.ProductName #@link.Number</span>
+                        <span class="item-title">@link.Title</span>
+                    </a>
+                }
+                else
+                {
+                    <span class="item"><StateIcon State="item.State" /><span class="item-title muted">A change you cannot see</span></span>
+                }
+                <div class="depend-tools">
+                    @if (item.IsMet)
+                    {
+                        <span class="badge good">Included</span>
+                    }
+                    else if (item.State == ChangeState.Cancelled)
+                    {
+                        <span class="badge bad">Cancelled</span>
+                    }
+                    else if (item.State is ChangeState.Merged or ChangeState.Released)
+                    {
+                        <span class="badge warn" title="Merged, but not in this change until it is updated">Not Updated</span>
+                    }
+                    else
+                    {
+                        <span class="badge warn">Waiting</span>
+                    }
+                    @if (OnSet.HasDelegate)
+                    {
+                        <select aria-label="Strength" title="Strict: no work until it is merged. Loose: only completing and merging wait." value="@(item.Strict ? "strict" : "loose")"
+                                @onchange="args => OnSet.InvokeAsync(new() { ChangeId = item.ChangeId, Strict = (string?)args.Value == strict })">
+                            <option value="strict">Strict</option>
+                            <option value="loose">Loose</option>
+                        </select>
+                    }
+                    else
+                    {
+                        <span class="muted small">@(item.Strict ? "Strict" : "Loose")</span>
+                    }
+                    @if (OnRemove.HasDelegate)
+                    {
+                        <button type="button" class="ghost small" aria-label="Remove Dependency" title="Remove Dependency" @onclick="() => OnRemove.InvokeAsync(item.ChangeId)"><Icon Name="close" /></button>
+                    }
+                </div>
+            </li>
+        }
+    </ul>
+}
+@if (OnSet.HasDelegate && Candidates.Count > 0)
+{
+    @* Made anew once something is added, so that it shows nothing chosen again. *@
+    <select class="depend-add" aria-label="Add Dependency" @key="Items.Count" @onchange="Added">
+        <option value="">Add Dependency…</option>
+        @foreach (ChangeSummary change in Candidates.Where(candidate => Items.All(item => item.ChangeId != candidate.Id)))
+        {
+            <option value="@change.Id" @key="change.Id">@(change.ProductId == ProductId ? null : $"{change.ProductName} ")#@change.Number @change.Title</option>
+        }
+    </select>
+}
+
+@code {
+    private readonly string strict = "strict";
+
+    /// <summary>Gets or sets what it depends on.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ChangeDependency> Items { get; set; } = [];
+
+    /// <summary>Gets or sets the changes that may be added.</summary>
+    [Parameter]
+    public IReadOnlyList<ChangeSummary> Candidates { get; set; } = [];
+
+    /// <summary>Gets or sets the product of the change that waits, which is left unnamed.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets what adds one, or sets how strict one is; without it nothing can be altered.</summary>
+    [Parameter]
+    public EventCallback<DependencyChoice> OnSet { get; set; }
+
+    /// <summary>Gets or sets what removes one.</summary>
+    [Parameter]
+    public EventCallback<string> OnRemove { get; set; }
+
+    private async Task Added(ChangeEventArgs args)
+    {
+        if (args.Value is string { Length: > 0 } id)
+        {
+            await OnSet.InvokeAsync(new() { ChangeId = id, Strict = true });
+        }
+    }
+}

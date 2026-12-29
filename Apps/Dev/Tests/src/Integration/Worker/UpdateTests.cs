@@ -12,7 +12,7 @@ public sealed class UpdateTests
         await worker.Do("c1", "Merge", JobKind.Merge);
         await worker.Do("c3", "Merge", JobKind.Merge);
         string head = await Head(worker);
-        Assert.Equal(2, (await Count(worker, "c2", "never-worked-on"))["c2"]);
+        Assert.Equal(["c1", "c3"], (await Count(worker, "c2", "never-worked-on"))["c2"].Order());
         Assert.Single(await Count(worker, "c2", "never-worked-on"));
 
         WorkerEvent updated = await worker.Do("c2", "Update", JobKind.Update);
@@ -20,7 +20,7 @@ public sealed class UpdateTests
         Assert.Equal(WorkerEventKind.Completed, updated.Kind);
         Assert.True(updated.HasChanges);
         Assert.Equal(head, await Head(worker));
-        Assert.Equal(0, (await Count(worker, "c2"))["c2"]);
+        Assert.Empty((await Count(worker, "c2"))["c2"]);
         string? merged = await worker.Text(worker.Change("c2"), "a.txt");
         Assert.Contains("first", merged);
         Assert.Contains("second", merged);
@@ -66,7 +66,7 @@ public sealed class UpdateTests
 
         Assert.Equal(WorkerEventKind.Failed, failed.Kind);
         Assert.Equal("second\n", await worker.Text(worker.Change("c2"), "a.txt"));
-        Assert.Equal(1, (await Count(worker, "c2"))["c2"]);
+        Assert.Equal(["c1"], (await Count(worker, "c2"))["c2"]);
     }
 
     [Fact]
@@ -83,10 +83,10 @@ public sealed class UpdateTests
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Change("c2") });
         Assert.Equal(7000, files.Files.Single(file => file.Name == "big.bin").Size);
         Assert.DoesNotContain(files.Files, file => file.Name.EndsWith(".from-line", StringComparison.Ordinal));
-        Assert.Equal(0, (await Count(worker, "c2"))["c2"]);
+        Assert.Empty((await Count(worker, "c2"))["c2"]);
     }
 
-    private static async Task<IReadOnlyDictionary<string, int>> Count(WorkerFixture worker, params string[] changes)
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> Count(WorkerFixture worker, params string[] changes)
         => (await worker.Send(new CountBehind { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeIds = changes })).Changes;
 
     private static async Task<string> Head(WorkerFixture worker)

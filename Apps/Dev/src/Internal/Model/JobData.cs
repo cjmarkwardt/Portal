@@ -84,6 +84,9 @@ internal sealed record JobData
     /// <summary>The effort the prompt itself asks for.</summary>
     public string? AskedEffort { get; set; }
 
+    /// <summary>The merged changes an update was started to bring in.</summary>
+    public List<string> Includes { get; set; } = [];
+
     /// <summary>The state an updated change goes back to.</summary>
     public ChangeState? Before { get; set; }
 

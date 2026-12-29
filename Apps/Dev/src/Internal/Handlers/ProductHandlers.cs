@@ -358,6 +358,11 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             suite.Changes.Remove(change.Id);
         }
 
+        foreach (ChangeData change in suite.Changes)
+        {
+            change.Dependencies.RemoveAll(dependency => suite.Changes.Find(dependency.ChangeId) is null);
+        }
+
         foreach (ReleaseData release in suite.Releases.Where(release => release.ProductId == product.Id).ToList())
         {
             suite.Releases.Remove(release.Id);

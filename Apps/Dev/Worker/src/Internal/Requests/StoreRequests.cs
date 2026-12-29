@@ -59,17 +59,17 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     private async Task<BehindCounts> Count(CountBehind request, CancellationToken cancellation)
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
-        Dictionary<string, int> counts = [];
+        Dictionary<string, IReadOnlyList<string>> lacking = [];
 
         foreach (string change in request.ChangeIds)
         {
-            if (await repositories.Behind(space, request.ProductId, request.LineId, change, cancellation) is { } count)
+            if (await repositories.Missing(space, request.ProductId, request.LineId, change, cancellation) is { } missing)
             {
-                counts[change] = count;
+                lacking[change] = missing;
             }
         }
 
-        return new BehindCounts { Changes = counts };
+        return new BehindCounts { Changes = lacking };
     }
 
     private async Task<CheckpointResult> Apply(ApplyWork request, CancellationToken cancellation)

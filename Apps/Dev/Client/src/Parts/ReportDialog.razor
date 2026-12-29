@@ -1,7 +1,7 @@
 @* A report of a bug, idea or task, with what its reporter may settle about it at once. *@
 @inject IDevApi Api
 @inject NavigationManager Navigation
-<FormDialog Title="Report" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" Disabled="@(!Filled)" OnSubmit="Submit" OnClose="OnClose">
+<FormDialog Title="@(Follows is null ? "Report" : "Add Follow-Up")" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" Disabled="@(!Filled)" OnSubmit="Submit" OnClose="OnClose">
     <div class="report">
         <div>
             @if (Products.Count > 1)
@@ -89,6 +89,17 @@
                         Auto Merge
                     </label>
                 }
+                @if (options.CanDepend || depends.Count > 0)
+                {
+                    <label>Depends On</label>
+                    <DependencyList Items="depends" Candidates="Candidates" ProductId="@productId"
+                                    OnSet="@(EventCallback.Factory.Create<DependencyChoice>(this, Depend))"
+                                    OnRemove="@(EventCallback.Factory.Create<string>(this, Undepend))" />
+                    @if (Starting && depends.Any(item => item.Strict && !item.IsMet))
+                    {
+                        <p class="muted small">Starts once it is no longer blocked.</p>
+                    }
+                }
                 @if (options.Labels.Count > 0)
                 {
                     <label>Labels</label>
@@ -122,6 +133,8 @@
     private bool autoMerge;
     private IReadOnlyList<LineSummary> suggested = [];
     private ReportOptions options = new();
+    private IReadOnlyList<ChangeSummary> changes = [];
+    private List<ChangeDependency> depends = [];
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -135,6 +148,10 @@
     [Parameter]
     public string? LineId { get; set; }
 
+    /// <summary>Gets or sets a change the one reported is to depend on, whose product and line it starts with.</summary>
+    [Parameter]
+    public string? Follows { get; set; }
+
     /// <summary>Gets or sets what closes it.</summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
@@ -143,7 +160,12 @@
 
     private bool HasEngines => options.CanRun && options.Engines.Count > 0;
 
-    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || options.Labels.Count > 0;
+    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || options.CanDepend || depends.Count > 0 || options.Labels.Count > 0;
+
+    private IReadOnlyList<ChangeSummary> Candidates
+        => [.. changes
+            .Where(change => !change.State.IsOver && (change.ProductId != productId || lineId.Length == 0 || change.LineId is null || change.LineId == lineId))
+            .OrderBy(change => change.ProductName).ThenByDescending(change => change.Number)];
 
     // A rolling product has only the one line, so only a maintained one can lack a line to work on.
     private bool Lined => Product?.Kind != ProductKind.Maintained || lineId.Length > 0;
@@ -165,7 +187,45 @@
     {
         productId = Products.Count > 0 ? Products[0].Id : string.Empty;
         lineId = LineId ?? string.Empty;
+        try
+        {
+            changes = (await Api.Send(new ListChanges { SuiteId = SuiteId })).Changes;
+        }
+        catch (DevError)
+        {
+            changes = [];
+        }
+
+        if (changes.FirstOrDefault(change => change.Id == Follows) is { } followed)
+        {
+            productId = followed.ProductId;
+            lineId = followed.LineId ?? string.Empty;
+            Depend(new() { ChangeId = followed.Id, Strict = true });
+        }
+
         await LoadOptions();
+    }
+
+    private void Undepend(string changeId)
+        => depends = [.. depends.Where(item => item.ChangeId != changeId)];
+
+    private void Depend(DependencyChoice choice)
+    {
+        if (changes.FirstOrDefault(change => change.Id == choice.ChangeId) is not { } on)
+        {
+            return;
+        }
+
+        ChangeDependency item = new()
+        {
+            ChangeId = on.Id,
+            Strict = choice.Strict,
+            IsMet = on.State is ChangeState.Merged or ChangeState.Released,
+            Link = new() { ChangeId = on.Id, Number = on.Number, Title = on.Title, Address = on.Address },
+            ProductName = on.ProductId == productId ? null : on.ProductName,
+            State = on.State,
+        };
+        depends = depends.Any(held => held.ChangeId == on.Id) ? [.. depends.Select(held => held.ChangeId == on.Id ? item : held)] : [.. depends, item];
     }
 
     private async Task Chosen(ChangeEventArgs args)
@@ -253,6 +313,7 @@
             AutoComplete = options.CanRun && autoComplete,
             AutoMerge = options.CanMerge && autoMerge,
             LabelIds = [.. labelIds],
+            Dependencies = [.. depends.Select(item => new DependencyChoice { ChangeId = item.ChangeId, Strict = item.Strict })],
         });
         Navigation.NavigateTo($"changes/{made.Id}");
     }

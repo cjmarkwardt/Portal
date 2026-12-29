@@ -30,6 +30,10 @@ else
                             {
                                 <span class="badge">Updating</span>
                             }
+                            @if (change.WaitsOn.Count > 0)
+                            {
+                                <span class="badge warn" title="Waits on @string.Join(", ", change.WaitsOn)">@(change.IsHeld ? "Blocked" : "Waiting")</span>
+                            }
                             @if (change.Behind > 0)
                             {
                                 <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>

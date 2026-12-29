@@ -69,7 +69,7 @@
 @foreach (Prompt prompt in View.Prepared)
 {
     <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
-                CanSend="CanSend" CanQueue="Working" CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
+                CanSend="CanSend" CanQueue="Working" QueueOnly="View.Summary.IsHeld" CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
 }
 @if (View.Thread.Count + View.Queued.Count + View.Prepared.Count == 0 && View.Activity is null)
 {
@@ -108,8 +108,8 @@
                 <ModelPicker Prefix="send" Models="Models" Engine="ChosenEngine" KeptModel="@View.Model" KeptEffort="@View.Effort" @bind-Model="model" @bind-Effort="effort" />
             </div>
         }
-        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@(View.Summary.IsUpdating ? "Tell the AI what to do once it is updated" : Working ? "Tell the AI something while it works" : "Tell the AI what to do")" Rows="2"
-                  OnEnter="@(CanSend ? () => Send(Paused || View.Summary.IsUpdating) : CanSave ? SaveForLater : null)">
+        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
+                  OnEnter="@(CanSend ? () => Send(Paused || Later) : CanSave ? SaveForLater : null)">
             <Options>
                 @if (CanSend)
                 {
@@ -127,11 +127,11 @@
                 }
                 @if (CanSend)
                 {
-                    @if (Working || Paused)
+                    @if (Working || Paused || Later)
                     {
-                        <Act Text="Queue" Class="@(Paused || View.Summary.IsUpdating ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
+                        <Act Text="Queue" Class="@(Paused || Later ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
                     }
-                    @if (!Paused && !View.Summary.IsUpdating)
+                    @if (!Paused && !Later)
                     {
                         <Act Text="Send" Icon="up" Title="Ctrl+Enter" Run="@(() => Send(false))" Disabled="@Empty" />
                     }
@@ -186,6 +186,15 @@
     private bool Working => View.Summary.State == ChangeState.Working;
 
     private bool Paused => View.Summary.State == ChangeState.Paused;
+
+    // What is sent now only runs later.
+    private bool Later => View.Summary.IsUpdating || View.Summary.IsHeld;
+
+    private string Hint
+        => View.Summary.IsUpdating ? "Tell the AI what to do once it is updated"
+            : View.Summary.IsHeld ? "Tell the AI what to do once it is unblocked"
+            : Working ? "Tell the AI something while it works"
+            : "Tell the AI what to do";
 
     private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine && !NoEngine;
 

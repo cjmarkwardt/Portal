@@ -8,6 +8,10 @@
             <Name><span class="number">#@change.Number</span> @change.Title</Name>
             <Badges>
                 <StateBadge State="change.State" IsPausing="change.IsPausing" IsUpdating="change.IsUpdating" AutoResumes="change.AutoResumes" />
+                @if (change.WaitsOn.Count > 0)
+                {
+                    <span class="badge warn" title="Waits on @string.Join(", ", change.WaitsOn)">@(change.IsHeld ? "Blocked" : "Waiting")</span>
+                }
                 @if (change.Behind > 0)
                 {
                     <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
@@ -28,6 +32,10 @@
             </Badges>
             <Actions>
                 <ChangeActions View="view" Page="this" />
+                @if (CanFollow)
+                {
+                    <button type="button" class="quiet" title="Report a change that depends on this one" @onclick="() => following = Id"><Icon Name="plus" />Follow-Up</button>
+                }
                 @if (wide == true || !IsFileSection)
                 {
                     <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
@@ -63,6 +71,10 @@
         @if (view.CancelReason is not null)
         {
             <div class="card notice"><Icon Name="info" /><span class="grow"><strong>Cancelled</strong><br />@view.CancelReason</span></div>
+        }
+        @if (change.WaitsOn.Count > 0)
+        {
+            <div class="card notice waiting"><Icon Name="clock" /><span class="grow"><strong>@(change.IsHeld ? "Blocked" : "Waiting")</strong><br />@Waiting</span></div>
         }
         @if (view.Pause is { } pause)
         {
@@ -139,7 +151,8 @@
             @if (wide == true || !IsFileSection)
             {
                 <aside class="side">
-                    <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="details" />
+                    <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="details"
+                                OnFollow="@(CanReport ? EventCallback.Factory.Create<string>(this, id => following = id) : default)" />
                 </aside>
             }
         </div>
@@ -148,6 +161,10 @@
         {
             <Panel Title="Files" OnClose="OnCloseFiles">@Files</Panel>
         }
+        @if (following is not null)
+        {
+            <ReportDialog SuiteId="@change.SuiteId" Products="products" Follows="@following" OnClose="() => following = null" />
+        }
     }
 </Loading>
 
@@ -155,6 +172,8 @@
     private ChangeView? view;
     private ProductView? product;
     private IReadOnlyList<Label> labels = [];
+    private IReadOnlyList<ProductSummary> products = [];
+    private string? following;
     private bool details;
     private bool? wide;
     private string? selected;
@@ -189,6 +208,35 @@
 
     private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
 
+    // A follow-up waits on its change, which takes the permission that sets dependencies.
+    private bool CanReport
+        => view is not null && product is { State: LifeState.Active } && view.Can.May(PermissionKeys.Report) && view.Can.May(PermissionKeys.Triage);
+
+    private bool CanFollow => CanReport && !view!.Summary.State.IsOver;
+
+    private string Waiting
+    {
+        get
+        {
+            ChangeSummary change = view!.Summary;
+            List<ChangeDependency> unmet = [.. view.Dependencies.Where(item => !item.IsMet && (!change.IsHeld || item.Strict))];
+            string Names(IEnumerable<ChangeDependency> items)
+                => string.Join(", ", items.Select(item => item.Link is { } link ? $"{item.ProductName} #{link.Number}".TrimStart() : "a change you cannot see"));
+            if (unmet.Any(item => item.State == ChangeState.Cancelled))
+            {
+                return $"{Names(unmet.Where(item => item.State == ChangeState.Cancelled))} was cancelled. Remove the dependency in Details.";
+            }
+
+            // Work already under way when it was blocked is left to finish.
+            string start = !change.IsHeld ? "Completes and merges once"
+                : change.State == ChangeState.Working && !change.IsUpdating ? "No further work until"
+                : "No work until";
+            return unmet.All(item => item.State is ChangeState.Merged or ChangeState.Released)
+                ? $"{start} updated to include {Names(unmet)}."
+                : $"{start} {Names(unmet)} is merged.";
+        }
+    }
+
     // Heard by the script that resizes, which takes it for the one between its pane and the pane to the left.
     private RenderFragment Separator(string label)
         => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
@@ -202,6 +250,7 @@
     {
         view = null;
         product = null;
+        following = null;
         details = false;
         selected = null;
     }
@@ -240,6 +289,7 @@
         ProductView owner = product is { } known && known.Id == next.Summary.ProductId ? known : await Api.Send(new GetProduct { ProductId = next.Summary.ProductId });
         SuiteView suite = await Api.Send(new GetSuite { SuiteId = next.Summary.SuiteId });
         labels = suite.Labels;
+        products = suite.Products;
         product = owner;
         view = next;
 

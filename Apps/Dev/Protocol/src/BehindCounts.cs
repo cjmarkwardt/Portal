@@ -1,10 +1,10 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// How far changes are behind their line.
+/// What changes of a line lack of it.
 /// </summary>
 public sealed record BehindCounts
 {
-    /// <summary>The count of each change; one that has no copy yet is left out.</summary>
-    public IReadOnlyDictionary<string, int> Changes { get; init; } = new Dictionary<string, int>();
+    /// <summary>The merged changes each change does not have; one that has no copy yet is left out.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Changes { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 }

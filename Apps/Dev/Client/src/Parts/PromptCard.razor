@@ -44,11 +44,18 @@
         @if (CanSend)
         {
             <div class="row end">
-                @if (CanQueue)
+                @if (CanQueue && !QueueOnly)
                 {
                     <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
                 }
-                <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
+                @if (QueueOnly)
+                {
+                    <Act Text="Queue" Run="@(() => Send(true))" />
+                }
+                else
+                {
+                    <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
+                }
             </div>
         }
     }
@@ -76,6 +83,10 @@
     /// <summary>Gets or sets the view that reloads after a change.</summary>
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether what is sent can only wait in the queue.</summary>
+    [Parameter]
+    public bool QueueOnly { get; set; }
 
     /// <summary>Gets or sets a value indicating whether it waits in the queue.</summary>
     [Parameter]

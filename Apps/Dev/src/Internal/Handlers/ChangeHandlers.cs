@@ -15,7 +15,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
 /// <param name="rolling">The lines nobody chooses.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling) : IHandlers
+/// <param name="dependencies">What changes wait on.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -36,6 +37,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         rpc.Do<SetTitle>(Title);
         rpc.Do<SetLabels>(Labels);
         rpc.Do<SetLine>(Line);
+        rpc.Do<SetDependency>(Depend);
+        rpc.Do<RemoveDependency>(Undepend);
         rpc.Do<MarkSeen>((request, caller) =>
         {
             ChangeRef item = guard.Change(request.ChangeId, caller);
@@ -100,6 +103,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
 
         // Everything asked is checked before the change is made, so that a refusal leaves nothing behind.
         EngineData? engine = Settled(request, suite, product, caller);
+        List<DependencyData> waits = Waits(request, suite, product, caller);
         // Whoever reads either of the two, the AI included, is told the version.
         string Seen(string text)
             => text.Length > 0 && request.SeenInVersion is { Length: > 0 } version ? $"{text}\n\nSeen in version {version}." : text;
@@ -114,6 +118,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
         change.AutoMerge = request.AutoMerge;
         change.AutoMergeBy = request.AutoMerge ? user.Id : null;
+        change.Dependencies = waits;
+        change.WasBlocked = dependencies.Unmet(suite, change).Count > 0;
         if (request.Start)
         {
             // The first prepared prompt is sent rather than left.
@@ -130,6 +136,83 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             $"Reported in {product.Name} by {people.Person(user.Id).Name}",
             $"changes/{change.Id}");
         return new() { Id = change.Id };
+    }
+
+    // What a new change is to depend on.
+    private List<DependencyData> Waits(ReportChange request, SuiteState suite, ProductData product, Caller caller)
+    {
+        if (request.Dependencies.Count == 0)
+        {
+            return [];
+        }
+
+        guard.Require(suite, caller, PermissionKeys.Triage, product);
+        List<DependencyData> waits = [];
+        foreach (DependencyChoice choice in request.Dependencies.DistinctBy(choice => choice.ChangeId))
+        {
+            dependencies.Check(suite, product.Id, request.LineId ?? rolling.Only(suite, product), Visible(suite, choice.ChangeId, caller));
+            waits.Add(new() { ChangeId = choice.ChangeId, Strict = choice.Strict });
+        }
+
+        return waits;
+    }
+
+    // A change of the suite that the caller may see.
+    private ChangeData Visible(SuiteState suite, string changeId, Caller caller)
+    {
+        ChangeRef item = guard.Change(changeId, caller);
+        return item.Suite.Id == suite.Id ? item.Change : throw DevException.Missing("The change");
+    }
+
+    private void Depend(SetDependency request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.Triage, product);
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
+        ChangeData on = Visible(suite, request.OnChangeId, caller);
+        dependencies.Check(suite, change, on);
+        DependencyData? held = change.Dependencies.FirstOrDefault(dependency => dependency.ChangeId == on.Id);
+        if (held is null)
+        {
+            change.Dependencies.Add(new() { ChangeId = on.Id, Strict = request.Strict });
+        }
+        else
+        {
+            held.Strict = request.Strict;
+        }
+
+        if (dependencies.Unmet(suite, change).Count > 0)
+        {
+            change.WasBlocked = true;
+            if (change.State is ChangeState.Complete or ChangeState.Failed)
+            {
+                change.State = ChangeState.Ready;
+                change.FailureReason = null;
+                machine.Note(change, "No longer complete, as it now waits on another change.");
+            }
+        }
+
+        machine.Touch(change, caller.Id);
+        machine.Unblock(suite);
+    }
+
+    private void Undepend(RemoveDependency request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        guard.Require(suite, caller, PermissionKeys.Triage, product);
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
+        if (change.State is ChangeState.Merged or ChangeState.Released)
+        {
+            throw new DevException("Nothing more happens to it.");
+        }
+
+        if (change.Dependencies.RemoveAll(dependency => dependency.ChangeId == request.OnChangeId) == 0)
+        {
+            throw new DevException("It does not depend on that change.");
+        }
+
+        machine.Touch(change, caller.Id);
+        machine.Unblock(suite);
     }
 
     // The engine a new change is locked to, if anything about its work was asked.
@@ -188,6 +271,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         {
             CanRun = canRun,
             CanMerge = access.Has(suite.Data, caller.Id, PermissionKeys.Merge, product),
+            CanDepend = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product),
             Engines = engines,
             DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && engines.Any(engine => engine.Id == usual.Id) ? usual.Id : null,
             Labels = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product) ? views.Labels(suite, [product.Id]) : [],
@@ -337,7 +421,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             guard.Active(suite, product, suite.Lines.Find(request.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line"));
         }
 
-        change.LineId = request.LineId ?? rolling.Only(suite, product);
+        string? lineId = request.LineId ?? rolling.Only(suite, product);
+        dependencies.CheckLine(suite, change, lineId);
+        change.LineId = lineId;
         machine.Touch(change, caller.Id);
     }
 
@@ -417,6 +503,10 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoMerge = false;
         machine.Touch(change, caller.Id);
         machine.Tell(suite, change, "Cancelled", caller.Id);
+        foreach (ChangeData waiting in dependencies.Dependents(suite, change.Id).Where(other => other.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)))
+        {
+            machine.Tell(suite, waiting, $"{dependencies.Name(suite, change, waiting)}, which it depends on, was cancelled", caller.Id);
+        }
     }
 
     private void Reopen(ReopenChange request, Caller caller)
@@ -447,6 +537,17 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         if (change.State is ChangeState.Working or ChangeState.Merging)
         {
             throw new DevException("Stop its work first.");
+        }
+
+        IReadOnlyList<ChangeData> waiting = dependencies.Dependents(suite, change.Id);
+        if (waiting.FirstOrDefault(other => other.State != ChangeState.Cancelled) is { } other)
+        {
+            throw new DevException($"{dependencies.Name(suite, other, change)} depends on it. Remove that dependency first.");
+        }
+
+        foreach (ChangeData cancelled in waiting)
+        {
+            cancelled.Dependencies.RemoveAll(dependency => dependency.ChangeId == change.Id);
         }
 
         machine.Stop(suite, change);

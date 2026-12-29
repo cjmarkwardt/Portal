@@ -78,15 +78,28 @@ lines of the answer that could be saved as they are. Nothing is stored: each one
 
 ## Behind and updating
 
-How many merged changes a change is behind its line is counted by the worker from git: the changes marked as merged
-that the line has and the change's branch does not. The module keeps the number, so lists need not ask, and has it
-counted again when a merge or a release's fix lands, after an update and on reaching the worker again.
+Which merged changes a change lacks of its line is read by the worker from git: the changes marked as merged that the
+line has and the change's branch does not. The module keeps them, so lists need not ask, and has them read again when a
+merge or a release's fix lands, after an update and on reaching the worker again. A landing is also added to them at
+once, so that nothing counts as having it in the meantime.
 
 An update is a merge stopped short: the worker takes the line into the change's copy, the AI resolves, and the result
 is committed on the change alone. It runs on the change's own engine, so the AI that knows the change keeps knowing
 its files. A change on a local engine cannot merge there, so the default engine does it in a conversation that is
 thrown away. The change then goes back to the state it was in, paused work included, except that a failed one is
 complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
+
+## Dependencies
+
+A change waits for each change it depends on to be merged and in its files. That is why the module keeps which changes
+are missing rather than how many: a merge on the same line is only in the files after an update, one of another product
+as soon as it is merged. A strict dependency holds back all AI work that alters the files (prompts stay queued, loops
+and resuming wait), a loose one only completing and merging. Work already running when one is added is left to finish.
+
+One step (`Unblock`) takes changes on, after a merge, after their dependencies are edited and on each tick: it runs what
+was queued, completes and merges what was set to, and starts an update where only that stands between a change and
+something waiting on it (queued prompts, a loop, a resume, auto complete or merge). Such an update runs as whoever that
+is, and one that failed or was stopped is not started again until something more is merged.
 
 ## Permissions
 

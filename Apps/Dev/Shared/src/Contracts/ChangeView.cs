@@ -83,6 +83,12 @@ public sealed record ChangeView
     /// <summary>What is happening now.</summary>
     public string? Activity { get; init; }
 
+    /// <summary>The changes it depends on.</summary>
+    public IReadOnlyList<ChangeDependency> Dependencies { get; init; } = [];
+
+    /// <summary>The changes that depend on it, each followed by those that depend on that one.</summary>
+    public IReadOnlyList<FollowUp> FollowUps { get; init; } = [];
+
     /// <summary>The same work on other lines.</summary>
     public IReadOnlyList<ReplicatedChange> Related { get; init; } = [];
 

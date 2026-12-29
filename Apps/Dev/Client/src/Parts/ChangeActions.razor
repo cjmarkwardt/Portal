@@ -18,12 +18,15 @@
     }
     if (State == ChangeState.Paused)
     {
-        <Act Text="Resume" Icon="play" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
+        @if (!View.Summary.IsHeld)
+        {
+            <Act Text="Resume" Icon="play" Run="@(() => Page.Do(new ResumeWork { ChangeId = Id }))" />
+        }
         <Act Text="Drop" Class="quiet" Confirm="Abandon the paused work? Nothing is reverted, and queued prompts start."
              Run="@(() => Page.Do(new DropWork { ChangeId = Id }))" />
         <button type="button" class="quiet" @onclick="Later">Resume Later</button>
     }
-    if (State == ChangeState.Ready)
+    if (State == ChangeState.Ready && !Waits)
     {
         <Act Text="Complete" Icon="check" Run="@(() => Page.Do(new SetComplete { ChangeId = Id, Complete = true }))" />
     }
@@ -36,11 +39,11 @@
         <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date, the AI resolving what does not fit" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
     }
 }
-@if (Can(PermissionKeys.Merge) && State == ChangeState.Complete)
+@if (Can(PermissionKeys.Merge) && State == ChangeState.Complete && !Waits)
 {
     <Act Text="Merge" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
 }
-@if (Can(PermissionKeys.Merge) && State == ChangeState.Failed)
+@if (Can(PermissionKeys.Merge) && State == ChangeState.Failed && !Waits)
 {
     <Act Text="Retry" Run="@(() => Page.Do(new MergeChange { ChangeId = Id }))" />
 }
@@ -109,6 +112,8 @@
     private string Id => View.Summary.Id;
 
     private ChangeState State => View.Summary.State;
+
+    private bool Waits => View.Summary.WaitsOn.Count > 0;
 
     private bool Can(string key) => View.Can.May(key);
 

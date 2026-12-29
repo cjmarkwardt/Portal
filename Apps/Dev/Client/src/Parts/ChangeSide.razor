@@ -130,6 +130,43 @@
     </section>
 }
 
+@if (View.Dependencies.Count > 0 || (CanDepend && candidates.Count > 0))
+{
+    <section>
+        <h3>Depends On</h3>
+        <DependencyList Items="View.Dependencies" Candidates="candidates" ProductId="@Summary.ProductId"
+                        OnSet="@(CanDepend ? EventCallback.Factory.Create<DependencyChoice>(this, Depend) : default)"
+                        OnRemove="@(CanUndepend ? EventCallback.Factory.Create<string>(this, Undepend) : default)" />
+        @if (dependRefusal is not null)
+        {
+            <p class="bad" role="alert">@dependRefusal</p>
+        }
+    </section>
+}
+
+@if (View.FollowUps.Count > 0)
+{
+    <section>
+        <h3>Follow-Ups</h3>
+        <ul class="list follow-ups">
+            @foreach (FollowUp next in View.FollowUps)
+            {
+                <li @key="next.Link.ChangeId" style="padding-left:@(next.Depth)rem">
+                    <a class="item" href="@next.Link.Address" title="@(next.Strict ? "Strict" : "Loose")">
+                        <StateIcon State="next.State" />
+                        <span class="number">@next.ProductName #@next.Link.Number</span>
+                        <span class="item-title">@next.Link.Title</span>
+                    </a>
+                    @if (OnFollow.HasDelegate && !next.State.IsOver)
+                    {
+                        <button type="button" class="ghost small" aria-label="@($"Add Follow-Up To #{next.Link.Number}")" title="Add Follow-Up" @onclick="() => OnFollow.InvokeAsync(next.Link.ChangeId)"><Icon Name="plus" /></button>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
 @if (View.Related.Count > 0)
 {
     <section>
@@ -190,7 +227,10 @@
     private string effort = string.Empty;
     private string engineId = string.Empty;
     private string? refusal;
+    private string? dependRefusal;
     private bool refreshed;
+    private IReadOnlyList<ChangeSummary> candidates = [];
+    private ChangeView? listed;
 
     /// <summary>Gets or sets a value indicating whether the details are on screen.</summary>
     [Parameter]
@@ -216,9 +256,14 @@
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
 
+    /// <summary>Gets or sets what adds a change that depends on one of those that follow this one.</summary>
+    [Parameter]
+    public EventCallback<string> OnFollow { get; set; }
+
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
+        await ListCandidates();
         if (!Shown)
         {
             refreshed = false;
@@ -240,6 +285,10 @@
 
     private ChangeSummary Summary => View.Summary;
 
+    private bool CanDepend => Can(PermissionKeys.Triage) && Active && !Finished && Summary.State != ChangeState.Merging;
+
+    private bool CanUndepend => Can(PermissionKeys.Triage) && Active && Summary.State is not (ChangeState.Merged or ChangeState.Released);
+
     private bool Active => Product.State == LifeState.Active;
 
     private bool Finished => Summary.State.IsOver;
@@ -257,6 +306,49 @@
     private bool CanMove => View.Engines.Any(engine => engine.Id != View.EngineId) && Summary.State != ChangeState.Working;
 
     private bool Can(string key) => View.Can.May(key);
+
+    // Listed once each time the change is loaded while its details are on screen.
+    private async Task ListCandidates()
+    {
+        if (!Shown || !CanDepend || listed == View)
+        {
+            return;
+        }
+
+        listed = View;
+        try
+        {
+            IReadOnlyList<ChangeSummary> all = (await Api.Send(new ListChanges { SuiteId = Summary.SuiteId })).Changes;
+            HashSet<string> after = [.. View.FollowUps.Select(next => next.Link.ChangeId), Summary.Id];
+            candidates = [.. all
+                .Where(change => !after.Contains(change.Id) && !change.State.IsOver
+                    && (change.ProductId != Summary.ProductId || Summary.LineId is null || change.LineId is null || change.LineId == Summary.LineId))
+                .OrderBy(change => change.ProductName).ThenByDescending(change => change.Number)];
+        }
+        catch (DevError)
+        {
+            candidates = [];
+        }
+    }
+
+    private async Task Depend(DependencyChoice choice)
+        => await Alter(new SetDependency { ChangeId = Summary.Id, OnChangeId = choice.ChangeId, Strict = choice.Strict });
+
+    private async Task Undepend(string onChangeId)
+        => await Alter(new RemoveDependency { ChangeId = Summary.Id, OnChangeId = onChangeId });
+
+    private async Task Alter(IRequest<Done> request)
+    {
+        try
+        {
+            dependRefusal = null;
+            await Page.Do(request);
+        }
+        catch (DevError error)
+        {
+            dependRefusal = error.Message;
+        }
+    }
 
     private async Task SetLine(ChangeEventArgs args)
     {

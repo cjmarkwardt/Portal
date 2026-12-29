@@ -21,6 +21,7 @@ internal sealed class Scheduler : IScheduler
     private readonly IStore store;
     private readonly IChangeMachine machine;
     private readonly IChangeFactory changes;
+    private readonly IDependencies dependencies;
     private readonly IBriefs briefs;
     private readonly IAccess access;
     private readonly IEngineLimits limits;
@@ -49,11 +50,13 @@ internal sealed class Scheduler : IScheduler
     /// <param name="actions">The runs.</param>
     /// <param name="time">The clock.</param>
     /// <param name="logger">Reports failures.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger)
+    /// <param name="dependencies">What changes wait on.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies)
     {
         this.store = store;
         this.machine = machine;
         this.changes = changes;
+        this.dependencies = dependencies;
         this.briefs = briefs;
         this.access = access;
         this.limits = limits;
@@ -108,6 +111,7 @@ internal sealed class Scheduler : IScheduler
                         }
                     }
 
+                    Try(() => machine.Unblock(suite));
                     Try(() => machine.PumpMerges(suite));
                 }
 
@@ -173,7 +177,7 @@ internal sealed class Scheduler : IScheduler
     private void Resume(SuiteState suite, ChangeData change)
     {
         if (change.State != ChangeState.Paused || change.Pause is not { } pause || change.MoveEngineId is not null
-            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit))
+            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit) || dependencies.IsHeld(suite, change))
         {
             return;
         }

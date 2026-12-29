@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Counts, for changes of a line, how many changes were merged into it that they do not have.
+/// Finds, for changes of a line, the changes merged into it that they do not have.
 /// </summary>
 public sealed record CountBehind : IRequest<BehindCounts>
 {

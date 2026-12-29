@@ -45,6 +45,9 @@ public sealed record ReportChange : IRequest<IdResult>
     /// <summary>Whether it merges by itself once complete.</summary>
     public bool AutoMerge { get; init; } = false;
 
+    /// <summary>The changes it depends on.</summary>
+    public IReadOnlyList<DependencyChoice> Dependencies { get; init; } = [];
+
     /// <summary>Its labels.</summary>
     public IReadOnlyList<string> LabelIds { get; init; } = [];
 }

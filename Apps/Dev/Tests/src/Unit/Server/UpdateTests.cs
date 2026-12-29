@@ -5,14 +5,14 @@ public sealed class UpdateTests
     // A change that is ready, with another merged into its line since.
     private static async Task<string> Behind(Rig rig, int count = 1)
     {
-        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => count) };
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)[.. Enumerable.Range(0, count).Select(index => $"other{index}")]) };
         string change = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         await rig.Complete(change);
         await rig.Merged();
 
         // The count is now as the worker says it is after an update.
-        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => 0) };
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)[]) };
         return change;
     }
 
@@ -79,7 +79,7 @@ public sealed class UpdateTests
     public async Task AStoppedUpdateOfAPausedChangeLeavesItPaused()
     {
         await using Rig rig = await Rig.Create();
-        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => 1) };
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)["other"]) };
         string change = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         rig.Worker.Emit(rig.Job(change).JobId, WorkerEventKind.Started);
@@ -130,7 +130,7 @@ public sealed class UpdateTests
         await rig.Send("developer", new SetAuto { ChangeId = change, AutoComplete = false, AutoMerge = true });
         rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "Broke." });
         await rig.Pump();
-        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => 1) };
+        rig.Worker.Answers[typeof(CountBehind)] = request => new BehindCounts { Changes = ((CountBehind)request).ChangeIds.ToDictionary(id => id, _ => (IReadOnlyList<string>)["other"]) };
         await rig.Merged();
 
         await rig.Send("developer", new UpdateChange { ChangeId = change });

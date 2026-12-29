@@ -34,6 +34,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<ILabelAdviser, LabelAdviser>();
         services.AddSingleton<IJobs, Jobs>();
         services.AddSingleton<IBehind, Behind>();
+        services.AddSingleton<IDependencies, Dependencies>();
         services.AddSingleton<IChangeMachine, ChangeMachine>();
         services.AddSingleton<IChangeFactory, ChangeFactory>();
         services.AddSingleton<IProductFactory, ProductFactory>();

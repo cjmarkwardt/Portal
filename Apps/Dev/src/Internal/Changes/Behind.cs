@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Keeps how far each change is behind its line, which only the worker can count.</summary>
+/// <summary>Keeps what each change lacks of its line, which only the worker can tell.</summary>
 internal interface IBehind
 {
     /// <summary>Has the changes of a suite counted again, once what is being done is saved; only within <see cref="IStore.Run{T}" />.</summary>
@@ -80,7 +80,7 @@ internal sealed class Behind(IStore store, IWorkerClient worker, ILogger<Behind>
                 {
                     if (store.Suite(suiteId)?.Changes.Find(id) is { } change)
                     {
-                        change.Behind = counts.Changes.GetValueOrDefault(id);
+                        change.Missing = [.. counts.Changes.GetValueOrDefault(id) ?? []];
                     }
                 }
             },

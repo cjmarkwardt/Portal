@@ -96,8 +96,17 @@ internal sealed record ChangeData
     /// <summary>Files altered.</summary>
     public bool HasFiles { get; set; }
 
-    /// <summary>How many changes were merged into its line that it does not have.</summary>
-    public int Behind { get; set; }
+    /// <summary>The changes merged into its line that it does not have.</summary>
+    public List<string> Missing { get; set; } = [];
+
+    /// <summary>The changes it depends on.</summary>
+    public List<DependencyData> Dependencies { get; set; } = [];
+
+    /// <summary>Whether it last waited on what it depends on, so that what was held back goes on once it no longer does.</summary>
+    public bool WasBlocked { get; set; }
+
+    /// <summary>What was missing when it was last updated, so that an update that did not land is not started by itself again.</summary>
+    public string? UpdateTried { get; set; }
 
     /// <summary>Why the last update from its line did not happen.</summary>
     public string? UpdateFailure { get; set; }

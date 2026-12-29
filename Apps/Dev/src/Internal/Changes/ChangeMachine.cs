@@ -74,6 +74,10 @@ internal interface IChangeMachine
     /// <param name="userId">The user.</param>
     void Update(SuiteState suite, ChangeData change, string userId);
 
+    /// <summary>Takes on what no longer waits on other changes, and updates what only waits for their merges.</summary>
+    /// <param name="suite">The suite.</param>
+    void Unblock(SuiteState suite);
+
     /// <summary>Stops everything running for a change.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
@@ -159,8 +163,9 @@ internal interface IChangeMachine
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
 /// <param name="describer">Titles and labels changes.</param>
-/// <param name="behind">Counts how far changes are behind.</param>
-internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer, IBehind behind) : IChangeMachine
+/// <param name="behind">Keeps what changes lack of their lines.</param>
+/// <param name="dependencies">What changes wait on.</param>
+internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer, IBehind behind, IDependencies dependencies) : IChangeMachine
 {
     private readonly Regex compatibility = new(@"^[ \t]*COMPATIBILITY:[ \t]*(minor|major)[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
@@ -183,7 +188,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         JobData? job = suite.Jobs.Find(change.JobId);
         if (change.State == ChangeState.Working && job is not null)
         {
-            if (!queue && !job.Pausing && !job.Restart && job.Kind == JobKind.Work && prompt.Model is null && prompt.Effort is null)
+            if (!queue && !job.Pausing && !job.Restart && job.Kind == JobKind.Work && prompt.Model is null && prompt.Effort is null && !dependencies.IsHeld(suite, change))
             {
                 Thread(change, ThreadEntryKind.Prompt, prompt.UserId!, prompt.Text, prompt.AttachmentIds, briefs.EngineOf(suite, change)?.Name);
                 jobs.Send(suite, job, prompt);
@@ -272,6 +277,11 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         if (limits.IsOver(engine))
         {
             throw new DevException($"{engine.Name} is at its usage limit.");
+        }
+
+        if (dependencies.IsHeld(suite, change))
+        {
+            throw new DevException(Waiting(suite, change, strictOnly: true));
         }
 
         change.Pause = null;
@@ -379,6 +389,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             throw new DevException("Update the checkpoint first, which is behind the work.");
         }
 
+        RequireMet(suite, change);
         change.State = ChangeState.Complete;
         Automate(suite, change);
     }
@@ -386,6 +397,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     /// <inheritdoc />
     public void Automate(SuiteState suite, ChangeData change)
     {
+        if (dependencies.Unmet(suite, change).Count > 0)
+        {
+            change.WasBlocked = true;
+            return;
+        }
+
         ProductData product = suite.Products.Find(change.ProductId)!;
         if (change.State == ChangeState.Ready && change.AutoComplete && change.Loop is null && change.Queued.Count == 0 && change.JobId is null
             && change.MoveEngineId is null && !change.CheckpointBehind && Still(suite, change.AutoCompleteBy, PermissionKeys.RunAi, product))
@@ -412,6 +429,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             throw new DevException("It is being moved to another engine.");
         }
 
+        RequireMet(suite, change);
         change.State = ChangeState.Merging;
         change.MergeUserId = userId;
         change.MergeRequested = time.GetUtcNow();
@@ -483,7 +501,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             throw new DevException("A change can be updated while nothing runs.");
         }
 
-        if (change.Behind == 0)
+        if (change.Missing.Count == 0)
         {
             throw new DevException("It is already up to date.");
         }
@@ -510,13 +528,15 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             UserId = userId,
             Created = time.GetUtcNow(),
             Prompt = "Bring this change up to date with its line. Check what no longer works and resolve it. Fail only if you cannot resolve the failures.",
-            Instructions = Instructions(suite, change),
+            Instructions = Instructions(suite, change, bringsIn: true),
             History = isAside ? briefs.Digest(change) : change.History ?? briefs.Digest(change),
             IsAside = isAside,
             Before = change.State,
+            Includes = [.. change.Missing],
         };
         CancelTitle(suite, change);
         change.UpdateFailure = null;
+        change.UpdateTried = Tried(change);
         change.ReadAgain = true;
         change.State = ChangeState.Working;
         change.JobId = job.Id;
@@ -525,6 +545,23 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         Note(change, $"{people.Person(userId).Name} started an update.");
         Touch(change, userId);
         jobs.Submit(suite, change, job);
+    }
+
+    /// <inheritdoc />
+    public void Unblock(SuiteState suite)
+    {
+        foreach (ChangeData change in suite.Changes.Where(change => (change.Dependencies.Count > 0 || change.WasBlocked) && change.JobId is null && change.MoveEngineId is null
+            && change.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed).ToList())
+        {
+            // One change that cannot go on must not hold back the rest.
+            try
+            {
+                Unblock(suite, change);
+            }
+            catch (DevException)
+            {
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -601,7 +638,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
-        if (loop.LastRun is { } last && last.AddMinutes(loop.IntervalMinutes) > now)
+        if ((loop.LastRun is { } last && last.AddMinutes(loop.IntervalMinutes) > now) || dependencies.IsHeld(suite, change))
         {
             return;
         }
@@ -724,7 +761,18 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
 
             // What it altered stays in the repository, so only the copy is freed.
             jobs.Forget(suite, change);
+            dependencies.Landed(suite, change);
             behind.Count(suite, change.LineId);
+            foreach (ChangeData waiting in dependencies.Dependents(suite, change.Id))
+            {
+                if (waiting.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+                    && dependencies.Unmet(suite, waiting).All(item => item.On.State is ChangeState.Merged or ChangeState.Released))
+                {
+                    Tell(suite, waiting, "What it depends on is merged", null);
+                }
+            }
+
+            Unblock(suite);
             PumpMerges(suite);
             return;
         }
@@ -779,6 +827,13 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
 
         EngineData? engine = briefs.EngineOf(suite, change);
+        if (job.Restart && dependencies.IsHeld(suite, change))
+        {
+            // It goes on by itself, with the new settings, once it no longer waits.
+            SetPaused(change, new() { Reason = "Waits for what it depends on", ResumeAt = time.GetUtcNow(), UserId = job.UserId });
+            return;
+        }
+
         if (job.Restart && engine is not null && !limits.IsOver(engine))
         {
             if (change.Interrupted)
@@ -885,6 +940,8 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         jobs.Cancel(suite, job);
         if (job.Kind == JobKind.Update)
         {
+            // Unlike a failure, this passes, so it may be started by itself again.
+            change.UpdateTried = null;
             change.UpdateFailure = "The engine is at its usage limit.";
             EndUpdate(suite, change, job, "The update stopped at the engine's usage limit.");
             Tell(suite, change, "The update failed", null);
@@ -951,6 +1008,19 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
 
     private void StartNext(SuiteState suite, ChangeData change)
     {
+        // What was sent stays queued until it no longer waits.
+        if (change.Queued.Count > 0 && dependencies.IsHeld(suite, change))
+        {
+            if (change.State is ChangeState.Working or ChangeState.Paused)
+            {
+                change.State = change.WorkedOn ? ChangeState.Ready : ChangeState.Open;
+                change.Pause = null;
+            }
+
+            change.WasBlocked = true;
+            return;
+        }
+
         if (change.Queued.Count > 0 && briefs.EngineOf(suite, change) is null)
         {
             SetPaused(change, new() { Reason = "Its engine is gone. Move it to another." });
@@ -1084,12 +1154,85 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
     }
 
+    private void Unblock(SuiteState suite, ChangeData change)
+    {
+        ProductData product = suite.Products.Find(change.ProductId)!;
+        if (product.State != LifeState.Active || suite.Data.State != LifeState.Active || suite.Lines.Find(change.LineId)?.State == LifeState.Retired)
+        {
+            return;
+        }
+
+        IReadOnlyList<(DependencyData Dependency, ChangeData On)> unmet = dependencies.Unmet(suite, change);
+        bool wasBlocked = change.WasBlocked;
+        change.WasBlocked = unmet.Count > 0;
+        if (wasBlocked && !unmet.Any(item => item.Dependency.Strict) && change.Queued.Count > 0 && change.State != ChangeState.Paused && change.LineId is not null)
+        {
+            change.State = ChangeState.Ready;
+            change.FailureReason = null;
+            StartNext(suite, change);
+        }
+
+        UpdateForDependencies(suite, change, product, unmet);
+        if (wasBlocked && unmet.Count == 0 && change.State != ChangeState.Working)
+        {
+            Automate(suite, change);
+        }
+    }
+
+    // A dependency merged but not in the files is fetched without being asked, where something waits for it.
+    private void UpdateForDependencies(SuiteState suite, ChangeData change, ProductData product, IReadOnlyList<(DependencyData Dependency, ChangeData On)> unmet)
+    {
+        if (change.State is ChangeState.Working or ChangeState.Merging or ChangeState.Open || change.Missing.Count == 0 || change.UpdateTried == Tried(change)
+            || !change.Dependencies.Any(dependency => change.Missing.Contains(dependency.ChangeId)))
+        {
+            return;
+        }
+
+        bool resumes = change.State == ChangeState.Paused && change.Pause is { } pause && (pause.IsLimit || pause.ResumeAt is not null || pause.BelowUsage is not null);
+        bool strictMerged = unmet.Where(item => item.Dependency.Strict).All(item => item.On.State is ChangeState.Merged or ChangeState.Released);
+        bool allMerged = unmet.All(item => item.On.State is ChangeState.Merged or ChangeState.Released);
+        string? userId = null;
+        if (strictMerged && unmet.Any(item => item.Dependency.Strict))
+        {
+            userId = change.State == ChangeState.Paused ? (resumes ? change.Pause!.UserId : null) : change.Queued.FirstOrDefault()?.UserId ?? change.Loop?.UserId;
+        }
+
+        if (userId is null && allMerged && change.State != ChangeState.Paused)
+        {
+            userId = change.AutoMerge ? change.AutoMergeBy : change.AutoComplete ? change.AutoCompleteBy : null;
+        }
+
+        if (Still(suite, userId, PermissionKeys.RunAi, product))
+        {
+            Update(suite, change, userId!);
+        }
+    }
+
+    private string Tried(ChangeData change)
+        => string.Join(',', change.Missing.Order(StringComparer.Ordinal));
+
+    private void RequireMet(SuiteState suite, ChangeData change)
+    {
+        if (dependencies.Unmet(suite, change).Count > 0)
+        {
+            throw new DevException(Waiting(suite, change));
+        }
+    }
+
+    private string Waiting(SuiteState suite, ChangeData change, bool strictOnly = false)
+    {
+        List<(DependencyData Dependency, ChangeData On)> unmet = [.. dependencies.Unmet(suite, change).Where(item => !strictOnly || item.Dependency.Strict)];
+        bool isMerged = unmet.All(item => item.On.State is ChangeState.Merged or ChangeState.Released);
+        string names = string.Join(", ", unmet.Select(item => dependencies.Name(suite, item.On, change)));
+        return isMerged ? $"Update it first, to include {names}." : $"It waits for {names} to be merged.";
+    }
+
     // An update that landed leaves the change as it was, only up to date.
     private void Updated(SuiteState suite, ChangeData change, JobData job, bool hasChanges)
     {
         change.HasFiles = hasChanges;
         change.HasCopy = true;
-        change.Behind = 0;
+        change.Missing.RemoveAll(job.Includes.Contains);
         change.State = job.Before ?? ChangeState.Ready;
 
         // What made its merge fail is not in the files it has now.
@@ -1097,6 +1240,11 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         {
             change.State = ChangeState.Complete;
             change.FailureReason = null;
+        }
+
+        if (change.State == ChangeState.Complete && dependencies.Unmet(suite, change).Count > 0)
+        {
+            change.State = ChangeState.Ready;
         }
 
         // Merges may have landed while it was updated.
@@ -1127,7 +1275,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     // What was sent while an update ran. Paused work stays paused, with what was queued meanwhile.
     private bool RunQueued(SuiteState suite, ChangeData change)
     {
-        if (change.State == ChangeState.Paused || change.Queued.Count == 0)
+        if (change.State == ChangeState.Paused || change.Queued.Count == 0 || dependencies.IsHeld(suite, change))
         {
             return false;
         }
@@ -1213,8 +1361,19 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         Tell(suite, change, "The merge failed", null);
     }
 
-    private string Instructions(SuiteState suite, ChangeData change)
-        => $"{briefs.Instructions(suite, change)}\n{describer.Ask(suite, change)}";
+    private string Instructions(SuiteState suite, ChangeData change, bool bringsIn = false)
+    {
+        string text = $"{briefs.Instructions(suite, change)}\n{describer.Ask(suite, change)}";
+        List<string> lines = [];
+        foreach (ChangeData on in change.Dependencies.Select(dependency => suite.Changes.Find(dependency.ChangeId)).OfType<ChangeData>())
+        {
+            // An update brings in what is merged, so to the work doing it that is already there.
+            bool isIn = on.State is ChangeState.Merged or ChangeState.Released && (bringsIn || !change.Missing.Contains(on.Id));
+            lines.Add($"- {dependencies.Name(suite, on, change)} {on.Title} ({(isIn ? "merged, in your files" : "not in your files yet: do not rely on it or redo its work")})");
+        }
+
+        return lines.Count == 0 ? text : $"{text}\n\nThis change depends on other changes:\n{string.Join('\n', lines)}";
+    }
 
     private string Compatibility(SuiteState suite, ChangeData change, string text)
     {

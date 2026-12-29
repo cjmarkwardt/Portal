@@ -53,6 +53,12 @@ public sealed record ChangeSummary
     /// <summary>Whether it is being brought up to date with its line.</summary>
     public bool IsUpdating { get; init; } = false;
 
+    /// <summary>What it still waits for, as its number, with the product where that differs.</summary>
+    public IReadOnlyList<string> WaitsOn { get; init; } = [];
+
+    /// <summary>Whether no work is done on it until what it waits for is merged and in its files.</summary>
+    public bool IsHeld { get; init; } = false;
+
     /// <summary>Its labels.</summary>
     public IReadOnlyList<string> LabelIds { get; init; } = [];
 
