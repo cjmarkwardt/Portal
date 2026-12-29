@@ -18,15 +18,15 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Every change goes through the AI. Nobody edits files by hand.
 - It eventually replaces Auto Remote's managed mode. Nothing is imported from it. A new product can start with the files of an existing git repository.
 - Dev sets up what it needs on the computer itself.
-- Setting up isolation is built in: in Dev for the server, and in the runner for its computer.
+- Setting up isolation is built in: in Dev for the server, and in the runner for its computer once it has a local engine.
 - A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
 - Acceptance tests cover the core journeys, and stay quick: running them takes no longer than the user trying it and giving feedback.
 - A suite can be given a backup location, preferably on another drive, when it is created or later. Backups then run by themselves, and a failing one is clearly warned about. Without one, nothing is backed up.
 - On the server, AI work and remote actions are isolated in containers.
 - Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
-- Dev and the runner show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
+- Dev, and a runner with a local engine, show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
 - The modules library gains a way for a module to carry a program that the portal runs as a service of its own, updates with the module and removes when the module is uninstalled. Dev's worker is one.
-- A suite's folder holds its records, its release files and a disk image with its repositories, with their Git LFS content, and copies. The image grows as it is used, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
+- A suite's folder holds its records, its release files and a disk image with its repositories, with their Git LFS content, and copies. The image grows as it is used and gives back what is freed, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
 - A backup holds everything of a suite except its engines' keys and sign-ins and its action secrets, which are given again after a restore, and the suite can be restored from it. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
 - The virtual machine's memory, CPU and disk are capped.
 - The build is done only once the journeys that need virtual machines have run, and one journey has run with a real engine.
@@ -239,6 +239,10 @@ Auto marks what happens by itself. The others are done by the role named.
 - A custom action can hand files back, which the runner saves to the user's downloads folder.
 - Whoever sees a product's files runs any of its custom actions, from a list on the line (a Rolling product's page), release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
 - A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
+- An unfinished run, local or remote, can be stopped by who ran it or by a manager, from any device. Stopping ends the script and everything it started, and frees its folder for the next run. A local runner hears of it at once from a page on its own computer, and otherwise from Dev in answer to its reports, which it sends every few seconds while a run goes on.
+- A run says which step it is on (getting files, restoring packages, building, running), shows what restoring and building print, and says so when nothing has been printed for 5 minutes.
+- Restoring and building the script fail the run after 10 minutes, naming the step. The script itself has no time limit, since what it starts, such as a game, may run for hours.
+- Before a script runs, the runner tries reaching NuGet over IPv6 for 3 seconds. Where that fails and IPv4 works, IPv6 is turned off for the script and what it starts, and the output says so. Elsewhere nothing changes, so a network with only IPv6 keeps working.
 - Secrets, such as publishing keys, are set by whoever manages secrets, each for actions named by name, and reach only remote runs of merged code.
 
 ### Runner
@@ -252,14 +256,18 @@ Auto marks what happens by itself. The others are done by the role named.
 - A runner installs the tool an engine's provider needs when an engine that needs it is defined, and not before, without a terminal.
 - Removing an engine, or its account unregistering the runner, both possible from any computer, removes it from every suite. A runner unregistered while off learns it when it next connects, and forgets that account's engines, keys and sign-ins.
 - A registered runner keeps one idle connection to Dev for each account, also with no engines, for managing them and their work alone. Dev never connects to it.
-- It stores and manages the local copies of suites, products and changes, for actions and local engines alike. Users never pick or manage locations, and cannot open its folders.
-- A copy's files are replaced when an action runs on a different commit.
+- It stores and manages the local files of suites, products and changes, for actions and local engines alike. Users never pick or manage locations, and cannot open its folders.
 - It runs on Linux and Windows. On Windows it only runs actions, not local engines, and is not registered.
 - It runs a script without asking first, also one that changed.
 - A registration allows only managing its account's engines on that runner, fetching what their work needs and sending that work back, since the scripts the runner runs could use it.
 - A zip of a product's state at a chosen point can be downloaded.
 - The runner is downloaded from Dev and updates itself from it. An unregistered runner has no connection, and learns of a new version when a page talks to it.
-- The runner gets the .NET SDK itself. It keeps one copy for each line used and one for each unmerged change, keeps what runs made when updating a copy, and frees space only by removing what it can fetch again. A run at another commit waits while something is running from the copy.
+- The runner gets the .NET SDK itself. It keeps a working folder for each line used, which runs of the line, its releases and its changes switch between by rewriting only the files that differ, so build output and import caches stay. While something runs from a folder, another run gets one of its own, cloned from it, so none waits; idle folders beyond two for a line are removed.
+- A run can be asked to start clean, resetting its folder, since what a run writes otherwise stays when the folder switches.
+- A file the runner replaces is given the current time, as Git does, since build tools go by times.
+- It frees space only by removing what it can fetch or build again.
+- The files handed to a local engine are not kept once the engine's side has them.
+- The files of a local run, and of a local engine's work, come from the suite's store, without a copy of them made on the server, and nothing the server stages for either outlives it or a restart.
 
 ### AI settings
 
@@ -270,7 +278,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - For each suite, the person an engine belongs to chooses who can put a change on it, by starting the change on it or moving it there: only that person, which is how it begins, or any developer. A change on it is prompted like any other, by whoever may prompt the change.
 - A suite has local engines on by default. An owner turning them off deletes them from the suite, so that none is listed or usable, and turning them on brings none back. Suite owners can also remove any one, and the person it belongs to can take it out. Any of these leaves it on its runner, from which it can be added again. A person's local engines also leave a suite when they stop being a developer anywhere in it.
 - A local engine leaving a suite for any reason while work runs on it cuts the work off and leaves the change Paused, to be moved to another engine.
-- Setting up a local engine requires setting up isolation on that computer.
+- Setting up a local engine requires setting up isolation on that computer, which adding its first one starts.
 - A local engine works only on changes of products whose files the person it belongs to can see, since its work puts them on their computer.
 - A suite starts with no engine, so no AI work can be started in it until one is added. The first remote engine added becomes its default.
 - Each engine has its own default model and effort, among those it allows. A suite and each product can define a default engine, which is a remote one. A change can define a default model and effort, and each prompt that starts work can name its own; what neither does comes from the engine.
@@ -358,8 +366,9 @@ Auto marks what happens by itself. The others are done by the role named.
 - Binary files are kept with Git LFS, in each product's own repository, so that they are recovered and deleted with it.
 - Every AI that writes files is told to track binary files in the product's `.gitattributes`, whatever their size. Nothing is tracked automatically.
 - Server storage copies on write, so a change's copy is made at once and takes space only for what it alters.
+- A new change's copy for AI work is cloned from that of the change last merged into its line and brought to the line's state, so that build output and import caches carry over until altered. Releases and script runs still start clean.
 - Products a change only reads are one shared read-only copy, not one per change.
-- The runner downloads only contents it does not have. Where the computer's file system cannot copy on write, it keeps fewer copies.
+- The runner downloads only contents it does not have.
 - The module warns when two changes alter the same binary file, which cannot be merged, only chosen between.
 
 ### Isolation
@@ -380,6 +389,26 @@ Auto marks what happens by itself. The others are done by the role named.
 - What waits goes in this order: merges, releases and what someone just started, then queued prompts, then change cycles. Titling and labeling never wait.
 - Waiting work says why.
 - The AI's own processes, which run outside the virtual machine, count toward the memory limit.
+
+### Disk space
+
+- A runner removes what it keeps for a local engine's change, its copies and environment, once the change is merged or cancelled, which Dev tells it.
+- Downloaded packages are cached once for each product, for AI environments and script runs alike. Only runs of merged code add to the cache: a change reads it and keeps what it adds to itself, so that no unmerged change can alter what a merged build or a release uses.
+- A Setup image is made from the line's merged files and shared by its changes. A change that alters a script gets an image of its own, used by it alone.
+- A Setup image whose script is no longer used is removed.
+- A change not merged, a cancelled one included, has its copy and environment removed after two idle weeks, and made again from its checkpoints when next needed. One with edits not yet in a checkpoint keeps them.
+- The runner keeps a version of a file in its store only while no working folder holds it.
+- Space freed inside a suite's disk is given back to the drive.
+- Backups share the large files that did not change, where the backup drive can.
+- Releases share the files that are identical between them.
+- When a suite's or a runner's disk limit is reached, copies and caches that are idle are removed first, the longest unused first. What holds work is never removed.
+- Each suite shows its disk use by kind: repositories and large files, copies, releases, caches and what is being staged.
+- Large files and git data are removed once no line, release, change still there (cancelled ones can be reopened) or run or work under way uses them, such as those of deleted changes.
+- Merging puts a change into its line as one commit, crediting everyone, so that the versions its earlier checkpoints held are not kept.
+- A runner sets up isolation, and makes its virtual machine, only once a local engine is added on it, and removes the machine when it has none.
+- The server remembers each commit's list of files with their checksums, so that starting a run reads no file it has read before.
+- The runner remembers the size and time of each file it wrote, and reads again only those that differ.
+- A runner on the server's own computer fetches files from it directly rather than through its public address, once it has checked that what answers there is the same Dev.
 
 ### Architecture
 
@@ -458,6 +487,31 @@ None at present.
 - [x] Cancelling a move.
 - [x] The runner installing the tool an engine's provider needs.
 - [x] Journey 9, and the same tried on a real computer before the Runner is called done.
+- [x] Stopping a run.
+- [x] Restoring, building and running as separate steps of a run, with their output, and saying when a run has gone quiet.
+- [x] A time limit on restoring and building a script.
+- [x] Turning IPv6 off for a run where NuGet cannot be reached over it.
+- [x] Working folders for each line in the runner, with current times on replaced files and clean runs.
+- [x] Not keeping the files handed to a local engine.
+- [x] Serving the files of local runs and local engines' work from the suite's store, and removing what they have left on the server.
+- [x] Cloning a new change's copy from the last merged change of its line, caches included.
+- [x] Removing from a runner what it keeps for merged and cancelled changes.
+- [x] One package cache for each product, added to only by merged code.
+- [x] Setup images made from merged files and shared by changes.
+- [x] Removing Setup images no longer used.
+- [x] Freeing idle changes' copies and environments.
+- [x] A runner store holding nothing its working folders hold.
+- [x] Giving space freed inside a suite's disk back to the drive.
+- [x] Sharing unchanged large files between backups.
+- [x] Removing large files and git data nothing reaches any longer.
+- [x] Merging each change as one commit.
+- [x] The runner's isolation and virtual machine only while it has a local engine.
+- [x] Remembering each commit's file list on the server.
+- [x] The runner reading again only files that differ.
+- [x] A direct connection for a runner on the server's computer.
+- [x] Sharing identical files between releases.
+- [x] Removing idle copies and caches at the disk limit.
+- [x] Disk use of each suite by kind.
 
 ### Not yet tried
 
@@ -469,3 +523,6 @@ None at present.
 - Work waiting for memory, and commands held for it, under a real shortage.
 - Browser push to a real push service.
 - Isolation setup on a computer without Incus or `sshfs`, with `firewalld`, or on Red Hat or Arch.
+- A real runner making and removing its virtual machine as engines come and go, and fetching directly on the live site.
+- Turning IPv6 off on a network where it is actually broken: only the decision was tested, with stand-in connections.
+- Freeing space at a nearly full disk, of a suite or a virtual machine.

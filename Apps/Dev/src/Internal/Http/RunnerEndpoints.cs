@@ -18,9 +18,13 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
             => web.Answer(context, async () =>
             {
                 string computerId = await Require(context);
-                return runners.Blob(computerId, jobId, sha256) is { } path && File.Exists(path)
-                    ? Results.File(path, "application/octet-stream")
-                    : throw DevException.Missing("The file");
+                if (await runners.Blob(computerId, jobId, sha256, context.RequestAborted) is not var (content, size))
+                {
+                    throw DevException.Missing("The file");
+                }
+
+                context.Response.ContentLength = size;
+                return Results.Stream(content, "application/octet-stream");
             })).AllowAnonymous();
         app.MapPost(DevRoutes.RunnerUpload + "{jobId}", (HttpContext context, string jobId, string name)
             => web.Answer(context, async () =>
@@ -45,7 +49,12 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
 
     private async Task<IResult> Request(HttpContext context, string name)
     {
-        // Registering is the one request without a token: the code is what it has to show.
+        // Registering is without a token: the code is what it has to show. So is asking for proof, which gives nothing away.
+        if (name == nameof(ProveServer))
+        {
+            return await Prove(context);
+        }
+
         string computerId = name == nameof(PairRunner) ? "" : await Require(context);
         web.Allow(context, requestLimit);
         CancellationToken cancellation = context.RequestAborted;
@@ -56,7 +65,8 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 response = await runners.Pair(await Read<PairRunner>(context), cancellation);
                 break;
             case nameof(PollJobs):
-                response = await runners.Poll(computerId, web.Caller(context).AppUrl, await Read<PollJobs>(context), cancellation);
+                RunnerJobs polled = await runners.Poll(computerId, web.Caller(context).AppUrl, await Read<PollJobs>(context), cancellation);
+                response = polled with { Jobs = [.. polled.Jobs.Select(job => Direct(context, job))] };
                 break;
             case nameof(GetSourceManifest):
                 response = await runners.Manifest(computerId, (await Read<GetSourceManifest>(context)).JobId, cancellation);
@@ -70,7 +80,7 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 response = new Done();
                 break;
             case nameof(ClaimRun):
-                response = await runners.Claim(computerId, await Read<ClaimRun>(context), cancellation);
+                response = Direct(context, await runners.Claim(computerId, await Read<ClaimRun>(context), cancellation));
                 break;
             case nameof(FinishJob):
                 await runners.Finish(computerId, await Read<FinishJob>(context), cancellation);
@@ -82,6 +92,18 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
 
         return Results.Json<object>(response, DevJson.Options);
     }
+
+    // A runner on this computer may ask here rather than by the public address: the port this came in on, and the name asked for.
+    private RunnerJob Direct(HttpContext context, RunnerJob job)
+        => job with { DirectPort = context.Connection.LocalPort, DirectHost = context.Request.Host.Value };
+
+    // Only to what asked from this computer itself: anything passed on through the public address came from elsewhere,
+    // so that nothing in between can have the proof made for it.
+    private async Task<IResult> Prove(HttpContext context)
+        => context.Connection.RemoteIpAddress is { } address && IPAddress.IsLoopback(address)
+            && !context.Request.Headers.Keys.Any(key => key.StartsWith("CF-", StringComparison.OrdinalIgnoreCase) || key.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) || key.Equals("Forwarded", StringComparison.OrdinalIgnoreCase))
+            ? Results.Json(await runners.Prove(await Read<ProveServer>(context), context.RequestAborted), DevJson.Options)
+            : throw DevException.Missing("The request");
 
     private async Task<T> Read<T>(HttpContext context)
         => await JsonSerializer.DeserializeAsync<T>(context.Request.Body, DevJson.Options, context.RequestAborted) ?? throw new DevException("The request is empty.");

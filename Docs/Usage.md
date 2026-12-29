@@ -165,10 +165,9 @@ product's **Settings**; links using the old one then stop working.
 
 People install its runner from **Runner**, which shows the command for Linux and for Windows, on their own
 computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. The browser may ask
-to let Dev reach programs on the local network, which that page needs. On Linux the installer prepares a virtual
-machine for those engines, or shows the command to run once.
-`dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner but leaves that machine
-(`dev-...` in `incus list`).
+to let Dev reach programs on the local network, which that page needs. Adding its first engine prepares a virtual
+machine for engines, or shows the command to run once; it is removed once there are none.
+`dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner and that machine.
 
 Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names
 the machine (`dev-...`), then

@@ -42,6 +42,16 @@ internal sealed class Scheduler : IScheduler
     private readonly ILogger<Scheduler> logger;
     private DateTimeOffset invitesAt;
     private DateTimeOffset usageAt;
+    private readonly TimeSpan tidyEvery = TimeSpan.FromHours(1);
+
+    private readonly TimeSpan idleAfter = TimeSpan.FromDays(14);
+
+    private readonly IRunnerService runners;
+
+    private DateTimeOffset tidyAt;
+
+    private Task tidying = Task.CompletedTask;
+
     private Task backing = Task.CompletedTask;
 
     /// <summary>Creates it.</summary>
@@ -62,7 +72,8 @@ internal sealed class Scheduler : IScheduler
     /// <param name="pins">Records where changes start.</param>
     /// <param name="engines">The suite's engines.</param>
     /// <param name="local">The local engines.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, ILocalEngines local)
+    /// <param name="runners">The runners.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, ILocalEngines local, IRunnerService runners)
     {
         this.engines = engines;
         this.local = local;
@@ -81,6 +92,7 @@ internal sealed class Scheduler : IScheduler
         this.time = time;
         this.logger = logger;
         this.pins = pins;
+        this.runners = runners;
     }
 
     /// <inheritdoc />
@@ -109,6 +121,7 @@ internal sealed class Scheduler : IScheduler
                     Try(() => local.Prune(suite));
                     Try(() => Lost(suite));
                     Try(() => actions.Sweep(suite));
+                    Try(() => runners.Sweep(suite));
                     if (suite.Data.State == LifeState.Active)
                     {
                         // One thing that cannot be done must not hold back the rest.
@@ -139,11 +152,18 @@ internal sealed class Scheduler : IScheduler
         {
             backing = BackUp(due, cancellation);
         }
+
+        // Not beside a backup, which reads what tidying removes.
+        if (now >= tidyAt && tidying.IsCompleted && backing.IsCompleted)
+        {
+            tidyAt = now + tidyEvery;
+            tidying = Tidy(cancellation);
+        }
     }
 
     /// <inheritdoc />
     public Task Settle()
-        => backing;
+        => Task.WhenAll(backing, tidying);
 
     private async Task BackUp(IReadOnlyList<string> suiteIds, CancellationToken cancellation = default)
     {
@@ -156,6 +176,56 @@ internal sealed class Scheduler : IScheduler
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 logger.LogError(exception, "Backing up the suite {Suite} failed.", suiteId);
+            }
+        }
+    }
+
+    // Has the worker remove what nothing needs, and the copies of changes left alone for two weeks.
+    private async Task Tidy(CancellationToken cancellation = default)
+    {
+        DateTimeOffset before = time.GetUtcNow() - idleAfter;
+        List<(string SuiteId, TidySuite Request, List<(string Id, DateTimeOffset Updated)> Idle)> found = await store.Run(
+            () => store.Suites.Select(suite => (
+                    suite.Id,
+                    new TidySuite
+                    {
+                        Suite = suite.Ref,
+                        Keep = suite.Releases.Where(release => release.Commit is not null)
+                            .GroupBy(release => release.ProductId)
+                            .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(release => release.Commit!).Distinct()]),
+                    },
+                    suite.Changes.Where(change => change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Working or ChangeState.Merging)
+                            && change.JobId is null && (change.WorkedOn || change.IsPinned) && change.Updated < before && change.CopyFreed != change.Updated)
+                        .Select(change => (change.Id, change.Updated))
+                        .ToList()))
+                .ToList(),
+            cancellation);
+
+        foreach ((string suiteId, TidySuite request, List<(string Id, DateTimeOffset Updated)> idle) in found)
+        {
+            try
+            {
+                foreach ((string changeId, DateTimeOffset updated) in idle)
+                {
+                    if ((await worker.Send(new FreeCopy { Suite = request.Suite, ChangeId = changeId }, cancellation)).IsFreed)
+                    {
+                        await store.Run(
+                            () =>
+                            {
+                                if (store.Suite(suiteId)?.Changes.Find(changeId) is { } change)
+                                {
+                                    change.CopyFreed = updated;
+                                }
+                            },
+                            cancellation);
+                    }
+                }
+
+                await worker.Send(request, cancellation);
+            }
+            catch (DevException exception)
+            {
+                logger.LogDebug("The suite {Suite} could not be tidied: {Message}", suiteId, exception.Message);
             }
         }
     }

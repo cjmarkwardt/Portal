@@ -138,13 +138,11 @@ public sealed class SecurityTests
     {
         await using Rig rig = await Rig.Create(listen: true);
         rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs", IsRemote = false }] };
-        rig.Worker.Answers[typeof(ExportSources)] = request =>
+        rig.Worker.Answers[typeof(ListSources)] = _ => new SourceListing
         {
-            string folder = Path.Combine(((ExportSources)request).Destination, "App");
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "Play.cs"), "// play");
-            return new SourceManifest { Files = [new() { Product = "App", Path = "Play.cs", Sha256 = "abc", Size = 7 }] };
+            Files = [new() { File = new() { Product = "App", Path = "Play.cs", Sha256 = "abc", Size = 7 }, ProductId = rig.ProductId, Object = "blob" }],
         };
+        rig.Worker.Contents["blob"] = "// play"u8.ToArray();
         RunStarted started = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId });
         using HttpClient mine = Client(rig, ownPage: false);
         mine.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", started.Ticket);

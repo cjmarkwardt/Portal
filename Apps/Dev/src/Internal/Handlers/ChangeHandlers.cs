@@ -513,6 +513,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.Loop = null;
         change.AutoComplete = false;
         change.AutoMerge = false;
+        jobs.Drop(suite, change, true);
         machine.Touch(change, caller.Id);
         machine.Tell(suite, change, "Cancelled", caller.Id);
         foreach (ChangeData waiting in dependencies.Dependents(suite, change.Id).Where(other => other.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)))

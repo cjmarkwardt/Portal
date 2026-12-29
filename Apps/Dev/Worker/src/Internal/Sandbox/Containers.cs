@@ -17,11 +17,19 @@ internal interface IContainerImages
     /// <param name="cancellation">Cancels the build.</param>
     /// <returns>The image, the standard one when there is no script or it failed, and then what it said.</returns>
     Task<(string Image, string? Problem)> Product(ActionRun run, CancellationToken cancellation = default);
+
+    /// <summary>Gets the tag of the image a Setup script makes.</summary>
+    /// <param name="standard">The tag of the standard image.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="script">The script's content.</param>
+    /// <param name="changeId">The change whose own image it is, or null for one shared.</param>
+    /// <returns>The tag.</returns>
+    string Tag(string standard, string productId, string script, string? changeId);
 }
 
 /// <inheritdoc />
-/// <param name="reader">Finds the Setup script.</param>
-internal sealed class ContainerImages(IActionsReader reader) : IContainerImages
+/// <param name="sources">Finds what Setup runs on.</param>
+internal sealed class ContainerImages(ISetupSources sources) : IContainerImages
 {
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -49,26 +57,22 @@ internal sealed class ContainerImages(IActionsReader reader) : IContainerImages
     }
 
     /// <inheritdoc />
+    public string Tag(string standard, string productId, string script, string? changeId)
+        => $"localhost/dev-env:{Short($"{standard}\n{productId}\n{script}{(changeId is null ? "" : $"\n{changeId}")}")}";
+
+    /// <inheritdoc />
     public async Task<(string Image, string? Problem)> Product(ActionRun run, CancellationToken cancellation = default)
     {
         IMachine machine = run.Space.Machine;
         string standard = await Base(machine, cancellation);
+        SetupSource source = await sources.Find(run, cancellation);
 
-        ActionsFile actions = await reader.Read(machine, $"{run.Folder}/{run.Name}", cancellation);
-
-        if (actions.Setup is not { } script)
+        if (source.Script is not { } script)
         {
-            return (standard, actions.Problem is { } wrong ? $"actions.json: {wrong}" : null);
+            return (standard, source.Problem);
         }
 
-        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{run.Folder}/{run.Name}/{script.AsRelativePath()}"] }, cancellation);
-
-        if (!content.IsSuccess)
-        {
-            return (standard, null);
-        }
-
-        string tag = $"localhost/dev-env:{Short($"{standard}\n{run.ProductId}\n{content.Output}")}";
+        string tag = Tag(standard, run.ProductId, source.Content, source.ChangeId);
         await gate.WaitAsync(cancellation);
 
         try
@@ -83,12 +87,12 @@ internal sealed class ContainerImages(IActionsReader reader) : IContainerImages
 
             try
             {
-                await machine.Shell("podman rm -f \"$3\" >/dev/null 2>&1; rm -rf \"$2\"; mkdir -p \"$2/.output\" && cp -a --reflink=auto \"$1\"/. \"$2\"/", [run.Folder, copy, name], cancellation);
+                await machine.Shell("podman rm -f \"$3\" >/dev/null 2>&1; rm -rf \"$2\"; mkdir -p \"$2/.output\" && cp -a --reflink=auto \"$1\" \"$2/$4\"", [source.Folder, copy, name, run.Name], cancellation);
                 List<string> arguments = ["podman", "run", "--name", name, "-v", $"{copy}:/work"];
 
-                foreach (string used in run.Uses)
+                foreach (UsedFolder used in run.Uses)
                 {
-                    arguments.AddRange(["-v", $"{run.Folder}/{used}:/work/{used}:ro"]);
+                    arguments.AddRange(["-v", $"{used.Folder}:/work/{used.Name.AsName()}:ro"]);
                 }
 
                 arguments.AddRange(run.Variables("/work/.output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));

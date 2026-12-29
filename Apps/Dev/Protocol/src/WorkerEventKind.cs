@@ -39,5 +39,8 @@ public enum WorkerEventKind
     Highlights,
 
     /// <summary>A run or release build ended; Success says how, Files what it made, Commit what was built.</summary>
-    Finished
+    Finished,
+
+    /// <summary>A script run went on to its next step, named by the text.</summary>
+    Step
 }

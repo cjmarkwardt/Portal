@@ -18,12 +18,39 @@ runner registered to no account.
 A registration's sign-in can only fetch what its user may see and send back the results of its own jobs, since the
 scripts it runs could read it.
 
-## Work
+## Runs
 
-It keeps its own copies, one for each line used and each unmerged change, fetching only contents it does not have.
-Actions run in them with the user's rights.
+A run restores and builds its script, then runs it, as separate processes, so that what each prints is seen.
+Restoring and building may take ten minutes together, and leave no build server behind, which would hold the step's
+output open. The script has no limit. Where NuGet cannot be reached over IPv6 while it can over IPv4, IPv6 is turned
+off for the script and what it starts. A run is stopped from Dev's page, which also tells the runner of that computer;
+any other runner learns it from Dev refusing its next report, sent every few seconds.
+
+## Working folders
+
+It keeps a folder for each line used, which runs of the line, its releases and its changes switch between by writing
+only the files that differ, so build output and import caches stay. It records the size and time of what it wrote,
+and reads again only files where those differ. A replaced file gets the current time, since build tools go by times.
+While something runs from a folder another is cloned from it, so no run waits, and two idle ones are kept for a line.
+A run can be asked to start clean.
+
+A content is kept in the runner's store only while no folder holds it, and is copied from a folder that does rather
+than fetched again. Nothing is removed that cannot be fetched or built again.
+
+Where the runner is on Dev's own computer it fetches files from the portal's port directly. It first has what answers
+there prove it knows the token, so that the token is never sent to another program.
+
+The first fetch of a large product takes many minutes, so an action's run shows what the runner is doing and how far
+the download is. Dev takes a run whose runner has asked for and reported nothing for two minutes to be lost. What has
+arrived stays, so running again continues from there. Actions run with the user's rights, with the desktop session's
+display even when the runner started before anyone signed in.
+
+## Local engines
 
 For a local engine it runs the same worker the server does, isolated the same way, brings the change's files to it and
-sends what the AI altered back to Dev. It installs the tool an engine's provider needs, and keeps each engine's sign-in
-or API key on the computer. CPU, memory and disk limits are the computer's, set on it and shared by every registration.
-Local engines need Linux; on Windows the runner only runs actions.
+sends what the AI altered back to Dev. The folder it prepared is given up once the worker has the files. When a change
+is merged or deleted Dev tells it to remove its copy and environment, and a cancelled one's too, though its
+conversation stays. It installs the tool an engine's provider needs, and keeps each engine's sign-in or API key on the
+computer. CPU, memory and disk limits are the computer's, set on it and shared by every registration. The virtual
+machine is made when the first engine is added and removed once no registration has one. Local engines need Linux; on
+Windows the runner only runs actions.

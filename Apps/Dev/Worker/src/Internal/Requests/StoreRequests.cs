@@ -13,7 +13,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="queue">The jobs.</param>
 /// <param name="engine">Holds conversations.</param>
 /// <param name="updates">Updates done away from the server.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates) : IRequestGroup
+/// <param name="sources">Lists files to be served.</param>
+/// <param name="tidier">Removes what nothing needs.</param>
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates, ISourceStore sources, ITidier tidier) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -46,8 +48,11 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
             return await actions.Read(space, request.Tree.ProductId, await repositories.Resolve(space, request.Tree, cancellation), cancellation);
         });
         routes.Add<ExportSources, SourceManifest>(async (request, cancellation) => await reader.Export(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<ListSources, SourceListing>(async (request, cancellation) => await sources.List(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<TidySuite>(Tidy);
+        routes.Add<FreeCopy, CopyFreed>(Free);
         routes.Add<ZipTree>(async (request, cancellation) => await reader.Zip(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<BackUpSuite>(async (request, cancellation) => await backups.BackUp(await Open(request.Suite, cancellation), request.Destination, cancellation));
+        routes.Add<BackUpSuite>(async (request, cancellation) => await backups.BackUp(await Open(request.Suite, cancellation), request.Destination, request.Previous, cancellation));
         routes.Add<RestoreSuiteData>(Restore);
     }
 
@@ -144,13 +149,39 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         return changes;
     }
 
+    private bool IsWorkedOn(SuiteRef suite, string changeId)
+        => queue.Any(job => job.Suite.Id == suite.Id && (job.Work?.ChangeId == changeId || job.Script?.Tree.ChangeId == changeId));
+
+    private async Task Tidy(TidySuite request, CancellationToken cancellation)
+        => await tidier.Tidy(await Open(request.Suite, cancellation), request.Keep, () => queue.Any(job => job.Suite.Id == request.Suite.Id), change => IsWorkedOn(request.Suite, change), cancellation);
+
+    private async Task<CopyFreed> Free(FreeCopy request, CancellationToken cancellation)
+    {
+        SuiteSpace space = await Open(request.Suite, cancellation);
+        bool isFreed = await copies.Free(space, request.ChangeId, () => IsWorkedOn(request.Suite, request.ChangeId), cancellation);
+
+        // What the AI said is kept, so that the conversation goes on with a copy made again.
+        if (isFreed)
+        {
+            await sandbox.Remove(space, request.ChangeId, cancellation);
+        }
+
+        return new CopyFreed { IsFreed = isFreed };
+    }
+
     private async Task DeleteCopy(DeleteCopy request, CancellationToken cancellation)
     {
         await queue.Cancel(job => job.Suite.Id == request.Suite.Id && job.Work?.ChangeId == request.ChangeId, cancellation);
         SuiteSpace space = await Open(request.Suite, cancellation);
         await sandbox.Remove(space, request.ChangeId, cancellation);
+        await copies.Retire(space, request.ChangeId, cancellation);
         await copies.Delete(space, request.ChangeId, cancellation);
         await engine.Forget(request.ChangeId, cancellation);
+
+        if (request.LineId is { } line)
+        {
+            await space.Machine.Shell("for repository in \"$1\"/repos/*.git; do [ -d \"$repository\" ] && git --git-dir=\"$repository\" update-ref -d \"refs/heads/lines/$2\" 2>/dev/null; done; true", [space.Root, line.AsId()], cancellation);
+        }
     }
 
     private async Task DeleteRepository(DeleteRepository request, CancellationToken cancellation)
@@ -165,6 +196,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         }
 
         await sandbox.RemoveProduct(space, request.ProductId, cancellation);
+        sources.Forget(request.Suite.Id, request.ProductId);
     }
 
     private async Task DeleteSuite(DeleteSuiteData request, CancellationToken cancellation)
@@ -178,5 +210,6 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         }
 
         await sandbox.Delete(request.Suite, cancellation);
+        sources.Forget(request.Suite.Id);
     }
 }

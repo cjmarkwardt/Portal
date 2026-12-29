@@ -27,5 +27,8 @@ public enum RunnerJobKind
     Forget,
 
     /// <summary>Install the tool an engine's provider needs, if it is not there.</summary>
-    Install
+    Install,
+
+    /// <summary>Remove what is kept of a change that was merged, cancelled or deleted.</summary>
+    Drop
 }

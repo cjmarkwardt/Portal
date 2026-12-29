@@ -65,6 +65,19 @@ internal interface IActions
     /// <summary>Forgets the runs that finished a while ago, with their files.</summary>
     /// <param name="suite">The suite.</param>
     void Sweep(SuiteState suite);
+
+    /// <summary>Gets whether a user may stop a run: whoever started it, or a manager.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="userId">The user.</param>
+    /// <returns>Whether the run is still going and the user may stop it.</returns>
+    bool MayStop(SuiteState suite, RunData run, string? userId);
+
+    /// <summary>Stops a run that has not ended.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="userId">Who stops it.</param>
+    void Stop(SuiteState suite, RunData run, string userId);
 }
 
 /// <inheritdoc />
@@ -76,7 +89,8 @@ internal interface IActions
 /// <param name="notifier">The notifications.</param>
 /// <param name="store">The state.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, IReleases releases, IAccess access, INotifier notifier, IStore store, TimeProvider time) : IActions
+/// <param name="people">The names of users.</param>
+internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, IReleases releases, IAccess access, INotifier notifier, IStore store, TimeProvider time, IPeople people) : IActions
 {
     private readonly int outputLimit = 200_000;
 
@@ -156,6 +170,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             LineId = target.Line.Id,
             ReleaseId = target.Release?.Id,
             ChangeId = request.ChangeId,
+            IsClean = request.IsClean && ticket is not null,
         };
         suite.Runs.Add(run);
 
@@ -198,9 +213,11 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             ProductId = product.Id,
             ProductFolder = product.FolderName,
             Version = suite.Releases.Find(run.ReleaseId)?.Version,
-            CopyKey = run.ChangeId is null ? $"line-{line.Id}" : $"change-{run.ChangeId}",
+            // Lines, releases and changes of a line share folders, so that what one built serves the next.
+            CopyKey = $"line-{line.Id}",
             Folders = [product.FolderName, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.FolderName)],
             Script = run.Script,
+            IsClean = run.IsClean,
         };
     }
 
@@ -211,6 +228,12 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
         {
             case WorkerEventKind.Started:
                 run.State = RunState.Running;
+                run.PrintedAt = time.GetUtcNow();
+                break;
+            case WorkerEventKind.Step:
+                run.State = RunState.Running;
+                run.Activity = item.Text;
+                run.PrintedAt = time.GetUtcNow();
                 break;
             case WorkerEventKind.Output:
                 Print(run, item.Text);
@@ -234,14 +257,29 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
     /// <inheritdoc />
     public void Finish(SuiteState suite, RunData run, bool success, string? error)
     {
-        if (error is not null)
+        End(run, success, error);
+        Notify(run, success);
+    }
+
+    /// <inheritdoc />
+    public bool MayStop(SuiteState suite, RunData run, string? userId)
+        => run.State is RunState.Waiting or RunState.Running && userId is not null && suite.Products.Find(run.ProductId) is { } product
+            && (run.UserId == userId ? MayRun(suite, product, userId, run.IsRemote) : access.RoleOf(suite.Data, userId, product) >= Role.Manager);
+
+    /// <inheritdoc />
+    public void Stop(SuiteState suite, RunData run, string userId)
+    {
+        if (run.IsRemote && !outbox.Withdraw(run.Id))
         {
-            Print(run, $"\n{error}\n");
+            outbox.Add(new CancelJob { JobId = run.Id });
         }
 
-        run.State = success ? RunState.Succeeded : RunState.Failed;
-        run.Ended = time.GetUtcNow();
-        notifier.Notify([run.UserId], $"{run.ActionName} on {run.Target}", success ? "The run succeeded" : "The run failed", $"runs/{run.Id}");
+        // A local run's runner is refused from now on, which is how it hears of it.
+        End(run, false, $"Stopped by {people.Person(userId).Name}.");
+        if (run.UserId != userId)
+        {
+            Notify(run, false);
+        }
     }
 
     /// <inheritdoc />
@@ -259,6 +297,18 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
             });
         }
     }
+
+    private void End(RunData run, bool success, string? error)
+    {
+        run.Problem = error;
+        run.Activity = null;
+        run.Progress = null;
+        run.State = success ? RunState.Succeeded : RunState.Failed;
+        run.Ended = time.GetUtcNow();
+    }
+
+    private void Notify(RunData run, bool success)
+        => notifier.Notify([run.UserId], $"{run.ActionName} on {run.Target}", success ? "The run succeeded" : "The run failed", $"runs/{run.Id}");
 
     // What a run on the line is said to be on.
     private string LineName(ProductData product, LineData line)
@@ -279,6 +329,7 @@ internal sealed class Actions(IOutbox outbox, IBriefs briefs, ILineRules lines, 
 
     private void Print(RunData run, string text)
     {
+        run.PrintedAt = time.GetUtcNow();
         if (run.Output.Length < outputLimit)
         {
             run.Output += text;

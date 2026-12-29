@@ -139,6 +139,21 @@ internal interface ICopyStore
     /// <returns>A task that completes once it is gone.</returns>
     Task Delete(SuiteSpace space, string changeId, CancellationToken cancellation = default);
 
+    /// <summary>Keeps the files of a merged change's copy, ignored ones included, for the next change of its line to start from.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="cancellation">Cancels the work.</param>
+    /// <returns>A task.</returns>
+    Task Retire(SuiteSpace space, string changeId, CancellationToken cancellation = default);
+
+    /// <summary>Removes a change's copy, keeping its branch, unless work is under way or the copy holds edits no commit does.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="isBusy">Whether work on the change is under way.</param>
+    /// <param name="cancellation">Cancels the work.</param>
+    /// <returns>Whether no copy of the change is left.</returns>
+    Task<bool> Free(SuiteSpace space, string changeId, Func<bool> isBusy, CancellationToken cancellation = default);
+
     /// <summary>Deletes a product's repository, the copies of its changes and its shared copies.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="productId">The product.</param>
@@ -203,6 +218,9 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
 
         if (await Find(space, changeId, cancellation) is { } existing)
         {
+            // Which copy went unused longest is told by this.
+            await space.Machine.Shell("touch -c \"$1\"", [space.Metadata(changeId)], cancellation);
+
             if (existing.Name != wanted.Name || existing.LineId != wanted.LineId)
             {
                 await space.Machine.Shell("[ \"$1\" = \"$2\" ] || mv -T \"$1\" \"$2\"", [existing.Folder, wanted.Folder], cancellation);
@@ -218,9 +236,14 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
         string metadata = space.Metadata(changeId);
         await space.Machine.Shell("rm -rf \"$1\" \"$2\" && git init --bare --quiet --initial-branch=change \"$1\" && echo \"../../../repos/$3.git/objects\" > \"$1/objects/info/alternates\" && git --git-dir=\"$1\" config core.bare false && mkdir -p \"$2\"", [metadata, wanted.Root, product.ProductId], cancellation);
         await git.Run(space, new GitCall { Directory = metadata, Arguments = ["update-ref", "refs/heads/change", start] }, cancellation);
-        await git.Run(space, new GitCall { Directory = metadata, WorkTree = wanted.Root, Arguments = ["read-tree", start] }, cancellation);
-        string shared = await Shared(space, product.ProductId, start, cancellation);
-        await space.Machine.Shell("cp -a --reflink=auto \"$1\" \"$2\"", [shared, wanted.Folder], cancellation);
+
+        if (!await Clone(space, wanted, start, cancellation))
+        {
+            await git.Run(space, new GitCall { Directory = metadata, WorkTree = wanted.Root, Arguments = ["read-tree", start] }, cancellation);
+            string shared = await Shared(space, product.ProductId, start, cancellation);
+            await space.Machine.Shell("cp -a --reflink=auto \"$1\" \"$2\"", [shared, wanted.Folder], cancellation);
+        }
+
         await git.Run(space, new GitCall { Directory = repository, Arguments = ["update-ref", $"refs/heads/changes/{changeId}", start] }, cancellation);
         await Describe(space, wanted, cancellation);
         return wanted;
@@ -396,7 +419,8 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
     public async Task<CheckpointResult?> Land(SuiteSpace space, ChangeCopy copy, MergeState merge, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default)
     {
         using IDisposable held = await space.Lock(cancellation);
-        string commit = await Join(space, copy, merge, [merge.Line, merge.Head], title, credits, cancellation);
+        // One commit on the line, whatever the change's own history was.
+        string commit = await Join(space, copy, merge, [merge.Line], title, credits, cancellation);
 
         if (!await repositories.Advance(space, copy.ProductId, copy.LineId, commit, merge.Line, cancellation))
         {
@@ -476,6 +500,51 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
     }
 
     /// <inheritdoc />
+    public async Task Retire(SuiteSpace space, string changeId, CancellationToken cancellation = default)
+    {
+        using IDisposable held = await space.Lock(cancellation);
+
+        if (await Find(space, changeId, cancellation) is not { } copy || await repositories.Find(space, copy.ProductId, $"refs/merged/{changeId}", cancellation) is not { } commit)
+        {
+            return;
+        }
+
+        await space.Machine.Shell("mkdir -p \"${2%/*}\"; chmod -R u+w \"$2\" 2>/dev/null; rm -rf \"$2\" \"$2.commit\"; [ -d \"$1\" ] || exit 0; mv -T \"$1\" \"$2\" && printf '%s' \"$3\" > \"$2.commit\"", [copy.Folder, Prepared(space, copy), commit], cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> Free(SuiteSpace space, string changeId, Func<bool> isBusy, CancellationToken cancellation = default)
+    {
+        using IDisposable held = await space.Lock(cancellation);
+
+        if (isBusy())
+        {
+            return false;
+        }
+
+        if (await Find(space, changeId, cancellation) is not { } copy)
+        {
+            return true;
+        }
+
+        if ((await space.Machine.Run(new MachineCommand { Arguments = ["cat", $"{space.Metadata(changeId)}/dev-merging"] }, cancellation)).IsSuccess)
+        {
+            return false;
+        }
+
+        CommandResult status = await git.Try(space, Work(space, copy, ["status", "--porcelain", "--untracked-files=normal"]), cancellation);
+
+        if (!status.IsSuccess || status.Output.Trim().Length > 0)
+        {
+            return false;
+        }
+
+        await Publish(space, copy, cancellation);
+        await space.Machine.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$2\"", [space.Copy(changeId), space.Metadata(changeId)], cancellation);
+        return true;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<string>> DeleteProduct(SuiteSpace space, string productId, CancellationToken cancellation = default)
     {
         using IDisposable held = await space.Lock(cancellation);
@@ -487,8 +556,42 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
             await space.Machine.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$2\"", [space.Copy(change), space.Metadata(change)], cancellation);
         }
 
-        await space.Machine.Shell("chmod -R u+w \"$2\" 2>/dev/null; rm -rf \"$1\" \"$2\" \"$3\"", [space.Repository(productId), $"{space.Root}/shared/{productId}", $"{space.Root}/imports/{productId}"], cancellation);
+        await space.Machine.Shell("chmod -R u+w \"$2\" \"$4\" 2>/dev/null; rm -rf \"$1\" \"$2\" \"$3\" \"$4\"", [space.Repository(productId), $"{space.Root}/shared/{productId}", $"{space.Root}/imports/{productId}", $"{space.Root}/prepared/{productId}"], cancellation);
         return changes;
+    }
+
+    private string Prepared(SuiteSpace space, ChangeCopy copy)
+        => $"{space.Root}/prepared/{copy.ProductId.AsId()}/{copy.LineId.AsId()}";
+
+    // Starts the copy from what the change last merged into the line left, so that what was built and imported carries over.
+    private async Task<bool> Clone(SuiteSpace space, ChangeCopy copy, string start, CancellationToken cancellation)
+    {
+        string prepared = Prepared(space, copy);
+        CommandResult commit = await space.Machine.Run(new MachineCommand { Arguments = ["cat", $"{prepared}.commit"] }, cancellation);
+
+        if (!commit.IsSuccess)
+        {
+            return false;
+        }
+
+        try
+        {
+            await space.Machine.Shell("cp -a --reflink=auto \"$1\" \"$2\"", [prepared, copy.Folder], cancellation);
+            await git.Run(space, Work(space, copy, ["read-tree", commit.Output.Trim()]), cancellation);
+
+            // Git then writes only the files that differ.
+            await git.Try(space, Work(space, copy, ["update-index", "-q", "--refresh"]), cancellation);
+            await git.Run(space, Work(space, copy, ["read-tree", "--reset", "-u", start]), cancellation);
+            await git.Run(space, Work(space, copy, ["clean", "-fdq"]), cancellation);
+            await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
+            await git.Try(space, Work(space, copy, ["update-index", "-q", "--refresh"]), cancellation);
+            return true;
+        }
+        catch (WorkerException)
+        {
+            await space.Machine.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$2\" \"$2.commit\"", [copy.Folder, prepared], cancellation);
+            return false;
+        }
     }
 
     private GitCall Work(SuiteSpace space, ChangeCopy copy, IReadOnlyList<string> arguments)
@@ -573,7 +676,7 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
 
         await Stage(space, copy, cancellation);
         string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
-        string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, "-p", parents[0], "-p", parents[1], "-F", "-"], title, credits), cancellation)).Trim();
+        string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, .. parents.SelectMany(parent => (string[])["-p", parent]), "-F", "-"], title, credits), cancellation)).Trim();
         await git.Run(space, Work(space, copy, ["update-ref", "refs/heads/change", commit]), cancellation);
         await Publish(space, copy, cancellation);
         return commit;

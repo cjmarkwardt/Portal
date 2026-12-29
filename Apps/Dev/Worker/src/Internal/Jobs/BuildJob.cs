@@ -90,7 +90,8 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
             Version = job.Version,
             IsRebuild = job.Commit is not null,
             Secrets = job.Secrets ?? new Dictionary<string, string>(),
-            Written = context.Output
+            Written = context.Output,
+            LineId = job.LineId
         };
 
     // The line moves only once what the AI fixed passes the check.
@@ -107,7 +108,8 @@ internal sealed class BuildJob(ISandbox sandbox, IRepositoryStore repositories, 
             for (int attempt = 0; ; attempt++)
             {
                 Print(context, job, "Checking.\n");
-                (CommandResult result, _) = await jobFiles.Run(Action(context, job, space, script, "check"), current, uses, null, cancellation);
+                // What the AI fixed is not merged yet.
+                (CommandResult result, _) = await jobFiles.Run(Action(context, job, space, script, "check") with { ChangeId = current == head ? null : fixing }, current, uses, null, cancellation);
                 await context.Flush();
 
                 if (result.IsSuccess)

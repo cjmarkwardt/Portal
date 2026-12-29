@@ -21,6 +21,12 @@ internal interface ILocalDesk
     /// <returns>Once it has started.</returns>
     Task<Done> Start(LocalRun request, CancellationToken cancellation = default);
 
+    /// <summary>Stops a run that goes on here.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>Once told to stop.</returns>
+    Task<Done> Stop(LocalStop request, CancellationToken cancellation = default);
+
     /// <summary>Limits what local engines' work may use of the computer.</summary>
     /// <param name="request">The request.</param>
     /// <param name="cancellation">Ends the wait.</param>
@@ -129,6 +135,7 @@ internal sealed class LocalServer(string url, ILocalCallers callers, IReadOnlyLi
                 nameof(GetLocalStatus) => await desk.Status(await Read<GetLocalStatus>(request, cancellation), cancellation),
                 nameof(LocalRegister) => await desk.Register(await Read<LocalRegister>(request, cancellation), cancellation),
                 nameof(LocalRun) => await desk.Start(await Read<LocalRun>(request, cancellation), cancellation),
+                nameof(LocalStop) => await desk.Stop(await Read<LocalStop>(request, cancellation), cancellation),
                 nameof(LocalSetUp) => await desk.SetUp(cancellation),
                 nameof(LocalSetLimits) => await desk.Limit(await Read<LocalSetLimits>(request, cancellation), cancellation),
                 _ => throw new InvalidOperationException("The runner does not know that request. Update it.")

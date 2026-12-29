@@ -30,6 +30,10 @@ internal static class WorkerHost
         services.AddSingleton<IActionsReader, ActionsReader>();
         services.AddSingleton<IBackupStore, BackupStore>();
         services.AddSingleton<IImporter, Importer>();
+        services.AddSingleton<ISourceStore, SourceStore>();
+        services.AddSingleton<ISetupSources, SetupSources>();
+        services.AddSingleton<ITidier, Tidier>();
+        services.AddSingleton<IOpenSuites, OpenSuites>();
 
         if (options.IsDirect)
         {
@@ -102,6 +106,34 @@ internal static class WorkerHost
                 return Results.Json(new Dictionary<string, string> { ["error"] = exception.Message }, DevJson.Options, statusCode: 400);
             }
         });
+        app.MapPost($"/{WorkerEnvironment.Source}", WriteSource);
         return app;
+    }
+
+    // Content goes back as bytes; a suite is opened once for the many files one run fetches, and again when that fails.
+    private static async Task WriteSource(ReadSource request, HttpContext context, ISandbox sandbox, ISourceStore sources, IOpenSuites open)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        SuiteSpace space = await open.Open(request.Suite, false, cancellation);
+        context.Response.ContentType = "application/octet-stream";
+
+        if (await sources.Read(space, request, context.Response.Body, cancellation))
+        {
+            return;
+        }
+
+        if (!context.Response.HasStarted && await sources.Read(await open.Open(request.Suite, true, cancellation), request, context.Response.Body, cancellation))
+        {
+            return;
+        }
+
+        if (context.Response.HasStarted)
+        {
+            context.Abort();
+        }
+        else
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
     }
 }

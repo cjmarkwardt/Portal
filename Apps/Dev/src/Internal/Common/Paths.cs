@@ -31,10 +31,11 @@ internal static class Paths
         }
     }
 
-    /// <summary>Copies a folder with everything in it.</summary>
-    /// <param name="from">The folder.</param>
-    /// <param name="to">The copy.</param>
-    public static void Copy(string from, string to)
+    /// <summary>Copies a folder's content into another, sharing files that an earlier copy already has.</summary>
+    /// <param name="from">The folder, which need not be there.</param>
+    /// <param name="to">The destination.</param>
+    /// <param name="previous">An earlier copy of the folder, whose files of the same size and time are linked to where the drive can.</param>
+    public static void Copy(string from, string to, string? previous = null)
     {
         if (!Directory.Exists(from))
         {
@@ -49,8 +50,40 @@ internal static class Paths
 
         foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
-            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), true);
+            string relative = Path.GetRelativePath(from, file);
+            string target = Path.Combine(to, relative);
+            if (previous is not null && new FileInfo(Path.Combine(previous, relative)) is { Exists: true } earlier
+                && earlier.Length == new FileInfo(file).Length && earlier.LastWriteTimeUtc == File.GetLastWriteTimeUtc(file)
+                && Link(earlier.FullName, target))
+            {
+                continue;
+            }
+
+            File.Copy(file, target, true);
         }
+    }
+
+    /// <summary>
+    /// Makes one file another name of an existing one, taking the place of what is there. A linked file is never written
+    /// over, since that would change the other too.
+    /// </summary>
+    /// <param name="existing">The file to share.</param>
+    /// <param name="target">The new name.</param>
+    /// <returns>Whether it was linked; a drive may not be able to.</returns>
+    public static bool Link(string existing, string target)
+    {
+        string made = $"{target}.link";
+        File.Delete(made);
+        if (CreateLink(existing, made) != 0)
+        {
+            return false;
+        }
+
+        File.Move(made, target, true);
+
+        // Renaming one name of a file onto another of it does nothing, which leaves the made one.
+        File.Delete(made);
+        return true;
     }
 
     /// <summary>The checksum of a file.</summary>
@@ -62,4 +95,7 @@ internal static class Paths
         await using FileStream stream = File.OpenRead(file);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellation));
     }
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int CreateLink(string existing, string target);
 }

@@ -49,7 +49,7 @@
                                 }
                                 else
                                 {
-                                    <p class="warn">@(status.IsolationProblem ?? "Not ready for local engines.")</p>
+                                    <p class="@(status.IsIsolationNeeded ? "warn" : "muted")">@(status.IsolationProblem ?? "Not ready for local engines.")</p>
                                     @if (status.ManualCommand is { } manual)
                                     {
                                         <label>Run Once In A Terminal</label>

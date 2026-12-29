@@ -16,4 +16,7 @@ internal sealed record WorkerOptions
 
     /// <summary>Whether every engine is the scripted stand-in.</summary>
     public bool IsStandIn { get; init; } = false;
+
+    /// <summary>How long restoring and building a script may take.</summary>
+    public TimeSpan BuildLimit { get; init; } = TimeSpan.FromMinutes(10);
 }

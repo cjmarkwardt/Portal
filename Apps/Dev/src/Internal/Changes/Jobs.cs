@@ -32,6 +32,12 @@ internal interface IJobs
     /// <param name="change">The change.</param>
     void Forget(SuiteState suite, ChangeData change);
 
+    /// <summary>Has the runners whose engines worked on a change remove what they keep of it.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <param name="isKept">Whether the AI's conversations are kept, since the change may be taken up again.</param>
+    void Drop(SuiteState suite, ChangeData change, bool isKept);
+
     /// <summary>The request that starts a worker job, from what the job holds.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
@@ -150,6 +156,39 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
         if (change.WorkedOn || change.IsPinned)
         {
             outbox.Add(new DeleteCopy { Suite = suite.Ref, ChangeId = change.Id });
+        }
+
+        Drop(suite, change, false);
+    }
+
+    /// <inheritdoc />
+    public void Drop(SuiteState suite, ChangeData change, bool isKept)
+    {
+        foreach (string engineId in change.SessionEngineIds)
+        {
+            if (store.Global.Engines.Find(engineId) is not { ComputerId: { } computer })
+            {
+                continue;
+            }
+
+            string id = Ids.New();
+            link.Queue(new()
+            {
+                Id = id,
+                ComputerId = computer,
+                Job = new()
+                {
+                    Id = id,
+                    Kind = RunnerJobKind.Drop,
+                    SuiteId = suite.Id,
+                    ProductId = change.ProductId,
+                    ProductFolder = "",
+                    CopyKey = $"change-{change.Id}",
+                    SessionKey = $"{change.Id}-{engineId}",
+                    EngineId = engineId,
+                    IsKeptForLater = isKept,
+                },
+            });
         }
     }
 

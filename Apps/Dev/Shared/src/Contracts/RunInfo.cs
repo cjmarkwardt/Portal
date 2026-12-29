@@ -29,9 +29,24 @@ public sealed record RunInfo
     /// <summary>Where it is.</summary>
     public required RunState State { get; init; }
 
+    /// <summary>What a runner is doing for it, while it is unfinished.</summary>
+    public string? Activity { get; init; }
+
+    /// <summary>How far that is, in percent, when it can be told.</summary>
+    public int? Progress { get; init; }
+
+    /// <summary>Why it failed.</summary>
+    public string? Problem { get; init; }
+
     /// <summary>What it printed, when the viewer may see it.</summary>
     public required string Output { get; init; }
 
     /// <summary>What it handed back.</summary>
     public IReadOnlyList<RunFile> Files { get; init; } = [];
+
+    /// <summary>When it last printed something or went on to another step, while it runs.</summary>
+    public DateTimeOffset? PrintedAt { get; init; }
+
+    /// <summary>Whether whoever asks may stop it.</summary>
+    public bool CanStop { get; init; } = false;
 }

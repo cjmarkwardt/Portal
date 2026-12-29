@@ -34,9 +34,14 @@ public sealed class VirtualMachineTests
             await Network(worker, ((System.Net.IPEndPoint)listener.LocalEndpoint).Port);
             await Stopping(worker, instance);
             await Actions(worker);
+            await Caching(worker);
+            await Saving(worker, instance);
             await Keeping(worker);
             await Importing(worker, instance);
-            await RealEngine(worker);
+            if (Environment.GetEnvironmentVariable("DEV_VM_NO_ENGINE") != "1")
+            {
+                await RealEngine(worker);
+            }
         }
         finally
         {
@@ -165,6 +170,59 @@ public sealed class VirtualMachineTests
         await worker.Send(job);
         Assert.Equal(WorkerEventKind.Completed, (await worker.End(job.JobId)).Kind);
         Assert.StartsWith("installed by setup", await worker.Text(worker.Change("c4"), "marker.txt"));
+    }
+
+    // Only runs of merged code add to the product's package cache: a change reads it and keeps what it adds to itself.
+    private async Task Caching(WorkerFixture worker)
+    {
+        await worker.Do("c6", "write add.cs File.WriteAllText(\"/cache/merged.txt\", \"merged\");\n"
+            + "write change.cs File.AppendAllText(\"/cache/merged.txt\", \" changed\"); File.WriteAllText(\"/cache/change.txt\", \"x\"); Console.WriteLine(File.ReadAllText(\"/cache/merged.txt\"));\n"
+            + "write check.cs Console.WriteLine($\"{File.ReadAllText(\"/cache/merged.txt\")}|{File.Exists(\"/cache/change.txt\")}|{File.Exists(\"/cache/ai.txt\")}|\");");
+        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c6", "Merge", JobKind.Merge)).Kind);
+
+        await Script(worker, "cache1", worker.Line(), "add.cs");
+        Assert.Contains("merged changed", await Script(worker, "cache2", worker.Change("c6"), "change.cs"));
+        StartJob job = worker.Work("c7", "run cat /cache/merged.txt > seen.txt && echo y > /cache/ai.txt");
+        await worker.Send(job);
+        Assert.Equal(WorkerEventKind.Completed, (await worker.End(job.JobId)).Kind);
+
+        Assert.Equal("merged", await worker.Text(worker.Change("c7"), "seen.txt"));
+        Assert.Contains("merged|False|False|", await Script(worker, "cache3", worker.Line(), "check.cs"));
+    }
+
+    // Idle copies go and come back, tidying removes what is not used, and the suite's disk gives space back.
+    private async Task Saving(WorkerFixture worker, string instance)
+    {
+        ResourceUse before = await worker.Send(new GetSuiteResources { Suite = worker.Suite });
+        Console.WriteLine($"Disk: {string.Join(", ", before.DiskParts.Select(part => $"{part.Name} {part.Bytes}"))}");
+        Assert.NotEmpty(before.DiskParts);
+
+        Assert.True((await worker.Send(new FreeCopy { Suite = worker.Suite, ChangeId = "c7" })).IsFreed);
+        await worker.Do("c7", "run cp seen.txt again.txt");
+        Assert.Equal("merged", await worker.Text(worker.Change("c7"), "again.txt"));
+        await worker.Do("c8", "write .gitignore large.tmp\nrun head -c 300000000 /dev/urandom > large.tmp\nrun sync");
+        string image = Path.Combine(worker.Suite.Location, "disk.img");
+        long full = await Used(image);
+        await worker.Send(new DeleteCopy { Suite = worker.Suite, ChangeId = "c8" });
+
+        await worker.Send(new TidySuite { Suite = worker.Suite, Keep = new Dictionary<string, IReadOnlyList<string>>() });
+
+        long after = await Used(image);
+        Console.WriteLine($"disk.img took {full} bytes, {after} after tidying.");
+        Assert.True(full - after > 200_000_000, $"disk.img took {full} bytes and still {after}.");
+        Console.WriteLine((await Command("incus", "exec", instance, "--user", "1000", "--env", "XDG_RUNTIME_DIR=/run/user/1000", "--env", "HOME=/home/dev", "--cwd", "/home/dev", "--", "podman", "images")).Output);
+    }
+
+    private async Task<long> Used(string file)
+        => long.Parse((await Command("du", "-B1", file)).Output.Split('\t')[0], CultureInfo.InvariantCulture);
+
+    private async Task<string> Script(WorkerFixture worker, string jobId, TreeRef tree, string script)
+    {
+        await worker.Send(new RunScript { JobId = jobId, Suite = worker.Suite, Product = worker.App, Tree = tree, Script = script, OutputFolder = worker.Folder(jobId) });
+        WorkerEvent end = await worker.End(jobId);
+        string printed = string.Concat(worker.Events.Where(item => item.JobId == jobId && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
+        Assert.True(end.Success, end.Text + printed);
+        return printed;
     }
 
     private async Task Keeping(WorkerFixture worker)

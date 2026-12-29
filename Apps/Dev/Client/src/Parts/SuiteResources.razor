@@ -9,6 +9,17 @@
             <div class="card"><Meter Name="Disk" Value="use.DiskBytes" Max="use.DiskCapacity" Text="@($"{use.DiskBytes.Size} of {use.DiskCapacity.Size}")" /></div>
             <div class="card"><div class="meter"><div class="spread"><strong>Work</strong><span class="muted">@use.RunningWork running, @use.QueuedWork waiting</span></div></div></div>
         </div>
+        @if (use.DiskParts.Count > 0)
+        {
+            <div class="card flush">
+                <ul class="list">
+                    @foreach (DiskPart part in use.DiskParts.OrderByDescending(part => part.Bytes))
+                    {
+                        <li @key="part.Name"><div class="item"><span class="item-title">@part.Name</span><span class="item-end">@part.Bytes.Size</span></div></li>
+                    }
+                </ul>
+            </div>
+        }
     }
 </Loading>
 

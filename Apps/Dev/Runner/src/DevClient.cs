@@ -13,13 +13,25 @@ internal interface IDevClient
     /// <exception cref="HttpRequestException">Dev could not be reached or refused.</exception>
     Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default);
 
+    /// <summary>
+    /// Has files fetched straight from Dev where it runs on this computer, once what answers there has shown that it is
+    /// the Dev that knows the token, which it is not given before.
+    /// </summary>
+    /// <param name="port">The port Dev answers on directly.</param>
+    /// <param name="host">The host it is asked for there.</param>
+    /// <param name="id">Whose token is proved: the registration's identifier, or <c>run.{suite}.{run}</c>.</param>
+    /// <param name="cancellation">Cancels the check.</param>
+    /// <returns>Whether files now come directly.</returns>
+    Task<bool> Connect(int port, string host, string id, CancellationToken cancellation = default);
+
     /// <summary>Writes the content of one of a job's files into a file.</summary>
     /// <param name="jobId">The job.</param>
     /// <param name="sha256">The content's checksum.</param>
     /// <param name="file">The file to write.</param>
+    /// <param name="received">Told the bytes of each piece as it arrives.</param>
     /// <param name="cancellation">Cancels the download.</param>
     /// <returns>A task that completes once the file is written.</returns>
-    Task Download(string jobId, string sha256, string file, CancellationToken cancellation = default);
+    Task Download(string jobId, string sha256, string file, Action<int>? received = null, CancellationToken cancellation = default);
 
     /// <summary>Sends a file a job made.</summary>
     /// <param name="jobId">The job.</param>
@@ -32,9 +44,10 @@ internal interface IDevClient
     /// <summary>Writes the content of an address of Dev into a file.</summary>
     /// <param name="url">The address, absolute or relative to Dev.</param>
     /// <param name="file">The file to write.</param>
+    /// <param name="received">Told the bytes of each piece as it arrives.</param>
     /// <param name="cancellation">Cancels the download.</param>
     /// <returns>A task that completes once the file is written.</returns>
-    Task Fetch(string url, string file, CancellationToken cancellation = default);
+    Task Fetch(string url, string file, Action<int>? received = null, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -44,6 +57,10 @@ internal interface IDevClient
 internal sealed class DevClient(HttpClient http, string url, string token) : IDevClient
 {
     private readonly Uri root = new(url.TrimEnd('/') + "/");
+
+    private readonly TimeSpan proofWait = TimeSpan.FromSeconds(2);
+
+    private volatile Tuple<Uri, string>? direct;
 
     /// <inheritdoc />
     public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
@@ -57,8 +74,77 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
     }
 
     /// <inheritdoc />
-    public Task Download(string jobId, string sha256, string file, CancellationToken cancellation = default)
-        => Fetch($"{DevRoutes.RunnerBlob}{Uri.EscapeDataString(jobId)}?sha256={Uri.EscapeDataString(sha256)}", file, cancellation);
+    public async Task<bool> Connect(int port, string host, string id, CancellationToken cancellation = default)
+    {
+        Uri local = new($"http://127.0.0.1:{port}/");
+        if (token.Length == 0 || port is < 1 or > 65535)
+        {
+            return false;
+        }
+
+        string nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(proofWait);
+        try
+        {
+            using HttpRequestMessage message = new(HttpMethod.Post, new Uri(local, DevRoutes.Runner + nameof(ProveServer)));
+            message.Headers.Host = host;
+            message.Content = JsonContent.Create(new ProveServer { Id = id, Nonce = nonce }, options: DevJson.Options);
+            using HttpResponseMessage response = await http.SendAsync(message, limit.Token);
+            if (!response.IsSuccessStatusCode || await response.Content.ReadFromJsonAsync<ServerProof>(DevJson.Options, limit.Token) is not { } proof)
+            {
+                return false;
+            }
+
+            string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+            string expected = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(nonce)));
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(proof.Proof)))
+            {
+                return false;
+            }
+
+            direct = Tuple.Create(local, host);
+            return true;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or FormatException or OperationCanceledException && !cancellation.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task Download(string jobId, string sha256, string file, Action<int>? received = null, CancellationToken cancellation = default)
+    {
+        string path = $"{DevRoutes.RunnerBlob}{Uri.EscapeDataString(jobId)}?sha256={Uri.EscapeDataString(sha256)}";
+        if (direct is var (local, host))
+        {
+            long arrived = 0;
+            try
+            {
+                using HttpRequestMessage message = new(HttpMethod.Get, new Uri(local, path));
+                message.Headers.Host = host;
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                await Save(
+                    message,
+                    file,
+                    bytes =>
+                    {
+                        arrived += bytes;
+                        received?.Invoke(bytes);
+                    },
+                    cancellation);
+                return;
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException)
+            {
+                // The public address serves the same, so the rest come that way.
+                direct = null;
+                received?.Invoke((int)-arrived);
+            }
+        }
+
+        await Fetch(path, file, received, cancellation);
+    }
 
     /// <inheritdoc />
     public async Task Upload(string jobId, string name, string file, CancellationToken cancellation = default)
@@ -72,14 +158,25 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
     }
 
     /// <inheritdoc />
-    public async Task Fetch(string url, string file, CancellationToken cancellation = default)
+    public async Task Fetch(string url, string file, Action<int>? received = null, CancellationToken cancellation = default)
     {
         using HttpRequestMessage message = Message(HttpMethod.Get, url);
+        await Save(message, file, received, cancellation);
+    }
+
+    private async Task Save(HttpRequestMessage message, string file, Action<int>? received, CancellationToken cancellation)
+    {
         using HttpResponseMessage response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellation);
         await Require(response, cancellation);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         await using FileStream stream = File.Create(file);
-        await response.Content.CopyToAsync(stream, cancellation);
+        await using Stream content = await response.Content.ReadAsStreamAsync(cancellation);
+        byte[] buffer = new byte[81920];
+        for (int read; (read = await content.ReadAsync(buffer, cancellation)) > 0;)
+        {
+            await stream.WriteAsync(buffer.AsMemory(0, read), cancellation);
+            received?.Invoke(read);
+        }
     }
 
     private HttpRequestMessage Message(HttpMethod method, string url)

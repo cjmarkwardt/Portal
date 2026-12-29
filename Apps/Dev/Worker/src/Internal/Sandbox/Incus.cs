@@ -54,6 +54,11 @@ internal interface IIncus
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>A task that completes once it is stopped.</returns>
     Task Stop(CancellationToken cancellation = default);
+
+    /// <summary>Removes the machine when this worker made one.</summary>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>A task that completes once it is gone.</returns>
+    Task Delete(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -248,6 +253,29 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
         {
             await Run(["stop", Instance, "--timeout", "30"], cancellation);
             ready = false;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task Delete(CancellationToken cancellation = default)
+    {
+        await gate.WaitAsync(cancellation);
+
+        try
+        {
+            // One that cannot be asked about is left alone, as is one another made.
+            CommandResult mark = await Run(["config", "get", Instance, "user.dev-data"], cancellation);
+
+            if (mark.IsSuccess && mark.Output.Trim() == Short(Path.GetFullPath(options.Data)))
+            {
+                await Must(["delete", Instance, "--force"], cancellation);
+                ready = false;
+                applied = null;
+            }
+        }
+        finally
+        {
+            gate.Release();
         }
     }
 

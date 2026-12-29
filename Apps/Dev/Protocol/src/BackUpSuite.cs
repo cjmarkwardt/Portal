@@ -10,4 +10,7 @@ public sealed record BackUpSuite : IRequest<Done>
 
     /// <summary>The folder.</summary>
     public required string Destination { get; init; }
+
+    /// <summary>An earlier backup whose unchanged large files are shared with this one, where its drive can.</summary>
+    public string? Previous { get; init; }
 }

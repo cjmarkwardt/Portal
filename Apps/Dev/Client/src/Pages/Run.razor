@@ -2,6 +2,7 @@
 @inherits LiveView
 @implements IAsyncDisposable
 @inject IDevScripts Scripts
+@inject ILocalRunner Local
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (run is not null)
     {
@@ -19,6 +20,10 @@
                 <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
                 <Who Person="run.User" Pictured="true" />
                 <When Time="run.Time" />
+                @if (Unfinished && run.CanStop)
+                {
+                    <Act Text="Stop" Icon="close" Class="danger small" Confirm="Stop this run?" Run="Stop" />
+                }
             </div>
         }
         else
@@ -33,6 +38,12 @@
                         @run.State
                     </span>
                 </Badges>
+                <Actions>
+                    @if (Unfinished && run.CanStop)
+                    {
+                        <Act Text="Stop" Icon="close" Class="danger" Confirm="Stop this run?" Run="Stop" />
+                    }
+                </Actions>
                 <About>
                     <span>On @run.Target</span>
                     <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
@@ -41,9 +52,21 @@
                 </About>
             </PageHead>
         }
-        @if (!Unfinished)
+        @if (Unfinished && (run.Activity ?? (!run.IsRemote && run.State == RunState.Waiting ? "Waiting for the runner" : null)) is { } activity)
         {
-            <p class="muted">Forgotten an hour after it ended.</p>
+            <div class="card">
+                <div class="meter" role="status">
+                    <span>@activity</span>
+                    @if (run.Progress is { } progress)
+                    {
+                        <progress max="100" value="@progress">@progress%</progress>
+                    }
+                </div>
+            </div>
+        }
+        else if (run.Problem is not null)
+        {
+            <p class="bad run-problem" role="alert">@run.Problem</p>
         }
         @if (run.Files.Count > 0)
         {
@@ -58,6 +81,10 @@
             </div>
         }
         <h2>Output</h2>
+        @if (Quiet is { } minutes)
+        {
+            <p class="muted" role="status">Nothing printed for @minutes minutes</p>
+        }
         @if (run.Output.Length > 0)
         {
             <pre class="output">@run.Output<span id="output-end"></span></pre>
@@ -65,6 +92,10 @@
         else
         {
             <div class="card"><Blank Icon="terminal" Text="@(Unfinished ? "Waiting for output" : "No output")" /></div>
+        }
+        @if (!Unfinished)
+        {
+            <p class="muted">Runs are kept for an hour.</p>
         }
     }
 </Loading>
@@ -87,6 +118,11 @@
     protected override string Key => Id;
 
     private bool Unfinished => run?.State is RunState.Waiting or RunState.Running;
+
+    // Said only once it has lasted, since many steps print nothing for a while.
+    private int? Quiet => run is { State: RunState.Running, PrintedAt: { } printed } && DateTimeOffset.UtcNow - printed >= TimeSpan.FromMinutes(5)
+        ? (int)(DateTimeOffset.UtcNow - printed).TotalMinutes
+        : null;
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -124,6 +160,25 @@
                 await Scripts.Show("output-end");
             }
         }
+    }
+
+    private async Task Stop()
+    {
+        bool isRemote = run!.IsRemote;
+        await Api.Send(new StopRun { RunId = Id });
+        if (!isRemote)
+        {
+            try
+            {
+                // The runner of this computer ends it at once; one elsewhere hears of it from Dev.
+                await Local.Send(new LocalStop { RunId = Id });
+            }
+            catch (DevError)
+            {
+            }
+        }
+
+        await Reload();
     }
 
     private async Task Poll()

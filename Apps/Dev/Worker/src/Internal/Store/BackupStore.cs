@@ -8,9 +8,10 @@ internal interface IBackupStore
     /// <summary>Copies them into a folder of this computer.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="destination">The folder.</param>
+    /// <param name="previous">An earlier backup to share unchanged large files with.</param>
     /// <param name="cancellation">Cancels the backup.</param>
     /// <returns>A task that completes once they are there.</returns>
-    Task BackUp(SuiteSpace space, string destination, CancellationToken cancellation = default);
+    Task BackUp(SuiteSpace space, string destination, string? previous = null, CancellationToken cancellation = default);
 
     /// <summary>Restores them from such a folder.</summary>
     /// <param name="space">The suite.</param>
@@ -41,7 +42,7 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
         """;
 
     /// <inheritdoc />
-    public async Task BackUp(SuiteSpace space, string destination, CancellationToken cancellation = default)
+    public async Task BackUp(SuiteSpace space, string destination, string? previous = null, CancellationToken cancellation = default)
     {
         string repositories = Path.Combine(destination, "repos");
         Directory.CreateDirectory(repositories);
@@ -62,7 +63,7 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
                 Directory.CreateDirectory(Path.Combine(partial, "refs", "heads"));
                 Directory.CreateDirectory(Path.Combine(partial, "objects", "info"));
                 // After the references, so that everything they point to is there.
-                await CopyContent(space, $"{space.Root}/repos/{name}", partial, cancellation);
+                await CopyContent(space, $"{space.Root}/repos/{name}", partial, previous is null ? null : Path.Combine(previous, "repos", name), cancellation);
                 Remove(target);
                 Directory.Move(partial, target);
             }
@@ -95,7 +96,7 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
         await lfs.Prepare(space, cancellation);
 
         // Copies hold what came after the backup, and are made again from the restored branches.
-        await space.Machine.Shell("chmod -R u+w \"$1/copies\" \"$1/shared\" 2>/dev/null; rm -rf \"$1/copies\" \"$1/gits\" \"$1/shared\"", [space.Root], cancellation);
+        await space.Machine.Shell("chmod -R u+w \"$1/copies\" \"$1/shared\" \"$1/prepared\" 2>/dev/null; rm -rf \"$1/copies\" \"$1/gits\" \"$1/shared\" \"$1/prepared\"", [space.Root], cancellation);
 
         foreach (string folder in Directory.EnumerateDirectories(repositories, "*.git"))
         {
@@ -110,7 +111,7 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
     }
 
     // Large content is copied a file at a time, so that none of it is gathered in an archive on the way.
-    private async Task CopyContent(SuiteSpace space, string repository, string backup, CancellationToken cancellation)
+    private async Task CopyContent(SuiteSpace space, string repository, string backup, string? previous, CancellationToken cancellation)
     {
         string[] objects = (await space.Machine.Shell("find \"$1/lfs/objects\" -type f 2>/dev/null; true", [repository], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
@@ -125,7 +126,16 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
 
             string folder = Path.Combine(backup, "lfs", "objects", id[..2], id[2..4]);
             Directory.CreateDirectory(folder);
-            await using FileStream content = File.Create(Path.Combine(folder, id));
+            string target = Path.Combine(folder, id);
+
+            // An object's name says what it holds, so one of an earlier backup is the same file. A drive without links has it copied.
+            if (previous is not null && Path.Combine(previous, "lfs", "objects", id[..2], id[2..4], id) is string earlier && File.Exists(earlier)
+                && (await host.Run(new MachineCommand { Arguments = ["ln", earlier, target] }, cancellation)).IsSuccess)
+            {
+                continue;
+            }
+
+            await using FileStream content = File.Create(target);
             await space.Machine.Must(new MachineCommand { Arguments = ["cat", source], Output = content }, cancellation);
         }
     }

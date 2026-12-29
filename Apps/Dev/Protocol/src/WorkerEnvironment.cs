@@ -23,4 +23,7 @@ public static class WorkerEnvironment
 
     /// <summary>The path of requests.</summary>
     public static readonly string Rpc = "rpc/";
+
+    /// <summary>The path a <see cref="ReadSource"/> is posted to, which answers with the file's bytes.</summary>
+    public static readonly string Source = "source";
 }

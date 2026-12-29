@@ -226,12 +226,13 @@ the actions given it (`Check`, `Publish` or a custom one's name), and only runs 
 merge a change can therefore point a named action at another script, as they could alter the script itself.
 
 A run is kept only to carry it and show how it went: an hour after it ends it and its files are removed, and no
-page lists runs.
+page lists runs. It can be stopped by whoever started it or a manager, and then counts as failed.
 
 ## Releases
 
 A release is built by the worker from a line: the check, the AI fixing what it finds, publishing and the summary.
-Its files are plain files in the suite's folder, so they download without the worker.
+Its files are plain files in the suite's folder, so they download without the worker. Releases hard link the files
+that are identical between them, so a release's files are replaced, never written over.
 
 Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
 `<version>` and `<version>/files/<name>`. A product whose downloads are not public takes a download token, as a
@@ -244,6 +245,11 @@ The worker adds no rules of its own. A change's git metadata is apart from its p
 to keep content in the repository, where it goes when the product is deleted. Checkouts leave pointers, which the
 worker replaces with copy-on-write copies of the content, rather than having Git LFS copy it. What cannot be merged,
 a file kept by Git LFS or one that is binary anyway, reaches the merging AI as both versions to choose between.
+
+## Disk space
+
+The scheduler has each suite tidied by the worker and frees the copies of changes left idle for two weeks, cancelled
+ones included. A suite's page shows its disk use by kind.
 
 ## Importing
 
@@ -265,7 +271,8 @@ stopped.
 
 A backup is a folder holding the suite's repositories as ordinary bare git repositories, each with its Git LFS
 content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
-last, so a folder that has them is whole. The newest seven are kept. A suite without a backup folder has none.
+last, so a folder that has them is whole. The newest seven are kept, and each links the large files that did not
+change from the one before where the drive allows. A suite without a backup folder has none.
 
 Engines' keys and sign-ins and the values of secrets are not in a backup, so that whoever gets hold of one cannot use
 them. They are given again after a restore, except that restoring a suite in place keeps those it has.

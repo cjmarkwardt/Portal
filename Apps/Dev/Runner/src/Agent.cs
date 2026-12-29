@@ -44,6 +44,13 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private readonly CancellationTokenSource stopping = new();
 
+    // How many local engines Dev last said each registration has.
+    private readonly ConcurrentDictionary<string, int> engineCounts = new();
+
+    private readonly SemaphoreSlim isolating = new(1, 1);
+
+    private bool? isIsolationKept;
+
     // Replaced whenever what a poll says has changed, so that the waiting ones say it anew.
     private CancellationTokenSource changed = new();
 
@@ -58,6 +65,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             Begin(registration);
         }
 
+        Track(Isolate(stopping.Token));
         await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach ((CancellationTokenSource cancel, _) in active.Values.Concat(loops.Values))
         {
@@ -92,6 +100,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             IsBusy = !active.IsEmpty,
             Machine = await Machine(cancellation),
             Limits = config.Limits,
+            IsIsolationNeeded = engineCounts.Values.Any(count => count > 0),
         };
     }
 
@@ -144,12 +153,114 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     }
 
     /// <inheritdoc />
+    public async Task<Done> Stop(LocalStop request, CancellationToken cancellation = default)
+    {
+        if (active.TryGetValue(request.RunId, out (CancellationTokenSource Cancel, Task Work) running))
+        {
+            try
+            {
+                await running.Cancel.CancelAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It ended just now.
+            }
+        }
+
+        return new();
+    }
+
+    /// <inheritdoc />
     public async Task<IsolationSetup> SetUp(CancellationToken cancellation = default)
     {
         IsolationSetup setup = await isolation.SetUp(cancellation);
+        await TellAnew();
+        return setup;
+    }
+
+    private async Task TellAnew()
+    {
         CancellationTokenSource old = Interlocked.Exchange(ref changed, new());
         await old.CancelAsync();
-        return setup;
+    }
+
+    // The virtual machine is there only while there is a local engine to run in it.
+    private async Task Isolate(CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            await isolating.WaitAsync(cancellation);
+            try
+            {
+                RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+                bool isNeeded = engineCounts.Values.Any(count => count > 0);
+
+                // Without having heard of every registration, one of them may have engines.
+                if (isNeeded == isIsolationKept || (!isNeeded && (!active.IsEmpty || config.Registrations.Any(registration => !engineCounts.ContainsKey(registration.Id)))))
+                {
+                    return;
+                }
+
+                if (isNeeded)
+                {
+                    await isolation.SetUp(cancellation);
+                    await TellAnew();
+                }
+                else if (Directory.Exists(paths.Worker))
+                {
+                    await worker.Send(new RemoveIsolation(), cancellation);
+                    if (Directory.Exists(paths.Suites))
+                    {
+                        Directory.Delete(paths.Suites, true);
+                    }
+                }
+
+                isIsolationKept = isNeeded;
+            }
+            finally
+            {
+                isolating.Release();
+            }
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} Isolation could not be changed. {exception.Message}");
+        }
+    }
+
+    // What was kept for a change that is merged or cancelled, or deleted.
+    private async Task Drop(string registrationId, RunnerJob job, CancellationToken cancellation = default)
+    {
+        try
+        {
+            copies.Discard($"{registrationId}-{job.CopyKey}");
+            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            if (OperatingSystem.IsWindows() || job.SessionKey is not { } change || !Directory.Exists(suite.Location))
+            {
+                return;
+            }
+
+            // A cancelled change may be taken up again, so its conversation stays.
+            if (job.IsKeptForLater)
+            {
+                await worker.Send(new FreeCopy { Suite = suite, ChangeId = change }, cancellation);
+            }
+            else
+            {
+                await worker.Send(new DeleteCopy { Suite = suite, ChangeId = change, LineId = $"line-{change}" }, cancellation);
+            }
+
+            await worker.Send(new TidySuite { Suite = suite, Keep = new Dictionary<string, IReadOnlyList<string>>() }, cancellation);
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for a change could be removed. {exception.Message}");
+        }
     }
 
     private async Task<MachineInfo?> Machine(CancellationToken cancellation = default)
@@ -201,14 +312,19 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                         IsolationProblem = report.Problem,
                         Version = updater.Version,
                         ActiveJobIds = [.. active.Keys],
+                        Engines = engineCounts.GetValueOrDefault(registration.Id, -1),
                     },
                     poll.Token);
                 wait = firstRetry;
                 if (answer.IsUnregistered)
                 {
                     await Unregister(registration, cancellation);
+                    Track(Isolate(stopping.Token));
                     return;
                 }
+
+                engineCounts[registration.Id] = answer.Engines;
+                Track(Isolate(stopping.Token));
 
                 foreach (RunnerJob job in answer.Jobs)
                 {
@@ -255,6 +371,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for the registration could be removed. {exception.Message}");
         }
 
+        engineCounts.TryRemove(registration.Id, out _);
         loops.TryRemove(registration.Id, out _);
     }
 
@@ -276,6 +393,9 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                     break;
                 case RunnerJobKind.Forget:
                     await engines.Forget(registrationId, job, cancellation);
+                    break;
+                case RunnerJobKind.Drop:
+                    Track(Task.Run(() => Drop(registrationId, job, stopping.Token), CancellationToken.None));
                     break;
                 case RunnerJobKind.Install:
                     await engines.Install(job, cancellation);
@@ -310,18 +430,23 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     {
         try
         {
-            SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancel.Token);
+            // On Dev's own computer files come straight from it, not by way of its public address.
+            if (job.DirectPort is { } port && job.DirectHost is { } host)
+            {
+                await client.Connect(port, host, registrationId ?? $"run.{job.SuiteId}.{job.Id}", cancel.Token);
+            }
+
             if (job.Kind == RunnerJobKind.Action)
             {
-                using ICopy copy = await copies.Prepare(client, job, manifest, cancel.Token);
-                await actions.Run(client, job, copy, cancel.Token);
+                await actions.Run(client, job, cancel.Token);
             }
             else
             {
                 string registration = registrationId ?? throw new InvalidDataException("Only a registration has AI work.");
+                SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancel.Token);
 
                 // A change's copy belongs to the account that works on it.
-                using ICopy copy = await copies.Prepare(client, job with { CopyKey = $"{registration}-{job.CopyKey}" }, manifest, cancel.Token);
+                using ICopy copy = await copies.Prepare(client, job with { CopyKey = $"{registration}-{job.CopyKey}" }, manifest, cancellation: cancel.Token);
                 await work.Run(registration, client, job, manifest, copy, cancel.Token);
             }
         }

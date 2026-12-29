@@ -78,6 +78,7 @@ else
         else if (here.Status is not null)
         {
             <p>Runs <code>@chosen.Script</code> on this computer, with your rights.</p>
+            <label class="check"><input type="checkbox" @bind="isClean" /> Start Clean</label>
         }
         else if (here.IsBlocked)
         {
@@ -95,6 +96,7 @@ else
     private ActionInfo? chosen;
     private (string Id, string Name)? running;
     private LocalRunnerState? here;
+    private bool isClean;
 
     /// <summary>Gets or sets the product.</summary>
     [Parameter, EditorRequired]
@@ -139,6 +141,7 @@ else
     {
         chosen = action;
         here = null;
+        isClean = false;
         if (!action.IsRemote)
         {
             here = await Local.Find();
@@ -154,6 +157,7 @@ else
             LineId = LineId,
             ReleaseId = ReleaseId,
             ChangeId = ChangeId,
+            IsClean = isClean && !chosen.IsRemote,
         });
         if (made.Ticket is { } ticket)
         {

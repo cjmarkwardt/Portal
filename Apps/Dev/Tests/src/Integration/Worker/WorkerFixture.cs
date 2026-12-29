@@ -46,11 +46,13 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public bool IsStandIn { get; set; } = true;
 
+    public TimeSpan BuildLimit { get; set; } = TimeSpan.FromMinutes(10);
+
     public string Data => Folder("data");
 
-    public static async Task<WorkerFixture> Start(bool hasRepository = true, bool isDirect = true)
+    public static async Task<WorkerFixture> Start(bool hasRepository = true, bool isDirect = true, TimeSpan? buildLimit = null)
     {
-        WorkerFixture fixture = new() { IsDirect = isDirect };
+        WorkerFixture fixture = new() { IsDirect = isDirect, BuildLimit = buildLimit ?? TimeSpan.FromMinutes(10) };
         await fixture.Run();
 
         if (hasRepository)
@@ -70,7 +72,7 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public async Task Run()
     {
-        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsStandIn = IsStandIn });
+        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsStandIn = IsStandIn, BuildLimit = BuildLimit });
         await app.StartAsync();
     }
 
@@ -92,6 +94,14 @@ internal sealed class WorkerFixture : IAsyncDisposable
         return response.IsSuccessStatusCode
             ? System.Text.Json.JsonSerializer.Deserialize<TResponse>(body, DevJson.Options)!
             : throw new InvalidOperationException(body);
+    }
+
+    public async Task<byte[]> Read(ReadSource request)
+    {
+        using StringContent content = new(System.Text.Json.JsonSerializer.Serialize(request, DevJson.Options), Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync("source", content);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
     public StartJob Work(string changeId, string prompt, JobKind kind = JobKind.Work, ProductSource? product = null)

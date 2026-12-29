@@ -150,7 +150,7 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
 
             Action<string>? written = run.Written;
             SecretFilter filter = new(run.Secrets);
-            CommandResult result = await sandbox.Run(run with { Uses = [.. uses.Select(used => used.Name)], Written = written is null ? null : text => written(filter.Pass(text)) }, cancellation);
+            CommandResult result = await sandbox.Run(run with { Uses = uses, Written = written is null ? null : text => written(filter.Pass(text)) }, cancellation);
             written?.Invoke(filter.Rest());
             return (result, result.IsSuccess && output is not null ? await Collect(space, run.Output, output, cancellation) : []);
         }
@@ -173,8 +173,10 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
 
             foreach (string file in Directory.GetFiles(temporary))
             {
+                // Removed first: a file there may be shared with another release, which writing over it would change.
                 string name = Path.GetFileName(file);
-                File.Copy(file, Path.Combine(destination, name), true);
+                File.Delete(Path.Combine(destination, name));
+                File.Copy(file, Path.Combine(destination, name));
                 names.Add(name);
             }
 

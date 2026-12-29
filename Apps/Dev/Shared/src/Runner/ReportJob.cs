@@ -16,4 +16,7 @@ public sealed record ReportJob : IRequest<Done>
 
     /// <summary>What it is doing or waiting for, which is shown only while so.</summary>
     public string? Activity { get; init; }
+
+    /// <summary>How far that is, in percent, when it can be told.</summary>
+    public int? Progress { get; init; }
 }

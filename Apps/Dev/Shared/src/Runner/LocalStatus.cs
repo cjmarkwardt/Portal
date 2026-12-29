@@ -40,4 +40,7 @@ public sealed record LocalStatus
 
     /// <summary>How much of it they may use.</summary>
     public RunnerLimits Limits { get; init; } = new();
+
+    /// <summary>Whether it has local engines, which is when isolation is needed.</summary>
+    public bool IsIsolationNeeded { get; init; } = false;
 }

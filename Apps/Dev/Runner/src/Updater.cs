@@ -46,7 +46,7 @@ internal sealed class Updater(RunnerPaths paths, IDevClient client, IDotnet dotn
         }
 
         string package = Path.Combine(paths.Temporary, "package.zip");
-        await client.Fetch(url, package, cancellation);
+        await client.Fetch(url, package, cancellation: cancellation);
         if (Directory.Exists(target))
         {
             Directory.Delete(target, true);

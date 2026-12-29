@@ -14,6 +14,11 @@ internal interface IIsolation
     /// <param name="cancellation">Cancels the setup.</param>
     /// <returns>How it went, or the command to run once.</returns>
     Task<IsolationSetup> SetUp(CancellationToken cancellation = default);
+
+    /// <summary>Removes the virtual machine, once nothing is preparing it.</summary>
+    /// <param name="cancellation">Cancels the removal.</param>
+    /// <returns>A task that completes once it is gone.</returns>
+    Task Remove(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -105,6 +110,19 @@ internal sealed class Isolation(WorkerOptions options, IMachine host, IIncus inc
         }
 
         return after with { Output = $"{result.Tail}\nWhat is still missing takes effect once Dev's worker starts again: log out and back in, or restart the computer." };
+    }
+
+    /// <inheritdoc />
+    public async Task Remove(CancellationToken cancellation = default)
+    {
+        await preparing.WaitAsync(cancellation);
+
+        if (await Has(incus.Command, cancellation))
+        {
+            await incus.Delete(cancellation);
+        }
+
+        failure = null;
     }
 
     private void Prepare()

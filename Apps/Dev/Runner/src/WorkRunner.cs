@@ -71,6 +71,9 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
                 products.Add(product);
             }
 
+            // The worker has its own now, and the changed files come out of that.
+            copy.Discard();
+
             await worker.Send(new StartJob
             {
                 JobId = job.Id,

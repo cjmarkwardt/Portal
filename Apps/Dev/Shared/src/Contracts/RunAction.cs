@@ -19,4 +19,7 @@ public sealed record RunAction : IRequest<RunStarted>
 
     /// <summary>On a change's checkpoint.</summary>
     public string? ChangeId { get; init; }
+
+    /// <summary>Whether a local run starts in a folder without anything built before.</summary>
+    public bool IsClean { get; init; } = false;
 }

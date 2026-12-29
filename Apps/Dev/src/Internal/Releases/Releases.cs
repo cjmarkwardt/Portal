@@ -327,6 +327,30 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         machine.PumpMerges(suite);
     }
 
+    // A file another release already has, the same in every byte, is kept once.
+    private void Share(SuiteState suite, ReleaseData release)
+    {
+        List<(string Checksum, string Path)> others = [.. suite.Releases.Where(other => other.Id != release.Id && !other.IsRetired)
+            .SelectMany(other => other.Files.Select(file => (file.Sha256, System.IO.Path.Combine(Folder(suite, other.Id), file.Name))))];
+        List<(string Existing, string Target)> same = [.. release.Files.Join(others, file => file.Sha256, other => other.Checksum, (file, other) => (other.Path, Path.Combine(Folder(suite, release.Id), file.Name)))
+            .GroupBy(pair => pair.Item2)
+            .Select(group => group.First())];
+        if (same.Count == 0)
+        {
+            return;
+        }
+
+        store.Defer(_ =>
+        {
+            foreach ((string existing, string target) in same.Where(pair => File.Exists(pair.Existing) && File.Exists(pair.Target)))
+            {
+                Paths.Link(existing, target);
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
     private void Publish(SuiteState suite, ReleaseData release, WorkerEvent item)
     {
         string folder = Folder(suite, release.Id);
@@ -335,6 +359,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         release.State = RunState.Succeeded;
         release.JobId = null;
         release.Failure = null;
+        Share(suite, release);
         if (release.IsRebuilding)
         {
             release.IsRebuilding = false;

@@ -19,4 +19,7 @@ public sealed record RunnerJobs
 
     /// <summary>Whether the account unregistered this runner, which then forgets its engines, keys and sign-ins.</summary>
     public bool IsUnregistered { get; init; } = false;
+
+    /// <summary>How many local engines the registration has, which is whether it needs a virtual machine.</summary>
+    public int Engines { get; init; } = 0;
 }

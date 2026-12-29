@@ -51,4 +51,17 @@ internal interface ISandbox : IAsyncDisposable
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>The use, without the counts of work.</returns>
     Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default);
+
+    /// <summary>Gets how full a suite's disk is.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The share of it used, from nothing to one.</returns>
+    Task<double> Fill(SuiteSpace space, CancellationToken cancellation = default);
+
+    /// <summary>Removes images and caches no longer asked for and gives back the space freed on the suite's disk.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="uses">What the images of the suite's products may still be made from.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>A task.</returns>
+    Task Tidy(SuiteSpace space, IReadOnlyList<SetupUse> uses, CancellationToken cancellation = default);
 }

@@ -80,6 +80,37 @@ public sealed class ActionRunTests
     }
 
     [Fact]
+    public async Task ALocalRunSaysHowFarItIsAndIsOnlyLostOnceItAsksForNothing()
+    {
+        await using Rig rig = await Create();
+        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs", IsRemote = false }] };
+        RunStarted started = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId });
+        IRunnerService runners = rig.Get<IRunnerService>();
+        string runner = (await runners.Authenticate(started.Ticket!))!;
+        await runners.Claim(runner, new() { RunId = started.Id });
+
+        // Fetching files sends no report, so each request has to count.
+        for (int minute = 0; minute < 6; minute++)
+        {
+            rig.Time.Pass(TimeSpan.FromMinutes(1));
+            Assert.NotNull(await runners.Authenticate(started.Ticket!));
+            await rig.Tick();
+        }
+
+        Assert.Equal(RunState.Waiting, (await rig.Send("developer", new GetRun { RunId = started.Id })).State);
+        await runners.Report(runner, new() { JobId = started.Id, Activity = "Downloading files", Progress = 40 });
+        RunInfo fetching = await rig.Send("developer", new GetRun { RunId = started.Id });
+        rig.Time.Pass(TimeSpan.FromMinutes(3));
+        await rig.Tick();
+        RunInfo lost = await rig.Send("developer", new GetRun { RunId = started.Id });
+
+        Assert.Equal((RunState.Running, "Downloading files", 40), (fetching.State, fetching.Activity, fetching.Progress));
+        Assert.Equal((RunState.Failed, "The runner stopped before the run ended."), (lost.State, lost.Problem));
+        Assert.Null(lost.Activity);
+        Assert.Null(lost.Progress);
+    }
+
+    [Fact]
     public async Task ASecretGoesToTheActionsNamedForIt()
     {
         await using Rig rig = await Create();

@@ -27,7 +27,10 @@ internal sealed class ScriptJob(ISandbox sandbox, IRepositoryStore repositories,
             Script = job.Script,
             Version = job.Version ?? "",
             Secrets = secrets,
-            Written = context.Output
+            Written = context.Output,
+            ChangeId = job.Tree.ChangeId,
+            LineId = job.Product.LineId,
+            Step = step => _ = context.Report(WorkerEventKind.Step, step)
         };
         (CommandResult result, IReadOnlyList<WorkerFile> files) = await jobFiles.Run(run, commit, uses, job.OutputFolder, cancellation);
         await context.Flush();

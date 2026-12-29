@@ -20,8 +20,8 @@ internal sealed record ActionRun
     /// <summary>A folder of the machine, thrown away afterwards, holding the product and what it uses.</summary>
     public required string Folder { get; init; }
 
-    /// <summary>The names of what it uses.</summary>
-    public IReadOnlyList<string> Uses { get; init; } = [];
+    /// <summary>What it uses, and the folders with their files.</summary>
+    public IReadOnlyList<UsedFolder> Uses { get; init; } = [];
 
     /// <summary>The path of the script in the product.</summary>
     public required string Script { get; init; }
@@ -40,4 +40,13 @@ internal sealed record ActionRun
 
     /// <summary>Is given what the script writes.</summary>
     public Action<string>? Written { get; init; }
+
+    /// <summary>The change whose unmerged files are run, or null when they are merged ones.</summary>
+    public string? ChangeId { get; init; }
+
+    /// <summary>The line of the files.</summary>
+    public string? LineId { get; init; }
+
+    /// <summary>Is told each step as it starts.</summary>
+    public Action<string>? Step { get; init; }
 }

@@ -21,7 +21,8 @@ public sealed class RunnerFlowTests
             Task events = Follow(rig, stop.Token);
             string url = rig.App.Urls.First();
 
-            using HttpClient http = new();
+            Asked asked = new();
+            using HttpClient http = new(asked);
             Mock<IPortal> localPortal = new();
             localPortal.Setup(item => item.WorkerSocket).Returns(Path.Combine(root, "l.sock"));
             await using LocalWorkerStand localWorker = new(new WorkerClient(localPortal.Object));
@@ -36,13 +37,14 @@ public sealed class RunnerFlowTests
             Mock<IUpdater> updater = new();
             updater.Setup(item => item.Version).Returns("1.0.0");
             AccountStore accounts = new(paths);
+            CopyStore copies = new(paths);
             int port = FreePort();
             Agent agent = new(
                 paths,
                 configs,
                 token => new DevClient(http, url, token),
-                new CopyStore(paths),
-                new ActionRunner(paths, dotnet.Object),
+                copies,
+                new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
                 new WorkRunner(paths, localWorker, accounts),
                 new EngineDesk(localWorker, accounts, TextWriter.Null),
                 new IsolationState(localWorker),
@@ -74,7 +76,8 @@ public sealed class RunnerFlowTests
                 ChangeId = change,
                 EngineId = engine,
                 Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");\n"
-                    + "write actions.json {\"actions\":[{\"name\":\"Play\",\"script\":\"Play.cs\",\"server\":false}]}",
+                    + "write Slow.cs Console.WriteLine(\"started\"); Thread.Sleep(TimeSpan.FromMinutes(5));\n"
+                    + "write actions.json {\"actions\":[{\"name\":\"Play\",\"script\":\"Play.cs\",\"server\":false},{\"name\":\"Slow\",\"script\":\"Slow.cs\",\"server\":false}]}",
             });
             await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
             ChangeView view = await rig.Change(change);
@@ -87,6 +90,18 @@ public sealed class RunnerFlowTests
             RunInfo info = await rig.Send("developer", new GetRun { RunId = run.Id });
             Assert.True(info.State == RunState.Succeeded, info.Output);
             Assert.Equal("made", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "made.txt")));
+
+            // On Dev's own computer the runner is shown the proof, and fetches the files directly.
+            Assert.Contains(asked.Answered, request => request.Path.EndsWith(nameof(ProveServer), StringComparison.Ordinal) && request.Status == HttpStatusCode.OK);
+
+            // A run under way is stopped from the page, which tells Dev and the runner.
+            RunStarted slow = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Slow", ChangeId = change });
+            await page.Ask(new LocalRun { RunId = slow.Id, Ticket = slow.Ticket! }, stop.Token);
+            await Until(async () => (await rig.Send("developer", new GetRun { RunId = slow.Id })).Output.Contains("started", StringComparison.Ordinal), stop.Token);
+            await rig.Send("developer", new StopRun { RunId = slow.Id });
+            await page.Ask(new LocalStop { RunId = slow.Id }, stop.Token);
+            await Until(async () => !(await page.Ask(new GetLocalStatus(), stop.Token)).IsBusy, stop.Token);
+            Assert.Equal(RunState.Failed, (await rig.Send("developer", new GetRun { RunId = slow.Id })).State);
 
             // The line gains another change, and the local engine's own update brings it in.
             await Land(rig, "write other.txt more", stop.Token);
@@ -105,6 +120,12 @@ public sealed class RunnerFlowTests
             Assert.Equal((updated.Summary.State, 1), (conflicted.Summary.State, conflicted.Summary.Behind));
             Assert.Contains(conflicted.Thread, entry => entry.Text.Contains("unresolved", StringComparison.Ordinal));
             Assert.DoesNotContain("<<<<<<<", (await rig.Send("developer", new ReadFile { Target = new() { ProductId = rig.ProductId, ChangeId = change }, Path = "Play.cs" })).Text ?? "", StringComparison.Ordinal);
+
+            // A cancelled change leaves no copy on the runner.
+            string kept = Path.Combine(paths.Suites, runner, rig.SuiteId, "data", "copies", $"{change}-{engine}");
+            Assert.True(Directory.Exists(kept), kept);
+            await rig.Send("developer", new CancelChange { ChangeId = change });
+            await Until(() => Task.FromResult(!Directory.Exists(kept)), stop.Token);
 
             await rig.Send("developer", new RemoveLocalEngine { EngineId = engine });
             Assert.DoesNotContain((await rig.Send("developer", new GetEngines { SuiteId = rig.SuiteId })).Engines, item => item.Id == engine);
@@ -156,6 +177,19 @@ public sealed class RunnerFlowTests
         while (!await done())
         {
             await Task.Delay(200, cancellation);
+        }
+    }
+
+    /// <summary>What the runner asked of Dev, and what it was answered.</summary>
+    private sealed class Asked() : DelegatingHandler(new HttpClientHandler())
+    {
+        public ConcurrentQueue<(string Path, HttpStatusCode Status)> Answered { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            HttpResponseMessage response = await base.SendAsync(request, cancellationToken);
+            Answered.Enqueue((request.RequestUri!.AbsolutePath, response.StatusCode));
+            return response;
         }
     }
 

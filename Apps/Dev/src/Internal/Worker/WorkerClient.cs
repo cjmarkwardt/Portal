@@ -9,6 +9,12 @@ internal interface IWorkerClient
     /// <returns>The answer.</returns>
     /// <exception cref="DevException">With status 503 when the worker cannot be reached, otherwise what it refused with.</exception>
     Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default);
+
+    /// <summary>Gets the content of one file of a listing, as it comes.</summary>
+    /// <param name="request">Which content.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The content, to dispose.</returns>
+    Task<Stream> Read(ReadSource request, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc cref="IWorkerClient" />
@@ -33,6 +39,35 @@ internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
                 : throw new DevException(Error(body) ?? $"The Dev worker failed with status {(int)response.StatusCode}.");
         }
         catch (Exception exception) when (exception is HttpRequestException or SocketException or IOException or JsonException)
+        {
+            throw new DevException("The Dev worker cannot be reached. Try again shortly.", 503);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<Stream> Read(ReadSource request, CancellationToken cancellation = default)
+    {
+        string socket = portal.WorkerSocket ?? throw new DevException("The Dev worker is not running.", 503);
+        client ??= Connect(socket);
+        using HttpRequestMessage message = new(HttpMethod.Post, $"http://worker/{WorkerEnvironment.Source}")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(request, DevJson.Options), Encoding.UTF8, "application/json")
+        };
+
+        try
+        {
+            HttpResponseMessage response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellation);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                response.Dispose();
+                throw DevException.Missing("The file");
+            }
+
+            // Disposing the stream lets go of the connection.
+            return await response.Content.ReadAsStreamAsync(cancellation);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or SocketException or IOException)
         {
             throw new DevException("The Dev worker cannot be reached. Try again shortly.", 503);
         }

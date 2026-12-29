@@ -70,4 +70,16 @@ public sealed record RunnerJob
 
     /// <summary>What goes first when work waits: the lower.</summary>
     public int Priority { get; init; }
+
+    /// <summary>Whether a local action starts in a folder without anything built before.</summary>
+    public bool IsClean { get; init; } = false;
+
+    /// <summary>The port Dev answers on directly on its own computer, for a runner there to fetch files from.</summary>
+    public int? DirectPort { get; init; }
+
+    /// <summary>The host Dev is asked for on that port.</summary>
+    public string? DirectHost { get; init; }
+
+    /// <summary>For what is dropped: whether the AI's conversation is kept, since the change may be taken up again.</summary>
+    public bool IsKeptForLater { get; init; } = false;
 }

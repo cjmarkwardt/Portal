@@ -103,10 +103,12 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
             try
             {
                 Directory.CreateDirectory(folder);
-                await worker.Send(new BackUpSuite { Suite = reference, Destination = folder }, cancellation);
+                // Large files that did not change since the newest earlier backup are shared with it.
+                string? previous = List(location, suiteId).Select(name => Path.Combine(location, suiteId, name)).FirstOrDefault(other => other != folder);
+                await worker.Send(new BackUpSuite { Suite = reference, Destination = folder, Previous = previous }, cancellation);
                 foreach (string name in copied)
                 {
-                    Paths.Copy(Path.Combine(reference.Location, name), Path.Combine(folder, name));
+                    Paths.Copy(Path.Combine(reference.Location, name), Path.Combine(folder, name), previous is null ? null : Path.Combine(previous, name));
                 }
 
                 // The records go last: a folder with them is a whole backup.

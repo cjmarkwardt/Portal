@@ -28,4 +28,7 @@ public sealed record ResourceUse
 
     /// <summary>Waiting for a slot.</summary>
     public int QueuedWork { get; init; } = 0;
+
+    /// <summary>The disk used, by kind.</summary>
+    public IReadOnlyList<DiskPart> DiskParts { get; init; } = [];
 }

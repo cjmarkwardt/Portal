@@ -44,7 +44,19 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         rpc.Add<GetResources, ResourceUse>(async (request, caller, cancellation) =>
         {
             SuiteRef suite = await store.Run(() => Permitted(request.SuiteId, caller, PermissionKeys.Resources).Ref, cancellation);
-            return await worker.Send(new GetSuiteResources { Suite = suite }, cancellation);
+            ResourceUse use = await worker.Send(new GetSuiteResources { Suite = suite }, cancellation);
+
+            // What is on the computer beside the suite's disk is counted here.
+            return use with
+            {
+                DiskParts =
+                [
+                    .. use.DiskParts,
+                    new DiskPart { Name = "Releases", Bytes = Size(Path.Combine(suite.Location, "releases")) },
+                    new DiskPart { Name = "Being Staged", Bytes = Size(Path.Combine(suite.Location, "runner")) + Size(Path.Combine(suite.Location, "runs")) },
+                    new DiskPart { Name = "Attachments", Bytes = Size(Path.Combine(suite.Location, "attachments")) },
+                ],
+            };
         });
         rpc.Add<BackupNow, Done>(async (request, caller, cancellation) =>
         {
@@ -72,6 +84,19 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             RequireCreator(caller);
             return new IdResult { Id = await backups.Recreate(request.BackupFolder, request.Location, caller, cancellation) };
         });
+    }
+
+    // What a folder's files take, those shared between releases counted once for each.
+    private long Size(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length) : 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
     }
 
     private void RequireCreator(Caller caller)

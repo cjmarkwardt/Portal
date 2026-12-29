@@ -17,6 +17,27 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
     {
         rpc.Add<GetActions, ActionList>(List);
         rpc.Add<RunAction, RunStarted>(Run);
+        rpc.Do<StopRun>((request, caller) =>
+        {
+            SuiteState suite = store.Suites.FirstOrDefault(suite => suite.Runs.Find(request.RunId) is not null) ?? throw DevException.Missing("The run");
+            RunData run = suite.Runs.Find(request.RunId)!;
+            if (!actions.MaySee(suite, run, caller.Id))
+            {
+                throw DevException.Missing("The run");
+            }
+
+            if (run.State is not (RunState.Waiting or RunState.Running))
+            {
+                throw new DevException("It has ended.");
+            }
+
+            if (!actions.MayStop(suite, run, caller.Id))
+            {
+                throw DevException.Forbidden("Only whoever started it or a manager may stop it.");
+            }
+
+            actions.Stop(suite, run, caller.Require().Id);
+        });
         rpc.Do<SaveSecret>(SaveSecret);
         rpc.Do<RemoveSecret>((request, caller) =>
         {
@@ -32,7 +53,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
             {
                 if (suite.Runs.Find(request.RunId) is { } run && actions.MaySee(suite, run, caller.Id))
                 {
-                    return Info(run, caller);
+                    return Info(suite, run, caller);
                 }
             }
 
@@ -48,7 +69,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
         return item;
     }
 
-    private RunInfo Info(RunData run, Caller caller)
+    private RunInfo Info(SuiteState suite, RunData run, Caller caller)
         => new()
         {
             Id = run.Id,
@@ -59,7 +80,12 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
             IsRemote = run.IsRemote,
             Time = run.Time,
             State = run.State,
+            Activity = run.Activity,
+            Progress = run.Progress,
+            Problem = run.Problem,
             Output = run.Output,
+            PrintedAt = run.State is RunState.Waiting or RunState.Running ? run.PrintedAt : null,
+            CanStop = actions.MayStop(suite, run, caller.Id),
             Files = [.. run.Files.Select(file => new RunFile { Name = file.Name, Size = file.Size, Url = $"{caller.AppUrl.TrimEnd('/')}/api/runs/{run.Id}/files/{Uri.EscapeDataString(file.Name)}" })],
         };
 

@@ -40,12 +40,23 @@ internal interface IRunnerService
     /// <returns>The result.</returns>
     Task<SourceManifest> Manifest(string runner, string jobId, CancellationToken cancellation = default);
 
-    /// <summary>The file holding contents named in a job's manifest.</summary>
-    /// <param name="runner">The runner.</param>
+    /// <summary>Gets the content of a file of a job's list.</summary>
+    /// <param name="runner">Who asks.</param>
     /// <param name="jobId">The job.</param>
-    /// <param name="sha256">The checksum.</param>
-    /// <returns>Its path, or null.</returns>
-    string? Blob(string runner, string jobId, string sha256);
+    /// <param name="sha256">The content's checksum.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The content and its size, or null when the job has no such file.</returns>
+    Task<(Stream Content, long Size)?> Blob(string runner, string jobId, string sha256, CancellationToken cancellation = default);
+
+    /// <summary>Shows a runner that this is the Dev that knows its token.</summary>
+    /// <param name="request">Whose token, and what to prove it over.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The proof.</returns>
+    Task<ServerProof> Prove(ProveServer request, CancellationToken cancellation = default);
+
+    /// <summary>Removes what a suite's jobs that are gone left on the server.</summary>
+    /// <param name="suite">The suite.</param>
+    void Sweep(SuiteState suite);
 
     /// <summary>Takes in a file a local engine altered.</summary>
     /// <param name="runner">The runner.</param>
@@ -82,6 +93,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly TimeSpan pollWait = TimeSpan.FromSeconds(50);
     private readonly TimeSpan lostAfter = TimeSpan.FromMinutes(1);
     private readonly TimeSpan savedEvery = TimeSpan.FromMinutes(10);
+    private readonly TimeSpan runHeardEvery = TimeSpan.FromSeconds(30);
     private readonly string ticketStart = "run.";
     private readonly string runStart = "run:";
     private readonly ConcurrentDictionary<string, Staged> staged = new();
@@ -197,9 +209,21 @@ internal sealed class RunnerService : IRunnerService
         {
             string[] parts = token.Split('.');
             return parts.Length != 4 ? null : await store.Run(
-                () => store.Suite(parts[1]) is { } suite && suite.Runs.Find(parts[2]) is { State: RunState.Waiting or RunState.Running } run && run.TicketHash == hash && people.Find(run.UserId) is not null
-                    ? $"{runStart}{suite.Id}:{run.Id}"
-                    : null,
+                () =>
+                {
+                    if (store.Suite(parts[1]) is not { } suite || suite.Runs.Find(parts[2]) is not { State: RunState.Waiting or RunState.Running } run || run.TicketHash != hash || people.Find(run.UserId) is null)
+                    {
+                        return null;
+                    }
+
+                    // Anything it asks for shows it is still there: fetching the files of a large product says nothing else.
+                    if (run.Delivered is not null && (run.Heard is not { } heard || heard < time.GetUtcNow() - runHeardEvery))
+                    {
+                        run.Heard = time.GetUtcNow();
+                    }
+
+                    return $"{runStart}{suite.Id}:{run.Id}";
+                },
                 cancellation);
         }
 
@@ -211,6 +235,7 @@ internal sealed class RunnerService : IRunnerService
     /// <inheritdoc />
     public async Task<RunnerJobs> Poll(string runnerId, string appUrl, PollJobs request, CancellationToken cancellation = default)
     {
+        int engineCount = 0;
         RunnerJobs Answer(IReadOnlyList<RunnerJob> found, IReadOnlyList<RunnerQuery> asked, bool isUnregistered)
         {
             string latest = downloads.Version("linux");
@@ -221,6 +246,7 @@ internal sealed class RunnerService : IRunnerService
                 Version = latest.Length > 0 ? latest : request.Version,
                 DownloadUrl = $"{appUrl.TrimEnd('/')}/{DevRoutes.RunnerDownload}linux",
                 IsUnregistered = isUnregistered,
+                Engines = engineCount,
             };
         }
 
@@ -248,7 +274,6 @@ internal sealed class RunnerService : IRunnerService
                 }
 
                 FailLost(runner, [.. request.ActiveJobIds]);
-                Sweep();
                 return true;
             },
             cancellation);
@@ -263,14 +288,16 @@ internal sealed class RunnerService : IRunnerService
         {
             // Asked before looking, so that what is queued meanwhile wakes this.
             Task signalled = link.Signalled(runnerId);
-            (List<RunnerJob> found, bool isRemoved) = await store.Run(
-                () => store.Global.Runners.Find(runnerId) is { IsRemoved: false } runner ? (Deliver(runner), false) : (new List<RunnerJob>(), true),
+            (List<RunnerJob> found, bool isRemoved, engineCount) = await store.Run(
+                () => store.Global.Runners.Find(runnerId) is { IsRemoved: false } runner
+                    ? (Deliver(runner), false, store.Global.Engines.Count(engine => engine.ComputerId == runnerId))
+                    : (new List<RunnerJob>(), true, 0),
                 cancellation);
             IReadOnlyList<RunnerQuery> asked = asks.Take(runnerId);
             TimeSpan left = until - time.GetUtcNow();
 
-            // A removed runner is told so by its next poll.
-            if (found.Count > 0 || asked.Count > 0 || isRemoved || left <= TimeSpan.Zero)
+            // A removed runner is told so by its next poll, and one whose engines are gone or new at once, for the machine they run in.
+            if (found.Count > 0 || asked.Count > 0 || isRemoved || left <= TimeSpan.Zero || (request.Engines is { } known && known != engineCount))
             {
                 return Answer(found, asked, false);
             }
@@ -324,22 +351,44 @@ internal sealed class RunnerService : IRunnerService
             prompt = prepared.Prompt;
         }
 
+        // The files stay where the suite keeps them, and each is read from there when it is fetched.
+        SourceListing listing = await worker.Send(new ListSources { Suite = suite, Sources = sources }, cancellation);
         Staged stage = Stage(runner, jobId, suite);
-        string folder = Path.Combine(stage.Folder, "source");
-        Paths.Delete(folder);
-        Directory.CreateDirectory(folder);
-        SourceManifest manifest = await worker.Send(new ExportSources { Suite = suite, Sources = sources, Destination = folder }, cancellation);
-        foreach (SourceFile file in manifest.Files)
+        stage.Blobs.Clear();
+        foreach (StoredSource file in listing.Files)
         {
-            stage.Blobs[file.Sha256] = Path.Combine(folder, file.Product, file.Path);
+            stage.Blobs[file.File.Sha256] = file;
         }
 
-        return manifest with { Prompt = prompt };
+        return new() { Files = [.. listing.Files.Select(file => file.File)], Prompt = prompt };
     }
 
     /// <inheritdoc />
-    public string? Blob(string runner, string jobId, string sha256)
-        => staged.TryGetValue(jobId, out Staged? stage) && stage.Runner == runner ? stage.Blobs.GetValueOrDefault(sha256) : null;
+    public async Task<(Stream Content, long Size)?> Blob(string runner, string jobId, string sha256, CancellationToken cancellation = default)
+    {
+        if (!staged.TryGetValue(jobId, out Staged? stage) || stage.Runner != runner || !stage.Blobs.TryGetValue(sha256, out StoredSource? file))
+        {
+            return null;
+        }
+
+        Stream content = await worker.Read(new ReadSource { Suite = stage.Suite, ProductId = file.ProductId, Object = file.Object, IsLfs = file.IsLfs }, cancellation);
+        return (content, file.File.Size);
+    }
+
+    /// <inheritdoc />
+    public Task<ServerProof> Prove(ProveServer request, CancellationToken cancellation = default)
+        => store.Run(
+            () =>
+            {
+                string[] parts = request.Id.Split('.');
+                string? key = parts is ["run", string suiteId, string runId]
+                    ? store.Suite(suiteId)?.Runs.Find(runId) is { State: RunState.Waiting or RunState.Running } run ? run.TicketHash : null
+                    : store.Global.Runners.Find(request.Id)?.TokenHash;
+                return key is null || request.Nonce.Length is 0 or > 100
+                    ? throw DevException.Missing("The token")
+                    : new ServerProof { Proof = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(request.Nonce))) };
+            },
+            cancellation);
 
     /// <inheritdoc />
     public async Task Upload(string runner, string jobId, string name, Stream content, CancellationToken cancellation = default)
@@ -390,6 +439,20 @@ internal sealed class RunnerService : IRunnerService
                 else if (Ticketed(runner, request.JobId) is { Run.Delivered: not null } ticketed)
                 {
                     ticketed.Run.Heard = time.GetUtcNow();
+                    if (!string.IsNullOrWhiteSpace(request.Activity))
+                    {
+                        ticketed.Run.State = RunState.Running;
+
+                        // A step taken counts as a sign of life; how far a download is does too.
+                        if (ticketed.Run.Activity != request.Activity)
+                        {
+                            ticketed.Run.PrintedAt = time.GetUtcNow();
+                        }
+
+                        ticketed.Run.Activity = request.Activity;
+                        ticketed.Run.Progress = request.Progress is { } progress ? Math.Clamp(progress, 0, 100) : null;
+                    }
+
                     if (request.Output is not null)
                     {
                         ticketed.Run.State = RunState.Running;
@@ -422,6 +485,34 @@ internal sealed class RunnerService : IRunnerService
         if (staged.TryRemove(request.JobId, out Staged? stage))
         {
             Paths.Delete(stage.Folder);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Sweep(SuiteState suite)
+    {
+        bool IsAlive(string jobId) => suite.Jobs.Find(jobId) is not null || suite.Runs.Find(jobId) is { State: RunState.Waiting or RunState.Running };
+
+        foreach ((string jobId, Staged stage) in staged.Where(item => item.Value.Suite.Id == suite.Id).ToList())
+        {
+            if (!IsAlive(jobId))
+            {
+                staged.TryRemove(jobId, out _);
+            }
+        }
+
+        // What a job left behind before a restart is found by its folder.
+        string root = Path.Combine(suite.Location, "runner");
+        foreach (string folder in Directory.Exists(root) ? Directory.GetDirectories(root) : [])
+        {
+            if (!IsAlive(Path.GetFileName(folder)))
+            {
+                store.Defer(_ =>
+                {
+                    Paths.Delete(folder);
+                    return Task.CompletedTask;
+                });
+            }
         }
     }
 
@@ -714,40 +805,23 @@ internal sealed class RunnerService : IRunnerService
 
     private Staged Stage(string runner, string jobId, SuiteRef suite)
     {
-        Staged stage = staged.GetOrAdd(jobId, _ => new() { Runner = runner, SuiteId = suite.Id, Folder = Path.Combine(suite.Location, "runner", jobId) });
+        Staged stage = staged.GetOrAdd(jobId, _ => new() { Runner = runner, Suite = suite, Folder = Path.Combine(suite.Location, "runner", jobId) });
         return stage.Runner == runner ? stage : throw DevException.Missing("The job");
     }
 
-    // Staging folders of jobs that are gone are removed.
-    private void Sweep()
-    {
-        foreach ((string jobId, Staged stage) in staged)
-        {
-            bool isAlive = store.Suite(stage.SuiteId) is { } suite && (suite.Jobs.Find(jobId) is not null || suite.Runs.Find(jobId) is { State: RunState.Waiting or RunState.Running });
-            if (!isAlive && staged.TryRemove(jobId, out Staged? gone))
-            {
-                store.Defer(_ =>
-                {
-                    Paths.Delete(gone.Folder);
-                    return Task.CompletedTask;
-                });
-            }
-        }
-    }
-
-    /// <summary>The files set aside for one job.</summary>
+    /// <summary>What one job has on the server.</summary>
     private sealed record Staged
     {
-        /// <summary>The runner whose job it is.</summary>
+        /// <summary>Who does the job.</summary>
         public required string Runner { get; init; }
 
-        /// <summary>The job's suite.</summary>
-        public required string SuiteId { get; init; }
+        /// <summary>The suite.</summary>
+        public required SuiteRef Suite { get; init; }
 
-        /// <summary>Where they are.</summary>
+        /// <summary>The folder for what the runner sends.</summary>
         public required string Folder { get; init; }
 
-        /// <summary>The file for each checksum in the manifest.</summary>
-        public ConcurrentDictionary<string, string> Blobs { get; } = new();
+        /// <summary>The files it may fetch, by checksum.</summary>
+        public ConcurrentDictionary<string, StoredSource> Blobs { get; } = new();
     }
 }

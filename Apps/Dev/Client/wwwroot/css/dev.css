@@ -632,3 +632,4 @@ select.role-select{min-height:2.5rem}
 .runner-columns .card-head>.row{flex-wrap:nowrap;white-space:nowrap}
 .runner-columns .inset{margin:.5rem 1rem}
 @media (min-width:64rem){.runner-columns:has(>section+section){grid-template-columns:minmax(0,2fr) minmax(0,3fr)}}
+.run-problem{white-space:pre-wrap;overflow-wrap:anywhere}

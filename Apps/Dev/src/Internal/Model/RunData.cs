@@ -33,8 +33,23 @@ internal sealed record RunData
     /// <summary>When it finished, after which it is soon forgotten.</summary>
     public DateTimeOffset? Ended { get; set; }
 
+    /// <summary>What a runner is doing for it.</summary>
+    public string? Activity { get; set; }
+
+    /// <summary>How far that is, in percent.</summary>
+    public int? Progress { get; set; }
+
+    /// <summary>Why it failed.</summary>
+    public string? Problem { get; set; }
+
     /// <summary>What it printed.</summary>
     public string Output { get; set; } = "";
+
+    /// <summary>When it last printed something or went on to another step.</summary>
+    public DateTimeOffset? PrintedAt { get; set; }
+
+    /// <summary>Whether a local run starts without anything built before.</summary>
+    public bool IsClean { get; set; }
 
     /// <summary>Files handed back.</summary>
     public List<WorkerFile> Files { get; set; } = [];

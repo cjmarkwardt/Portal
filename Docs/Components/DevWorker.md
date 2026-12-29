@@ -26,7 +26,13 @@ plain files whose git data is kept outside it, so nothing the AI writes there ca
 Files over 5 MB stay out of git: each content is stored once and the repository holds a small pointer.
 
 A merge brings the line into the change's copy, has the AI check and resolve, and only then moves the line, so a
-failed merge lands nothing.
+failed merge lands nothing. The change goes into the line as one commit, so the versions its earlier checkpoints held
+are not kept. Its copy, build output included, is kept as the start of the line's next change.
+
+A change left idle gives up its copy, keeping its branch and conversation, and gets a new one when next needed.
+Tidying a suite, once a day while nothing runs, packs the repositories and removes large files nothing has pointed to
+for two weeks. A run's files are listed from git, remembered for each commit, and each is read from the repository as
+it is fetched, so no copy of them is made on the server.
 
 ## Engines
 
@@ -47,6 +53,8 @@ An engine of Claude or Codex has models switched on from the list its provider g
 version or kept at one, with efforts the provider names. Only the provider where the engine runs is asked, and only
 when its tool is there and signed in (or has a key), since otherwise at most a list built into it can be had; the
 dialog then says why. Models of a local server are written by hand.
+
+A script is restored, built and run as separate steps, restoring and building within ten minutes.
 
 Secrets are masked in everything a script prints, including one split between two pieces of output.
 

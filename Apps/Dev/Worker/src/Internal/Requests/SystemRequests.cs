@@ -21,6 +21,7 @@ internal sealed class SystemRequests(ISettingsStore settings, IIsolation isolati
         routes.Add<GetMachine, MachineInfo>((_, _) => Task.FromResult(resources.Machine));
         routes.Add<CheckIsolation, IsolationSetup>((_, cancellation) => isolation.Check(cancellation));
         routes.Add<SetUpIsolation, IsolationSetup>((_, cancellation) => isolation.SetUp(cancellation));
+        routes.Add<RemoveIsolation>((_, cancellation) => isolation.Remove(cancellation));
         routes.Add<ListProviderModels, ModelList>(engine.Models);
         routes.Add<RunProviderAction, ProviderList>(accounts.Run);
         routes.Add<AskEngine, EngineAnswer>(asker.Ask);

@@ -203,4 +203,7 @@ internal sealed record ChangeData
 
     /// <summary>A prompt whose work failed before it began, run again on resuming.</summary>
     public PromptData? Retry { get; set; }
+
+    /// <summary>When the change was last altered at the time its idle copy was removed from the server.</summary>
+    public DateTimeOffset? CopyFreed { get; set; }
 }

@@ -19,4 +19,7 @@ public sealed record PollJobs : IRequest<RunnerJobs>
 
     /// <summary>What the computer calls itself to the pages on it.</summary>
     public string MachineId { get; init; } = string.Empty;
+
+    /// <summary>How many local engines the runner was last told the registration has, or null from one that does not ask.</summary>
+    public int? Engines { get; init; }
 }

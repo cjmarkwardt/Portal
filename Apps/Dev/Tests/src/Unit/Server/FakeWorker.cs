@@ -55,6 +55,19 @@ internal sealed class FakeWorker : IWorkerClient
         }
     }
 
+    /// <summary>The content of the files the worker streams, by the git object.</summary>
+    public Dictionary<string, byte[]> Contents { get; } = [];
+
+    /// <inheritdoc />
+    public Task<Stream> Read(ReadSource request, CancellationToken cancellation = default)
+    {
+        lock (gate)
+        {
+            Requests.Add(request);
+            return Task.FromResult<Stream>(new MemoryStream(Contents.GetValueOrDefault(request.Object) ?? []));
+        }
+    }
+
     private TResponse Answer<TResponse>(IRequest<TResponse> request)
         => Answers.TryGetValue(request.GetType(), out Func<object, object>? answer)
             ? (TResponse)answer(request)

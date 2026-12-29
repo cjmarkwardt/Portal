@@ -28,6 +28,7 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
                     return 0;
                 case ["uninstall"]:
                     await autostart.Remove(cancellation);
+                    await RemoveIsolation(http, commands, cancellation);
                     File.Delete(paths.Config);
                     Delete(paths.Accounts);
                     Delete(Path.Combine(paths.Worker, "sign-ins"));
@@ -66,31 +67,26 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
 
         Dotnet dotnet = new(paths, commands, http);
         string program = Path.Combine(AppContext.BaseDirectory, "dev-runner.dll");
-        if (!OperatingSystem.IsWindows())
+        output.WriteLine(await autostart.Start(await dotnet.Sdk(cancellation), program, cancellation) ?? "Installed. Open the Runner page of Dev on this computer.");
+    }
+
+    private async Task RemoveIsolation(HttpClient http, ICommands commands, CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows() || !Directory.Exists(paths.Worker))
         {
-            await using LocalWorker worker = new(paths, dotnet);
-            IsolationSetup setup = await worker.Send(new SetUpIsolation(), cancellation);
-
-            // The virtual machine is prepared by this worker, which ends with the install.
-            string? said = null;
-            while (setup.IsBusy)
-            {
-                if (setup.Progress is { } progress && progress != said)
-                {
-                    said = progress;
-                    output.WriteLine(progress);
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(2), cancellation);
-                setup = await worker.Send(new CheckIsolation(), cancellation);
-            }
-
-            output.WriteLine(setup.IsReady
-                ? "Local engines can run here."
-                : $"Local engines cannot run here yet; actions can.{(setup.ManualCommand is null ? setup.Output is null ? string.Empty : $" {setup.Output}" : $" Run once: {setup.ManualCommand}")}");
+            return;
         }
 
-        output.WriteLine(await autostart.Start(await dotnet.Sdk(cancellation), program, cancellation) ?? "Installed. Open the Runner page of Dev on this computer.");
+        try
+        {
+            await using LocalWorker worker = new(paths, new Dotnet(paths, commands, http));
+            await worker.Send(new RemoveIsolation(), cancellation);
+            Delete(paths.Suites);
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
+        {
+            output.WriteLine($"The virtual machine of local engines could not be removed. {exception.Message}");
+        }
     }
 
     private async Task Work(HttpClient http, ICommands commands, IAutostart autostart, CancellationToken cancellation = default)
@@ -110,13 +106,14 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
         Dotnet dotnet = new(paths, commands, http);
         await using LocalWorker worker = new(paths, dotnet);
         AccountStore accounts = new(paths);
+        CopyStore copies = new(paths);
         DevClient Client(string token) => new(http, config.Url, token);
         Agent agent = new(
             paths,
             configs,
             Client,
-            new CopyStore(paths),
-            new ActionRunner(paths, dotnet),
+            copies,
+            new ActionRunner(paths, dotnet, copies, new Desktop(commands, Environment.GetEnvironmentVariable), new Network("api.nuget.org", 443, TimeSpan.FromSeconds(3))),
             new WorkRunner(paths, worker, accounts),
             new EngineDesk(worker, accounts, output),
             new IsolationState(worker),
