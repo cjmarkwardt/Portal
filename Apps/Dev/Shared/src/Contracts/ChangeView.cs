@@ -74,6 +74,9 @@ public sealed record ChangeView
     /// <summary>Why its merge failed.</summary>
     public string? FailureReason { get; init; }
 
+    /// <summary>Why its last update from its line did not happen.</summary>
+    public string? UpdateFailure { get; init; }
+
     /// <summary>Its place in a queue, 0 when not waiting.</summary>
     public int QueuePosition { get; init; } = 0;
 

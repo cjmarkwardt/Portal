@@ -7,7 +7,11 @@
         <PageHead>
             <Name><span class="number">#@change.Number</span> @change.Title</Name>
             <Badges>
-                <StateBadge State="change.State" IsPausing="change.IsPausing" AutoResumes="change.AutoResumes" />
+                <StateBadge State="change.State" IsPausing="change.IsPausing" IsUpdating="change.IsUpdating" AutoResumes="change.AutoResumes" />
+                @if (change.Behind > 0)
+                {
+                    <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
+                }
                 <LabelChips Labels="labels" Ids="change.LabelIds" />
                 @if (product.Kind == ProductKind.Maintained && product.Lines.Any(line => line.Id == change.LineId && line.State == LifeState.Retired))
                 {
@@ -47,6 +51,10 @@
         @if (view.FailureReason is not null)
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Merge Failed</strong><br />@view.FailureReason</span></div>
+        }
+        @if (view.UpdateFailure is not null)
+        {
+            <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Update Failed</strong><br />@view.UpdateFailure</span></div>
         }
         @if (view.DuplicateOf is { } original)
         {

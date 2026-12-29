@@ -26,6 +26,14 @@ else
                         </span>
                         <span class="item-meta">
                             <LabelChips Labels="Labels" Ids="change.LabelIds" />
+                            @if (change.IsUpdating)
+                            {
+                                <span class="badge">Updating</span>
+                            }
+                            @if (change.Behind > 0)
+                            {
+                                <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
+                            }
                             @if (change.IsPausing || change.AutoResumes)
                             {
                                 <span class="badge warn">@(change.IsPausing ? "Pausing" : "Resumes")</span>

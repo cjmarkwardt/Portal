@@ -108,8 +108,8 @@
                 <ModelPicker Prefix="send" Models="Models" Engine="ChosenEngine" KeptModel="@View.Model" KeptEffort="@View.Effort" @bind-Model="model" @bind-Effort="effort" />
             </div>
         }
-        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@(Working ? "Tell the AI something while it works" : "Tell the AI what to do")" Rows="2"
-                  OnEnter="@(CanSend ? () => Send(Paused) : CanSave ? SaveForLater : null)">
+        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@(View.Summary.IsUpdating ? "Tell the AI what to do once it is updated" : Working ? "Tell the AI something while it works" : "Tell the AI what to do")" Rows="2"
+                  OnEnter="@(CanSend ? () => Send(Paused || View.Summary.IsUpdating) : CanSave ? SaveForLater : null)">
             <Options>
                 @if (CanSend)
                 {
@@ -129,9 +129,9 @@
                 {
                     @if (Working || Paused)
                     {
-                        <Act Text="Queue" Class="@(Paused ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
+                        <Act Text="Queue" Class="@(Paused || View.Summary.IsUpdating ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
                     }
-                    @if (!Paused)
+                    @if (!Paused && !View.Summary.IsUpdating)
                     {
                         <Act Text="Send" Icon="up" Title="Ctrl+Enter" Run="@(() => Send(false))" Disabled="@Empty" />
                     }

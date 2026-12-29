@@ -68,6 +68,12 @@ internal interface IChangeMachine
     /// <param name="suite">The suite.</param>
     void PumpMerges(SuiteState suite);
 
+    /// <summary>Has the AI merge a change's line into it, leaving the line as it is.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <param name="userId">The user.</param>
+    void Update(SuiteState suite, ChangeData change, string userId);
+
     /// <summary>Stops everything running for a change.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
@@ -153,7 +159,8 @@ internal interface IChangeMachine
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
 /// <param name="describer">Titles and labels changes.</param>
-internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer) : IChangeMachine
+/// <param name="behind">Counts how far changes are behind.</param>
+internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, IEngineLimits limits, INotifier notifier, IPeople people, TimeProvider time, IChangeDescriber describer, IBehind behind) : IChangeMachine
 {
     private readonly Regex compatibility = new(@"^[ \t]*COMPATIBILITY:[ \t]*(minor|major)[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
 
@@ -235,7 +242,16 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         job.LimitPause = false;
         job.Pausing = true;
         job.PausedBy = by;
-        if (!jobs.Pause(suite, job, mode == PauseMode.Hard))
+
+        // There is nothing of an update to resume, so it is always cut off, and the change goes back to what it was.
+        if (job.Kind == JobKind.Update)
+        {
+            if (!jobs.Pause(suite, job, true))
+            {
+                EndUpdate(suite, change, job, $"The update was stopped by {by}.");
+            }
+        }
+        else if (!jobs.Pause(suite, job, mode == PauseMode.Hard))
         {
             Withdrawn(change, job);
             SetPaused(change, new() { Reason = $"Paused by {by}" });
@@ -460,6 +476,58 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     }
 
     /// <inheritdoc />
+    public void Update(SuiteState suite, ChangeData change, string userId)
+    {
+        if (change.State is not (ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed) || change.JobId is not null || change.MoveEngineId is not null)
+        {
+            throw new DevException("A change can be updated while nothing runs.");
+        }
+
+        if (change.Behind == 0)
+        {
+            throw new DevException("It is already up to date.");
+        }
+
+        // The change's own AI knows the change best. One on a computer cannot merge here, so the default engine does.
+        ProductData product = suite.Products.Find(change.ProductId)!;
+        EngineData? own = briefs.EngineOf(suite, change);
+        bool isAside = own is null || own.IsLocal;
+        EngineData engine = (isAside ? briefs.DefaultEngine(suite, product) : own) ?? throw new DevException("There is no default engine to update with.");
+        if (limits.IsOver(engine))
+        {
+            throw new DevException($"{engine.Name} is at its usage limit.");
+        }
+
+        (string? model, string? effort) = briefs.Settings(engine, isAside ? null : change.Model, isAside ? null : change.Effort);
+        JobData job = new()
+        {
+            Id = Ids.New(),
+            Kind = JobKind.Update,
+            ChangeId = change.Id,
+            EngineId = engine.Id,
+            Model = model,
+            Effort = effort,
+            UserId = userId,
+            Created = time.GetUtcNow(),
+            Prompt = "Bring this change up to date with its line. Check what no longer works and resolve it. Fail only if you cannot resolve the failures.",
+            Instructions = Instructions(suite, change),
+            History = isAside ? briefs.Digest(change) : change.History ?? briefs.Digest(change),
+            IsAside = isAside,
+            Before = change.State,
+        };
+        CancelTitle(suite, change);
+        change.UpdateFailure = null;
+        change.ReadAgain = true;
+        change.State = ChangeState.Working;
+        change.JobId = job.Id;
+        change.CreditIds.Add(userId);
+        change.TrackerIds.Add(userId);
+        Note(change, $"{people.Person(userId).Name} started an update.");
+        Touch(change, userId);
+        jobs.Submit(suite, change, job);
+    }
+
+    /// <inheritdoc />
     public void CancelTitle(SuiteState suite, ChangeData change)
     {
         if (suite.Jobs.Find(change.TitleJobId) is { } title)
@@ -628,14 +696,24 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             CancelTitle(suite, change);
         }
 
-        change.SessionEngineIds.Add(job.EngineId ?? "");
+        if (!job.IsAside)
+        {
+            change.SessionEngineIds.Add(job.EngineId ?? "");
+        }
+
         Thread(change, ThreadEntryKind.Summary, "", summary, [], suite.Data.Engines.FirstOrDefault(engine => engine.Id == job.EngineId)?.Name);
         change.Commit = commit ?? change.Commit;
         change.CheckpointTime = time.GetUtcNow();
         change.CheckpointBehind = false;
+        Touch(change, null);
+        if (job.Kind == JobKind.Update)
+        {
+            Updated(suite, change, job, hasChanges);
+            return;
+        }
+
         change.Interrupted = false;
         change.Retry = null;
-        Touch(change, null);
         if (job.Kind == JobKind.Merge)
         {
             change.State = ChangeState.Merged;
@@ -646,11 +724,13 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
 
             // What it altered stays in the repository, so only the copy is freed.
             jobs.Forget(suite, change);
+            behind.Count(suite, change.LineId);
             PumpMerges(suite);
             return;
         }
 
         change.HasFiles = hasChanges;
+        change.ReadAgain = false;
         if (job.Pausing && !job.Restart && (change.Queued.Count > 0 || change.Loop is not null))
         {
             SetPaused(change, new() { Reason = job.LimitPause ? "Paused at the engine's usage limit" : $"Paused by {job.PausedBy}", IsLimit = job.LimitPause, UserId = job.UserId });
@@ -677,6 +757,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         suite.Jobs.Remove(job.Id);
         if (suite.Changes.Find(job.ChangeId) is not { } change || change.JobId != job.Id)
         {
+            return;
+        }
+
+        if (job.Kind == JobKind.Update)
+        {
+            EndUpdate(suite, change, job, $"The update was stopped{(job.PausedBy is null ? "" : $" by {job.PausedBy}")}.");
             return;
         }
 
@@ -737,6 +823,14 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
+        if (job.Kind == JobKind.Update)
+        {
+            change.UpdateFailure = error;
+            EndUpdate(suite, change, job, $"The update failed: {error}");
+            Tell(suite, change, "The update failed", null);
+            return;
+        }
+
         change.JobId = null;
         if (job.Kind == JobKind.Summary)
         {
@@ -789,6 +883,14 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
 
         jobs.Cancel(suite, job);
+        if (job.Kind == JobKind.Update)
+        {
+            change.UpdateFailure = "The engine is at its usage limit.";
+            EndUpdate(suite, change, job, "The update stopped at the engine's usage limit.");
+            Tell(suite, change, "The update failed", null);
+            return;
+        }
+
         change.JobId = null;
         if (job.Kind == JobKind.Merge)
         {
@@ -909,7 +1011,9 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             Created = time.GetUtcNow(),
             ComputerId = engine.IsLocal ? engine.ComputerId : null,
             Prompt = request.Text,
-            Instructions = Instructions(suite, change),
+            Instructions = change.ReadAgain
+                ? $"{Instructions(suite, change)}\n\nSince your last work here, an update from the line may have altered the files: read what you alter again rather than relying on what you remember."
+                : Instructions(suite, change),
             Continue = request.Continue && hasSession,
             History = hasSession ? null : change.History ?? (change.WorkedOn ? briefs.Digest(change) : null),
             AskedModel = request.Model,
@@ -978,6 +1082,60 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         {
             Automate(suite, change);
         }
+    }
+
+    // An update that landed leaves the change as it was, only up to date.
+    private void Updated(SuiteState suite, ChangeData change, JobData job, bool hasChanges)
+    {
+        change.HasFiles = hasChanges;
+        change.HasCopy = true;
+        change.Behind = 0;
+        change.State = job.Before ?? ChangeState.Ready;
+
+        // What made its merge fail is not in the files it has now.
+        if (change.State == ChangeState.Failed)
+        {
+            change.State = ChangeState.Complete;
+            change.FailureReason = null;
+        }
+
+        // Merges may have landed while it was updated.
+        behind.Count(suite, change.LineId);
+        if (!RunQueued(suite, change) && change.State != ChangeState.Paused)
+        {
+            Loop(suite, change);
+            Automate(suite, change);
+        }
+
+        if (change.State != ChangeState.Working)
+        {
+            Tell(suite, change, "Updated", null);
+        }
+    }
+
+    // An update that did not land leaves the files and the change as they were.
+    private void EndUpdate(SuiteState suite, ChangeData change, JobData job, string note)
+    {
+        suite.Jobs.Remove(job.Id);
+        change.JobId = null;
+        change.State = job.Before ?? ChangeState.Ready;
+        Note(change, note);
+        Touch(change, null);
+        RunQueued(suite, change);
+    }
+
+    // What was sent while an update ran. Paused work stays paused, with what was queued meanwhile.
+    private bool RunQueued(SuiteState suite, ChangeData change)
+    {
+        if (change.State == ChangeState.Paused || change.Queued.Count == 0)
+        {
+            return false;
+        }
+
+        change.State = ChangeState.Ready;
+        change.FailureReason = null;
+        StartNext(suite, change);
+        return true;
     }
 
     // Keeps what a job that did not finish was doing, so that resuming continues it, or runs a prompt that never began.

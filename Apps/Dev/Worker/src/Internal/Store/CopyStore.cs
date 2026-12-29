@@ -71,6 +71,16 @@ internal interface ICopyStore
     /// <returns>The merged commit and whether it altered the line, or null when the line moved meanwhile, the merge then undone.</returns>
     Task<CheckpointResult?> Land(SuiteSpace space, ChangeCopy copy, MergeState merge, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default);
 
+    /// <summary>Commits the merge on the change alone, leaving its line where it is.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="copy">The copy.</param>
+    /// <param name="merge">The merge.</param>
+    /// <param name="title">The message.</param>
+    /// <param name="credits">Who is credited.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The commit and whether the change still differs from its line.</returns>
+    Task<CheckpointResult> Take(SuiteSpace space, ChangeCopy copy, MergeState merge, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default);
+
     /// <summary>Makes the product's folder of a copy hold exactly the files of a folder of this computer.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="copy">The copy.</param>
@@ -271,18 +281,7 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
     public async Task<CheckpointResult?> Land(SuiteSpace space, ChangeCopy copy, MergeState merge, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default)
     {
         using IDisposable held = await space.Lock(cancellation);
-        string metadata = space.Metadata(copy.ChangeId);
-
-        foreach (string path in merge.Chosen)
-        {
-            await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{copy.Folder}/{path}.from-line"] }, cancellation);
-        }
-
-        await Stage(space, copy, cancellation);
-        string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
-        string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, "-p", merge.Line, "-p", merge.Head, "-F", "-"], title, credits), cancellation)).Trim();
-        await git.Run(space, Work(space, copy, ["update-ref", "refs/heads/change", commit]), cancellation);
-        await Publish(space, copy, cancellation);
+        string commit = await Join(space, copy, merge, [merge.Line, merge.Head], title, credits, cancellation);
 
         if (!await repositories.Advance(space, copy.ProductId, copy.LineId, commit, merge.Line, cancellation))
         {
@@ -291,11 +290,15 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
         }
 
         await git.Run(space, new GitCall { Directory = space.Repository(copy.ProductId), Arguments = ["update-ref", $"refs/merged/{copy.ChangeId}", commit] }, cancellation);
-        await git.Run(space, Work(space, copy, ["merge", "--quit"]), cancellation);
-        await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{metadata}/dev-merging"] }, cancellation);
-        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
-        bool altered = !(await git.Try(space, Work(space, copy, ["diff", "--quiet", merge.Line, commit]), cancellation)).IsSuccess;
-        return new CheckpointResult { Commit = commit, HasChanges = altered };
+        return await Joined(space, copy, merge, commit, cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task<CheckpointResult> Take(SuiteSpace space, ChangeCopy copy, MergeState merge, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation = default)
+    {
+        using IDisposable held = await space.Lock(cancellation);
+        string commit = await Join(space, copy, merge, [merge.Head, merge.Line], title, credits, cancellation);
+        return await Joined(space, copy, merge, commit, cancellation);
     }
 
     /// <inheritdoc />
@@ -443,6 +446,32 @@ internal sealed class CopyStore(IGit git, ILfs lfs, IRepositoryStore repositorie
         await Publish(space, copy, cancellation);
         await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
         await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{space.Metadata(copy.ChangeId)}/dev-merging"] }, cancellation);
+    }
+
+    // Commits what the merge came to on the change's branch, in the repository too.
+    private async Task<string> Join(SuiteSpace space, ChangeCopy copy, MergeState merge, IReadOnlyList<string> parents, string title, IReadOnlyList<Contributor> credits, CancellationToken cancellation)
+    {
+        foreach (string path in merge.Chosen)
+        {
+            await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{copy.Folder}/{path}.from-line"] }, cancellation);
+        }
+
+        await Stage(space, copy, cancellation);
+        string tree = (await git.Run(space, Work(space, copy, ["write-tree"]), cancellation)).Trim();
+        string commit = (await git.Run(space, Signed(space, copy, ["commit-tree", tree, "-p", parents[0], "-p", parents[1], "-F", "-"], title, credits), cancellation)).Trim();
+        await git.Run(space, Work(space, copy, ["update-ref", "refs/heads/change", commit]), cancellation);
+        await Publish(space, copy, cancellation);
+        return commit;
+    }
+
+    // Ends a merge that was committed, after which there is nothing to undo.
+    private async Task<CheckpointResult> Joined(SuiteSpace space, ChangeCopy copy, MergeState merge, string commit, CancellationToken cancellation)
+    {
+        await git.Run(space, Work(space, copy, ["merge", "--quit"]), cancellation);
+        await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", $"{space.Metadata(copy.ChangeId)}/dev-merging"] }, cancellation);
+        await lfs.Materialize(space, copy.ProductId, copy.Folder, cancellation);
+        bool altered = !(await git.Try(space, Work(space, copy, ["diff", "--quiet", merge.Line, commit]), cancellation)).IsSuccess;
+        return new CheckpointResult { Commit = commit, HasChanges = altered };
     }
 
     // What cannot be merged and is only chosen between: a file Git LFS keeps, or one git takes for binary.

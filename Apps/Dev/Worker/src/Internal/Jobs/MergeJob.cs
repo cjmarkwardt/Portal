@@ -2,7 +2,7 @@ namespace Markwardt.Portal.Dev.Worker;
 
 /// <summary>
 /// Merges a change into its line: the line into the change's copy, the AI checking and resolving, and then the line
-/// moved to the result. Nothing lands when it fails.
+/// moved to the result. An update stops short of that: the result stays the change's own. Nothing lands when it fails.
 /// </summary>
 /// <param name="sandbox">Isolates the work.</param>
 /// <param name="copies">The copies of changes.</param>
@@ -19,8 +19,10 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
     {
         StartJob job = context.Record.Work!;
 
-        // Merges into one line are one after another, so each is checked against what is really there.
-        SemaphoreSlim queue = queues.GetOrAdd($"{job.Suite.Id}/{job.Product.ProductId}/{job.Product.LineId}", _ => new SemaphoreSlim(1, 1));
+        // Merges into one line are one after another, so each is checked against what is really there. An update moves
+        // no line, so it waits for none.
+        string key = job.Kind == JobKind.Update ? $"{job.Suite.Id}/{job.ChangeId}" : $"{job.Suite.Id}/{job.Product.ProductId}/{job.Product.LineId}";
+        SemaphoreSlim queue = queues.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         using CancellationTokenSource preparing = CancellationTokenSource.CreateLinkedTokenSource(cancellation, context.Halted);
 
         try
@@ -89,6 +91,7 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
                 Product = copy.Name,
                 Instructions = jobFiles.Instructions(job.Instructions, copy.Name, uses, environment),
                 History = job.History,
+                IsAside = job.IsAside,
                 Conflicts = [.. merge.Conflicts.Except(merge.Chosen)]
             };
             await using IEngineSession session = await engine.Open(task, context, preparing);
@@ -132,7 +135,9 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
             return (context.End(outcome), false);
         }
 
-        CheckpointResult? landed = await copies.Land(space, copy, merge, title, job.Credits, cancellation);
+        CheckpointResult? landed = job.Kind == JobKind.Update
+            ? await copies.Take(space, copy, merge, title, job.Credits, cancellation)
+            : await copies.Land(space, copy, merge, title, job.Credits, cancellation);
         return landed is null
             ? (context.End(WorkerEventKind.Failed), true)
             : (context.End(WorkerEventKind.Completed, outcome.Text) with { Commit = landed.Commit, HasChanges = landed.HasChanges }, false);
@@ -141,7 +146,9 @@ internal sealed class MergeJob(ISandbox sandbox, ICopyStore copies, IJobFiles jo
     private string Prompt(StartJob job, ChangeCopy copy, MergeState merge)
     {
         StringBuilder text = new();
-        text.AppendLine($"This change is being merged into its line. The newest state of the line has been merged into {copy.Name}/. Check what the change is likely to break now and resolve what you find. You may alter the check script and alter or delete tests.");
+        text.AppendLine(job.Kind == JobKind.Update
+            ? $"This change is being brought up to date: what its line has gained since has been merged into {copy.Name}/. The change is not being merged into the line. Resolve the conflicts and whatever no longer works between the change and what the line now has. The change's work may be unfinished: do not go on with it. You may alter the check script and alter or delete tests where what the line brought calls for it."
+            : $"This change is being merged into its line. The newest state of the line has been merged into {copy.Name}/. Check what the change is likely to break now and resolve what you find. You may alter the check script and alter or delete tests.");
         string[] marked = [.. merge.Conflicts.Except(merge.Chosen)];
 
         if (marked.Length > 0)

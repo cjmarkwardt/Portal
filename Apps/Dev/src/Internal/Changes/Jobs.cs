@@ -163,6 +163,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             Title = change.Title,
             Credits = people.Contributors(change.CreditIds.Append(job.UserId)),
             Continue = job.Continue,
+            IsAside = job.IsAside,
         };
     }
 

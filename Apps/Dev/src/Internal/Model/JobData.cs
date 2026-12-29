@@ -84,6 +84,12 @@ internal sealed record JobData
     /// <summary>The effort the prompt itself asks for.</summary>
     public string? AskedEffort { get; set; }
 
+    /// <summary>The state an updated change goes back to.</summary>
+    public ChangeState? Before { get; set; }
+
+    /// <summary>Whether the change's own conversation is left alone.</summary>
+    public bool IsAside { get; set; }
+
     /// <summary>Prompts sent to the work after it started.</summary>
     public List<PromptData> Joined { get; set; } = [];
 }

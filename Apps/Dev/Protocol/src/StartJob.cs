@@ -46,4 +46,7 @@ public sealed record StartJob : IRequest<Done>
 
     /// <summary>Whether to continue interrupted work; the prompt then only says to go on.</summary>
     public bool Continue { get; init; } = false;
+
+    /// <summary>Whether the change's own conversation is left alone, the job's being thrown away with it.</summary>
+    public bool IsAside { get; init; } = false;
 }

@@ -164,7 +164,7 @@
 }
 @if (switching)
 {
-    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working ? "Pause And Switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
+    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working && !Summary.IsUpdating ? "Pause And Switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
         <ModelPicker Prefix="switch" Models="@(SwitchEngine?.Models ?? [])" Engine="SwitchEngine" @bind-Model="model" @bind-Effort="effort" />
     </FormDialog>
 }

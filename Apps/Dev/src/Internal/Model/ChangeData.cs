@@ -96,6 +96,15 @@ internal sealed record ChangeData
     /// <summary>Files altered.</summary>
     public bool HasFiles { get; set; }
 
+    /// <summary>How many changes were merged into its line that it does not have.</summary>
+    public int Behind { get; set; }
+
+    /// <summary>Why the last update from its line did not happen.</summary>
+    public string? UpdateFailure { get; set; }
+
+    /// <summary>Whether an update may have altered files since the AI last worked on it.</summary>
+    public bool ReadAgain { get; set; }
+
     /// <summary>Binary files altered.</summary>
     public List<string> BinaryPaths { get; set; } = [];
 

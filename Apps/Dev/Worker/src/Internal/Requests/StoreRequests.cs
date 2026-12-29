@@ -21,6 +21,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<CreateBranch>(async (request, cancellation) => await repositories.Branch(await Open(request.Suite, cancellation), request.ProductId, request.LineId, request.FromLineId, cancellation));
         routes.Add<GetHead, TextResult>(async (request, cancellation) => new TextResult { Text = await repositories.Head(await Open(request.Suite, cancellation), request.ProductId, request.LineId, cancellation) });
         routes.Add<Checkpoint, CheckpointResult>(Commit);
+        routes.Add<CountBehind, BehindCounts>(Count);
         routes.Add<ApplyWork, CheckpointResult>(Apply);
         routes.Add<ImportFolder>(Import);
         routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
@@ -53,6 +54,22 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         return await copies.Find(space, request.ChangeId, cancellation) is { } copy
             ? await copies.Checkpoint(space, copy, request.Title, request.Credits, cancellation)
             : new CheckpointResult();
+    }
+
+    private async Task<BehindCounts> Count(CountBehind request, CancellationToken cancellation)
+    {
+        SuiteSpace space = await Open(request.Suite, cancellation);
+        Dictionary<string, int> counts = [];
+
+        foreach (string change in request.ChangeIds)
+        {
+            if (await repositories.Behind(space, request.ProductId, request.LineId, change, cancellation) is { } count)
+            {
+                counts[change] = count;
+            }
+        }
+
+        return new BehindCounts { Changes = counts };
     }
 
     private async Task<CheckpointResult> Apply(ApplyWork request, CancellationToken cancellation)

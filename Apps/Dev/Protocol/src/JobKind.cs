@@ -15,5 +15,8 @@ public enum JobKind
     Summary,
 
     /// <summary>Write a short title for a report, altering nothing.</summary>
-    Title
+    Title,
+
+    /// <summary>Merge a change's line into it, with the AI resolving, leaving the line as it is.</summary>
+    Update
 }

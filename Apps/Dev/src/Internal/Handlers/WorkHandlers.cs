@@ -73,6 +73,12 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             machine.Move(item.Suite, item.Change, target, caller.Require().Id);
         });
         rpc.Add<UpdateCheckpoint, Done>(Checkpoint);
+        rpc.Do<UpdateChange>((request, caller) =>
+        {
+            ChangeRef item = Runnable(request.ChangeId, caller);
+            guard.Active(item);
+            machine.Update(item.Suite, item.Change, caller.Require().Id);
+        });
         rpc.Do<StartLoop>(Loop);
         rpc.Do<CancelLoop>((request, caller) =>
         {

@@ -63,6 +63,15 @@ internal interface IRepositoryStore
     /// <returns>Whether it moved.</returns>
     Task<bool> Advance(SuiteSpace space, string productId, string lineId, string commit, string expected, CancellationToken cancellation = default);
 
+    /// <summary>Counts the changes merged into a line that a change does not have.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="lineId">The line.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The count, or null when the change has no copy yet.</returns>
+    Task<int?> Behind(SuiteSpace space, string productId, string lineId, string changeId, CancellationToken cancellation = default);
+
     /// <summary>Records a commit as what a change brought to its line, so that it can be shown.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="productId">The product.</param>
@@ -148,6 +157,19 @@ internal sealed class RepositoryStore(IGit git, ILfs lfs) : IRepositoryStore
     /// <inheritdoc />
     public async Task<bool> Advance(SuiteSpace space, string productId, string lineId, string commit, string expected, CancellationToken cancellation = default)
         => (await git.Try(space, new GitCall { Directory = space.Repository(productId), Arguments = ["update-ref", Line(lineId), commit, expected] }, cancellation)).IsSuccess;
+
+    /// <inheritdoc />
+    public async Task<int?> Behind(SuiteSpace space, string productId, string lineId, string changeId, CancellationToken cancellation = default)
+    {
+        if (await Find(space, productId, $"refs/heads/changes/{changeId.AsId()}", cancellation) is not { } change)
+        {
+            return null;
+        }
+
+        string line = await Head(space, productId, lineId, cancellation);
+        string merged = await git.Run(space, new GitCall { Directory = space.Repository(productId), Arguments = ["for-each-ref", "--format=%(refname)", $"--merged={line}", $"--no-merged={change}", "refs/merged/"] }, cancellation);
+        return merged.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+    }
 
     /// <inheritdoc />
     public Task Mark(SuiteSpace space, string productId, string changeId, string commit, CancellationToken cancellation = default)

@@ -47,6 +47,12 @@ public sealed record ChangeSummary
     /// <summary>Whether a paused change will resume by itself.</summary>
     public bool AutoResumes { get; init; } = false;
 
+    /// <summary>How many changes were merged into its line that it does not have.</summary>
+    public int Behind { get; init; } = 0;
+
+    /// <summary>Whether it is being brought up to date with its line.</summary>
+    public bool IsUpdating { get; init; } = false;
+
     /// <summary>Its labels.</summary>
     public IReadOnlyList<string> LabelIds { get; init; } = [];
 

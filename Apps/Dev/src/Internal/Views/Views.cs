@@ -118,7 +118,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             LineName = line is null ? null : product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Title = change.Title,
             State = change.State,
-            IsPausing = suite.Jobs.Find(change.JobId) is { Pausing: true, Restart: false },
+            IsPausing = suite.Jobs.Find(change.JobId) is { Pausing: true, Restart: false, Kind: not JobKind.Update },
+            IsUpdating = suite.Jobs.Find(change.JobId) is { Kind: JobKind.Update },
+            Behind = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? 0 : change.Behind,
             AutoResumes = change.State == ChangeState.Paused && AutoResumes(change.Pause),
             LabelIds = [.. change.LabelIds],
             Reporter = people.Person(change.ReporterId),
@@ -240,6 +242,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             CancelReason = change.CancelReason,
             DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? new() { ChangeId = original.Id, Number = original.Number, Title = original.Title, Address = addresses.Change(suite, original) } : null,
             FailureReason = change.FailureReason,
+            UpdateFailure = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : change.UpdateFailure,
             QueuePosition = position,
             Activity = job?.Activity is { Length: > 0 } activity ? activity
                 : job is not null ? job.ComputerId is not null && job.Delivered is null ? "Waiting for the computer" : "Starting"

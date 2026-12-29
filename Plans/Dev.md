@@ -110,6 +110,8 @@ Library (Maintained)          App (Rolling)
 - Merges queue per line. During a merge the AI checks what the change is likely to break, resolves what it finds, and may alter Check and alter or delete tests. The merge only fails if the AI cannot resolve the failures.
 - The AI doing a merge has a summary of the change's conversation.
 - What a merge alters needs no approval. Anything to change afterwards is a new change.
+- A change shows how many changes merged into its line it does not have. While nothing of it runs, a developer can update it: the AI takes the line into the change and resolves what does not fit, without approval, leaving the line alone. It does not finish unfinished work.
+- An update is done by the change's engine, or by the default engine for a change on a local one. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it.
 - The reporter may edit the prompt they reported a change with. Developers may edit all of them.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
@@ -160,6 +162,8 @@ Auto marks what happens by itself. The others are done by the role named.
 | Ready | Complete | auto complete is on | Auto |
 | Complete | Working | a prompt | Developer |
 | Complete | Ready | mark incomplete | Developer |
+| Paused, Ready, Complete, Failed | Working | update, while the change is behind its line | Developer |
+| Working | the state before | the update ends, a Failed change being Complete when it succeeds | Auto |
 | Complete | Merging | merge, which covers waiting in the line's queue | Developer |
 | Complete | Merging | auto merge is on | Auto |
 | Merging | Merged | the merge succeeds | Auto |

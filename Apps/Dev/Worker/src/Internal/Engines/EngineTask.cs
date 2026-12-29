@@ -29,6 +29,9 @@ internal sealed record EngineTask
     /// <summary>Whether interrupted work goes on.</summary>
     public bool Continue { get; init; } = false;
 
+    /// <summary>Whether the change's own conversation is left alone.</summary>
+    public bool IsAside { get; init; } = false;
+
     /// <summary>The paths, in the product, of a merge's conflicts.</summary>
     public IReadOnlyList<string> Conflicts { get; init; } = [];
 }

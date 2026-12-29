@@ -66,7 +66,7 @@ internal static class WorkerHost
             {
                 { Script: not null } => provider.GetRequiredService<ScriptJob>(),
                 { Build: not null } => provider.GetRequiredService<BuildJob>(),
-                { Work.Kind: JobKind.Merge } => provider.GetRequiredService<MergeJob>(),
+                { Work.Kind: JobKind.Merge or JobKind.Update } => provider.GetRequiredService<MergeJob>(),
                 _ => provider.GetRequiredService<WorkJob>()
             },
             provider.GetRequiredService<ILogger<JobQueue>>()));

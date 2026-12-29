@@ -206,7 +206,7 @@ internal sealed class EventProcessor : IEventProcessor
             case WorkerEventKind.Completed:
                 change?.HasCopy |= job.ComputerId is null && job.Kind == JobKind.Work;
                 machine.Completed(suite, job, item.Text, item.Commit, item.HasChanges);
-                if (change is not null && job.Kind is JobKind.Work or JobKind.Merge)
+                if (change is not null && job.Kind is JobKind.Work or JobKind.Merge or JobKind.Update)
                 {
                     Refresh(suite, change);
                 }

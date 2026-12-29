@@ -1,7 +1,11 @@
 @* What can be done next with a change, by its state. *@
 @if (Can(PermissionKeys.RunAi))
 {
-    if (State == ChangeState.Working)
+    if (View.Summary.IsUpdating)
+    {
+        <Act Text="Stop Update" Icon="pause" Class="quiet" Run="@(() => Page.Do(new PauseWork { ChangeId = Id, Mode = PauseMode.Hard }))" />
+    }
+    else if (State == ChangeState.Working)
     {
         @if (View.Summary.IsPausing)
         {
@@ -26,6 +30,10 @@
     if (View.CheckpointBehind && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Failed)
     {
         <Act Text="Update Checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
+    }
+    if (View.Summary.Behind > 0 && !View.IsMoving && State is ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed)
+    {
+        <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date, the AI resolving what does not fit" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
     }
 }
 @if (Can(PermissionKeys.Merge) && State == ChangeState.Complete)

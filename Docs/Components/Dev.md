@@ -76,6 +76,18 @@ Labels change only by people. Asked for suggestions, the module puts one questio
 worker (no job, files or kept conversation), with the titles and reports of the latest changes, and keeps only the
 lines of the answer that could be saved as they are. Nothing is stored: each one is approved by saving it.
 
+## Behind and updating
+
+How many merged changes a change is behind its line is counted by the worker from git: the changes marked as merged
+that the line has and the change's branch does not. The module keeps the number, so lists need not ask, and has it
+counted again when a merge or a release's fix lands, after an update and on reaching the worker again.
+
+An update is a merge stopped short: the worker takes the line into the change's copy, the AI resolves, and the result
+is committed on the change alone. It runs on the change's own engine, so the AI that knows the change keeps knowing
+its files. A change on a local engine cannot merge there, so the default engine does it in a conversation that is
+thrown away. The change then goes back to the state it was in, paused work included, except that a failed one is
+complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
+
 ## Permissions
 
 Roles are fixed, so what may be done is one map from each action to the lowest role that may do it. Only two things

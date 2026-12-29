@@ -1,4 +1,4 @@
-<span class="badge is-state @(IsPausing ? "warn" : State.Style)"><StateIcon State="State" />@(IsPausing ? "Pausing" : State.ToString())</span>
+<span class="badge is-state @(IsPausing ? "warn" : State.Style)"><StateIcon State="State" />@(IsPausing ? "Pausing" : IsUpdating ? "Updating" : State.ToString())</span>
 @if (AutoResumes)
 {
     <span class="badge" title="Resumes by itself"><Icon Name="clock" />Resumes</span>
@@ -12,6 +12,10 @@
     /// <summary>Gets or sets a value indicating whether a soft pause is waiting.</summary>
     [Parameter]
     public bool IsPausing { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it is being brought up to date with its line.</summary>
+    [Parameter]
+    public bool IsUpdating { get; set; }
 
     /// <summary>Gets or sets a value indicating whether it resumes by itself.</summary>
     [Parameter]

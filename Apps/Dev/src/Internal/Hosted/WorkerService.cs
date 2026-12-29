@@ -6,13 +6,15 @@ namespace Markwardt.Portal.Dev;
 /// <param name="events">Handles the reports.</param>
 /// <param name="imports">The products being imported.</param>
 /// <param name="people">The users.</param>
+/// <param name="behind">Counts how far changes are behind.</param>
 /// <param name="logger">Reports failures.</param>
-internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcessor events, IImports imports, IPeople people, ILogger<WorkerService> logger) : BackgroundService
+internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcessor events, IImports imports, IPeople people, IBehind behind, ILogger<WorkerService> logger) : BackgroundService
 {
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         bool isReconciled = false;
+        Task counting = Task.CompletedTask;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -24,6 +26,12 @@ internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcesso
                     await store.Run(Configure, stoppingToken);
                     await events.Reconcile(stoppingToken);
                     isReconciled = true;
+
+                    // Opening a suite can take long, which must not hold up following the worker.
+                    if (counting.IsCompleted)
+                    {
+                        counting = behind.CountAll(stoppingToken);
+                    }
                 }
 
                 await events.Pump(stoppingToken);
@@ -44,9 +52,11 @@ internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcesso
             }
             catch (OperationCanceledException)
             {
-                return;
+                break;
             }
         }
+
+        await counting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private void Configure()

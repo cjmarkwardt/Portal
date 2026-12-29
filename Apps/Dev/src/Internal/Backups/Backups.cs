@@ -295,6 +295,12 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     {
         foreach (JobData job in suite.Jobs.ToList())
         {
+            // An update landed in the files or did not, and leaves nothing to resume either way.
+            if (job.Kind == JobKind.Update && suite.Changes.Find(job.ChangeId) is { } updating)
+            {
+                updating.State = job.Before ?? ChangeState.Ready;
+            }
+
             suite.Jobs.Remove(job.Id);
         }
 
