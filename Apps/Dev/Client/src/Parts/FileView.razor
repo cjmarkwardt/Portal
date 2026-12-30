@@ -12,7 +12,7 @@ else if (Content.Text is not null)
     }
     else
     {
-        <pre class="code">@foreach (string line in Content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
+        <pre class="code file-code">@foreach (string line in Content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
     }
     @if (Content.IsTruncated)
     {

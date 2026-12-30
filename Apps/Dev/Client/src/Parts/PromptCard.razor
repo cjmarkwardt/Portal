@@ -13,17 +13,17 @@
         }
         @if (!editing && Prompt.CanEdit && (!HeldByOther || CanModerate))
         {
-            <More Small="true">
+            <span class="prompt-tools">
                 @if (HeldByOther)
                 {
-                    <Act Text="Take Over" Icon="edit" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
+                    <Act Text="Take Over" Icon="edit" IconOnly="true" Class="ghost small" Confirm="@($"Take the prompt from {Prompt.LockedBy!.Name}? What they have not saved is lost.")" Run="@(() => Edit(true))" />
                 }
                 else
                 {
-                    <Act Text="Edit" Icon="edit" Run="@(() => Edit(false))" />
-                    <Act Text="Remove" Icon="close" Class="danger" Confirm="Remove this prompt?" Run="@(() => Page.Do(new RemovePrompt { ChangeId = ChangeId, PromptId = Prompt.Id }))" />
+                    <Act Text="Edit" Icon="edit" IconOnly="true" Class="ghost small" Run="@(() => Edit(false))" />
+                    <Act Text="Delete" Icon="trash" IconOnly="true" Class="ghost small danger" Confirm="Delete this prompt?" Run="@(() => Page.Do(new RemovePrompt { ChangeId = ChangeId, PromptId = Prompt.Id }))" />
                 }
-            </More>
+            </span>
         }
     </div>
     @if (editing)

@@ -1180,7 +1180,7 @@ internal sealed class RunnerService : IRunnerService
         bool isLimit = request.Paused && request.Error is not null;
         if (isLimit && engine is not null)
         {
-            engine.BlockedUntil = request.ResetsAt ?? time.GetUtcNow().AddHours(1);
+            limits.Refused(engine, job.Model, request.ResetsAt);
         }
 
         // What was not handed out yet has nothing to join any more.
@@ -1236,12 +1236,9 @@ internal sealed class RunnerService : IRunnerService
     // An engine's usage counts over every suite it works in.
     private void HoldToLimit(EngineData engine)
     {
-        if (limits.IsOver(engine, true) || limits.IsOver(engine, false))
+        foreach (SuiteState other in store.Suites.ToList())
         {
-            foreach (SuiteState other in store.Suites.ToList())
-            {
-                machine.PauseOverLimit(other, engine);
-            }
+            machine.PauseOverLimit(other, engine);
         }
     }
 

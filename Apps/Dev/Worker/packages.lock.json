@@ -4,9 +4,9 @@
     "net10.0": {
       "Markwardt.LiveAi": {
         "type": "Direct",
-        "requested": "[2.3.1, )",
-        "resolved": "2.3.1",
-        "contentHash": "y0njZ/OZlu4rx4pbSFTfcj3YMK0Xi9oBfObFUNWH5GhEUGnk4JMzTZc7woQ+DJ9sR5yQIuz5qBiyFzZ0bshkNg=="
+        "requested": "[2.3.2, )",
+        "resolved": "2.3.2",
+        "contentHash": "8LsyxXiT+2fI0+QFEqbovB0dTLVLWVL8m0NJh/5twlCwaEWigkRASntWLek2oJKzotgMTiPCVfCKZKByx0LXOg=="
       },
       "Whisper.net": {
         "type": "Direct",

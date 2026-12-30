@@ -59,6 +59,9 @@ internal sealed record EngineData
     /// <summary>Gets or sets until when the provider refuses work.</summary>
     public DateTimeOffset? BlockedUntil { get; set; }
 
+    /// <summary>Gets or sets the models the provider refuses work with.</summary>
+    public List<ModelBlock> BlockedModels { get; set; } = [];
+
     /// <summary>Gets or sets a value indicating whether its owner has been told that it is signed out or lacks its key.</summary>
     public bool IsOwnerTold { get; set; }
 }

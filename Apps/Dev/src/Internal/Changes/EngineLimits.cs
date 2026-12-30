@@ -7,7 +7,8 @@ internal interface IEngineLimits
     /// <param name="engine">The engine.</param>
     /// <param name="tokens">Tokens used.</param>
     /// <param name="windows">The provider's windows, when reported.</param>
-    void Record(EngineData engine, long tokens, IReadOnlyList<UsageWindow> windows);
+    /// <param name="isWhole">Whether these are all the windows there are, rather than the ones work hears of.</param>
+    void Record(EngineData engine, long tokens, IReadOnlyList<UsageWindow> windows, bool isWhole = false);
 
     /// <summary>Notes images made.</summary>
     /// <param name="engine">The image engine.</param>
@@ -36,11 +37,32 @@ internal interface IEngineLimits
     /// <returns>How many.</returns>
     int Made(ImageEngineData engine);
 
+    /// <summary>Whether a window limits work with a model: one on all use does, a secondary one only for its own.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <param name="window">The window.</param>
+    /// <param name="model">The model the work names, or null for the provider's own choice.</param>
+    /// <returns>Whether it does.</returns>
+    bool Covers(EngineData engine, UsageWindow window, string? model);
+
+    /// <summary>Notes that the provider refused work at a limit, for its model alone where only that one's is full.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <param name="model">The model of the work.</param>
+    /// <param name="resets">When the provider said there is room again.</param>
+    void Refused(EngineData engine, string? model, DateTimeOffset? resets);
+
     /// <summary>Whether work must wait.</summary>
     /// <param name="engine">The engine.</param>
     /// <param name="isOwn">Whether it is work of the engine's owner.</param>
-    /// <returns>Whether the limit is reached.</returns>
-    bool IsOver(EngineData engine, bool isOwn);
+    /// <param name="model">The model of the work, or null for the provider's own choice.</param>
+    /// <returns>Whether a limit is reached.</returns>
+    bool IsOver(EngineData engine, bool isOwn, string? model = null);
+
+    /// <summary>The secondary limit that alone makes work with a model wait.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <param name="isOwn">Whether it is work of the engine's owner.</param>
+    /// <param name="model">The model of the work.</param>
+    /// <returns>Its scope, or null when the work need not wait or a primary limit holds it too.</returns>
+    string? Holding(EngineData engine, bool isOwn, string? model);
 
     /// <summary>Whether an image engine makes no more images just now.</summary>
     /// <param name="engine">The image engine.</param>
@@ -51,8 +73,9 @@ internal interface IEngineLimits
     /// <summary>When there may be room again.</summary>
     /// <param name="engine">The engine.</param>
     /// <param name="isOwn">Whether it is work of the engine's owner.</param>
+    /// <param name="model">The model of the work, or null for the provider's own choice.</param>
     /// <returns>The time, or null when there is room or it is unknown.</returns>
-    DateTimeOffset? RoomAt(EngineData engine, bool isOwn);
+    DateTimeOffset? RoomAt(EngineData engine, bool isOwn, string? model = null);
 }
 
 /// <inheritdoc />
@@ -60,12 +83,31 @@ internal interface IEngineLimits
 internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
 {
     /// <inheritdoc />
-    public void Record(EngineData engine, long tokens, IReadOnlyList<UsageWindow> windows)
+    public void Record(EngineData engine, long tokens, IReadOnlyList<UsageWindow> windows, bool isWhole = false)
     {
         Add(engine.Uses, Period(engine.LimitPeriodHours), tokens);
-        if (windows.Count > 0)
+        if (windows.Count == 0)
+        {
+            return;
+        }
+
+        if (isWhole)
         {
             engine.Windows = [.. windows];
+            return;
+        }
+
+        foreach (UsageWindow window in windows)
+        {
+            int at = engine.Windows.FindIndex(kept => kept.Name == window.Name);
+            if (at < 0)
+            {
+                engine.Windows.Add(window);
+            }
+            else
+            {
+                engine.Windows[at] = window with { Resets = window.Resets ?? engine.Windows[at].Resets };
+            }
         }
     }
 
@@ -123,19 +165,51 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
         => (int)Recent(engine.Uses, Period(engine.LimitPeriodHours)).Sum(use => use.Tokens);
 
     /// <inheritdoc />
-    public bool IsOver(EngineData engine, bool isOwn)
+    public bool Covers(EngineData engine, UsageWindow window, string? model)
+        => window.Scope is null || Names(engine, window.Scope, model);
+
+    /// <inheritdoc />
+    public void Refused(EngineData engine, string? model, DateTimeOffset? resets)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        DateTimeOffset until = resets > now ? resets.Value : now.AddHours(1);
+        engine.BlockedModels.RemoveAll(block => block.Until <= now);
+
+        List<UsageWindow> full = [.. Current(engine).Where(window => window.Percent >= 100 && Covers(engine, window, model))];
+        if (full.Count == 0 || full.Any(window => window.Scope is null))
+        {
+            engine.BlockedUntil = full.Where(window => window.Scope is null).Max(window => window.Resets) ?? until;
+            return;
+        }
+
+        foreach (UsageWindow window in full)
+        {
+            engine.BlockedModels.RemoveAll(block => block.Scope == window.Scope);
+            engine.BlockedModels.Add(new() { Scope = window.Scope!, Until = window.Resets ?? until });
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsOver(EngineData engine, bool isOwn, string? model = null)
         => engine.BlockedUntil > time.GetUtcNow()
+            || Blocks(engine, model).Any()
             || (TokenLimit(engine, isOwn) is > 0 and long tokens && Recent(engine.Uses, Period(engine.LimitPeriodHours)).Sum(use => use.Tokens) >= tokens)
-            || (Percent(engine, isOwn) is > 0 and double percent && Current(engine).Any(window => window.Percent >= percent));
+            || (Percent(engine, isOwn) is > 0 and double percent && Current(engine).Any(window => window.Percent >= percent && Covers(engine, window, model)));
+
+    /// <inheritdoc />
+    public string? Holding(EngineData engine, bool isOwn, string? model)
+        => !IsOver(engine, isOwn, model) || IsOver(engine, isOwn) ? null
+            : Blocks(engine, model).FirstOrDefault()?.Scope
+                ?? Current(engine).FirstOrDefault(window => window.Scope is not null && window.Percent >= Percent(engine, isOwn) && Covers(engine, window, model))?.Scope;
 
     /// <inheritdoc />
     public bool IsOver(ImageEngineData engine, bool isOwn)
         => ImageLimit(engine, isOwn) is { } limit && Made(engine) >= limit;
 
     /// <inheritdoc />
-    public DateTimeOffset? RoomAt(EngineData engine, bool isOwn)
+    public DateTimeOffset? RoomAt(EngineData engine, bool isOwn, string? model = null)
     {
-        if (!IsOver(engine, isOwn))
+        if (!IsOver(engine, isOwn, model))
         {
             return null;
         }
@@ -146,9 +220,11 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
             times.Add(engine.BlockedUntil.Value);
         }
 
+        times.AddRange(Blocks(engine, model).Select(block => block.Until));
+
         if (Percent(engine, isOwn) is > 0 and double percent)
         {
-            times.AddRange(Current(engine).Where(window => window.Percent >= percent && window.Resets is not null).Select(window => window.Resets!.Value));
+            times.AddRange(Current(engine).Where(window => window.Percent >= percent && window.Resets is not null && Covers(engine, window, model)).Select(window => window.Resets!.Value));
         }
 
         if (TokenLimit(engine, isOwn) is > 0 and long limit)
@@ -214,4 +290,28 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
 
     private IEnumerable<UsageWindow> Current(EngineData engine)
         => engine.Windows.Where(window => window.Resets is null || window.Resets > time.GetUtcNow());
+
+    private IEnumerable<ModelBlock> Blocks(EngineData engine, string? model)
+        => engine.BlockedModels.Where(block => block.Until > time.GetUtcNow() && Names(engine, block.Scope, model));
+
+    // A provider names a limit's model its own way (Fable, GPT-5.3-Codex-Spark), a level by family and perhaps version.
+    // The newest version of a family is listed without its number too, ahead of the numbered ones.
+    private bool Names(EngineData engine, string scope, string? model)
+    {
+        if (model is null)
+        {
+            return false;
+        }
+
+        ModelOption named = new() { Name = model };
+        string family = named.Family;
+        string? version = named.Version ?? engine.Offered.FirstOrDefault(option => option.Family == family && option.Version is not null)?.Version;
+        string wanted = Plain(scope);
+        return wanted == Plain(model) || wanted == Plain(family)
+            || (version is not null && (wanted == Plain(family + version) || wanted.EndsWith(Plain(version + family), StringComparison.Ordinal)));
+    }
+
+    // Letters and digits alone, without a note such as [1m] that follows some names.
+    private string Plain(string name)
+        => new([.. name.TakeWhile(letter => letter != '[').Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
 }

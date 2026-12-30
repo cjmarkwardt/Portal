@@ -18,6 +18,10 @@
     </summary>
     @if (open)
     {
+        @if (FileLink is not null)
+        {
+            <p class="diff-open"><a href="@FileLink"><Icon Name="file" />File</a></p>
+        }
         @if (File.Diff is null)
         {
             <p class="muted pad">@(File.IsBinary ? "Binary file." : "Too large to show.")</p>
@@ -86,6 +90,10 @@
     /// <summary>Gets or sets the comments on it.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<Comment> Comments { get; set; } = [];
+
+    /// <summary>Gets or sets where the file is shown as it is, when that is offered.</summary>
+    [Parameter]
+    public string? FileLink { get; set; }
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]

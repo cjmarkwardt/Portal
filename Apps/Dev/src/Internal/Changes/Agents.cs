@@ -311,7 +311,7 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
         List<AgentLeaf> allowed = [.. leaves.Where(leaf => May(suite, leaf, use))];
         return allowed.Count == 0 ? "Waiting: its agent may not be used here."
             : use.IsScript ? "Waiting for a runner of the Release agent."
-            : allowed.Any(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId))) ? "Waiting: at the usage limit."
+            : allowed.Any(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId), leaf.Model)) ? "Waiting: at the usage limit."
             : allowed.All(leaf => leaf.Engine.IsUnready) ? "Waiting: its agent needs signing in or a key."
             : allowed.Any(leaf => engines.IsReady(leaf.Engine) && IsFull(leaf)) ? "Waiting: at the session limit."
             : "Waiting for a runner.";
@@ -321,11 +321,11 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
     public LevelUsage Usage(string levelId, IReadOnlyList<IReadOnlyList<AgentLeaf>> groups, string? viewerId, Func<AgentLeaf, bool>? isAvailable = null, string? inUse = null)
     {
         bool Available(AgentLeaf leaf)
-            => isAvailable?.Invoke(leaf) ?? (engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, viewerId)));
+            => isAvailable?.Invoke(leaf) ?? (engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, viewerId), leaf.Model));
 
         List<AgentLeaf> leaves = [.. groups.SelectMany(group => group)];
         bool any = leaves.Any(Available);
-        List<AgentLeaf> over = any ? [] : [.. leaves.Where(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, viewerId)))];
+        List<AgentLeaf> over = any ? [] : [.. leaves.Where(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, viewerId), leaf.Model))];
         ImageUse? image = leaves.Select(leaf => leaf.Image).FirstOrDefault(use => use is not null);
         ImageEngineData? images = engines.FindImages(image?.ImageEngineId);
         return new()
@@ -333,21 +333,24 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
             LevelId = levelId,
             Groups = [.. groups.Select(group => new UsageGroup
             {
-                Engines = [.. group.DistinctBy(leaf => leaf.Engine.Id).Select(leaf =>
+                Engines = [.. group.GroupBy(leaf => leaf.Engine.Id).Select(targets =>
                 {
+                    AgentLeaf leaf = targets.First();
                     IReadOnlyList<UsageWindow> windows = limits.View(leaf.Engine, IsOwn(leaf, viewerId));
                     return new UsageEngine
                     {
-                        Windows = windows,
+                        // A secondary limit is shown with a level only when one of its models is the level's.
+                        Windows = [.. windows.Where(window => targets.Any(target => limits.Covers(target.Engine, window, target.Model)))],
                         IsUnlimited = windows.Count == 0 && (leaf.Engine.HasKey || leaf.Engine.Provider is not (ProviderKind.Claude or ProviderKind.Codex)),
                         IsInUse = leaf.Engine.Id == inUse,
-                        IsAvailable = Available(leaf),
+                        IsAvailable = targets.Any(Available),
                     };
                 })],
             })],
             IsAvailable = any,
             IsAtLimit = over.Count > 0,
-            Resets = over.Select(leaf => limits.RoomAt(leaf.Engine, IsOwn(leaf, viewerId))).Min(),
+            LimitedBy = LimitedBy(over, viewerId),
+            Resets = over.Select(leaf => limits.RoomAt(leaf.Engine, IsOwn(leaf, viewerId), leaf.Model)).Min(),
             Images = images is null ? null : limits.View(images, images.OwnerId == viewerId),
         };
     }
@@ -356,13 +359,20 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
     public LevelUsage Usage(SuiteState suite, AgentPick pick, AgentUse use, string? inUse = null)
         => Usage(pick.LevelId, Leaves(suite, pick), use.UserId, leaf => IsAvailable(suite, leaf, use), inUse);
 
+    // Named only when nothing but secondary limits hold the level.
+    private string? LimitedBy(IReadOnlyList<AgentLeaf> over, string? viewerId)
+    {
+        List<string?> holding = [.. over.Select(leaf => limits.Holding(leaf.Engine, IsOwn(leaf, viewerId), leaf.Model))];
+        return holding.Count > 0 && holding.All(scope => scope is not null) ? string.Join(", ", holding.Distinct()) : null;
+    }
+
     private bool IsOwn(AgentLeaf leaf, string? userId)
         => leaf.Engine.OwnerId == userId;
 
     private bool IsAvailable(SuiteState suite, AgentLeaf leaf, AgentUse use)
         => May(suite, leaf, use) && (use.IsScript
             ? engines.IsReachable(leaf.Engine)
-            : engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId)));
+            : engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId), leaf.Model));
 
     private bool IsFree(SuiteState suite, AgentLeaf leaf, AgentUse use)
         => IsAvailable(suite, leaf, use) && (use.IsAside || use.IsScript || !IsFull(leaf));

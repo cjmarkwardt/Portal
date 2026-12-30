@@ -4,6 +4,7 @@
 @inject IPlaces Places
 @inject NavigationManager Navigation
 @inject IDevScripts Scripts
+@inject IWordWrap Wrap
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
 @* Dev is no level of its own, so its name leads nowhere: the account menu has its two places. *@
@@ -110,6 +111,7 @@
             helping = true;
             StateHasChanged();
         };
+        await Wrap.Load();
         State.SessionChanged += Refresh;
         Navigation.LocationChanged += Moved;
         // The width from which pages show their sections side by side.

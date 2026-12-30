@@ -269,7 +269,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
             {
                 if (store.Global.Engines.Find(request.EngineId) is { } engine)
                 {
-                    limits.Record(engine, 0, answer.Usage);
+                    limits.Record(engine, 0, answer.Usage, isWhole: true);
                 }
             },
             cancellation);

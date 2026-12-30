@@ -113,6 +113,10 @@
     <div class="dock">
         <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
                   OnEnter="@(CanSend ? () => Send(Paused || Later) : CanSave ? SaveForLater : null)">
+            <Options>
+                <ChangeModeSwitch View="View" Page="Page" />
+                <ChangeAgentButton @key="@($"agent-{View.Summary.Id}")" View="View" Page="Page" />
+            </Options>
             <ChildContent>
                 @if (CanSend && View.Loop is null)
                 {

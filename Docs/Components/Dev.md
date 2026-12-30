@@ -150,6 +150,13 @@ else, suite jobs included, up to the second. A runner says what its work uses ab
 as a share of the limit that holds for whoever looks, and names no engine or model. It is read from the runner when
 shown, at most once a minute for each engine, and every five minutes while a paused change waits on it.
 
+A limit on all of a subscription is primary and holds back the whole engine. One on a single model is secondary and
+holds back only the levels whose model it names, matched by name, family and version; a level left to the provider's
+own choice of model matches none. Which is which is what the provider reports (a scope, or in Codex a limit other than
+the main one), never its label. A reading replaces what was known, while work reports only some limits, which are
+updated. Work refused at a limit holds only that model back where its secondary limit is the full one, else the engine.
+Secondary limits are behind a button, red while one hidden there is nearly full.
+
 A level of a personal agent may name one of its owner's image engines, which work at that level, or at one borrowing
 it that names none, can use. An image engine can be on another runner: the work's runner asks the module, which asks
 the image engine's, where its key stays. One that cannot be used holds nothing back; the AI is told. The model is the
@@ -412,8 +419,8 @@ Agents and engines are a person's own, so they are beside the suites, not inside
 personal agents, the registered runners with their engines, and This Computer. Notices are part of the Suites page. On
 a wide window each of the two fills the width with its sections side by side, and on a narrow one the sections are
 tabs (`?tab=`), laid out by style alone. The addresses of the pages they replaced lead there (`Moved`). A change's
-agent and level are on one button in its head, which switches them and shows their usage; prompts have no choice of
-their own. A new suite can start with agents of its creator's, one of them its default; without any that may be used,
+Plan or Act switch and the one button of its agent and level, which switches them and shows their usage, are in the
+box prompts are written in, where the next prompt is decided; a prompt has no choice of its own. A new suite can start with agents of its creator's, one of them its default; without any that may be used,
 its page says so to those who cannot add one.
 
 The account menu of the frame has Suites and Agents wherever one is, and the unread notice count shows on its icon,
@@ -456,8 +463,11 @@ must not render between.
 
 A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
-between them, whose widths the browser keeps as shares of the window. The files pane lists what was altered, or on request
-everything there is, beside the diff or file chosen. A narrow window's files are a section that likewise opens on
+between them, whose widths the browser keeps as shares of the window. Each pane can be collapsed to a bar, at least one
+staying open, which the browser keeps too; what needs a collapsed one opens it. The files pane lists what was altered,
+or on request everything there is, beside the diff or file chosen: from the altered list a file opens as its diff, from
+all of them as the file, and an altered one switches to the other. Word Wrap, on until turned off, is one choice for
+every file and diff. A narrow window's files are a section that likewise opens on
 what was altered (`?tab=files`, its diffs) and switches to the browser of all of them (`/files`). The AI's work opens on what was said last, the discussion on the report. The
 change's facts are behind a button, as a further column where the window is wider still and sliding over the
 panes otherwise; its labels also stand beside its state. A narrow window shows one section at a time, picked by

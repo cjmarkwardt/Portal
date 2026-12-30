@@ -1031,7 +1031,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     {
         if (engines.Find(job.EngineId) is { } engine)
         {
-            engine.BlockedUntil = resets ?? time.GetUtcNow().AddHours(1);
+            limits.Refused(engine, job.Model, resets);
         }
 
         CutOff(suite, job, "The usage limit was reached.");
@@ -1040,7 +1040,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     /// <inheritdoc />
     public void PauseOverLimit(SuiteState suite, EngineData engine)
     {
-        foreach (JobData job in suite.Jobs.Where(job => job.EngineId == engine.Id && job.Kind == JobKind.Work && !job.Pausing && limits.IsOver(engine, job.IsOwn)).ToList())
+        foreach (JobData job in suite.Jobs.Where(job => job.EngineId == engine.Id && job.Kind == JobKind.Work && !job.Pausing && limits.IsOver(engine, job.IsOwn, job.Model)).ToList())
         {
             if (suite.Changes.Find(job.ChangeId) is not { } change)
             {

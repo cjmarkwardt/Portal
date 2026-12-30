@@ -173,6 +173,23 @@ export function follow(element, fromEnd) {
     end();
 }
 
+// A menu opens above what opened it, or below where there is more room. A narrow window shows it as a sheet instead.
+export function float(menu) {
+    if (!menu?.isConnected || matchMedia("(max-width:47.99rem)").matches) {
+        return;
+    }
+    const anchor = menu.parentElement.getBoundingClientRect();
+    const above = anchor.top - 12;
+    const below = window.innerHeight - anchor.bottom - 12;
+    const up = above >= below;
+    menu.style.position = "fixed";
+    menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.right = "auto";
+    menu.style.top = up ? "auto" : `${anchor.bottom + 4}px`;
+    menu.style.bottom = up ? `${window.innerHeight - anchor.top + 4}px` : "auto";
+    menu.style.maxHeight = `${up ? above : below}px`;
+}
+
 export function toEnd(element) {
     if (element) {
         element.scrollTop = element.scrollHeight;
@@ -189,6 +206,8 @@ export function resizable(element) {
     const names = { "files-pane": "files", "talk-pane": "talk", "work-pane": "work" };
     const key = count => `dev.panes.${count}`;
     const panes = () => [...element.querySelectorAll(".pane:not([hidden])")];
+    // A collapsed pane takes no part in resizing, though its width is one of the ones kept.
+    const open = () => panes().filter(pane => !pane.classList.contains("collapsed"));
     const name = (pane, count) => `--${names[[...pane.classList].find(type => type in names)]}-${count}`;
 
     for (const count of [2, 3]) {
@@ -204,7 +223,8 @@ export function resizable(element) {
 
     // Returns what moves the separator by a distance from where it is now.
     const grab = separator => {
-        const all = panes();
+        const count = panes().length;
+        const all = open();
         const at = all.indexOf(separator.parentElement);
         const widths = all.map(pane => pane.getBoundingClientRect().width);
         const least = 224;
@@ -216,7 +236,11 @@ export function resizable(element) {
             }
             next[at - 1] = Math.min(both - least, Math.max(least, widths[at - 1] + distance));
             next[at] = both - next[at - 1];
-            all.forEach((pane, index) => element.style.setProperty(name(pane, all.length), `${Math.round(next[index])}fr`));
+            all.forEach((pane, index) => element.style.setProperty(name(pane, count), `${Math.round(next[index])}fr`));
+            // The others are given a width of the same measure, so that they are not slivers once expanded.
+            const mean = Math.round(next.reduce((sum, width) => sum + width, 0) / next.length);
+            panes().filter(pane => !all.includes(pane) && !element.style.getPropertyValue(name(pane, count)))
+                .forEach(pane => element.style.setProperty(name(pane, count), `${mean}fr`));
         };
     };
 

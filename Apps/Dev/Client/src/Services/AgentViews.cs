@@ -11,7 +11,7 @@ internal static class AgentViews
         public bool IsInUseLater => usage.Groups.Skip(1).Any(group => group.Engines.Any(engine => engine.IsInUse));
 
         /// <summary>Gets what is said when nothing is available, or null when something is.</summary>
-        public string? Notice => usage.IsAvailable ? null : usage.IsAtLimit ? "At Limit" : "Unavailable";
+        public string? Notice => usage.IsAvailable ? null : !usage.IsAtLimit ? "Unavailable" : usage.LimitedBy is { } scope ? $"{scope} At Limit" : "At Limit";
     }
 
     extension(IReadOnlyList<AgentChoice> agents)

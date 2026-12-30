@@ -16,4 +16,7 @@ public sealed record UsageWindow
 
     /// <summary>How long it lasts, which says how much of it has passed.</summary>
     public TimeSpan? Length { get; init; }
+
+    /// <summary>The one model or other part of a subscription it limits, or null for a limit on all of it.</summary>
+    public string? Scope { get; init; }
 }

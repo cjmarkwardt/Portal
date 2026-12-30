@@ -83,6 +83,11 @@ internal interface IDevScripts
     /// <param name="cancellation">Ends the wait.</param>
     Task Resizable(ElementReference element, CancellationToken cancellation = default);
 
+    /// <summary>Places a menu above what opened it, within the window, where the window is wide.</summary>
+    /// <param name="menu">The menu.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task Float(ElementReference menu, CancellationToken cancellation = default);
+
     /// <summary>Scrolls an element to its end.</summary>
     /// <param name="element">The element.</param>
     /// <param name="cancellation">Ends the wait.</param>
@@ -165,6 +170,10 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task Resizable(ElementReference element, CancellationToken cancellation = default)
         => await Call("resizable", cancellation, element);
+
+    /// <inheritdoc />
+    public async Task Float(ElementReference menu, CancellationToken cancellation = default)
+        => await Call("float", cancellation, menu);
 
     /// <inheritdoc />
     public async Task ToEnd(ElementReference element, CancellationToken cancellation = default)

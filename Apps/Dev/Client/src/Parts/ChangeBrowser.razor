@@ -10,6 +10,7 @@
     {
         <span class="totals"><span class="good">+@changed.Sum(file => file.Added)</span> <span class="bad">-@changed.Sum(file => file.Removed)</span></span>
     }
+    @Tools
 </header>
 <Loading Loaded="Loaded" Problem="@Problem">
     <div class="browser">
@@ -97,6 +98,7 @@
                 <div @key="file.Path" hidden="@(file.Path != Current || AsFile)">
                     <div class="viewer-head">
                         <span class="viewer-name" title="@file.Path">@file.Path</span>
+                        <WrapSwitch />
                         @if (file.Status != "deleted")
                         {
                             <div class="segmented" role="group" aria-label="View">
@@ -121,6 +123,7 @@
                     {
                         <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
                     }
+                    <WrapSwitch />
                     @if (changed.Any(file => file.Path == Current))
                     {
                         <div class="segmented" role="group" aria-label="View">
@@ -163,6 +166,10 @@
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
 
+    /// <summary>Gets or sets what ends the header, such as the button that collapses the files.</summary>
+    [Parameter]
+    public RenderFragment? Tools { get; set; }
+
     /// <summary>Gets or sets what turns a comment into a prepared prompt.</summary>
     [Parameter, EditorRequired]
     public Func<Comment, Task> OnPrompt { get; set; } = default!;
@@ -180,8 +187,8 @@
 
     private string? Current => Selected ?? first;
 
-    // A picture is looked at rather than read line by line, unless it is gone or its lines were asked for.
-    private bool AsFile => asFile ?? (Current?.IsPicture == true && changed.Any(file => file.Path == Current && file.Status != "deleted"));
+    // Changed shows what was altered and All what a file holds. A picture is looked at either way, unless it is gone.
+    private bool AsFile => asFile ?? ((everything || Current?.IsPicture == true) && !changed.Any(file => file.Path == Current && file.Status == "deleted"));
 
     private bool ShowsDiff => !AsFile && changed.Any(file => file.Path == Current);
 
@@ -257,6 +264,7 @@
     private async Task Show(bool all)
     {
         everything = all;
+        asFile = null;
         await Reload();
     }
 

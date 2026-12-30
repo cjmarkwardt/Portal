@@ -56,8 +56,8 @@
       },
       "Markwardt.LiveAi": {
         "type": "Transitive",
-        "resolved": "2.3.1",
-        "contentHash": "y0njZ/OZlu4rx4pbSFTfcj3YMK0Xi9oBfObFUNWH5GhEUGnk4JMzTZc7woQ+DJ9sR5yQIuz5qBiyFzZ0bshkNg=="
+        "resolved": "2.3.2",
+        "contentHash": "8LsyxXiT+2fI0+QFEqbovB0dTLVLWVL8m0NJh/5twlCwaEWigkRASntWLek2oJKzotgMTiPCVfCKZKByx0LXOg=="
       },
       "Mermaider": {
         "type": "Transitive",
@@ -266,7 +266,7 @@
       "Markwardt.Portal.Dev.Worker": {
         "type": "Project",
         "dependencies": {
-          "Markwardt.LiveAi": "[2.3.1, )",
+          "Markwardt.LiveAi": "[2.3.2, )",
           "Markwardt.Portal.Dev.Protocol": "[1.0.0, )",
           "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
           "Whisper.net": "[1.9.0, )",

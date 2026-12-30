@@ -1,0 +1,88 @@
+@* Limits of a subscription, a line to each: the primary ones, and the secondary ones once opened. *@
+<div class="usage-lines">
+    <div class="usage-primary@(Tail is null ? null : " tailed")">
+        @for (int index = 0; index < Primary.Count; index++)
+        {
+            UsageWindow window = Primary[index];
+            if (index == Primary.Count - 1 && Tail is not null)
+            {
+                <div class="usage-tail" @key="window.Name">
+                    @Line(window, window.Name)
+                    @Tail
+                </div>
+            }
+            else
+            {
+                <div class="usage-item" @key="window.Name">@Line(window, window.Name)</div>
+            }
+        }
+        @if (Primary.Count == 0)
+        {
+            @Tail
+        }
+    </div>
+    @if (Open)
+    {
+        @foreach (UsageWindow window in Secondary)
+        {
+            <div class="usage-secondary" @key="window.Name">@Line(window, Secondary.Count(other => other.Scope == window.Scope) > 1 ? window.Name : window.Scope!)</div>
+        }
+    }
+</div>
+
+@code {
+    private string? revealed;
+
+    /// <summary>Gets or sets the windows, primary and secondary.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<UsageWindow> Windows { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether the secondary ones are shown.</summary>
+    [Parameter]
+    public bool Open { get; set; }
+
+    /// <summary>Gets or sets what ends the last primary line, such as the button that opens the rest.</summary>
+    [Parameter]
+    public RenderFragment? Tail { get; set; }
+
+    // The shortest first, whichever was heard of first.
+    private IReadOnlyList<UsageWindow> Primary => [.. Windows.Where(window => window.Scope is null).OrderBy(window => window.Length ?? TimeSpan.MaxValue)];
+
+    private IReadOnlyList<UsageWindow> Secondary => [.. Windows.Where(window => window.Scope is not null).OrderBy(window => window.Scope).ThenBy(window => window.Length ?? TimeSpan.MaxValue)];
+
+    private RenderFragment Line(UsageWindow window, string name)
+    {
+        DateTimeOffset now = DateTimeOffset.Now;
+        int? passed = window.Passed(now);
+        string used = $"{window.Percent:0}% used{(passed is null ? null : $", {passed}% of time passed")}";
+        return @<text>
+            <div class="usage-line@(window.Percent >= 90 ? " high" : null)">
+                <span class="usage-name">@name</span>
+                <span class="usage-bar" role="meter" aria-label="@name" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Number(window.Percent)" aria-valuetext="@used" title="@used">
+                    <span class="usage-fill" style="width:@Number(window.Percent)%"></span>
+                    @if (passed is { } at)
+                    {
+                        <span class="usage-tick" style="left:@Number(at)%"></span>
+                    }
+                </span>
+                <span class="usage-percent">@($"{window.Percent:0}%")</span>
+                @if (window.Resets is { } resets)
+                {
+                    <button type="button" class="usage-reset" title="Resets @resets.Shown" aria-expanded="@(revealed == window.Name ? "true" : "false")"
+                            @onclick="() => revealed = revealed == window.Name ? null : window.Name" @onclick:stopPropagation="true">@window.Left(now)</button>
+                }
+                else
+                {
+                    <span class="usage-reset"></span>
+                }
+            </div>
+            @if (revealed == window.Name && window.Resets is { } exact)
+            {
+                <div class="usage-exact muted small">Resets @exact.Shown</div>
+            }
+        </text>;
+    }
+
+    private string Number(double percent)
+        => Math.Clamp(percent, 0, 100).ToString("0.#", CultureInfo.InvariantCulture);
+}

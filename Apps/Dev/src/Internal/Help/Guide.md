@@ -68,14 +68,14 @@ AI's side) and the files. **Details** shows line, labels, dependencies, follow-u
 The `...` menu has Track, Rename, Auto Complete, Auto Merge, Download Zip, Replicate, Prompt Editors, Lock Discussion
 and cancelling or deleting.
 
-Each change is in **Plan** or **Act** mode, shown beside the agent button and switched there by whoever may prompt
+Each change is in **Plan** or **Act** mode, shown in the prompt box and switched there by whoever may prompt
 it. In Plan the AI discusses and plans, keeping the plan in documents among the product's files (where it already keeps
 them, else `Plans/`), and alters nothing else; in Act it does the work. It is an instruction to the AI, not a lock.
 Switching while the AI works tells it at once, and switching starts no work. A change in Plan does not complete or
 merge by itself, though you can still do either by hand. A report is in Plan unless **Start Now** is on or a mode is
 chosen, and changes made by cycles are in Act.
 
-A violet button left of the change's buttons names its **agent and level**, such as `Daily · Standard`, and turns amber
+A violet button in the prompt box names the change's **agent and level**, such as `Daily · Standard`, and turns amber
 while the change waits on them. It shows the level's usage and switches the level or the agent for whoever may run AI
 work on it. A switch while the AI works pauses the work and resumes it under the new choice. A change that was given
 no agent takes the default when work first starts.
@@ -83,12 +83,16 @@ no agent takes the default when work first starts.
 In **Work**:
 
 - **Send** (`Ctrl+Enter`) starts work on the prompt. **Queue** sends it once the work before it is done. **Save** keeps
-  it as a prepared prompt.
+  it as a prepared prompt. Prepared and queued prompts have buttons to edit and delete them.
 - **Loop** sends the same prompt again and again, at an interval, up to a number of runs or a time.
 - While it works, **Pause** asks **Soft** (finishes its step) or **Hard** (cut off at once). A paused change can
   **Resume**, **Drop** the paused work, or **Resume Later** (after a delay, at a time, or once usage is below a
   percentage).
 - The AI posts status updates while working (the interval is a suite setting) and a summary at the end.
+
+On a wide window **Files**, **Discussion** and **Work** each collapse to a bar, giving the others their room. In
+Files, **Changed** opens a file as its diff and **All** as the file, and **Diff** / **File** switches an altered one.
+The **Word Wrap** button on a file or diff turns wrapping off and on everywhere.
 
 States: **Open** (nothing done), **Working** (working or queued), **Paused** (paused or failed work waits), **Ready**
 (worked on), **Complete**, **Merging**, **Merged**, **Released**, **Failed** (merge failed), **Cancelled**.
@@ -177,9 +181,10 @@ carries on by itself.
 left empty. A suite and each product can set a **Default Agent**. An engine only works on products whose files its
 owner sees, and for others only while its owner is a Host.
 
-A level's **usage** shows how much of each provider window is used against the limit that holds for you, how far
-through the window it is and when it resets. No engine or model is named, several engines of a group are numbered, and
-an icon opens the further groups.
+A level's **usage** is a line for each provider limit: how much is used against what holds for you, a mark for how far
+through its time it is, and how long until it resets (click that for the exact time). Limits on a single model, and
+further groups, open with the button at the end; the button is red while a hidden limit is nearly full. Engines are
+not named and several of a group are numbered. A limit on one model holds back only levels using that model.
 
 A conversation is kept per engine while a change stays on one agent. Another engine is briefed from Dev's record of the
 change. Switching to another agent drops the conversations.

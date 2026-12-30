@@ -1,5 +1,6 @@
 @inherits LiveView
 @inject IDevScripts Scripts
+@inject IViewChoices Choices
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null && product is not null)
     {
@@ -31,8 +32,6 @@
                 }
             </Badges>
             <Actions>
-                <ChangeModeSwitch View="view" Page="this" />
-                <ChangeAgentButton @key="@($"agent-{Id}")" View="view" Page="this" />
                 <ChangeActions View="view" Page="this" />
                 @if (CanFollow)
                 {
@@ -124,33 +123,50 @@
             <div class="change-main">
                 @if (wide == true && CanBrowse)
                 {
-                    <section class="pane files-pane" aria-label="Files">
-                        <ChangeBrowser @key="Id" View="view" Page="this" OnPrompt="MakePrompt" @bind-Selected="selected" />
+                    <section class="pane files-pane@(Collapsed("files"))" aria-label="Files">
+                        @if (IsCollapsed("files"))
+                        {
+                            @Bar("files", "Files", "folder")
+                        }
+                        <ChangeBrowser @key="Id" View="view" Page="this" OnPrompt="MakePrompt" @bind-Selected="selected" Tools="@Collapser("files", "Files", "back")" />
                     </section>
                 }
                 @* Kept while another section shows, so that what is typed stays. *@
-                <section class="pane talk-pane" aria-label="Discussion" hidden="@(wide != true && Section != "discussion")">
+                <section class="pane talk-pane@(Collapsed("talk"))" aria-label="Discussion" hidden="@(wide != true && Section != "discussion")">
                     @if (wide == true)
                     {
-                        @if (CanBrowse)
+                        @if (IsCollapsed("talk"))
+                        {
+                            @Bar("talk", "Discussion", "message")
+                        }
+                        else if (CanBrowse && !IsCollapsed("files"))
                         {
                             @Separator("Resize Files And Discussion")
                         }
                         <header class="pane-head">
                             <h2><Icon Name="message" />Discussion <span class="count">@view.Comments.Count</span></h2>
+                            @Collapser("talk", "Discussion", "back")
                         </header>
                     }
                     <div class="pane-body" @key="Id" @ref="discussion">
                         <Discussion View="view" Page="this" OnPrompt="MakePrompt" OnSent="() => Scripts.ToEnd(discussion)"
-                                    OnFile="@(wide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, path => selected = path) : default)" />
+                                    OnFile="@(wide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, ChooseFile) : default)" />
                     </div>
                 </section>
-                <section class="pane work-pane" aria-label="Work" hidden="@(wide != true && Section != "work")">
+                <section class="pane work-pane@(Collapsed("work"))" aria-label="Work" hidden="@(wide != true && Section != "work")">
                     @if (wide == true)
                     {
-                        @Separator("Resize Discussion And Work")
+                        @if (IsCollapsed("work"))
+                        {
+                            @Bar("work", "Work", "spark")
+                        }
+                        else if (!IsCollapsed("talk") || (CanBrowse && !IsCollapsed("files")))
+                        {
+                            @Separator("Resize Discussion And Work")
+                        }
                         <header class="pane-head">
                             <h2><Icon Name="spark" />Work</h2>
+                            @Collapser("work", "Work", "forward")
                         </header>
                     }
                     <div class="pane-body" @key="Id" @ref="conversation">
@@ -197,6 +213,7 @@
     private ChangeView? view;
     private ProductView? product;
     private IReadOnlyList<Label> labels = [];
+    private readonly HashSet<string> collapsed = [];
     private IReadOnlyList<ProductSummary> products = [];
     private string? following;
     private bool details;
@@ -228,8 +245,10 @@
     protected override string Key => Id;
 
     private string Layout => wide == true
-        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(details ? " shown" : string.Empty)}"
+        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(details ? " shown" : string.Empty)}{string.Concat(Sections.Where(IsCollapsed).Select(section => $" collapsed-{section}"))}"
         : IsFileSection ? "stacked" : details ? "with-side shown" : "with-side";
+
+    private IReadOnlyList<string> Sections => CanBrowse ? ["files", "talk", "work"] : ["talk", "work"];
 
     private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
 
@@ -262,6 +281,38 @@
         }
     }
 
+    // Where all that there are were collapsed, such as on a change without files, they are all open.
+    private bool IsCollapsed(string section)
+        => wide == true && collapsed.Contains(section) && Sections.Any(other => !collapsed.Contains(other));
+
+    private string Collapsed(string section) => IsCollapsed(section) ? " collapsed" : string.Empty;
+
+    private RenderFragment Bar(string section, string title, string icon)
+        => @<button type="button" class="pane-bar" title="Expand @title" aria-label="Expand @title" aria-expanded="false" @onclick="() => Collapse(section, false)">
+            <Icon Name="@icon" /><span>@title</span>
+        </button>;
+
+    private RenderFragment Collapser(string section, string title, string icon)
+        => @<button type="button" class="ghost small collapser" title="Collapse @title" aria-label="Collapse @title" aria-expanded="true"
+                    disabled="@(Sections.Count(other => !IsCollapsed(other)) <= 1)" @onclick="() => Collapse(section, true)">
+            <Icon Name="@icon" />
+        </button>;
+
+    private async Task Collapse(string section, bool isCollapsed)
+    {
+        if (isCollapsed ? collapsed.Add(section) : collapsed.Remove(section))
+        {
+            StateHasChanged();
+            await Choices.KeepCollapsed(collapsed);
+        }
+    }
+
+    private async Task ChooseFile(string path)
+    {
+        selected = path;
+        await Collapse("files", false);
+    }
+
     // Heard by the script that resizes, which takes it for the one between its pane and the pane to the left.
     private RenderFragment Separator(string label)
         => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
@@ -286,6 +337,7 @@
     {
         if (firstRender)
         {
+            collapsed.UnionWith(await Choices.FindCollapsed());
             watching = await Scripts.Watch("(min-width: 75rem) and (min-height: 32rem)", matches =>
             {
                 wide = matches;
@@ -336,6 +388,7 @@
     {
         string where = comment.File is null ? string.Empty : $"On {comment.File}{(comment.Line is { } line ? $", line {line}" : string.Empty)}:\n\n";
         await Do(new SavePrompt { ChangeId = Id, Text = where + comment.Text, AttachmentIds = [.. comment.Attachments.Select(file => file.Id)] });
+        await Collapse("work", false);
         Navigation.NavigateTo($"{view!.Summary.Address}?tab=work");
     }
 }

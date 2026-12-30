@@ -83,14 +83,26 @@
                 <div class="card-head">
                     <span class="with-icon"><Icon Name="file" /><strong>@File[(File.LastIndexOf('/') + 1)..]</strong> <span class="muted small">@content?.Size.Size</span></span>
                     <span class="actions">
-                        @if (content?.HasSource == true)
+                        <WrapSwitch />
+                        @if (Altered is not null)
+                        {
+                            <span class="segmented" role="group" aria-label="View">
+                                <button type="button" aria-pressed="@(asDiff ? "true" : "false")" @onclick="() => asDiff = true">Diff</button>
+                                <button type="button" aria-pressed="@(asDiff ? "false" : "true")" @onclick="() => asDiff = false">File</button>
+                            </span>
+                        }
+                        @if (!asDiff && content?.HasSource == true)
                         {
                             <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
                         }
                         <a class="button ghost small" href="@Link(Folder, null)" title="Close" aria-label="Close"><Icon Name="close" /></a>
                     </span>
                 </div>
-                @if (refusal is not null)
+                @if (asDiff && Altered is { } altered)
+                {
+                    <Diff @key="altered.Path" File="altered" Comments="[]" SuiteId="@(owner?.SuiteId ?? string.Empty)" StartOpen="true" OnComment="NoComment" />
+                }
+                else if (refusal is not null)
                 {
                     <Blank Icon="alert" Text="@refusal" />
                 }
@@ -112,6 +124,9 @@
     private string query = string.Empty;
     private bool contents;
     private bool source;
+    private bool asDiff;
+    private IReadOnlyList<ChangedFile> changed = [];
+    private string? shown;
 
     /// <summary>Gets or sets the address of these files within Dev.</summary>
     [Parameter, EditorRequired]
@@ -146,6 +161,9 @@
 
     private string Folder => Path ?? string.Empty;
 
+    // The file shown, where the change these are the files of altered it and it is still there.
+    private ChangedFile? Altered => changed.FirstOrDefault(file => file.Path == File && file.Status != "deleted");
+
     private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
 
     private IReadOnlyList<(string Name, string Path)> Folders
@@ -170,6 +188,8 @@
         query = string.Empty;
         entries = [];
         owner = null;
+        changed = [];
+        shown = null;
     }
 
     /// <inheritdoc />
@@ -191,6 +211,25 @@
         entries = (await Api.Send(new ListFiles { Target = Target, Path = Folder })).Files;
         content = null;
         refusal = null;
+        // A file is shown as it is, whichever way the one before it was.
+        if (file != shown)
+        {
+            shown = file;
+            asDiff = false;
+        }
+
+        if (file is not null && ChangeId is { } change)
+        {
+            try
+            {
+                changed = (await Api.Send(new GetChangedFiles { ChangeId = change })).Files;
+            }
+            catch (DevError)
+            {
+                changed = [];
+            }
+        }
+
         if (file is not null)
         {
             try
@@ -203,6 +242,9 @@
             }
         }
     }
+
+    private Task NoComment(string path, int line, string comment, IReadOnlyList<string> attachments)
+        => Task.CompletedTask;
 
     private string Parent(string path) => path.Contains('/', StringComparison.Ordinal) ? path[..path.LastIndexOf('/')] : string.Empty;
 

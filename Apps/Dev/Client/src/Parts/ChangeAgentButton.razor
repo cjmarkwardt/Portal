@@ -1,4 +1,5 @@
 @* The agent and level of a change, on a button that opens their usage and, for who may, the switches. *@
+@inject IDevScripts Scripts
 @if (View.Agent is not null || CanSwitch)
 {
     <div class="agent-switch" @onkeydown="Key">
@@ -8,7 +9,7 @@
         @if (open)
         {
             <div class="more-back" @onclick="() => open = false"></div>
-            <div class="agent-menu" role="dialog" aria-label="Agent">
+            <div class="agent-menu" role="dialog" aria-label="Agent" @ref="menu">
                 @if (refusal is not null)
                 {
                     <p class="bad" role="alert">@refusal</p>
@@ -79,6 +80,7 @@
 }
 
 @code {
+    private ElementReference menu;
     private bool open;
     private bool busy;
     private string? refusal;
@@ -106,6 +108,16 @@
     private string Style => Current is null or { IsGone: true } ? " unset" : Current.IsWaiting ? " waiting" : Current.IsDefault ? " unset" : string.Empty;
 
     private string? Hint => Current is null or { IsGone: true } ? null : Current.IsWaiting ? "Waiting On The Agent" : Current.IsDefault ? "Default" : "Agent And Level";
+
+    // The box it is in scrolls and cuts off, so the menu is placed against the window.
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (open)
+        {
+            await Scripts.Float(menu);
+        }
+    }
 
     private void Toggle()
     {

@@ -399,7 +399,7 @@ internal sealed class AgentHandlers(IStore store, IGuard guard, IAccess access, 
                     {
                         if (engines.Find(item.EngineId) is { } engine)
                         {
-                            limits.Record(engine, 0, answer.Usage);
+                            limits.Record(engine, 0, answer.Usage, isWhole: true);
                         }
                     },
                     cancellation);

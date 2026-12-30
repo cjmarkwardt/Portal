@@ -134,6 +134,7 @@ Library (Maintained)          App (Rolling)
 - A cancelled change keeps what depends on it waiting until the dependency is removed.
 - A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it. The lock is also released when its editor closes the page or has been disconnected for a minute, and whoever may moderate can take it over.
+- Each prepared or queued prompt has Edit and Delete icon buttons, with no menu. While another holds it, whoever may moderate has the edit button alone, which takes it over.
 - The reporter may edit the prompt they reported a change with. Developers may edit all of them.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
 - A paused change shows whether it will resume by itself. That can be cancelled, leaving it plainly paused, and a developer can set a paused change to resume by itself on a condition, such as a time or usage.
@@ -336,8 +337,14 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Usage
 
-- A level shows its usage wherever it appears: for each of the provider's windows, how much is used, how far through the window it is and when it resets. The use is the provider's figure against the limit that holds for whoever looks, its own for the engine's owner and the shared one for others, rounded down: 50% used shows 55% to an owner limited to 90%, and 83% to others under a shared limit of 60%. An API key shows the share of that limit in tokens and its period, and a local model No Limit. A level whose image engine has a limit shows its use too, as Images.
-- No engine or model is named. Every engine of the first group is shown, numbered. An icon marks a level with further groups and opens them all, group by group. The one in use is marked, and the icon stands out when that is in a later group. With nothing available it says At Limit with the earliest reset, or Unavailable.
+- A limit is primary when it covers all use of a subscription, such as Claude's 5-hour session and week or Codex's main limit, and secondary when it covers one model, such as Claude's Fable week. Dev's own token and image limits are primary. What the provider reports tells them apart, with no names built in and never from label text: with Claude a limit that has a scope is secondary, and with Codex every limit in `rateLimitsByLimitId` whose ID is not that of `rateLimits`. Where no such list is given, every limit is primary.
+- Codex states each window's length. Claude does not, so a session is 5 hours and a weekly limit 7 days, and a window of unknown length has no time marker.
+- Primary limits block the engine, and a secondary one only levels using its model: a level needs room in both, and the owner's limit and the shared one hold for both. A secondary limit's name is matched to the model's, ignoring case. One that matches no model, or is scoped to something else, is shown and blocks nothing.
+- When the provider refuses work at a limit, usage is read again and only the model whose secondary limit is full is blocked. Where that cannot be told, the engine is. Reports made during work carry only some limits, so they update those and keep the rest.
+- A level shows its usage wherever it appears, and the Agents page each engine's, one compact line to a limit: its name, a bar, how much is used and the time to its reset, with the exact time on hover or tap. A tick on the bar marks how far through the window it is, so a fill past it is using faster than time passes. Primary limits show side by side where there is room.
+- Secondary limits are collapsed behind a small icon button at the end of the last primary line, there only when there is something to show, and red while a hidden one is at 90% or more. A level lists those of its own models, an engine all of them. At Limit names the secondary limit when that is the reason.
+- The use is the provider's figure against the limit that holds for whoever looks, its own for the engine's owner and the shared one for others, rounded down: 50% used shows 55% to an owner limited to 90%, and 83% to others under a shared limit of 60%. An API key shows the share of that limit in tokens and its period, and a local model No Limit. A level whose image engine has a limit shows its use too, as Images.
+- No engine or model is named, except by a secondary limit's name once opened. Every engine of the first group is shown, numbered. A level with further groups has their icon on that same button, which opens them all, group by group, with the secondary limits. The one in use is marked, and the icon stands out when that is in a later group. With nothing available it says At Limit with the earliest reset, or Unavailable.
 - Only editing a level shows its details: engine, image engine, settings, the provider's figure and the limits. Editing a suite agent shows the agents and levels it names, not the engines behind them.
 - Those who may use an agent see its usage, which covers all use of the subscription, not only Dev's. A list shows what was last read at once, and then reads each.
 
@@ -415,7 +422,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A product or line page's title is its path from the suite, each part of which goes there.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
-- A change's page names its agent and level (`Daily · Standard`) on a violet button left of its actions, amber while it waits on them. It opens a small menu with the level's usage and the switches of level and agent, and, for the agent's owner, Others Can Use My Changes for that change. The box a prompt is written in has no such choice.
+- A change's Plan and Act switch and its agent and level are in the box a prompt is written in, so they show only where it does, which is also before an agent is chosen. The agent button (`Daily · Standard`) is violet, amber while the change waits on them, and opens a small menu with the level's usage, the switches of level and agent, and, for the agent's owner, Others Can Use My Changes for that change.
 - A new suite can be given some of its creator's own agents to start with, shared with it unless said otherwise, one of their levels chosen as its default.
 - While a suite or product is made, its URL ID follows the name (lowercase, hyphenated) until edited by hand, and a button puts in a random one.
 - Pages carry no tags for a product's kind or the viewer's role.
@@ -424,6 +431,9 @@ Auto marks what happens by itself. The others are done by the role named.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
 - A change's page has the discussion, the AI work thread and the changed files with a browser of all its files (opening on the changed ones), side by side on a wide screen and one at a time on a narrow one, where the files appear once a file is changed. A comment on a changed line of a file can become a prompt.
+- On a wide screen Files, Discussion and Work can each be collapsed to a thin bar with its name, which opens it again, the others taking its space. One always stays open. What needs a collapsed section opens it, such as choosing a file from a comment. The choice is kept in the browser, as the widths are.
+- In a change's file browser, Changed shows a file as its diff and All shows it as the file, and a changed file can be switched to the other in both. A picture shows as a picture in both.
+- Wherever a file or diff is previewed, a Word Wrap switch, on to begin with and kept in the browser, wraps long lines.
 - The files of a line, release or change can be browsed, searched and previewed.
 - Mermaid diagrams are drawn.
 - Memory, CPU and disk use are shown.
@@ -616,6 +626,14 @@ None at present.
 - [x] The sidebar replaced by an account menu at the top right, in the portal and modules, with each page navigating for itself.
 - [x] Suites and Agents in the account menu everywhere in Dev, and no Dev level in navigation.
 - [x] Default agent at suite creation, suggested URL IDs, redesigned popups, Board or List beside the filters, and Help in the page's menu.
+- [x] Edit and Delete icon buttons on prepared and queued prompts.
+- [x] The Plan and Act switch and the agent button back in the prompt box.
+- [x] All showing files and Changed diffs, and Word Wrap in previews.
+- [x] Collapsing Files, Discussion and Work.
+- [x] Live AI reporting each limit's scope, from Claude's structured usage and Codex's full list of limits.
+- [x] Live AI released with it (2.3.2), and Dev reading limits through it in place of its own reader.
+- [x] Primary and secondary limits in Dev, blocking by model, in place of its own reading of reset times.
+- [x] Compact usage lines with a time marker, and secondary limits behind a button.
 
 ### Not yet tried
 
@@ -630,4 +648,5 @@ None at present.
 - A real runner making and removing its virtual machine as engines come and go, and fetching directly on the live site.
 - Turning IPv6 off on a network where it is actually broken: only the decision was tested, with stand-in connections.
 - Freeing space when a runner nears its disk limit.
+- A secondary limit refusing real work, and any secondary limit from a real Codex account.
 - A release's Check, Build and Deploy in a real virtual machine on a runner, Deploy's own package cache included, and a real AI fixing a failed one.

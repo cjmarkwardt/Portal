@@ -9,13 +9,14 @@
     {
         <div class="section-head">
             <h2>@(files.Count == 1 ? "1 Changed File" : $"{files.Count} Changed Files")</h2>
-            <span><span class="good">+@files.Sum(file => file.Added)</span> <span class="bad">-@files.Sum(file => file.Removed)</span></span>
+            <span class="with-icon"><span class="good">+@files.Sum(file => file.Added)</span> <span class="bad">-@files.Sum(file => file.Removed)</span> <WrapSwitch /></span>
         </div>
     }
     @foreach (ChangedFile file in files)
     {
         <Diff @key="file.Path" File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
-              CanComment="CanComment" StartOpen="@(files.Count <= 5)" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)" />
+              CanComment="CanComment" StartOpen="@(files.Count <= 5)" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)"
+              FileLink="@(file.Status != "deleted" && View.Summary.LineId is not null && View.Can.May(PermissionKeys.SeeFiles) ? Link(file.Path) : null)" />
     }
 </Loading>
 
@@ -40,6 +41,13 @@
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
     private bool CanComment => View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate));
+
+    // Shown where all the files are, in its own folder.
+    private string Link(string path)
+    {
+        string folder = path.Contains('/', StringComparison.Ordinal) ? path[..path.LastIndexOf('/')] : string.Empty;
+        return $"{View.Summary.Address}/files?path={Uri.EscapeDataString(folder)}&file={Uri.EscapeDataString(path)}";
+    }
 
     /// <inheritdoc />
     protected override async Task Load() => files = (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files;

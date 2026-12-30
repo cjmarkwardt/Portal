@@ -112,6 +112,26 @@ public sealed class LiveAiSessionTests
     }
 
     [Theory]
+    [InlineData("You have hit your usage limit.", 1)]
+    [InlineData("The process ended.", 0)]
+    public async Task EveryLimitIsReadAnewWhenWorkIsRefusedAtOne(string message, int reads)
+    {
+        int read = 0;
+        IReadOnlyList<UsageWindow> fresh = [new() { Name = "Week (Fable)", Percent = 100, Scope = "Fable" }];
+        Answer(new Markwardt.LiveAi.PromptFailureEvent { Message = message });
+        LiveAiSession session = new(prompt.Object, sink.Object, null, false, () => Task.CompletedTask, _ =>
+        {
+            read++;
+            return Task.FromResult<IReadOnlyList<UsageWindow>?>(fresh);
+        });
+
+        await session.Run("work", []);
+
+        Assert.Equal(reads, read);
+        sink.Verify(item => item.Usage(0, fresh), Times.Exactly(reads));
+    }
+
+    [Theory]
     [InlineData("Stopped half way.\nPAUSED", true)]
     [InlineData("All of it is done.", false)]
     public async Task ASoftPauseCountsOnlyIfWorkIsLeft(string answer, bool isPaused)

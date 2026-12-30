@@ -9,7 +9,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="preamble">What the conversation does not hold and needs, to give with the first prompt.</param>
 /// <param name="isAside">Whether to ask in a copy of the conversation, leaving the conversation as it is.</param>
 /// <param name="closed">Is called when the session is disposed.</param>
-internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, string? preamble, bool isAside, Func<Task> closed) : IEngineSession, IObserver<PromptEvent>
+/// <param name="reread">Reads every limit of the subscription anew, or null where it has none.</param>
+internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, string? preamble, bool isAside, Func<Task> closed, Func<CancellationToken, Task<IReadOnlyList<UsageWindow>?>>? reread = null) : IEngineSession, IObserver<PromptEvent>
 {
     private readonly string pause = "Pause now: stop at the next safe point, start nothing new, say briefly where you are and end your reply. If anything of the work is still to be done, end the reply with a line that says only PAUSED.";
 
@@ -87,7 +88,15 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
             throw;
         }
 
-        return Outcome();
+        EngineOutcome outcome = Outcome();
+
+        // What is reported during work names no secondary limit, so which one is full has to be asked.
+        if (outcome.Kind == EngineOutcomeKind.LimitReached && reread is not null && await reread(cancellation) is { } fresh)
+        {
+            sink.Usage(0, fresh);
+        }
+
+        return outcome;
     }
 
     /// <inheritdoc />

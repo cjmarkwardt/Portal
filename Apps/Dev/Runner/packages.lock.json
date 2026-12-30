@@ -4,29 +4,13 @@
     "net10.0": {
       "Markwardt.LiveAi": {
         "type": "Transitive",
-        "resolved": "2.3.1",
-        "contentHash": "y0njZ/OZlu4rx4pbSFTfcj3YMK0Xi9oBfObFUNWH5GhEUGnk4JMzTZc7woQ+DJ9sR5yQIuz5qBiyFzZ0bshkNg==",
-        "dependencies": {
-          "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
-        }
+        "resolved": "2.3.2",
+        "contentHash": "8LsyxXiT+2fI0+QFEqbovB0dTLVLWVL8m0NJh/5twlCwaEWigkRASntWLek2oJKzotgMTiPCVfCKZKByx0LXOg=="
       },
       "Microsoft.Extensions.AI.Abstractions": {
         "type": "Transitive",
         "resolved": "10.0.0",
         "contentHash": "PHeuDm2tC6wJPEQvleUr2kNQaIMNqSf3aEbzkIPlZyQ0+0SYI9SwXVLdGD1NPBI+xB+Vb2lxZKhrFlIf9kP9WA=="
-      },
-      "Microsoft.Extensions.DependencyInjection.Abstractions": {
-        "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "L3AdmZ1WOK4XXT5YFPEwyt0ep6l8lGIPs7F5OOBZc77Zqeo01Of7XXICy47628sdVl0v/owxYJTe86DTgFwKCA=="
-      },
-      "Microsoft.Extensions.Logging.Abstractions": {
-        "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "FU/IfjDfwaMuKr414SSQNTIti/69bHEMb+QKrskRb26oVqpx3lNFXMjs/RC9ZUuhBhcwDM2BwOgoMw+PZ+beqQ==",
-        "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
-        }
       },
       "Whisper.net": {
         "type": "Transitive",
@@ -61,7 +45,7 @@
       "Markwardt.Portal.Dev.Worker": {
         "type": "Project",
         "dependencies": {
-          "Markwardt.LiveAi": "[2.3.1, )",
+          "Markwardt.LiveAi": "[2.3.2, )",
           "Markwardt.Portal.Dev.Protocol": "[1.0.0, )",
           "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
           "Whisper.net": "[1.9.0, )",

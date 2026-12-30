@@ -1,16 +1,27 @@
 @* How much of each window of an engine is used, when it resets and how far along it is. *@
 @implements IDisposable
-@foreach (UsageWindow window in Windows)
+@if (Windows.Count > 0)
 {
-    <Meter @key="window.Name" Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}% used")" Note="@window.Note(DateTimeOffset.Now)" />
+    <div class="level-usage">
+        <UsageLines Windows="Windows" Open="open" Tail="@(Windows.Any(window => window.Scope is not null) ? More : null)" />
+    </div>
 }
 
 @code {
     private Timer? timer;
+    private bool open;
 
     /// <summary>Gets or sets the windows.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<UsageWindow> Windows { get; set; } = [];
+
+    private string Style => !open && Windows.Any(window => window.Scope is not null && window.Percent >= 90) ? "ghost small usage-more hot" : "ghost small usage-more";
+
+    private RenderFragment More
+        => @<button type="button" class="@Style"
+                    aria-expanded="@(open ? "true" : "false")" title="More Limits" aria-label="More Limits" @onclick="() => open = !open" @onclick:stopPropagation="true">
+            <Icon Name="@(open ? "up" : "down")" />
+        </button>;
 
     /// <inheritdoc />
     public void Dispose()

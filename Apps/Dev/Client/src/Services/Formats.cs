@@ -66,6 +66,20 @@ internal static class Formats
                 ? (int)Math.Clamp(100 * (1 - ((resets - now) / length)), 0, 100)
                 : null;
 
+        /// <summary>Gets how long it is until the window resets, in as few characters as say it, or null when unknown.</summary>
+        /// <param name="now">The time.</param>
+        /// <returns>Such as <c>3d 4h</c>, <c>2h 10m</c> or <c>45m</c>.</returns>
+        public string? Left(DateTimeOffset now)
+        {
+            if (window.Resets is not { } resets)
+            {
+                return null;
+            }
+
+            TimeSpan left = resets > now ? resets - now : TimeSpan.Zero;
+            return left.TotalDays >= 1 ? $"{left.Days}d {left.Hours}h" : left.TotalHours >= 1 ? $"{left.Hours}h {left.Minutes}m" : $"{left.Minutes}m";
+        }
+
         /// <summary>Says when the window resets and how far through it is at a time.</summary>
         /// <param name="now">The time.</param>
         /// <returns>The words, or null when its end is unknown.</returns>

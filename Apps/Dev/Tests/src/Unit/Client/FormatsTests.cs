@@ -37,6 +37,19 @@ public sealed class FormatsTests
         Assert.Equal(passed, window.Passed(now));
     }
 
+    [Theory]
+    [InlineData(4500, "3d 3h")]
+    [InlineData(130, "2h 10m")]
+    [InlineData(45, "45m")]
+    [InlineData(-5, "0m")]
+    public void TheTimeLeftOfAUsageWindowIsSaidShortly(int minutes, string said)
+    {
+        DateTimeOffset now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(said, new UsageWindow { Name = "Week", Percent = 1, Resets = now.AddMinutes(minutes) }.Left(now));
+        Assert.Null(new UsageWindow { Name = "Week", Percent = 1 }.Left(now));
+    }
+
     [Fact]
     public void AUsageWindowOfUnknownEndOrLengthSaysNothingOfTheTimePassed()
     {

@@ -476,7 +476,7 @@ internal sealed class Scheduler : IScheduler
                     {
                         if (engines.Find(item.EngineId) is { } engine)
                         {
-                            limits.Record(engine, 0, answer.Usage);
+                            limits.Record(engine, 0, answer.Usage, isWhole: true);
                         }
                     },
                     cancellation);

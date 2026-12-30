@@ -43,6 +43,10 @@ public sealed class AgentViewsTests
         => Assert.Equal(notice, new LevelUsage { LevelId = "l", IsAvailable = available, IsAtLimit = atLimit }.Notice);
 
     [Fact]
+    public void ALevelHeldByASecondaryLimitNamesIt()
+        => Assert.Equal("Fable At Limit", new LevelUsage { LevelId = "l", IsAtLimit = true, LimitedBy = "Fable" }.Notice);
+
+    [Fact]
     public void ALevelMarksUseBehindItsFirstGroup()
     {
         LevelUsage usage = new() { LevelId = "l", Groups = [new() { Engines = [new() { IsInUse = true }] }, new() { Engines = [new()] }] };

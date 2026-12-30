@@ -10,9 +10,19 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     /// <param name="windows">Those of Live AI.</param>
     /// <returns>Those of Dev.</returns>
     public static IReadOnlyList<UsageWindow> Windows(IReadOnlyList<PromptWindow> windows)
-        => [.. windows.Select(window => new UsageWindow { Name = window.Name, Percent = Math.Round(window.Used * 100, 1), Resets = window.ResetsAt, Length = window.Length })];
+        => [.. windows.Select(window => new UsageWindow
+        {
+            Name = window.Name,
+            Percent = Math.Round(window.Used * 100, 1),
+            Resets = window.ResetsAt,
+            Length = window.Length > TimeSpan.Zero ? window.Length : null,
+            Scope = window.Scope,
+        })];
 
     private readonly ConcurrentDictionary<string, IWorkEnvironment> environments = new();
+
+    // A reading sends a small prompt, which a tool at its limit may be long in refusing.
+    private readonly TimeSpan rereadLimit = TimeSpan.FromMinutes(1);
 
     private readonly WorkerOptions options;
 
@@ -27,22 +37,18 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
     private readonly IProviderCli cli;
 
-    private readonly IUsageResets resets;
-
     /// <summary>Makes the engine.</summary>
     /// <param name="options">How the worker was started.</param>
     /// <param name="files">Keeps which session belongs to which change.</param>
     /// <param name="settings">Says how images are made.</param>
     /// <param name="cli">The providers' tools.</param>
-    /// <param name="resets">Says when usage resets.</param>
     /// <param name="folders">Where each sign-in is kept.</param>
-    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli, IUsageResets resets, ISignInFolders folders)
+    public LiveAiEngine(WorkerOptions options, IDataFiles files, ISettingsStore settings, IProviderCli cli, ISignInFolders folders)
     {
         this.options = options;
         this.files = files;
         this.settings = settings;
         this.cli = cli;
-        this.resets = resets;
         this.folders = folders;
         settings.Changed += Reconfigure;
     }
@@ -118,7 +124,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             {
                 await prompter.Delete(session.Id, CancellationToken.None);
             }
-        });
+        }, reading => Reread(task.Engine, reading));
     }
 
     /// <inheritdoc />
@@ -171,8 +177,7 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
         }
 
         PromptTestResult result = await Prompter(engine.SignIn).Test(Setup(engine, engine.Model), cancellation);
-        IReadOnlyList<UsageWindow> windows = Windows(result.Windows ?? []);
-        return new EngineUsage { Windows = engine.Provider == ProviderKind.Claude ? await resets.Fill(windows, folders.Variables(engine.SignIn), cancellation) : windows };
+        return new EngineUsage { Windows = Windows(result.Windows ?? []) };
     }
 
     /// <inheritdoc />
@@ -197,6 +202,20 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
     {
         settings.Changed -= Reconfigure;
         return ValueTask.CompletedTask;
+    }
+
+    private async Task<IReadOnlyList<UsageWindow>?> Reread(EngineSpec engine, CancellationToken cancellation)
+    {
+        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(rereadLimit);
+        try
+        {
+            return (await Usage(engine, limit.Token)).Windows is { Count: > 0 } windows ? windows : null;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     private async Task Delete(string folder, Func<string, bool> matches, CancellationToken cancellation)

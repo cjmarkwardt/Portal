@@ -70,12 +70,11 @@ internal static class WorkerHost
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IResources, Resources>();
         services.AddSingleton<IMemoryGauge>(provider => new MemoryGauge(provider.GetRequiredService<IResources>(), provider.GetService<IIncus>()));
-        services.AddSingleton<IUsageResets, UsageResets>();
         services.AddSingleton<ISignInFolders, SignInFolders>();
         services.AddSingleton<IProviderAccounts, ProviderAccounts>();
         services.AddSingleton<IEngine>(provider => new EngineRouter(
             options,
-            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<IUsageResets>(), provider.GetRequiredService<ISignInFolders>()),
+            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<ISignInFolders>()),
             new StandInEngine(provider.GetRequiredService<IDataFiles>())));
         services.AddSingleton<IEventLog, EventLog>();
         services.AddSingleton<IJobFiles, JobFiles>();

@@ -15,6 +15,9 @@ public sealed record LevelUsage
     /// <summary>Whether nothing is available because of limits.</summary>
     public bool IsAtLimit { get; init; } = false;
 
+    /// <summary>The secondary limit that alone leaves it at its limit.</summary>
+    public string? LimitedBy { get; init; }
+
     /// <summary>The earliest reset, when at limit.</summary>
     public DateTimeOffset? Resets { get; init; }
 

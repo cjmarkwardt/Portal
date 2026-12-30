@@ -3,22 +3,15 @@
 @inject IDevApi Api
 
 <div class="level-usage">
-    @Group(Usage.Groups.Count > 0 ? Usage.Groups[0] : new())
-    @if (Usage.Groups.Count > 1)
+    @Group(Usage.Groups.Count > 0 ? Usage.Groups[0] : new(), HasMore ? More : null)
+    @if (open)
     {
-        <button type="button" class="ghost small groups-button@(Usage.IsInUseLater ? " later" : null)" aria-expanded="@(open ? "true" : "false")"
-                title="@(Usage.IsInUseLater ? "In Use Further On" : "All Groups")" aria-label="All Groups" @onclick="() => open = !open" @onclick:stopPropagation="true">
-            <Icon Name="levels" />
-        </button>
-        @if (open)
+        @for (int index = 1; index < Usage.Groups.Count; index++)
         {
-            @for (int index = 1; index < Usage.Groups.Count; index++)
-            {
-                <div class="usage-later">
-                    <span class="muted small">Group @(index + 1)</span>
-                    @Group(Usage.Groups[index])
-                </div>
-            }
+            <div class="usage-later">
+                <span class="muted small">Group @(index + 1)</span>
+                @Group(Usage.Groups[index], null)
+            </div>
         }
     }
     @if (Usage.Notice is { } notice)
@@ -33,7 +26,7 @@
     }
     @if (Usage.Images is { } images)
     {
-        <div class="usage-engine">@Window("Images", images)</div>
+        <div class="usage-engine"><UsageLines Windows="@([images])" /></div>
     }
 </div>
 
@@ -83,12 +76,29 @@
         }
     }
 
-    private RenderFragment Group(UsageGroup group)
+    private IEnumerable<UsageWindow> Secondary => Usage.Groups.SelectMany(group => group.Engines).SelectMany(engine => engine.Windows).Where(window => window.Scope is not null);
+
+    private bool HasMore => Usage.Groups.Count > 1 || Secondary.Any();
+
+    private string Style => $"ghost small usage-more{(Usage.IsInUseLater ? " later" : null)}{(!open && Secondary.Any(window => window.Percent >= 90) ? " hot" : null)}";
+
+    // One button opens the further groups and the secondary limits alike.
+    private RenderFragment More
+        => @<button type="button" class="@Style"
+                    aria-expanded="@(open ? "true" : "false")" title="@Title" aria-label="@Title" @onclick="() => open = !open" @onclick:stopPropagation="true">
+            <Icon Name="@(Usage.Groups.Count > 1 ? "levels" : open ? "up" : "down")" />
+        </button>;
+
+    private string Title => Usage.Groups.Count == 1 ? "More Limits" : Usage.IsInUseLater ? "In Use Further On" : "All Groups";
+
+    // The button ends the last line of the group's last engine, or stands alone where that has none.
+    private RenderFragment Group(UsageGroup group, RenderFragment? tail)
         => @<text>
             @for (int index = 0; index < group.Engines.Count; index++)
             {
                 UsageEngine engine = group.Engines[index];
                 int number = index + 1;
+                RenderFragment? end = number == group.Engines.Count ? tail : null;
                 <div class="usage-engine@(engine.IsInUse ? " in-use" : null)">
                     @if (group.Engines.Count > 1 || (engine.IsInUse && Usage.Groups.Count > 1))
                     {
@@ -103,25 +113,22 @@
                             }
                         </div>
                     }
-                    @if (engine.IsUnlimited)
+                    @if (engine.IsUnlimited || engine.Windows.Count == 0)
                     {
-                        <span class="muted small">No Limit</span>
+                        <div class="usage-tail">
+                            <span class="muted small usage-none">@(engine.IsUnlimited ? "No Limit" : "No Usage Read")</span>
+                            @end
+                        </div>
                     }
                     else
                     {
-                        @foreach (UsageWindow window in engine.Windows)
-                        {
-                            @Window(window.Name, window)
-                        }
-                        @if (engine.Windows.Count == 0)
-                        {
-                            <span class="muted small">No Usage Read</span>
-                        }
+                        <UsageLines Windows="engine.Windows" Open="open" Tail="end" />
                     }
                 </div>
             }
+            @if (group.Engines.Count == 0)
+            {
+                @tail
+            }
         </text>;
-
-    private RenderFragment Window(string name, UsageWindow window)
-        => @<Meter Name="@name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}% used")" Note="@window.Note(DateTimeOffset.Now)" />;
 }

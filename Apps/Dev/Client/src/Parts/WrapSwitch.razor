@@ -1,0 +1,18 @@
+@* The button that wraps long lines of files and diffs, or does not. *@
+@implements IDisposable
+@inject IWordWrap Wrap
+
+<button type="button" class="ghost small wrap-switch" aria-pressed="@(Wrap.IsOn ? "true" : "false")" title="Word Wrap" aria-label="Word Wrap" @onclick="() => Wrap.Toggle()"><Icon Name="wrap" /></button>
+
+@code {
+    /// <inheritdoc />
+    public void Dispose()
+        => Wrap.Changed -= Redraw;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => Wrap.Changed += Redraw;
+
+    private void Redraw()
+        => _ = InvokeAsync(StateHasChanged);
+}

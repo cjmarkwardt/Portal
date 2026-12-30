@@ -70,8 +70,9 @@ a one-time code (device sign-in, which works from any machine's browser).
 
 Claude and Codex are asked for their models, with efforts, only when the tool is there and signed in (or has a key),
 since otherwise at most a list built into it can be had, and the page says why. A local server is asked for its own.
-Usage comes through Live AI, which misses the reset times of some of Claude's reports, so for a window that has none the
-worker reads Claude Code's `/usage` itself.
+Usage comes through Live AI, which says which limits cover one model alone. It sends a prompt of a few words on a cheap
+model before reading, so a reading costs a little of the subscription, and there is none while that prompt is refused,
+as at a limit on all use. The worker reads again when work is refused at a limit, so that Dev sees which one is full.
 
 A script is restored, built and run as separate steps, restoring and building within ten minutes.
 
