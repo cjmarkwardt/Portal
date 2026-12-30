@@ -10,19 +10,17 @@ public sealed class ActionsReaderTests
         ActionsFile file = reader.Parse("\uFEFF" + """
             {
               "$schema": "https://example.test/actions.schema.json",
-              "setup": { "script": "Scripts/Setup.cs" },
-              "check": { "script": "Check.cs" },
-              "publish": { "script": "Publish.cs" },
-              "actions": [
-                { "name": " Seed Data ", "script": "Scripts/Seed.cs", "server": true },
-                { "name": "Open", "script": "open.cs", "server": false }
-              ]
+              "setup": "Scripts/Setup.cs",
+              "check": "Check.cs",
+              "build": "Build.cs",
+              "deploy": "Deploy.cs",
+              "actions": { "Seed Data": "Scripts/Seed.cs", "build": "open.cs" }
             }
             """);
 
         Assert.Null(file.Problem);
-        Assert.Equal(("Scripts/Setup.cs", "Check.cs", "Publish.cs"), (file.Setup, file.Check, file.Publish));
-        Assert.Equal([("Seed Data", "Scripts/Seed.cs", true), ("Open", "open.cs", false)], file.Actions.Select(action => (action.Name, action.Script, action.IsRemote)));
+        Assert.Equal(("Scripts/Setup.cs", "Check.cs", "Build.cs", "Deploy.cs"), (file.Setup, file.Check, file.Build, file.Deploy));
+        Assert.Equal([("Seed Data", "Scripts/Seed.cs"), ("build", "open.cs")], file.Actions.Select(action => (action.Name, action.Script)));
     }
 
     [Fact]
@@ -38,19 +36,18 @@ public sealed class ActionsReaderTests
     [Theory]
     [InlineData("nothing", "not valid JSON")]
     [InlineData("[]", "not an object")]
-    [InlineData("""{"chek":{"script":"a.cs"}}""", "unknown property")]
-    [InlineData("""{"check":{"script":"a.cs"},"check":{"script":"b.cs"}}""", "twice")]
-    [InlineData("""{"check":{"script":"a.cs","server":false}}""", "unknown property")]
-    [InlineData("""{"check":{}}""", "needs a \"script\"")]
-    [InlineData("""{"check":{"script":"../a.cs"}}""", "needs a \"script\"")]
-    [InlineData("""{"check":{"script":"/a.cs"}}""", "needs a \"script\"")]
-    [InlineData("""{"check":{"script":"a.sh"}}""", "needs a \"script\"")]
-    [InlineData("""{"actions":{}}""", "not a list")]
-    [InlineData("""{"actions":[{"script":"a.cs","server":true}]}""", "needs a \"name\"")]
-    [InlineData("""{"actions":[{"name":"A","script":"a.cs"}]}""", "needs \"server\"")]
-    [InlineData("""{"actions":[{"name":"publish","script":"a.cs","server":true}]}""", "special action")]
-    [InlineData("""{"actions":[{"name":"A","script":"a.cs","server":true},{"name":"a","script":"b.cs","server":true}]}""", "Two actions")]
-    [InlineData("""{"actions":[{"name":"\uD800","script":"a.cs","server":true}]}""", "not valid")]
+    [InlineData("""{"chek":"a.cs"}""", "unknown property")]
+    [InlineData("""{"publish":"a.cs"}""", "unknown property")]
+    [InlineData("""{"check":"a.cs","check":"b.cs"}""", "twice")]
+    [InlineData("""{"check":{"script":"a.cs"}}""", "not the path")]
+    [InlineData("""{"check":"../a.cs"}""", "not the path")]
+    [InlineData("""{"build":"/a.cs"}""", "not the path")]
+    [InlineData("""{"deploy":"a.sh"}""", "not the path")]
+    [InlineData("""{"actions":[]}""", "not an object")]
+    [InlineData("""{"actions":{"A":{"script":"a.cs"}}}""", "not the path")]
+    [InlineData("""{"actions":{" ":"a.cs"}}""", "needs a name")]
+    [InlineData("""{"actions":{"A":"a.cs","a":"b.cs"}}""", "Two actions")]
+    [InlineData("""{"actions":{"\uD800":"a.cs"}}""", "not valid")]
     public void WhatIsWrongWithAFileIsSaidAndItDefinesNothing(string text, string problem)
     {
         ActionsFile file = reader.Parse(text);

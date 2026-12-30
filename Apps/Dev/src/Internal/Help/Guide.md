@@ -12,15 +12,18 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 
 ## Getting around
 
-- The sidebar lists the current level and can be opened with the button at its top. The icon at its top lists the
-  levels above (module, suite, product, line), and the title's path does the same on product and line pages.
-- On a wide screen a suite, product or line page shows its main things itself, and everything else is in the **Menu**
-  (`...`) in the page's corner: Members, Agents, Instructions, Labels, Resources, Settings, Cycles, Uses, Release
-  API, Files and Download Zip, as they apply. On a phone they are tabs at the bottom.
+- The account icon at the top right opens a menu: the portal, the modules, **Suites**, **Agents**, your account and
+  **Sign Out** (or **Sign In**). The number on the icon, on **Suites** and on **Notices** counts unread notices.
+- The title of a suite, product or line page is its path, each part a link; a change, release or run has an arrow up.
+- On a wide screen a suite, product or line page shows its main things side by side. On a phone they are tabs under
+  the title: **Products** and **Changes** on a suite, **Overview** and **Changes** on a product, **Board**, **List**
+  and **Releases** on a line, **Discussion**, **Work** and **Files** on a change.
+- Everything else is in the **Menu** (`...`) in the page's corner: Members, Agents, Instructions, Labels, Resources,
+  Settings, Cycles, Uses, Release API, Files and Download Zip, as they apply.
 - **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole. A
   change's files open on what it altered, with **All** for everything it holds. On a phone, a change has **Files**
   once it has changed a file.
-- **Help**, in the sidebar, opens this chat on any page inside a suite, for developers and up.
+- **Help**, beside the account icon, opens this chat on any page inside a suite, for developers and up.
 
 ## Roles
 
@@ -28,7 +31,7 @@ Each role can do everything the ones before it can. A role can be set per produc
 
 - **Reporter**: sees changes, reports, comments and downloads releases. Cannot run AI work.
 - **Developer**: runs AI work with any agent open to them, edits prompts, merges, sets labels and lines, replicates,
-  cancels, deletes and moderates changes, and runs actions on the server.
+  cancels, deletes and moderates changes.
 - **Host**: also adds their own agents to the suite and sets their sharing, makes suite agents, sets default agents,
   assigns the suite jobs and can remove anyone's agent from the suite.
 - **Manager**: also manages releases, lines, members, invite links, instructions, labels, secrets, download tokens,
@@ -36,7 +39,9 @@ Each role can do everything the ones before it can. A role can be set per produc
 - **Owner**: also creates, retires and deletes products, manages source and release access, suite settings, and can
   retire or delete the suite.
 
-Who sees source files and whether releases are public is set per suite (**Settings**) and per product. **View As**, in
+Who sees source files, whether releases are public and who may report is set by owners per suite (**Settings**) and per
+product. With **Reporting** set to **Any Signed-In User** (off to begin with), anyone signed in may do what a Reporter
+may without being a member; they are not listed under Members. **View As**, in
 a suite, product or line page's `...` menu, tries out a lower role for yourself until you press **Stop** on the banner.
 
 ## Creating things
@@ -52,13 +57,21 @@ a suite, product or line page's `...` menu, tries out a lower role for yourself 
 ## Reporting and working on a change
 
 **Report** asks for a **Discussion** (what people read), a **Prompt** (what the AI is told), or both. Developers can
-also choose line, agent and level, labels, dependencies, **Start Now**, **Auto Complete** and **Auto Merge**.
+also choose line, agent and level, labels, dependencies, **Mode**, **Start Now**, **Auto Complete** and
+**Auto Merge**.
 The AI writes the title and picks labels, and updates them as it works, unless a person set them.
 
 A change page has **Discussion** (comments, `Ctrl+Enter` sends, **Make Prompt** turns one into a prompt), **Work** (the
 AI's side) and the files. **Details** shows line, labels, dependencies, follow-ups and linked changes.
 The `...` menu has Track, Rename, Auto Complete, Auto Merge, Download Zip, Replicate, Prompt Editors, Lock Discussion
 and cancelling or deleting.
+
+Each change is in **Plan** or **Act** mode, shown beside the agent button and switched there by whoever may prompt
+it. In Plan the AI discusses and plans, keeping the plan in documents among the product's files (where it already keeps
+them, else `Plans/`), and alters nothing else; in Act it does the work. It is an instruction to the AI, not a lock.
+Switching while the AI works tells it at once, and switching starts no work. A change in Plan does not complete or
+merge by itself, though you can still do either by hand. A report is in Plan unless **Start Now** is on or a mode is
+chosen, and changes made by cycles are in Act.
 
 A violet button left of the change's buttons names its **agent and level**, such as `Daily · Standard`, and turns amber
 while the change waits on them. It shows the level's usage and switches the level or the agent for whoever may run AI
@@ -105,7 +118,8 @@ that depends on this one.
   retire or restore them. A toggle switches between active and retired lines.
 - A line shows its changes as **Board** or **List**, with search and filters.
 - **Release** (in the line's Menu, for managers) shows the version, the changes in it and any warnings, takes notes,
-  and builds with the product's check and publish scripts.
+  and runs the product's Check and Build scripts on a runner of the Release agent. A failed or held Deploy leaves the
+  release **Not Deployed**, with **Run Deploy Again** on its page for managers.
 - **Uses** says which other products' lines a line builds against. Releasing may ask to release those first.
 - **Release API** gives the address programs download releases from, and download tokens.
 
@@ -116,23 +130,31 @@ turn, optionally completing and merging by itself. They can be paused.
 
 ## Actions
 
-`actions.json` at the root of a product's files defines buttons shown on a line, release or change. Actions either run
-on the **server** or on your **computer**, which needs the runner. `setup`, `check` and `publish` are special entries
-used by Dev itself, and `actions` lists the rest, each with a `name`, a `script` (a single-file C# app) and `server`
-true or false. The easiest way to add one is to ask the AI in a change to add it. Secrets for scripts are set under the
-product's Settings.
+`actions.json` at the root of a product's files names the product's scripts, each a single-file C# app given by its
+path: `setup`, `check`, `build` and `deploy`, used by Dev itself, and `actions`, an object of button names and their
+scripts, as in `{ "build": "Scripts/Build.cs", "actions": { "Open Editor": "Scripts/Open.cs" } }`. All are optional.
+The buttons are shown on a line, release or change, and run on your **computer**, which needs the runner. The easiest
+way to add one is to ask the AI in a change to add it.
+
+A release runs `check`, `build` and then `deploy` on a runner of the **Release** job's agent, waiting while none is
+online, so whoever owns that engine runs the suite's scripts and can read the secrets given to them. When one fails,
+the Release agent fixes it and it runs again. `check` and `build` run in the product's Setup environment and `build`
+puts the release's files in `DEV_OUTPUT`. `deploy` runs in a folder holding only those files, with standard tools only,
+and is the one script given the product's **Secrets** (under its Settings), as environment variables. It has to be safe
+to run again. It runs only once someone who may manage secrets has approved it on the release's page, and again after
+every change to it.
 
 ## Setting up AI work
 
 All AI work, merges included, runs on **runners**: people's own computers with their own subscriptions or models. The
 server runs no AI. Until a suite has an agent that others may use, its page lists the steps for Hosts:
 
-1. **Runner** (in the sidebar of Dev's start page): install the program on the computer with the command shown (a
+1. **Agents**, then **This Computer**: install the runner program on the computer with the command shown (a
    terminal on Linux, PowerShell on Windows), then **Register** it to your account. Engines need Linux.
-2. **Add** an **engine** there: **Claude** or **Codex** with your own subscription or an API key, or **Local Models** (a
+2. **Add** an **engine** to it under **Runners**: **Claude** or **Codex** with your own subscription or an API key, or **Local Models** (a
    model server). **Usage Limit %** (or a token limit and period for a key) caps your own use, **Shared Limit %** work
    done for others. **Image Engines**, OpenAI with an API key or a local server, make images, with a model and limits of their own.
-3. **Agents** (same sidebar): **New** makes a personal agent. It has **levels**, such as Quick and Careful, one of them
+3. **New** under **Agents** (same page) makes a personal agent. It has **levels**, such as Quick and Careful, one of them
    **Default**. Each level names engines with their model, version and effort, or a level of another of your agents,
    and may name an image engine so that the AI can make pictures.
 4. In the suite, **Agents**, then **Add** under Personal (Hosts only). **Share With Suite** lets others pick it and the
@@ -161,13 +183,17 @@ A conversation is kept per engine while a change stays on one agent. Another eng
 change. Switching to another agent drops the conversations.
 
 A runner with an engine starts with its computer and keeps running while signed out; on Linux it may show a command to
-run once for that. What it built stays for the next change of the same line. Its CPU, memory and disk limits are set on
-its page, and it also runs local actions.
+run once for that. What it built stays for the next change of the same line. Its CPU, memory and disk limits are set
+under **This Computer**, on that computer, and it also runs actions.
 
 ## Members, instructions and labels
 
 - **Members**: add people with an account, or make an **Invite Link** with a role, a number of uses, days valid and
   optional approval.
+- **Ban** (managers, on someone below them): in a member's `...` menu, or on their report or comment. They lose their
+  role and all access to the suite, invite links included, and the addresses they used there are refused too, signed in
+  or not, public releases included, unless a member with a role asks from one. Members lists banned accounts and
+  addresses, each unbanned on its own; unbanning does not give the role back. What they wrote stays.
 - **Instructions**: text the AI follows for each kind of work (work, merge, update, release, reports). A product can add
   to its suite's.
 - **Labels**: suite or product labels. **Suggest** asks the AI for improvements to approve or dismiss.
@@ -176,10 +202,9 @@ its page, and it also runs local actions.
 
 - Suite **Settings** (owners): name, status interval, access, backup folder and interval, **Back Up Now**, restore a
   backup, Single Product, URL ID, retire and delete.
-- **Notices**, in the sidebar of Dev's start page, lists what needs your attention. Track a change to hear of it. Hosts
+- **Notices**, on the Suites page beside the suites (a tab on a phone), lists what needs your attention. Track a change to hear of it. Hosts
   also hear when work waits for an agent, and an owner when their engine is signed out or lacks its key.
-- Dev's own **Settings** (in the sidebar of Dev's start page, for its administrators): isolation (the virtual machine work runs in),
-  the AI tools, resource limits and dictation.
+- The microphone beside a text box dictates into it. Developers and up of that product have it.
 
 ## This help chat
 

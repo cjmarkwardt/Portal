@@ -36,6 +36,26 @@ internal static class Formats
             };
     }
 
+    extension(DeployState state)
+    {
+        /// <summary>Gets what a release is said to be, of its deploy.</summary>
+        public string Label => state switch
+        {
+            DeployState.Done => "Deployed",
+            DeployState.Held or DeployState.Failed => "Not Deployed",
+            _ => "Deploying",
+        };
+
+        /// <summary>Gets the style of the badge that says so.</summary>
+        public string Style => state switch
+        {
+            DeployState.Done => "good",
+            DeployState.Failed => "bad",
+            DeployState.Held => "warn",
+            _ => "accent",
+        };
+    }
+
     extension(UsageWindow window)
     {
         /// <summary>The percentage of the window that has passed at a time, or null when its end or length is unknown.</summary>

@@ -28,18 +28,13 @@ internal interface IWorkRunner
 /// <param name="paths">Where things are.</param>
 /// <param name="worker">The local worker.</param>
 /// <param name="accounts">The keys of engines.</param>
-internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccountStore accounts) : IWorkRunner
+/// <param name="feed">Follows the worker.</param>
+internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccountStore accounts, IWorkerFeed feed) : IWorkRunner
 {
     private readonly TimeSpan usageEvery = TimeSpan.FromMinutes(1);
 
-    private readonly SemaphoreSlim reading = new(1, 1);
-
-    private readonly Dictionary<string, Queue<WorkerEvent>> waiting = [];
-
     // The prompts sent to each job under way, and whether its work took them.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Task>> sent = new();
-
-    private long seen;
 
     /// <inheritdoc />
     public async Task Run(string registrationId, IDevClient client, RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default)
@@ -178,7 +173,7 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
         Task taking = Task.CompletedTask;
         while (true)
         {
-            foreach (WorkerEvent item in await Next(jobId, cancellation))
+            foreach (WorkerEvent item in await feed.Next(jobId, cancellation))
             {
                 tokens += item.Tokens;
                 windows = item.Windows.Count > 0 ? item.Windows : windows;
@@ -290,49 +285,6 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
 
         await Task.WhenAll(prompts.Values).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         return [.. prompts.Where(prompt => prompt.Value.IsCompletedSuccessfully).Select(prompt => prompt.Key)];
-    }
-
-    // One reader at a time takes events from the worker and sorts them by job, so that jobs running at once all see theirs.
-    private async Task<IReadOnlyList<WorkerEvent>> Next(string jobId, CancellationToken cancellation)
-    {
-        while (true)
-        {
-            await reading.WaitAsync(cancellation);
-            try
-            {
-                if (waiting.TryGetValue(jobId, out Queue<WorkerEvent>? queued) && queued.Count > 0)
-                {
-                    List<WorkerEvent> taken = [.. queued];
-                    queued.Clear();
-                    return taken;
-                }
-
-                using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                limit.CancelAfter(TimeSpan.FromSeconds(2));
-                try
-                {
-                    foreach (WorkerEvent item in (await worker.Send(new GetEvents { After = seen }, limit.Token)).Events)
-                    {
-                        seen = Math.Max(seen, item.Number);
-                        if (!waiting.TryGetValue(item.JobId, out Queue<WorkerEvent>? queue))
-                        {
-                            waiting[item.JobId] = queue = new Queue<WorkerEvent>();
-                        }
-
-                        queue.Enqueue(item);
-                    }
-                }
-                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-                {
-                }
-            }
-            finally
-            {
-                reading.Release();
-            }
-
-            await Task.Delay(50, cancellation);
-        }
     }
 
     private async Task SendBack(IDevClient client, IReadOnlyList<UsageWindow> windows, RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, WorkerEvent end, string export, CancellationToken cancellation)

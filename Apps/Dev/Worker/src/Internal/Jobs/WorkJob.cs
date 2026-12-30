@@ -45,7 +45,6 @@ internal sealed class WorkJob(ISandbox sandbox, ICopyStore copies, IJobFiles job
         // A virtual machine being started is left to finish starting; the job only stops waiting for it.
         SuiteSpace space = await sandbox.Open(job.Suite, cancellation).WaitAsync(preparing);
         ChangeCopy copy = await copies.Ensure(space, job.ChangeId, job.Product, preparing);
-        await copies.Abort(space, copy, preparing);
         IReadOnlyList<UsedFolder> uses = await jobFiles.Uses(space, job.JobId, job.Uses, preparing);
         string prompt = await jobFiles.Attach(space, copy, job.Attachments, job.Prompt, preparing);
         if (job.Record is { Length: > 0 } record)

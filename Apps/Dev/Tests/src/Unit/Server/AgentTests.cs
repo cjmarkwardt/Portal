@@ -171,7 +171,7 @@ public sealed class AgentTests
         await rig.Send("manager", new WithdrawRelease { ReleaseId = release });
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new GetRelease { ReleaseId = release }));
-        Assert.Empty(rig.Worker.Of<BuildRelease>());
+        Assert.Empty(rig.Runner.Scripts);
         Assert.Equal(ChangeState.Merged, (await rig.Change(change)).Summary.State);
     }
 

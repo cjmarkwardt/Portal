@@ -75,7 +75,46 @@ internal sealed record ReleaseData
     /// <summary>Gets or sets what is being done to make it.</summary>
     public ReleaseStage Stage { get; set; }
 
-    /// <summary>Gets or sets the end of the output of a check that failed, which the AI is to fix.</summary>
+    /// <summary>Gets or sets who the scripts are run for: who made it, restored it or last ran its deploy.</summary>
+    public string RunUserId { get; set; } = "";
+
+    /// <summary>Gets or sets the commit Check and Build run on.</summary>
+    public string? StepCommit { get; set; }
+
+    /// <summary>Gets or sets the Check script, or null when there is none.</summary>
+    public string? CheckScript { get; set; }
+
+    /// <summary>Gets or sets the Build script, or null when there is none.</summary>
+    public string? BuildScript { get; set; }
+
+    /// <summary>Gets or sets the script that failed last, which the AI is to fix.</summary>
+    public ReleaseStep Broken { get; set; }
+
+    /// <summary>Gets or sets where its deploy is.</summary>
+    public DeployState Deploy { get; set; }
+
+    /// <summary>Gets or sets the Deploy script, or null when there is none.</summary>
+    public string? DeployScript { get; set; }
+
+    /// <summary>Gets or sets the commit the Deploy script was read from.</summary>
+    public string? DeployCommit { get; set; }
+
+    /// <summary>Gets or sets the content of the Deploy script.</summary>
+    public string? DeployText { get; set; }
+
+    /// <summary>Gets or sets the checksum of that content, which is what is approved.</summary>
+    public string? DeployHash { get; set; }
+
+    /// <summary>Gets or sets why it is not deployed.</summary>
+    public string? DeployFailure { get; set; }
+
+    /// <summary>Gets or sets the runs of its scripts.</summary>
+    public List<ReleaseRunData> Runs { get; set; } = [];
+
+    /// <summary>Gets or sets the change the AI's last fix is shown as.</summary>
+    public string? FixId { get; set; }
+
+    /// <summary>Gets or sets the end of the output of a script that failed, which the AI is to fix.</summary>
     public string? Problem { get; set; }
 
     /// <summary>Gets or sets the commit of the line the fix started from.</summary>

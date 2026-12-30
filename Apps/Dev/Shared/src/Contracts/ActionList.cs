@@ -13,7 +13,4 @@ public sealed record ActionList
 
     /// <summary>Whether the viewer may run the custom ones.</summary>
     public bool CanRun { get; init; } = false;
-
-    /// <summary>Whether the viewer may run those that run on the server.</summary>
-    public bool CanRunOnServer { get; init; } = false;
 }

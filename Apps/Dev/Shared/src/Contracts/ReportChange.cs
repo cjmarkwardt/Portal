@@ -36,6 +36,9 @@ public sealed record ReportChange : IRequest<IdResult>
     /// <summary>Whether it merges by itself once complete.</summary>
     public bool AutoMerge { get; init; } = false;
 
+    /// <summary>The mode set by hand, or null for Plan, or Act where work starts at once.</summary>
+    public ChangeMode? Mode { get; init; }
+
     /// <summary>The changes it depends on.</summary>
     public IReadOnlyList<DependencyChoice> Dependencies { get; init; } = [];
 

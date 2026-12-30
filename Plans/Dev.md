@@ -18,16 +18,16 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Every change goes through the AI. Nobody edits files by hand.
 - It eventually replaces Auto Remote's managed mode. Nothing is imported from it. A new product can start with the files of an existing git repository.
 - Dev sets up what it needs on the computer itself.
-- Setting up isolation is built in: in Dev for the server, and in the runner for its computer once it has an engine.
+- Setting up isolation is built into the runner, for its computer, once it has an engine.
 - A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
 - Acceptance tests cover the core journeys, and stay quick: running them takes no longer than the user trying it and giving feedback.
 - A suite can be given a backup location, preferably on another drive, when it is created or later. Backups then run by themselves, and a failing one is clearly warned about. Without one, nothing is backed up.
-- No agent runs on the server. AI work is isolated in virtual machines on runners, and remote actions in containers on the server.
+- Nothing of a product runs on the server: AI work, Check, Build and Deploy run in virtual machines on runners, and actions on the computer of whoever runs them.
 - Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
-- Dev, and a runner with an engine, show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
+- A runner with an engine shows what its computer lacks for isolation, and sets it up itself when it has passwordless sudo, and otherwise shows the command to run once.
 - The modules library gains a way for a module to carry a program that the portal runs as a service of its own, updates with the module and removes when the module is uninstalled. Dev's worker is one.
-- A suite's folder holds its records, its release files and a disk image with its repositories, with their Git LFS content, and copies. The image grows as it is used and gives back what is freed, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
-- A backup holds everything of a suite except its action secrets, which are given again after a restore, and the suite can be restored from it. Engines and personal agents belong to people, not to a suite, so it holds neither, and a restored suite agent or job shows what it lacks. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
+- A suite's folder on the server holds its records, its repositories with their Git LFS content and its release files, as plain files. A runner keeps a suite's copies on a disk image, which grows as it is used and gives back what is freed, is attached to its virtual machine and is formatted btrfs, giving copy on write whatever the drive's own file system.
+- A backup holds everything of a suite except its secrets, which are given again after a restore, and the suite can be restored from it. Engines and personal agents belong to people, not to a suite, so it holds neither, and a restored suite agent or job shows what it lacks. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
 - The virtual machine's memory, CPU and disk are capped.
 - The build is done only once the journeys that need virtual machines have run, and one journey has run with a real engine.
 
@@ -72,7 +72,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - A suite can be a single product suite, which shows only its product. It is a switch on the suite, preselected for a new one.
 - An owner turns it on for a suite with exactly one active product and no import under way. Retired products can stay, listed in Settings to be restored or deleted; restoring one turns the switch off, after a confirmation.
 - The suite's address opens the product, keeping the section asked for. Product addresses are unchanged.
-- It is one entry in the list of suites, shown as its product with no product count. Paths and the sidebar leave the suite level out, change lists name no product, and uses are hidden, there being nothing to use.
+- It is one entry in the list of suites, shown as its product with no product count. Paths leave the suite level out, change lists name no product, and uses are hidden, there being nothing to use.
 - What the suite's page offers is on the product's: search, taking ownership, viewing as a role and the backup warning on the page; members, agents, instructions, labels and resources in its menu.
 - What both levels have is one: a role per person, source access and public releases, default agent, labels, instructions, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
 - It has one name and one URL ID, which the product shares, and nothing shows the product's own. Changing either changes both. Turning the switch on gives the product the suite's, shown before confirming, and old addresses by the product's previous URL ID stop working.
@@ -142,6 +142,9 @@ Library (Maintained)          App (Rolling)
 - Whoever reported a change, wrote its prompts or merged it is credited, backed by the crediting in git history, and history shows them.
 - History shows for each turn and merge the agent and level, and whose engine did it, naming no engine or model. For a merge it also shows, to those who see the files, what the merge AI altered itself, the conflicts it resolved included.
 - A change's AI thread shows only what was sent to the AI, its status updates and final summaries, as in Auto Remote, and short notes of what happened to the work.
+- A change is in Plan or Act mode, shown on it and switched by whoever may prompt it, and chosen while reporting. The AI is told the mode with every prompt: in Plan it discusses and plans, keeping the plan in documents among the product's files rather than only in the conversation, as the product already keeps them or else in `Plans/`, and alters nothing else; in Act it does the work. This is instruction only, trusting the AI to tell a plan from the work.
+- While reporting, the mode is Plan by default, and Act while starting the work at once is on. One set by hand stays as set, whatever is then turned on or off. A change a cycle makes starts in Act.
+- Switching while the AI works tells it at once. Switching starts no work by itself, and the thread notes it. A change in Plan neither completes nor merges by itself.
 - A developer marks a change complete. Starting AI work on a complete change marks it incomplete.
 - A loop sends one prompt to a change again and again, with a wait between, for a number of runs or until a time. It stops when whoever started it may no longer run it.
 - Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes its agents, and the permission to merge if it merges by itself.
@@ -204,7 +207,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Releases
 
-- The full check, the Check action, runs before a release rather than on every merge. Problems need not be found sooner: the AI fixes whatever it finds before the release is made.
+- The full check, the Check script, runs before a release rather than on every merge. Problems need not be found sooner: the AI fixes whatever it finds before the release is made.
 - A release lists the changes merged since the line's last one, with a high-level bulleted summary of them written by the AI.
 - Releases are stored by the module and can be downloaded. One can be retired, which deletes its files, and restored, which builds it again from the source the module keeps.
 - A release that another release in the suite was built against cannot be retired unless that one is, and is restored before it.
@@ -214,45 +217,55 @@ Auto marks what happens by itself. The others are done by the role named.
 - Releases can be downloaded without signing in where that is allowed.
 - A retired release's version, notes and summary stay listed, and the version is never used again.
 - The API leaves retired releases out of "latest", gives each file's size and checksum, and takes a token where the product's downloads are not public.
-- Release files are plain files in the suite's folder, so downloads work without the worker or its virtual machine.
+- Release files are plain files in the suite's folder, so downloads work without the worker.
 - Whoever may manage a product's releases makes and revokes its download tokens.
 - A release that needs unreleased work of a line it uses says so and offers to release that one first, to those who may manage that product's releases.
 - A line's merge queue waits while a release of the line is made, so that what is released is what was checked.
 - A release that waits for an agent can be withdrawn by whoever may manage releases: none is made, and the line's queue goes on.
 - A line's first release lists the changes since the last release of the line it was made from.
 - What the AI fixes before a release is recorded as a change on the line. The release only fails if the AI cannot fix it.
-- A failed Publish makes no release. Each run is recorded with who, what checkpoint and the result.
+- A release is checked, built and then deployed, each a script of its own. Check and Build change nothing outside Dev and are given no secrets, so they can be fixed and rerun freely; Deploy sends the built files elsewhere and can fail partway.
+- All three run on the runner behind the agent of the Release job, with no AI and no tokens. The AI steps in only when one fails: it fixes the script or the code, the fix is recorded on the line, and the script runs again.
+- A Deploy script must be safe to run again, skipping what is already sent, and the AI is told so whenever it writes or fixes one.
+- Deploy is given only the built files and its own script, in an empty folder with the standard tools and no Setup, so that no other product code can reach its secrets. The script is a single file, using packages at fixed versions.
+- Someone who manages secrets approves the Deploy script, and an edit to it, by the AI too, holds Deploy back until it is approved again. The approval is kept by Dev, not in the product's files.
+- A new release is deployed. One built again after retiring is not.
+- A release waits while no runner behind the Release job's agent is online.
+- Whoever approves sharing an engine is told that in the agent of the Release job its owner also runs the suite's scripts, and can read the secrets given to them.
+- A failed Check or Build makes no release, and a release whose Deploy fails says it is not deployed, until Deploy is run again. Each run is recorded with who, what checkpoint and the result.
 
 ### Actions
 
-- Actions are single-file C# app scripts of a product, named by `actions.json` at the root of its files, which alone defines what actions exist. Special actions are used by the module itself. Custom actions are only run by people, by hand.
-- There are three special actions, one of each per product. Setup prepares the isolated environments of the product's changes and remote actions, by installing what it needs. Check is the full check before a release. Publish runs to publish a release. Check and Publish are remote.
+- Actions are single-file C# app scripts of a product, named by `actions.json` at the root of its files, which alone defines what exists, so each line, release and checkpoint has its own, altered and merged like any file, by people or the AI.
+- There are four special scripts, one of each per product. Setup installs what a product needs beyond the standard tools, to prepare the isolated environments of AI work, Check and Build. Check, Build and Deploy make a release.
+- Actions are what people run by hand on their own computer, mainly to try an app. Dev runs no actions of its own accord.
 - Scripts have agreed inputs and outputs.
-- The file says each custom action's name, its script's path and whether it runs on the server. Actions are not defined or changed anywhere else, so each line, release and checkpoint has its own, altered and merged like any file, by people or the AI.
-- An action is local, run on the person's own computer, or remote, run on the server. Remote actions are needed for building and publishing that is specific to an app, technology or platform.
+- `actions.json` gives `setup`, `check`, `build` and `deploy` as script paths, and `actions` as script paths by name: `{ "check": "scripts/check.cs", "actions": { "Run Game": "scripts/run.cs" } }`. All are optional. Names are up to 60 characters, and show in the order listed. One may use the same script as `check`, to run the tests by hand.
+- The interface shows an action by its name alone, in its button's tooltip and its dialog too, with no "Run" put before it, since names often start with it.
+- Actions can be run from a line, release or change. Actions run directly on the person's computer, with their access.
 - A run is on the newest state of a line, a release, or the checkpoint of a change not yet merged.
-- Remote runs are on Linux. Platforms that need restrictive machines or toolchains of their own, such as iPhone apps, are not supported.
+- Check, Build and Deploy run on Linux. Platforms that need restrictive machines or toolchains of their own, such as iPhone apps, are not supported.
 - Actions are cross-platform: each works on Linux and on Windows.
-- A script is told where to put files (`DEV_OUTPUT`), the version (`DEV_VERSION`) and whether it is rebuilding a retired release (`DEV_REBUILD`), and nothing else by Dev: it runs in its product's folder, the products it uses being the folders beside it (their source, or their release files when releasing). The AI's instructions and the docs say all of this. Secrets come as environment variables.
-- Publish puts the release's files in a folder it is given. When rebuilding, it publishes nothing outside Dev.
+- A script is told where to put files (`DEV_OUTPUT`) and the version (`DEV_VERSION`), and nothing else by Dev: it runs in its product's folder, the products it uses being the folders beside it (their source, or their release files when releasing), except Deploy, which has only the built files. The AI's instructions and the docs say all of this. Secrets come as environment variables.
+- Build puts the release's files in a folder it is given.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
-- Without a Check, a release is not checked, and the release screen says so. Without a Publish, a release has no files.
-- A custom action can hand files back, which the runner saves to the user's downloads folder.
-- Whoever sees a product's files runs its local custom actions, and a Developer or higher who sees them its remote ones, from a list on the line (a Rolling product's page), release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
+- Without a Check, a release is not checked, and the release screen says so. Without a Build it has no files, and without a Deploy nothing is sent anywhere.
+- An action can hand files back, which the runner saves to the user's downloads folder.
+- Whoever sees a product's files runs its actions. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
 - A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
-- An unfinished run, local or remote, can be stopped by who ran it or by a manager, from any device. Stopping ends the script and everything it started, and frees its folder for the next run. A local runner hears of it at once from a page on its own computer, and otherwise from Dev in answer to its reports, which it sends every few seconds while a run goes on.
+- An unfinished run can be stopped by who ran it or by a manager, from any device. Stopping ends the script and everything it started, and frees its folder for the next run. A runner hears of it at once from a page on its own computer, and otherwise from Dev in answer to its reports, which it sends every few seconds while a run goes on.
 - A run says which step it is on (getting files, restoring packages, building, running), shows what restoring and building print, and says so when nothing has been printed for 5 minutes.
 - Restoring and building the script fail the run after 10 minutes, naming the step. The script itself has no time limit, since what it starts, such as a game, may run for hours.
 - Before a script runs, the runner tries reaching NuGet over IPv6 for 3 seconds. Where that fails and IPv4 works, IPv6 is turned off for the script and what it starts, and the output says so. Elsewhere nothing changes, so a network with only IPv6 keeps working.
-- Secrets, such as publishing keys, are set by whoever manages secrets, each for actions named by name, and reach only remote runs of merged code.
+- Secrets, such as deployment keys, are set by whoever manages secrets and reach only the approved Deploy script, run for a release. The owner of the engine whose runner runs it can read them.
 
 ### Runner
 
-- The Runner page is about the computer being used: it asks the runner there, and shows its setup without one and its status with one. Having a runner is a matter of the computer, not of an account: there is no pairing, and actions need nothing registered.
+- The Agents page's This Computer section is about the computer being used: it asks the runner there, and shows its setup without one and its status with one. Having a runner is a matter of the computer, not of an account: there is no pairing, and actions need nothing registered.
 - Where the browser has blocked the page from reaching the runner, the page says so rather than showing setup. On a phone or a Mac, which cannot have a runner, it does not ask.
 - Local actions run on the current computer. Dev checks the permission and the page hands the run to the runner, which takes requests only from Dev's pages and its own computer's user. The browser asks once to allow this. The runner sends the output back to Dev, so a run goes on if the page closes.
 - An account registers a runner once, on its computer. Several accounts can register the same one, each with its own engines on it, which the others neither see nor change. Engines are defined only on registered runners.
-- The Runner page lists the account's registered runners, their engines and image engines, this computer's first.
+- The Agents page lists the account's registered runners, their engines and image engines, this computer's first.
 - A registered runner keeps one idle connection to Dev for each account, also with no engines, for managing them and their work alone. Dev never connects to it.
 - It stores and manages the local files of suites, products and changes, for actions and engines alike. Users never pick or manage locations, and cannot open its folders.
 - It runs on Linux and Windows. On Windows it only runs actions, not engines, and is not registered.
@@ -270,7 +283,7 @@ Auto marks what happens by itself. The others are done by the role named.
 ### Engines
 
 - An engine is a provider and the way to it: a subscription sign-in, an API key or a local model server. It belongs to one person and lives on a runner they registered. All are on runners: the server has none, and there is no server runner.
-- Engines are made and edited on the Runner page, from any computer, also while their runner is off, which takes the changes when it connects. Adding one, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
+- Engines are made and edited on the Agents page, from any computer, also while their runner is off, which takes the changes when it connects. Adding one, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
 - Each has its own sign-in or key, so that work under different subscriptions runs at the same time, and a new one may reuse the sign-in of another of the same account on that runner. A subscription is set up by signing in to the provider's own program, and the sign-in stays outside the isolated environment. Signing in and out is done where the engine is edited, without a terminal.
 - A runner installs the tool a provider needs when an engine that needs it is defined, and not before, without a terminal. An engine requires isolation on that computer, which adding the first one sets up.
 - An engine is never used directly and holds no choice of model: agent levels point at it.
@@ -280,7 +293,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Image engines
 
-- An image engine makes images: OpenAI with an API key, or a local image server, with a model picked from those it lists. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Runner page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
+- An image engine makes images: OpenAI with an API key, or a local image server, with a model picked from those it lists. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Agents page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
 - A level of a personal agent may name one of its owner's image engines, with its settings, such as quality and a model other than the engine's, and work at that level can then generate images. Without one it cannot. A level that borrows another takes that one's image engine unless it names its own. A suite agent level names none: images come from the personal level used.
 - The image engine may be on another runner than the work: requests pass through Dev, and its key never leaves its runner.
 - One that cannot be used, such as with its runner off or at its limit, holds nothing back: the work goes on, and the AI is told that it cannot make images just now.
@@ -318,8 +331,8 @@ Auto marks what happens by itself. The others are done by the role named.
 - Files worked on at a runner could be edited by hand without Dev knowing, so the rule that all changes go through AI rests on trust in Hosts. Work and conversation are sent back with each status update and at the end of each turn, so that a runner that drops loses little. What is sent during a turn is not a checkpoint.
 - Status updates come every five minutes unless set otherwise.
 - When work waits on a job or default with nothing available, Hosts are notified, and when an engine or image engine is signed out or lacks its key, its owner is. Each once, until it clears.
-- Dictation is turned into text on the server by Whisper, as in Auto Remote. Its settings take a portal permission.
-- A Help button in the sidebar, on every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
+- Dictation is turned into text on the server by Whisper, as in Auto Remote. It is always on, for Developers and higher where they are typing. Dev has no settings of its own.
+- A Help button beside the account icon, on every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
 
 ### Usage
 
@@ -357,14 +370,17 @@ Auto marks what happens by itself. The others are done by the role named.
 - Every suite and product has a source access: the lowest role that views and downloads the source and runs actions on their own computer. It can be no role, which is anyone, signed in or not. A suite's starts as Developer, and a product takes the suite's unless it sets its own.
 - Every suite and product is public or private, a suite private to start with and a product following it unless it says. Anyone, without an account, sees and downloads the releases of a public product. A private one's take a role, or a download token.
 - Changes, their discussions and AI threads take the Reporter role, whatever the source access and releases are.
+- A suite setting, followed by each product unless it sets its own, lets any signed-in user act as a Reporter without being a member. It is off to begin with, and gives all a Reporter may do, downloading releases included.
+- A Manager can ban a user below them from a suite. The account loses its role and all access to the suite, invite links included, and the addresses it used there are refused too, signed in or not, public releases and their API included. A refused address does not stop a member with a role, so that people sharing one with a banned user are not shut out. Dev keeps the latest addresses each account used in a suite for this. What the banned user wrote stays until moderated.
+- Managers see a suite's banned accounts and addresses, and unban any account or single address apart from the others. Unbanning an account does not give its role back.
 
 | Who | May |
 | --- | --- |
 | Reporter | See changes and releases, report, comment and attach files. |
-| Developer | Edit prompts, run AI work with any agent open to them, merge, triage, replicate, cancel, delete and moderate changes, and run actions on the server. |
+| Developer | Edit prompts, run AI work with any agent open to them, merge, triage, replicate, and cancel, delete and moderate changes. |
 | Host | Add their own agents to the suite and set their sharing, make suite agents, set default agents, assign suite jobs and remove any agent. |
-| Manager | Manage releases and download tokens, lines, instructions, labels, secrets and members, and see resource use. |
-| Owner | Create, retire and delete products, say who gets source and releases, manage the suite's settings, backups, retiring and deleting. |
+| Manager | Manage releases and download tokens, lines, instructions, labels, secrets and members, ban users, and see resource use. |
+| Owner | Create, retire and delete products, say who gets source and releases and who may report, manage the suite's settings, backups, retiring and deleting. |
 
 - Prompts, AI work, merging and secrets also take the product's source.
 - Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. An invite names the role its people join with. A manager of one product sets roles on that product alone.
@@ -373,7 +389,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
 - What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its agent included.
 - What is a person's own stays theirs: their account, engines and personal agents, and, while they may report on the product, their reports, comments and the prompt they reported a change with.
-- Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation and dictation, take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
+- Creating a suite and inviting people who have no account yet take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
 - Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
 - Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.
 - Suites from before roles were fixed are carried over when first loaded, never giving anyone more than they had.
@@ -387,8 +403,14 @@ Auto marks what happens by itself. The others are done by the role named.
 - Navigation is the suite, then its products, then a Maintained product's lines.
 - A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
 - A Maintained product lists its active or its retired lines, by a switch beside the controls of the list, active to begin with, and retired lines look set aside. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
-- On a desktop, suite, product and line pages are full width, with related things side by side, and management screens are in a menu in the page's corner rather than the sidebar.
+- On a desktop, suite, product and line pages are full width, with related things side by side, and management screens are in a menu in the page's corner.
 - Extra screens of a suite, product, line or change (management, uses, files, a run's output) are large popups that are closed, or saved, over the page they were opened from. Releases and changes are pages. Where a change shows one section at a time, as on a phone, browsing its files is a section like the others, not a popup.
+- There is no sidebar, and no bar of sections at the foot of a phone's screen, in the portal or any module. An account icon at the top right opens a menu to get about: the portal, the modules, the site's main places (in Dev, Suites and Agents), the account and signing out. A visitor gets signing in there.
+- In Dev the menu offers Suites and Agents wherever one is. Dev is no level of its own: it has no page or menu that stands for it, and paths and up buttons have no Dev step in them, a suite's path starting at Suites.
+- Each page has navigation of its own, fitted to what it shows: in Dev its title's path, controls beside what they act on, the menu in its corner and, where narrow, tabs.
+- The frame is shared by the portal and every module, so it changes for all of them, and stays compatible for modules built against it: what one gives it to show in the sidebar appears in the account menu.
+- One Agents page holds personal agents, registered runners with their engines, and this computer, and there is no Runner page. Notices are part of the Suites page, and have none of their own, the count of unread ones showing on the account icon, the Suites entry of its menu and the Notices tab.
+- On a wide window both pages fill the width, with all their sections side by side and no dead space. On a narrow one they show a section at a time, chosen by tabs.
 - A product or line page's title is its path from the suite, each part of which goes there.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
@@ -407,7 +429,8 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - Binary files are kept with Git LFS, in each product's own repository, so that they are recovered and deleted with it.
 - Every AI that writes files is told to track binary files in the product's `.gitattributes`, whatever their size. Nothing is tracked automatically.
-- The worker's storage, on the server and on runners, copies on write, so a change's copy is made at once and takes space only for what it alters.
+- A runner's storage copies on write, so a change's copy is made at once and takes space only for what it alters.
+- The server keeps no working copies, only repositories and large files in plain folders. It makes checkpoints, merges, updates and views of unfinished work from the repository alone, from the files a runner sends back.
 - A new change's copy for AI work is cloned from what its runner keeps of the change last merged into its line there, and brought to the line's state, so that build output and import caches carry over until altered. Releases and script runs still start clean.
 - Products a change only reads are one shared read-only copy, not one per change.
 - The runner downloads only contents it does not have.
@@ -418,12 +441,12 @@ Auto marks what happens by itself. The others are done by the role named.
 - The AI's work is isolated per change rather than per suite, so that a change's AI cannot reach the files of another change, some of which its people may not see.
 - What runs in isolation can reach the internet but not the server, the computer it is on or their local networks.
 - AI work is isolated in a virtual machine on the runner, since it is a person's own computer and others may prompt it.
-- A remote action runs in a fresh container on the server, with downloaded dependencies cached. The server's containers all run inside one virtual machine, so that what they run is not one kernel flaw away from the server and the portal.
+- Check, Build and Deploy each run in a fresh container inside the runner's virtual machine, with downloaded dependencies cached there, Deploy's cache apart from what product code can write to. The server needs no virtual machine, and Dev has no isolation settings.
 
 ### Resources
 
-- Each machine has limits on how much of its CPU, memory and disk Dev may use: the server's in Dev's settings, and a runner's on the Runner page. Each is shown against what the machine has, such as 8 GB of 32 GB, and the defaults follow the machine.
-- A runner's limits are the computer's, shared by every account registered there, and are set only on that computer. They cover engines' work, not local actions.
+- Each runner has limits on how much of its CPU, memory and disk Dev may use, set on the Agents page. Dev has none for the server. Each is shown against what the machine has, such as 8 GB of 32 GB, and the defaults follow the machine.
+- A runner's limits are the computer's, shared by every account registered there, and are set only on that computer. They cover engines' work and release runs, not actions.
 - Dev itself limits how many pieces of work run at once only for local models; engines and levels can be given limits of their own.
 - CPU is shared equally between pieces of work, with no cap on each.
 - Memory is what makes work wait. A piece starts while there is memory for it, and when memory runs short new commands and builds wait while running ones finish. Each has a high ceiling, so that one that runs away fails by itself.
@@ -439,10 +462,9 @@ Auto marks what happens by itself. The others are done by the role named.
 - A Setup image whose script is no longer used is removed.
 - A change not merged, a cancelled one included, has its copy and environment removed after two idle weeks, and made again from its checkpoints when next needed. One with edits not yet in a checkpoint keeps them.
 - The runner keeps a version of a file in its store only while no working folder holds it.
-- Space freed inside a suite's disk is given back to the drive.
 - Backups share the large files that did not change, where the backup drive can.
 - Releases share the files that are identical between them.
-- When a suite's or a runner's disk limit is reached, copies and caches that are idle are removed first, the longest unused first. What holds work is never removed.
+- When a runner's disk limit is reached, copies and caches that are idle are removed first, the longest unused first. What holds work is never removed.
 - Each suite shows its disk use by kind: repositories and large files, copies, releases, caches and what is being staged.
 - Large files and git data are removed once no line, release, change still there (cancelled ones can be reopened) or run or work under way uses them, such as those of deleted changes.
 - Merging puts a change into its line as one commit, crediting everyone, so that the versions its earlier checkpoints held are not kept.
@@ -454,7 +476,7 @@ Auto marks what happens by itself. The others are done by the role named.
 ### Architecture
 
 - The module (`Apps/Dev/`, released with the portal for now) holds suites, changes, people, agents, releases, the API and notifications.
-- A worker, a service of its own, does all git and runs remote actions. Neither can happen in the module: modules share the portal's process, so what runs there could reach the portal's database, keys and mail password, and module updates restart the portal, which would end work in progress.
+- A worker, a service of its own, does all git, outside the portal's process: modules share it, so what runs there could reach the portal's database, keys and mail password, and module updates restart the portal, which would end work in progress.
 - The runner runs the AI, built on the Live AI library, which Auto Remote uses, rather than driving an Auto Remote server, whose clients must run its exact version.
 
 ### Acceptance journeys
@@ -465,7 +487,7 @@ Auto marks what happens by itself. The others are done by the role named.
 4. Merge two changes that conflict.
 5. Release the library and then the app, and install the app through the portal.
 6. Someone without access to a product gets none of its source, and a reporter cannot start AI work.
-7. Queue a second prompt on a change, and run a custom action in between, locally and remotely.
+7. Queue a second prompt on a change, and run an action in between.
 8. Update the module while the AI works, and the work carries on.
 9. Register a runner, define an engine on it, make an agent from it, add it to a suite, have it work on a change, run an action locally and remove the engine.
 10. A level falls back to its second engine when the first reaches its limit, and the change carries on.
@@ -574,6 +596,21 @@ None at present.
 - [x] A suite's list of what is still missing.
 - [x] Journeys 9 and 10, and the help chat's guide and docs brought to agents.
 - [x] A limit on sessions at once, on engines and agent levels.
+- [x] Check, Build and Deploy run on the runner behind the Release job's agent, waiting while none is online, in place of remote actions and Publish.
+- [x] The new `actions.json`, and actions shown by their names alone.
+- [x] Deploy isolated from product code, with its script approved and alone given secrets.
+- [x] The AI fixing a failed Check, Build or Deploy, and being told that Deploy must be safe to run again.
+- [x] Telling whoever approves a shared engine that its owner runs the suite's scripts in the Release agent.
+- [x] Checkpoints, merges, updates and views made from repositories alone, and suites stored as plain folders.
+- [x] Removing the server's virtual machine, its isolation and limits settings, and per-suite disk limits.
+- [x] Deleting the existing suites, which are only for testing, rather than converting them.
+- [x] Plan and Act modes on a change.
+- [x] Dictation always on and for Developers and higher only, and Dev's settings page removed.
+- [x] Agents and runners on one page, and notices on the Suites page, side by side when wide and tabbed when narrow.
+- [x] Letting any signed-in user act as a Reporter, by suite and product.
+- [x] Banning a user and their addresses from a suite.
+- [x] The sidebar replaced by an account menu at the top right, in the portal and modules, with each page navigating for itself.
+- [x] Suites and Agents in the account menu everywhere in Dev, and no Dev level in navigation.
 
 ### Not yet tried
 
@@ -587,4 +624,5 @@ None at present.
 - Isolation setup on a computer without Incus or `sshfs`, with `firewalld`, or on Red Hat or Arch.
 - A real runner making and removing its virtual machine as engines come and go, and fetching directly on the live site.
 - Turning IPv6 off on a network where it is actually broken: only the decision was tested, with stand-in connections.
-- Freeing space at a nearly full disk, of a suite or a virtual machine.
+- Freeing space when a runner nears its disk limit.
+- A release's Check, Build and Deploy in a real virtual machine on a runner, Deploy's own package cache included, and a real AI fixing a failed one.

@@ -168,12 +168,10 @@ public sealed class AddressTests
         await Name(rig);
         await rig.Merged();
         string failed = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId })).Id;
-        rig.Worker.Emit(rig.Worker.Of<BuildRelease>()[^1].JobId, WorkerEventKind.Failed, item => item with { Text = "Broke." });
-        await rig.Pump();
+        await rig.Ran(false, isBroken: true);
         rig.Time.Pass(TimeSpan.FromMinutes(1));
         string made = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId })).Id;
-        ReleaseTests.Publish(rig, rig.Worker.Of<BuildRelease>()[^1]);
-        await rig.Pump();
+        await rig.Ran();
         string version = (await rig.Send("manager", new GetRelease { ReleaseId = made })).Summary.Version;
         string readable = $"suites/orchard/products/harvest/releases/{version}";
 

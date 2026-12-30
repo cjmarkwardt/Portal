@@ -26,18 +26,36 @@ internal static class WorkerHost
         services.AddSingleton<ILfs, Lfs>();
         services.AddSingleton<IRepositoryStore, RepositoryStore>();
         services.AddSingleton<ICopyStore, CopyStore>();
+        services.AddSingleton<ITreeWriter, TreeWriter>();
+        services.AddSingleton<IChangeBranches, ChangeBranches>();
         services.AddSingleton<ITreeReader, TreeReader>();
         services.AddSingleton<IActionsReader, ActionsReader>();
         services.AddSingleton<IBackupStore, BackupStore>();
         services.AddSingleton<IImporter, Importer>();
+        services.AddSingleton<IPublicNetwork, PublicNetwork>();
+        services.AddSingleton<IGuardedProxy.IFactory, IGuardedProxy.Factory>();
+        services.AddSingleton<ILfsDownloader>(provider => new LfsDownloader(() => new SocketsHttpHandler
+        {
+            // A proxy of the computer's settings would connect wherever it is asked to.
+            UseProxy = false,
+            ConnectCallback = async (context, cancellation) => new NetworkStream(await provider.GetRequiredService<IPublicNetwork>().Connect(context.DnsEndPoint.Host, context.DnsEndPoint.Port, cancellation), true)
+        }));
         services.AddSingleton<ISourceStore, SourceStore>();
         services.AddSingleton<ISetupSources, SetupSources>();
         services.AddSingleton<ITidier, Tidier>();
         services.AddSingleton<IOpenSuites, OpenSuites>();
 
+        services.AddSingleton<ISuiteDisk, SuiteDisk>();
+        services.AddSingleton<IHostTools, HostTools>();
+
         if (options.IsDirect)
         {
             services.AddSingleton<ISandbox, DirectSandbox>();
+            services.AddSingleton<IIsolation, NoIsolation>();
+        }
+        else if (!options.IsRunner)
+        {
+            services.AddSingleton<ISandbox, PlainSandbox>();
             services.AddSingleton<IIsolation, NoIsolation>();
         }
         else
@@ -65,14 +83,12 @@ internal static class WorkerHost
         services.AddSingleton<IMergePrompts, MergePrompts>();
         services.AddSingleton<ILocalUpdates, LocalUpdates>();
         services.AddSingleton<ScriptJob>();
-        services.AddSingleton<BuildJob>();
         services.AddSingleton<IJobQueue>(provider => new JobQueue(
             provider.GetRequiredService<IDataFiles>(),
             provider.GetRequiredService<IEventLog>(),
             job => job switch
             {
                 { Script: not null } => provider.GetRequiredService<ScriptJob>(),
-                { Build: not null } => provider.GetRequiredService<BuildJob>(),
                 _ => provider.GetRequiredService<WorkJob>()
             },
             provider.GetRequiredService<ILogger<JobQueue>>(),

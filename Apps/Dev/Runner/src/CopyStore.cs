@@ -297,7 +297,12 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         }
 
         Delete(files);
-        File.Delete(Record(name));
+
+        // A folder that was never used has no record, nor is there a folder to delete it from.
+        if (File.Exists(Record(name)))
+        {
+            File.Delete(Record(name));
+        }
     }
 
     private void Remove(string name)

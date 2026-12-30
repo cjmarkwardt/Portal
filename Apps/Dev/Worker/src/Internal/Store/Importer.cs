@@ -24,7 +24,9 @@ internal interface IImporter
 /// <param name="lfs">Git LFS.</param>
 /// <param name="repositories">The repositories.</param>
 /// <param name="options">How the worker was started.</param>
-internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories, WorkerOptions options) : IImporter
+/// <param name="proxies">Keeps git to the internet.</param>
+/// <param name="downloader">Keeps large files to it.</param>
+internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories, WorkerOptions options, IGuardedProxy.IFactory proxies, ILfsDownloader downloader) : IImporter
 {
     private readonly ConcurrentDictionary<string, (CancellationTokenSource Source, Task Ended)> running = new();
 
@@ -92,9 +94,13 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         string made = $"{temporary}/product.git";
         await space.Machine.Shell("rm -rf \"$1\" && mkdir -p \"$1\" && chmod 700 \"$1\"", [temporary], cancellation);
 
+        // On the server nothing else keeps an address someone typed from leading to it or its local network. A runner's
+        // worker imports in its virtual machine, whose network does.
+        await using IGuardedProxy? proxy = options.IsDirect || options.IsRunner ? null : proxies.Create();
+
         try
         {
-            await Write(space, $"{temporary}/config", Settings(address), cancellation);
+            await Write(space, $"{temporary}/config", Settings(address, proxy?.Address), cancellation);
 
             if (request.Token.Length > 0)
             {
@@ -117,6 +123,12 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
                 ["LC_ALL"] = "C.UTF-8"
             };
 
+            if (proxy is not null)
+            {
+                environment["no_proxy"] = "";
+                environment["NO_PROXY"] = "";
+            }
+
             Task<CommandResult> Run(params string[] arguments)
                 => space.Machine.Run(new MachineCommand { Arguments = arguments, Folder = temporary, Environment = environment, IsStoppable = true }, cancellation);
 
@@ -138,7 +150,25 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
 
             if (stored.Count > 0)
             {
-                await FetchContent(clone, stored, Run);
+                string endpoint = await Endpoint(clone, Run);
+
+                if (proxy is null)
+                {
+                    await FetchContent(clone, stored, Run);
+                }
+                else
+                {
+                    LfsDownload download = new()
+                    {
+                        Repository = address,
+                        Endpoint = new Uri(endpoint),
+                        Objects = [.. stored.Values],
+                        Folder = $"{clone}/.git/lfs/objects",
+                        UserName = request.UserName.Length > 0 ? request.UserName : "oauth2",
+                        Token = request.Token
+                    };
+                    await downloader.Download(download, cancellation);
+                }
             }
 
             string[] entries = (await Must("git", "-C", clone, "ls-tree", "-r", "-z", "HEAD")).Split('\0', StringSplitOptions.RemoveEmptyEntries);
@@ -168,10 +198,10 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         }
     }
 
-    private async Task FetchContent(string clone, IReadOnlyDictionary<string, LfsObject> stored, Func<string[], Task<CommandResult>> run)
+    private async Task<string> Endpoint(string clone, Func<string[], Task<CommandResult>> run)
     {
         CommandResult described = await run(["git", "-C", clone, "lfs", "env"]);
-        string? endpoint = described.Output.Split('\n').FirstOrDefault(line => line.StartsWith("Endpoint=", StringComparison.Ordinal))?["Endpoint=".Length..];
+        string? endpoint = described.Output.Split('\n').FirstOrDefault(line => line.StartsWith("Endpoint=", StringComparison.Ordinal))?["Endpoint=".Length..].Split(' ')[0];
 
         // The repository says where its large files are, which must be somewhere reached like the repository itself.
         if (endpoint is null || !(endpoint.StartsWith("https://", StringComparison.Ordinal) || (options.IsDirect && endpoint.StartsWith("file://", StringComparison.Ordinal))))
@@ -179,6 +209,11 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
             throw new WorkerException("The repository keeps its Git LFS files somewhere that is not reached over https.");
         }
 
+        return endpoint;
+    }
+
+    private async Task FetchContent(string clone, IReadOnlyDictionary<string, LfsObject> stored, Func<string[], Task<CommandResult>> run)
+    {
         CommandResult fetched = await run(["git", "-C", clone, "lfs", "fetch", "--include=*", "--exclude=", "origin", "HEAD"]);
         bool isWhole = fetched.IsSuccess;
 
@@ -213,9 +248,10 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         return address;
     }
 
-    private string Settings(Uri address)
+    private string Settings(Uri address, Uri? proxy)
         // The token is only given to this server, so that wherever else the repository points never gets it.
-        => "[core]\n\thooksPath = /dev/null\n\tfsmonitor = false\n[credential]\n\thelper =\n"
+        => (proxy is null ? "" : $"[http]\n\tproxy = {proxy.GetLeftPart(UriPartial.Authority)}\n")
+            + "[core]\n\thooksPath = /dev/null\n\tfsmonitor = false\n[credential]\n\thelper =\n"
             + $"[credential \"{address.GetLeftPart(UriPartial.Authority)}\"]\n\thelper = \"!test ! -f \\\"$DEV_CREDENTIAL\\\" || cat \\\"$DEV_CREDENTIAL\\\" #\"\n";
 
     // Files only Dev reads, so that a token is never in the process list or the clone.
@@ -231,6 +267,17 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         string said = result.Tail;
         bool Says(string part)
             => said.Contains(part, StringComparison.OrdinalIgnoreCase);
+
+        // What the proxy of an import on the server answered.
+        if (Says("403 from proxy") || Says("CONNECT tunnel failed, response 403"))
+        {
+            return "The server in the address could not be reached. One on a local network cannot be.";
+        }
+
+        if (Says("502 from proxy") || Says("CONNECT tunnel failed, response 502"))
+        {
+            return "The server in the address was not found, or could not be reached.";
+        }
 
         if (Says("Authentication failed") || Says("could not read Username") || Says("could not read Password") || Says("error: 401") || Says("error: 403"))
         {

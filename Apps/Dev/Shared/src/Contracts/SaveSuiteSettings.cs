@@ -17,6 +17,9 @@ public sealed record SaveSuiteSettings : IRequest<Done>
     /// <summary>Whether everyone gets the releases of products.</summary>
     public required bool IsPublic { get; init; }
 
+    /// <summary>Whether any signed-in user acts as a Reporter without being a member.</summary>
+    public bool IsOpen { get; init; } = false;
+
     /// <summary>Minutes between status updates.</summary>
     public required int StatusMinutes { get; init; }
 

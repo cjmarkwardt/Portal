@@ -18,6 +18,11 @@ internal interface IEngines
     /// <returns>Whether it can.</returns>
     bool IsReady(EngineData engine);
 
+    /// <summary>Whether the runner of an engine can run a script now, whether or not the engine is signed in.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <returns>Whether it can.</returns>
+    bool IsReachable(EngineData engine);
+
     /// <summary>Whether an image engine can make images now, whatever its usage.</summary>
     /// <param name="engine">The image engine.</param>
     /// <returns>Whether it can.</returns>
@@ -39,7 +44,11 @@ internal sealed class Engines(IStore store, IRunnerLink link) : IEngines
 
     /// <inheritdoc />
     public bool IsReady(EngineData engine)
-        => !engine.IsUnready && store.Global.Runners.Find(engine.ComputerId) is { IsIsolationReady: true, IsRemoved: false } runner && link.IsOnline(runner.Id);
+        => !engine.IsUnready && IsReachable(engine);
+
+    /// <inheritdoc />
+    public bool IsReachable(EngineData engine)
+        => store.Global.Runners.Find(engine.ComputerId) is { IsIsolationReady: true, IsRemoved: false } runner && link.IsOnline(runner.Id);
 
     /// <inheritdoc />
     public bool IsReady(ImageEngineData engine)

@@ -39,7 +39,13 @@
         }
     </dd>
     <dt>Reporter</dt>
-    <dd><Who Person="Summary.Reporter" Pictured="true" /></dd>
+    <dd>
+        <Who Person="Summary.Reporter" Pictured="true" />
+        @if (View.CanBanReporter && string.IsNullOrEmpty(View.Report) && View.ReportAttachments.Count == 0)
+        {
+            <BanAct SuiteId="@Summary.SuiteId" User="Summary.Reporter" Run="Page.Do" />
+        }
+    </dd>
     @if (View.Credits.Any(person => person.Id != Summary.Reporter.Id))
     {
         <dt>Credits</dt>

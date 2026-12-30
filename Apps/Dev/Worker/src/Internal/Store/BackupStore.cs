@@ -23,9 +23,8 @@ internal interface IBackupStore
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
-/// <param name="lfs">Git LFS.</param>
 /// <param name="host">This computer.</param>
-internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupStore
+internal sealed class BackupStore(IGit git, IMachine host) : IBackupStore
 {
     private readonly string readme = """
         # Backup of a Dev suite
@@ -93,10 +92,9 @@ internal sealed class BackupStore(IGit git, ILfs lfs, IMachine host) : IBackupSt
         }
 
         using IDisposable held = await space.Lock(cancellation);
-        await lfs.Prepare(space, cancellation);
 
-        // Copies hold what came after the backup, and are made again from the restored branches.
-        await space.Machine.Shell("chmod -R u+w \"$1/copies\" \"$1/shared\" \"$1/prepared\" 2>/dev/null; rm -rf \"$1/copies\" \"$1/gits\" \"$1/shared\" \"$1/prepared\"", [space.Root], cancellation);
+        // Copies and prepared updates hold what came after the backup, and are made again from the restored branches.
+        await space.Machine.Shell("chmod -R u+w \"$1/copies\" \"$1/shared\" \"$1/prepared\" 2>/dev/null; rm -rf \"$1/copies\" \"$1/gits\" \"$1/shared\" \"$1/prepared\" \"$1/updates\"", [space.Root], cancellation);
 
         foreach (string folder in Directory.EnumerateDirectories(repositories, "*.git"))
         {

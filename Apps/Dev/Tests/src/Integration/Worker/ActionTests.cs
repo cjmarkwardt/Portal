@@ -6,96 +6,83 @@ public sealed class ActionTests
 
     private readonly string report = """
         string output = Environment.GetEnvironmentVariable("DEV_OUTPUT")!;
-        Console.WriteLine($"version={Environment.GetEnvironmentVariable("DEV_VERSION")} others={Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_LINE")}{Environment.GetEnvironmentVariable("DEV_USES")}; secret={Environment.GetEnvironmentVariable("TOKEN")} rebuild={Environment.GetEnvironmentVariable("DEV_REBUILD")}");
+        Console.WriteLine($"version={Environment.GetEnvironmentVariable("DEV_VERSION")} others={Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_LINE")}{Environment.GetEnvironmentVariable("DEV_USES")}; secret={Environment.GetEnvironmentVariable("TOKEN")}");
         File.WriteAllText(Path.Combine(output, "made.txt"), Path.GetFileName(Environment.CurrentDirectory) + " " + Environment.GetEnvironmentVariable("DEV_VERSION"));
         """;
 
     [Fact]
-    public async Task ACustomActionStreamsItsOutputAndHandsBackFiles()
+    public async Task AScriptStreamsItsOutputMaskingSecretsAndHandsBackFiles()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await Land(worker, "scripts/report.cs", report);
-        string output = worker.Folder("out");
+        RunScript script = worker.Script("run1", "scripts/report.cs", report) with { Version = "1.0.0", Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } };
 
-        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Line(), Script = "scripts/report.cs", Version = "1.0.0", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
+        await worker.Send(script);
         WorkerEvent end = await worker.End("run1");
 
-        string printed = string.Concat(worker.Events.Where(item => item.JobId == "run1" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
+        string printed = Printed(worker, "run1");
         Assert.True(end.Success, end.Text + printed);
         Assert.Contains("version=1.0.0 others=;", printed);
         Assert.DoesNotContain("hunter2", printed);
         Assert.Equal("made.txt", Assert.Single(end.Files).Name);
-        Assert.Equal("app 1.0.0", await File.ReadAllTextAsync(Path.Combine(output, "made.txt")));
-        Assert.Null((await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() })).Problem);
+        Assert.Equal("app 1.0.0", await File.ReadAllTextAsync(Path.Combine(script.OutputFolder, "made.txt")));
     }
 
     [Fact]
-    public async Task AFixedReleaseIsCheckedBeforeTheLineMovesPublishesAndCanBeRebuilt()
+    public async Task DeployRunsItsScriptInAFolderHoldingOnlyTheReleaseFiles()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await Land(worker, "check.cs", "if (!File.Exists(\"ok\")) { Console.WriteLine(\"ok is missing\"); Environment.Exit(1); }");
-        await Land(worker, "publish.cs", report);
-        await Land(worker, "actions.json", """{"check":{"script":"check.cs"},"publish":{"script":"publish.cs"}}""");
-        ActionsFile defined = await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() });
-        Assert.Equal(("check.cs", "publish.cs"), (defined.Check, defined.Publish));
-        BuildRelease build = new()
+        string folder = worker.Folder("deploy");
+        Directory.CreateDirectory(Path.Combine(folder, "files"));
+        Directory.CreateDirectory(Path.Combine(folder, "script"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "files", "app.bin"), "built");
+        await File.WriteAllTextAsync(Path.Combine(folder, "script", "Deploy.cs"), """
+            Console.WriteLine($"{string.Join(",", Directory.GetFileSystemEntries(".").Select(Path.GetFileName))} {Environment.GetEnvironmentVariable("TOKEN")}");
+            """);
+
+        await worker.Send(new RunScript
         {
-            JobId = "build1",
+            JobId = "deploy1",
             Suite = worker.Suite,
             ProductId = "p1",
-            ProductName = "app",
-            LineId = "l1",
-            Version = "2.0.0",
-            OutputFolder = worker.Folder("release"),
-            Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" }
-        };
+            Name = "files",
+            Folder = folder,
+            Uses = ["script"],
+            Script = "Deploy.cs",
+            IsDeploy = true,
+            Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" },
+            OutputFolder = worker.Folder("deploy-out"),
+        });
+        WorkerEvent end = await worker.End("deploy1");
 
-        await worker.Send(build);
-        WorkerEvent failed = await worker.End("build1");
-
-        Assert.Equal((false, true), (failed.Success, failed.IsFixable));
-        Assert.Contains("ok is missing", failed.Text, StringComparison.Ordinal);
-
-        // What a runner's AI altered is applied as work of its own, then checked.
-        string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
-        CheckpointResult fix = await Apply(worker, "fix-r1", "ok", "yes");
-        await worker.Send(build with { JobId = "build2", Fixed = fix.Commit, FixChangeId = "fix-r1", Head = head, Said = "Added the missing file." });
-        WorkerEvent end = await worker.End("build2");
-
-        Assert.True(end.Success, end.Text + string.Concat(worker.Events.Select(item => item.Text)));
-        Assert.Contains(worker.Events, item => item is { Kind: WorkerEventKind.Fixed, Text: "Added the missing file." });
-        Assert.Equal((await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text, end.Commit);
-        Assert.Equal("yes", await worker.Text(worker.Line(), "ok"));
-        WorkerFile file = Assert.Single(end.Files);
-        Assert.Equal(64, file.Sha256.Length);
-
-        await worker.Send(build with { JobId = "build3", Commit = end.Commit, OutputFolder = worker.Folder("again") });
-        WorkerEvent again = await worker.End("build3");
-
-        Assert.True(again.Success, again.Text);
-        string printed = string.Concat(worker.Events.Where(item => item.JobId == "build3" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
-        Assert.Contains("rebuild=1", printed);
-        Assert.DoesNotContain("Checking", printed);
+        string printed = Printed(worker, "deploy1");
+        Assert.True(end.Success, end.Text + printed);
+        Assert.Contains("app.bin ***", printed);
     }
 
     [Fact]
-    public async Task AFailingCheckLeavesTheLineAlsoWithAFixThatDoesNotHelp()
+    public async Task AFixIsLandedOnlyOnTheLineItWasMadeFromAndSaysSoWhenAskedAgain()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await Land(worker, "check.cs", "Environment.Exit(1);");
-        await Land(worker, "actions.json", """{"check":{"script":"check.cs"}}""");
+        await Land(worker, "actions.json", """{"build":"build.cs","deploy":"deploy.cs","actions":{"Say":"say.cs"}}""");
+        ActionsFile defined = await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() });
         string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
-        BuildRelease build = new() { JobId = "build1", Suite = worker.Suite, ProductId = "p1", ProductName = "app", LineId = "l1", Version = "1000.0.0", OutputFolder = worker.Folder("release") };
+        CheckpointResult fix = await Apply(worker, "fix-r1", "ok", "yes");
+        LandFix land = new() { Suite = worker.Suite, ProductId = "p1", LineId = "l1", Commit = fix.Commit!, Head = head, ChangeId = "fix-r1" };
 
-        await worker.Send(build);
-        WorkerEvent end = await worker.End("build1");
-        CheckpointResult fix = await Apply(worker, "fix-r2", "ok", "yes");
-        await worker.Send(build with { JobId = "build2", Fixed = fix.Commit, FixChangeId = "fix-r2", Head = head });
-        WorkerEvent fixedEnd = await worker.End("build2");
+        ChangeMoved landed = await worker.Send(land);
+        ChangeMoved again = await worker.Send(land);
+        CheckpointResult late = await Apply(worker, "fix-r2", "other", "yes");
+        await Land(worker, "moved.txt", "moved");
+        ChangeMoved behind = await worker.Send(land with { Commit = late.Commit!, Head = fix.Commit!, ChangeId = "fix-r2" });
 
-        Assert.Equal((false, false), (end.Success, fixedEnd.Success));
-        Assert.Equal(head, (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text);
+        Assert.Equal((null, "build.cs", "deploy.cs", "say.cs"), (defined.Problem, defined.Build, defined.Deploy, Assert.Single(defined.Actions).Script));
+        Assert.Equal((true, true, false), (landed.Moved, again.Moved, behind.Moved));
+        Assert.Equal("yes", await worker.Text(worker.Line(), "ok"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => worker.Text(worker.Line(), "other"));
     }
+
+    private static string Printed(WorkerFixture worker, string jobId)
+        => string.Concat(worker.Events.Where(item => item.JobId == jobId && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
 
     private static async Task<CheckpointResult> Apply(WorkerFixture worker, string change, string path, string content)
         => await worker.Send(new ApplyWork

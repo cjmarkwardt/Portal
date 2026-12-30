@@ -9,8 +9,8 @@
             <span class="muted with-icon"><Icon Name="actions" />Actions</span>
             @foreach (ActionInfo action in Custom.Where(May))
             {
-                <button type="button" class="quiet small" @key="action.Name" title="@($"Run {action.Script} on {(action.IsRemote ? "the server" : "your computer")}")" @onclick="() => Start(action)">
-                    <Icon Name="play" />@action.Name<Icon Name="@(action.IsRemote ? "server" : "computer")" />
+                <button type="button" class="quiet small" @key="action.Name" title="@action.Name" @onclick="() => Start(action)">
+                    <Icon Name="play" />@action.Name
                 </button>
             }
             @if (list.Problem is not null)
@@ -41,14 +41,14 @@ else
                     <li class="with-links" @key="(action.Kind, action.Name)">
                         <div class="item">
                             <span class="item-text">
-                                <span class="item-title">@action.Name <span class="badge">@(action.IsRemote ? "Server" : "Computer")</span></span>
+                                <span class="item-title">@action.Name</span>
                                 <code class="muted">@action.Script</code>
                             </span>
                         </div>
                         @if (May(action) && action.Kind == ActionKind.Custom)
                         {
                             <span class="links">
-                                <button type="button" class="quiet small" title="@($"Run {action.Name}")" @onclick="() => Start(action)"><Icon Name="play" />Run</button>
+                                <button type="button" class="quiet small" title="@action.Name" @onclick="() => Start(action)"><Icon Name="play" />Run</button>
                             </span>
                         }
                     </li>
@@ -66,12 +66,8 @@ else
 }
 @if (chosen is not null)
 {
-    <FormDialog Title="@($"Run {chosen.Name}")" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(!chosen.IsRemote && here?.Status is null)">
-        @if (chosen.IsRemote)
-        {
-            <p>Runs <code>@chosen.Script</code> on the server.</p>
-        }
-        else if (here is null)
+    <FormDialog Title="@chosen.Name" SubmitText="Run" OnSubmit="Run" OnClose="() => chosen = null" Disabled="@(here?.Status is null)">
+        @if (here is null)
         {
             <p class="muted">Looking for the runner...</p>
         }
@@ -86,7 +82,7 @@ else
         }
         else
         {
-            <p>It runs on this computer. <a href="runner">Set Up The Runner</a> first.</p>
+            <p>It runs on this computer. <a href="agents?tab=computer">Set Up The Runner</a> first.</p>
         }
     </FormDialog>
 }
@@ -123,7 +119,7 @@ else
 
     private IEnumerable<ActionInfo> Custom => list?.Actions.Where(action => action.Kind == ActionKind.Custom) ?? [];
 
-    private bool May(ActionInfo action) => list is { CanRun: true } && (!action.IsRemote || list.CanRunOnServer);
+    private bool May(ActionInfo action) => list is { CanRun: true };
 
     /// <inheritdoc />
     protected override void Reset()
@@ -142,10 +138,7 @@ else
         chosen = action;
         here = null;
         isClean = false;
-        if (!action.IsRemote)
-        {
-            here = await Local.Find();
-        }
+        here = await Local.Find();
     }
 
     private async Task Run()
@@ -157,7 +150,7 @@ else
             LineId = LineId,
             ReleaseId = ReleaseId,
             ChangeId = ChangeId,
-            IsClean = isClean && !chosen.IsRemote,
+            IsClean = isClean,
         });
         if (made.Ticket is { } ticket)
         {

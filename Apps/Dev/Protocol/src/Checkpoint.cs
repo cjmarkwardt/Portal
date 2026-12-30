@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Commits the change's copy as it is.
+/// Commits the change's copy as it is, or tells what is recorded of a change with none.
 /// </summary>
 public sealed record Checkpoint : IRequest<CheckpointResult>
 {
@@ -13,6 +13,11 @@ public sealed record Checkpoint : IRequest<CheckpointResult>
 
     /// <summary>The change.</summary>
     public required string ChangeId { get; init; }
+
+    /// <summary>
+    /// The change's line. Given for a change with no copy, as on the server, whose checkpoint is then what is recorded.
+    /// </summary>
+    public string? LineId { get; init; }
 
     /// <summary>The change's title.</summary>
     public required string Title { get; init; }

@@ -11,8 +11,8 @@ public sealed class DevJourneyTests
     {
         await using DevPortal dev = await DevPortal.Start();
         // The worker has just been started and may not be listening yet.
-        await dev.Admin.Until(async () => (await dev.Admin.Call(new GetIsolation())).Status == HttpStatusCode.OK, () => "the worker");
-        Assert.True((await dev.Admin.Send(new GetIsolation())).IsSupported);
+        await dev.Admin.Until(async () => (await dev.Admin.Call(new GetHostProblem())).Status == HttpStatusCode.OK, () => "the worker");
+        Assert.Empty((await dev.Admin.Send(new GetHostProblem())).Text);
         Workspace work = await Workspace.Create(dev);
 
         ProductView app = await dev.Admin.Send(new GetProduct { ProductId = work.App });
@@ -109,7 +109,7 @@ public sealed class DevJourneyTests
         await work.Release(work.LibraryLine);
 
         string app = await dev.Admin.Report(work.App, work.AppLine, "Build the module");
-        await dev.Admin.Work(app, $"write Publish.cs File.Copy(@\"{module}\", Path.Combine(Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"));\nwrite actions.json {{\"publish\":{{\"script\":\"Publish.cs\"}}}}");
+        await dev.Admin.Work(app, $"write Build.cs File.Copy(@\"{module}\", Path.Combine(Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"));\nwrite actions.json {{\"build\":\"Build.cs\"}}");
         await dev.Admin.Merge(app);
         ReleaseView release = await work.Release(work.AppLine);
         Assert.Equal("app.dll", Assert.Single(release.Files).Name);
@@ -164,7 +164,7 @@ public sealed class DevJourneyTests
     }
 
     [Fact]
-    public async Task AQueuedPromptWaitsAndAnActionRunsInBetween()
+    public async Task AQueuedPromptWaitsAndTheCheckpointIsUsableInBetween()
     {
         await using DevPortal dev = await DevPortal.Start();
         Workspace work = await Workspace.Create(dev);
@@ -174,18 +174,20 @@ public sealed class DevJourneyTests
         await developer.Send(new SendPrompt
         {
             ChangeId = change,
-            Text = "write Show.cs Console.WriteLine(File.Exists(\"second.txt\") ? \"both\" : \"first only\");\nwrite first.txt 1\nwrite actions.json {\"actions\":[{\"name\":\"Show\",\"script\":\"Show.cs\",\"server\":true}]}\nsleep 4",
+            Text = "write Show.cs Console.WriteLine(\"shown\");\nwrite first.txt 1\nwrite actions.json {\"actions\":{\"Show\":\"Show.cs\"}}\nsleep 4",
         });
         await developer.Send(new SendPrompt { ChangeId = change, Text = "sleep 8\nwrite second.txt 2", Queue = true });
 
-        // The checkpoint after the first prompt can be run while the second is worked on.
+        // The checkpoint after the first prompt has its actions and files while the second is worked on.
         await developer.Until(async () => (await developer.Change(change)).CheckpointTime is not null, () => "the first checkpoint");
-        RunInfo run = await Run(developer, work.Library, "Show", change);
-        Assert.Contains("first only", run.Output);
+        ActionList listed = await developer.Send(new GetActions { ProductId = work.Library, ChangeId = change });
+        ChangedFiles early = await developer.Send(new GetChangedFiles { ChangeId = change });
+        Assert.Equal("Show", Assert.Single(listed.Actions).Name);
+        Assert.DoesNotContain(early.Files, file => file.Path == "second.txt");
 
         await developer.Reach(change, ChangeState.Ready);
         Assert.Empty((await developer.Change(change)).Queued);
-        Assert.Contains("both", (await Run(developer, work.Library, "Show", change)).Output);
+        Assert.Contains((await developer.Send(new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "second.txt");
     }
 
     [Fact]
@@ -207,15 +209,6 @@ public sealed class DevJourneyTests
         List<string> files = [.. (await admin.Send(new GetChangedFiles { ChangeId = change })).Files.Select(file => file.Path)];
         Assert.Contains("before.txt", files);
         Assert.Contains("after.txt", files);
-    }
-
-    private static async Task<RunInfo> Run(DevUser user, string product, string action, string change)
-    {
-        string id = (await user.Send(new RunAction { ProductId = product, Name = action, ChangeId = change })).Id;
-        RunInfo run = await user.Send(new GetRun { RunId = id });
-        await user.Until(async () => (run = await user.Send(new GetRun { RunId = id })).State is RunState.Succeeded or RunState.Failed, () => "the action");
-        Assert.True(run.State == RunState.Succeeded, run.Output);
-        return run;
     }
 
     private static async Task<string> Git(string repository, params string[] arguments)

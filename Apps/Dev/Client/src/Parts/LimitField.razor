@@ -1,7 +1,7 @@
 @* One limit of a computer: left empty, it follows the computer. *@
 <div>
     <label for="@Id">@Label</label>
-    <div class="row nowrap">
+    <div class="row">
         <input id="@Id" type="number" class="grow" min="1" placeholder="@(Default > 0 ? $"Default ({Default})" : null)" value="@(Value > 0 ? Value : (int?)null)" @onchange="Changed" />
         @if (Total > 0)
         {

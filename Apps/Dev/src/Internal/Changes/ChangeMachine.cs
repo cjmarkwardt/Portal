@@ -65,6 +65,13 @@ internal interface IChangeMachine
     /// <param name="change">The change.</param>
     void Automate(SuiteState suite, ChangeData change);
 
+    /// <summary>Switches a change between Plan and Act, telling the work under way at once and starting none.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <param name="mode">The mode.</param>
+    /// <param name="userId">Who switches it.</param>
+    void SetMode(SuiteState suite, ChangeData change, ChangeMode mode, string userId);
+
     /// <summary>Puts a change in its line's merge queue.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
@@ -447,6 +454,25 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
     }
 
     /// <inheritdoc />
+    public void SetMode(SuiteState suite, ChangeData change, ChangeMode mode, string userId)
+    {
+        if (change.Mode == mode)
+        {
+            return;
+        }
+
+        change.Mode = mode;
+        Note(change, $"{people.Person(userId).Name} switched it to {mode} mode.");
+        Touch(change, userId);
+
+        // Work no runner has yet is told the mode as it is when taken, and work being paused for another agent is given out anew.
+        if (change.State == ChangeState.Working && suite.Jobs.Find(change.JobId) is { Kind: JobKind.Work, Pausing: false, Delivered: not null } job)
+        {
+            jobs.Say(suite, job, $"The mode of this change was just switched, which replaces what you were told of it before. {briefs.Mode(mode)}");
+        }
+    }
+
+    /// <inheritdoc />
     public void Complete(SuiteState suite, ChangeData change)
     {
         if (change.State != ChangeState.Ready || change.Queued.Count > 0 || change.JobId is not null)
@@ -470,6 +496,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         if (dependencies.Unmet(suite, change).Count > 0)
         {
             change.WasBlocked = true;
+            return;
+        }
+
+        // A plan is not the work, so it neither completes nor merges by itself.
+        if (change.Mode == ChangeMode.Plan)
+        {
             return;
         }
 
@@ -1359,7 +1391,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             userId = change.State == ChangeState.Paused ? (resumes ? change.Pause!.UserId : null) : change.Queued.FirstOrDefault()?.UserId ?? change.Loop?.UserId;
         }
 
-        if (userId is null && allMerged && change.State is not (ChangeState.Paused or ChangeState.Open))
+        if (userId is null && allMerged && change.Mode == ChangeMode.Act && change.State is not (ChangeState.Paused or ChangeState.Open))
         {
             userId = change.AutoMerge ? change.AutoMergeBy : change.AutoComplete ? change.AutoCompleteBy : null;
         }

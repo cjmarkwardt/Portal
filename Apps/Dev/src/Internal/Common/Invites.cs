@@ -47,7 +47,8 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
                             continue;
                         }
 
-                        foreach (string userId in link.Joined.Where(invite.Joined.Add))
+                        // Banned accounts are noted as joined too, so that being unbanned gives them no role.
+                        foreach (string userId in link.Joined.Where(invite.Joined.Add).Where(id => !suite.Data.Banned.Contains(id)))
                         {
                             suite.Data.Members.TryAdd(userId, new() { Role = invite.Role });
                         }

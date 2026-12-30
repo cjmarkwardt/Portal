@@ -28,4 +28,7 @@ public sealed record ReleaseSummary
 
     /// <summary>Whether retired.</summary>
     public bool IsRetired { get; init; } = false;
+
+    /// <summary>Where its deploy is.</summary>
+    public DeployState Deploy { get; init; } = DeployState.None;
 }

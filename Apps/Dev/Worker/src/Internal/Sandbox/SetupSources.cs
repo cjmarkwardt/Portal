@@ -50,9 +50,15 @@ internal sealed class SetupSources(IActionsReader reader, ICopyStore copies, IRe
 
         SetupSource own = new() { Script = script, Content = content, Folder = folder };
 
-        if (run.ChangeId is null || run.LineId is null)
+        if (run.ChangeId is null)
         {
             return own;
+        }
+
+        // Without a line there is nothing merged to compare with, so what unmerged files set up is theirs alone.
+        if (run.LineId is null)
+        {
+            return own with { ChangeId = run.ChangeId };
         }
 
         string merged;

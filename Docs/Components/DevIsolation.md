@@ -1,22 +1,25 @@
 # Dev's isolation
 
-What the AI and remote actions run is code nobody has read, so it all runs inside a virtual machine, managed through
-Incus, with a rootless container for each change and for each run: AI work in one on the runner of its engine, since
-that is a person's own computer and others may prompt it, and remote actions and release builds in one on the server. A
-flaw in a container then still leaves a machine boundary before the computer and, on the server, the portal.
+What the AI and a release's scripts run is code nobody has read, so on a runner it all runs inside a virtual machine,
+managed through Incus, since that is a person's own computer and others may prompt or release: a rootless container
+for each change, and a fresh one for each script. A flaw in a container then still leaves a machine boundary before the
+computer. The server runs nothing of a product and has no virtual machine, and actions people run by hand on their own
+computer are not isolated.
 
 - The machine's network reaches the internet but nothing of its computer or local networks.
 - A change's container holds its copy, and the products it uses read-only.
 - The AI's file tools work on the computer, so the copy is mounted there with `sshfs`, served from a container
   that holds only that folder and has no network. A link the AI makes can lead nowhere else.
-- A run gets a fresh container, and secrets are given only to runs.
+- Secrets are given only to a release's Deploy script.
 - Each container has a high memory ceiling, so that one that runs away fails by itself.
 - A product's Setup script (from its `actions.json`) makes a container image from the line's merged files, which
   its changes share until a script changes; a change that alters it gets an image of its own. Images no longer used
   are removed.
-- Downloaded packages are cached once for each product. Only runs of merged code add to the cache; a change reads it
-  and keeps what it adds to itself, so no unmerged change alters what a merged build or a release uses.
-- Each suite has a disk image in its folder, attached to the machine and formatted btrfs, so that copies share
+- Downloaded packages are cached once for each product. Only scripts run on merged code add to the cache; a change
+  reads it and keeps what it adds to itself, so no unmerged change alters what a merged build or a release uses.
+- Deploy runs on the plain base image, with no Setup, in a folder holding only the release's files, and with a package
+  cache of its own that no other script writes, so that nothing product code left behind reaches the secrets.
+- Each suite of a runner has a disk image in its folder, attached to the machine and formatted btrfs, so that copies share
   what they have not altered whatever the drive's own file system. Space freed inside it is given back to the drive.
 
 When the machine's or a suite's disk is nearly full, idle caches and copies are removed first, the longest unused

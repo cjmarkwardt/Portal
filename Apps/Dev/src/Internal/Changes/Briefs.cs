@@ -15,6 +15,11 @@ internal interface IBriefs
     /// <returns>The instructions.</returns>
     string Instructions(SuiteState suite, LineData line);
 
+    /// <summary>What the AI is told of a change's mode, with every prompt on it.</summary>
+    /// <param name="mode">The mode.</param>
+    /// <returns>The text.</returns>
+    string Mode(ChangeMode mode);
+
     /// <summary>What a suite says of one kind of work, with what the product adds to it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product worked on.</param>
@@ -92,12 +97,15 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
             + "*.png filter=lfs diff=lfs merge=lfs -text when none does. Only edit that file: do not run git lfs.");
         text.AppendLine("End with a short final summary of what you did.");
         text.AppendLine($"The actions of {product.Name} are defined only in actions.json at the root of its files, for example "
-            + """{"setup":{"script":"Scripts/Setup.cs"},"check":{"script":"Scripts/Check.cs"},"publish":{"script":"Scripts/Publish.cs"},"actions":[{"name":"Seed Data","script":"Scripts/Seed.cs","server":true}]}. """
-            + "Every part is optional. setup prepares the isolated environment, check must pass before a release, publish makes a release's files, and actions are run by people, "
-            + "on the server or (\"server\": false) on their own computer. A script is a single-file C# app, named by its path from that root.");
-        text.AppendLine("A script runs in its product's folder, with the products it uses in the folders beside it (their source, or their release files when a release is made). "
-            + "Dev tells it only DEV_OUTPUT (the folder to put the files it hands back in), DEV_VERSION (the version of the release it is run for, else empty) "
-            + "and DEV_REBUILD (1 when a retired release is being rebuilt, when nothing is to be published outside Dev, else empty). Secrets come as environment variables.");
+            + """{"setup":"Scripts/Setup.cs","check":"Scripts/Check.cs","build":"Scripts/Build.cs","deploy":"Scripts/Deploy.cs","actions":{"Seed Data":"Scripts/Seed.cs"}}. """
+            + "Every part is optional. setup prepares the isolated environment, check must pass before a release, build makes a release's files, deploy sends them elsewhere, "
+            + "and actions are run by people on their own computer, shown by their names. A script is a single-file C# app, named by its path from that root.");
+        text.AppendLine("A script runs in its product's folder, with the products it uses in the folders beside it (their source, or their release files when a release is made), "
+            + "except deploy, whose folder holds only the release's files and which has only the standard tools. "
+            + "Dev tells it only DEV_OUTPUT (the folder to put the files it hands back in) and DEV_VERSION (the version of the release it is run for, else empty). "
+            + "Only deploy gets secrets, as environment variables.");
+        text.AppendLine("A deploy script must be safe to run again, skipping what is already sent. It is a single self-contained file, using packages at fixed versions, "
+            + "and someone approves it before it runs, again after every change.");
         if (product.Kind == ProductKind.Maintained)
         {
             bool isReleased = suite.Releases.Any(release => release.LineId == line.Id && release.IsPublished);
@@ -125,6 +133,13 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
         return text.ToString();
     }
+
+    /// <inheritdoc />
+    public string Mode(ChangeMode mode)
+        => mode == ChangeMode.Plan
+            ? "This change is in Plan mode: discuss and plan only. Keep the plan in documents among the product's files, not only in this conversation, "
+                + "as the product already keeps such documents or else in `Plans/`, and alter nothing else."
+            : "This change is in Act mode: do the work.";
 
     /// <inheritdoc />
     public string Guide(SuiteState suite, ProductData product, InstructionKind kind)

@@ -7,7 +7,7 @@ namespace Markwardt.Portal.Dev;
 /// <param name="lines">The line rules.</param>
 /// <param name="views">The views.</param>
 /// <param name="releases">The releases.</param>
-/// <param name="actions">The actions.</param>
+/// <param name="deployments">Deploys releases.</param>
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="time">The clock.</param>
@@ -18,7 +18,7 @@ namespace Markwardt.Portal.Dev;
 /// <param name="imports">Imports products.</param>
 /// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews) : IHandlers
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -126,6 +126,9 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             IsPublic = product.IsPublic,
             SuiteSourceRole = suite.Data.SourceRole,
             SuiteIsPublic = suite.Data.IsPublic,
+            IsOpen = product.IsOpen,
+            SuiteIsOpen = suite.Data.IsOpen,
+            IsMember = access.IsMember(suite.Data, caller.Id),
             Lines = views.Lines(suite, product.Id),
             Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
@@ -150,7 +153,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Setup = suite.Data.IsSingle ? agentViews.Setup(suite, caller.Id) : [],
             HasNoAgent = suite.Data.IsSingle && Has(PermissionKeys.RunAi) && !access.Has(suite.Data, caller.Id, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
-            Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, Actions = [.. secret.Actions], IsMissing = secret.Value.Length == 0 })],
+            Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, IsMissing = secret.Value.Length == 0 })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
             NextMajor = suite.Lines.Where(line => line.ProductId == product.Id).Select(line => line.Major ?? 0).DefaultIfEmpty(0).Max() + 1,
         };
@@ -221,8 +224,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         }
 
         if (suite.Changes.Any(change => change.LineId == line.Id && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
-            || suite.Releases.Any(release => release.LineId == line.Id && releases.IsUnderway(release))
-            || suite.Runs.Any(run => run.LineId == line.Id && run.State is RunState.Waiting or RunState.Running && run.IsRemote))
+            || suite.Releases.Any(release => release.LineId == line.Id && releases.IsUnderway(release)))
         {
             throw new DevException("Wait until no AI work, merge or release of it is under way.");
         }
@@ -233,8 +235,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     private bool IsBusy(SuiteState suite, ProductData product)
         => suite.Changes.Any(change => change.ProductId == product.Id
                 && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
-            || suite.Releases.Any(release => release.ProductId == product.Id && releases.IsUnderway(release))
-            || suite.Runs.Any(run => run.ProductId == product.Id && run.State is RunState.Waiting or RunState.Running && run.IsRemote);
+            || suite.Releases.Any(release => release.ProductId == product.Id && releases.IsUnderway(release));
 
     private void SetState(SetProductState request, Caller caller)
     {
@@ -283,6 +284,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
         foreach (ReleaseData release in own)
         {
+            deployments.Drop(suite, release);
             release.IsRetired = true;
             release.Files = [];
             Forget(releases.Folder(suite, release.Id));
@@ -329,6 +331,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
         foreach (ReleaseData release in suite.Releases.Where(release => release.ProductId == product.Id).ToList())
         {
+            deployments.Drop(suite, release);
             suite.Releases.Remove(release.Id);
             Forget(releases.Folder(suite, release.Id));
         }
@@ -336,7 +339,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         foreach (RunData run in suite.Runs.Where(run => run.ProductId == product.Id).ToList())
         {
             suite.Runs.Remove(run.Id);
-            Forget(actions.Folder(suite, run.Id));
         }
 
         foreach (LineData line in suite.Lines.Where(line => line.ProductId == product.Id).ToList())
@@ -367,6 +369,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
         product.SourceRole = request.SourceRole;
         product.IsPublic = request.IsPublic;
+        product.IsOpen = request.IsOpen;
         lines.Check(suite);
     }
 

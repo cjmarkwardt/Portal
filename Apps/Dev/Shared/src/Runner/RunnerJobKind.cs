@@ -36,5 +36,8 @@ public enum RunnerJobKind
     Ask,
 
     /// <summary>Forget the conversations of a change.</summary>
-    ForgetConversations
+    ForgetConversations,
+
+    /// <summary>Run Check, Build or Deploy of a release, in isolation.</summary>
+    Script
 }

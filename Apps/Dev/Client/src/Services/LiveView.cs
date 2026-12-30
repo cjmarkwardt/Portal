@@ -132,6 +132,12 @@ public abstract class LiveView : ComponentBase, IDisposable
             catch (DevError error)
             {
                 Problem = error.Message;
+
+                // What is refused is no longer shown, such as to someone banned while looking.
+                if (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
+                {
+                    Loaded = false;
+                }
             }
             catch (Exception exception)
             {

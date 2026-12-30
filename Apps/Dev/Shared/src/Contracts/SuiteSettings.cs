@@ -14,6 +14,9 @@ public sealed record SuiteSettings
     /// <summary>Whether everyone gets the releases of products.</summary>
     public bool IsPublic { get; init; } = false;
 
+    /// <summary>Whether any signed-in user acts as a Reporter on products that say nothing else.</summary>
+    public bool IsOpen { get; init; } = false;
+
     /// <summary>How often the AI reports status.</summary>
     public int StatusMinutes { get; init; } = 5;
 

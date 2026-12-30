@@ -7,7 +7,6 @@
   "publicPaths": ["/*"],
   "permissions": [
     { "id": "create-suites", "name": "Create Suites", "description": "Create suites, choosing where on the computer they are stored." },
-    { "id": "settings", "name": "Dev Settings", "description": "Set up isolation and set the virtual machine, dictation and image generation." },
     { "id": "invite", "name": "Invite New Accounts", "description": "Make suite invite links that let people without an account create one." }
   ]
 }

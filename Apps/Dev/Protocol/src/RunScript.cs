@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Runs a custom action in isolation; reported as events.
+/// Runs a script of a release in isolation, on files of this computer; reported as events.
 /// </summary>
 public sealed record RunScript : IRequest<Done>
 {
@@ -12,23 +12,35 @@ public sealed record RunScript : IRequest<Done>
     public required SuiteRef Suite { get; init; }
 
     /// <summary>The product.</summary>
-    public required ProductSource Product { get; init; }
+    public required string ProductId { get; init; }
 
-    /// <summary>What to run on.</summary>
-    public required TreeRef Tree { get; init; }
+    /// <summary>The folder within <see cref="Folder" /> the script runs in.</summary>
+    public required string Name { get; init; }
 
-    /// <summary>What it uses.</summary>
-    public IReadOnlyList<ProductSource> Uses { get; init; } = [];
+    /// <summary>A folder of this computer holding the folder the script runs in and those of what it uses.</summary>
+    public required string Folder { get; init; }
 
-    /// <summary>The script.</summary>
+    /// <summary>The other folders within it.</summary>
+    public IReadOnlyList<string> Uses { get; init; } = [];
+
+    /// <summary>The script, relative to the folder it runs in.</summary>
     public required string Script { get; init; }
 
     /// <summary>The release's version.</summary>
     public string? Version { get; init; }
 
-    /// <summary>Variables.</summary>
+    /// <summary>Variables, which are masked in what is reported.</summary>
     public IReadOnlyDictionary<string, string>? Secrets { get; init; }
 
-    /// <summary>The folder on the server for files the script hands back.</summary>
+    /// <summary>A folder of this computer for the files the script hands back.</summary>
     public required string OutputFolder { get; init; }
+
+    /// <summary>The change the files are of when they are not merged, so that nothing made from them is shared.</summary>
+    public string? ChangeId { get; init; }
+
+    /// <summary>
+    /// Whether this is a Deploy, which runs a script that is its own folder's only file beside <see cref="Name" />, with
+    /// the standard tools, no Setup and a package cache of its own.
+    /// </summary>
+    public bool IsDeploy { get; init; } = false;
 }

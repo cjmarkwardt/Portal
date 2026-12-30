@@ -69,7 +69,8 @@ internal interface ITreeReader
 /// <param name="repositories">The repositories.</param>
 /// <param name="copies">Gives the shared copies of states.</param>
 /// <param name="host">This computer.</param>
-internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories, ICopyStore copies, IMachine host) : ITreeReader
+/// <param name="trees">Writes states out.</param>
+internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories, ICopyStore copies, IMachine host, ITreeWriter trees) : ITreeReader
 {
     private readonly int textLimit = 500_000;
 
@@ -307,17 +308,26 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
     /// <inheritdoc />
     public async Task Zip(SuiteSpace space, ZipTree request, CancellationToken cancellation = default)
     {
+        string commit = await repositories.Resolve(space, request.Tree, cancellation);
+        // Files are written out for this zip alone and not kept, unlike those a runner's runs share.
+        string staged = $"{space.Root}/index/zip-{Guid.NewGuid():N}";
         string temporary = Directory.CreateTempSubdirectory("dev-zip-").FullName;
 
         try
         {
-            await Export(space, request.Tree, temporary, cancellation);
+            using (await space.Lock(cancellation))
+            {
+                await trees.Checkout(space, request.Tree.ProductId, commit, staged, cancellation);
+            }
+
+            await space.Machine.Pull(host, staged, temporary, cancellation);
             File.Delete(request.Destination);
             await ZipFile.CreateFromDirectoryAsync(temporary, request.Destination, cancellationToken: cancellation);
         }
         finally
         {
             Directory.Delete(temporary, true);
+            await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-rf", staged] }, CancellationToken.None);
         }
     }
 

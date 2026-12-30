@@ -7,10 +7,17 @@
             <div class="entry-body">
                 <div class="entry-head">
                     <Who Person="View.Summary.Reporter" /> <span class="muted">reported this</span>
-                    @if (CanPrompt && Report is { Length: > 0 })
+                    @if ((CanPrompt && Report is { Length: > 0 }) || View.CanBanReporter)
                     {
                         <More Small="true">
-                            <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
+                            @if (CanPrompt && Report is { Length: > 0 })
+                            {
+                                <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
+                            }
+                            @if (View.CanBanReporter)
+                            {
+                                <BanAct SuiteId="@View.Summary.SuiteId" User="View.Summary.Reporter" Run="Page.Do" />
+                            }
                         </More>
                     }
                 </div>
@@ -39,7 +46,7 @@
                             <a class="chip" href="@($"{View.Summary.Address}?tab=files")"><Icon Name="file" /><code>@at</code></a>
                         }
                     }
-                    @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || CanPrompt))
+                    @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || comment.CanBan || CanPrompt))
                     {
                         <More Small="true">
                             @if (CanPrompt)
@@ -53,6 +60,10 @@
                             @if (comment.CanDelete)
                             {
                                 <Act Text="Delete" Icon="close" Class="danger" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View.Summary.Id, CommentId = comment.Id }))" />
+                            }
+                            @if (comment.CanBan)
+                            {
+                                <BanAct SuiteId="@View.Summary.SuiteId" User="comment.Author" Run="Page.Do" />
                             }
                         </More>
                     }
@@ -86,7 +97,7 @@
 @if (View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate)))
 {
     <div class="dock">
-        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="Write a comment" Rows="2" OnEnter="Send">
+        <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="Write a comment" Rows="2" OnEnter="Send">
             <Act Text="Comment" Run="Send" Disabled="@(text.Trim().Length == 0 && files.Count == 0)" />
         </Composer>
     </div>

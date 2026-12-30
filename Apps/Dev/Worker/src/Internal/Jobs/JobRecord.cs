@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Worker;
 
 /// <summary>
-/// A job, run or build the worker holds, as it is kept across restarts. Exactly one of its requests is set.
+/// A job or script run the worker holds, as it is kept across restarts. Exactly one of its requests is set.
 /// </summary>
 internal sealed record JobRecord
 {
@@ -11,11 +11,8 @@ internal sealed record JobRecord
     /// <summary>AI work.</summary>
     public StartJob? Work { get; set; }
 
-    /// <summary>A custom action.</summary>
+    /// <summary>A script of a release.</summary>
     public RunScript? Script { get; init; }
-
-    /// <summary>A release build.</summary>
-    public BuildRelease? Build { get; init; }
 
     /// <summary>Whether it has begun.</summary>
     public bool IsStarted { get; set; }
@@ -24,15 +21,15 @@ internal sealed record JobRecord
     public bool IsPrompted { get; set; }
 
     /// <summary>The job.</summary>
-    public string Id => Work?.JobId ?? Script?.JobId ?? Build!.JobId;
+    public string Id => Work?.JobId ?? Script!.JobId;
 
     /// <summary>The suite.</summary>
-    public SuiteRef Suite => Work?.Suite ?? Script?.Suite ?? Build!.Suite;
+    public SuiteRef Suite => Work?.Suite ?? Script!.Suite;
 
     /// <summary>What must not be worked on by two at once.</summary>
     public string Key => Work is { Kind: not JobKind.Title } work ? $"{work.Suite.Id}/{work.ChangeId}" : Id;
 
-    /// <summary>What goes first when work waits: the lower. Merges, releases and actions are first.</summary>
+    /// <summary>What goes first when work waits: the lower. Merges and release scripts are first.</summary>
     public int Priority => Work?.Priority ?? 0;
 
     /// <summary>Whether it only names a change, which waits for nothing but its own like.</summary>

@@ -8,6 +8,9 @@ public sealed record ReportOptions
     /// <summary>Whether AI work may be run, which choosing an engine, starting and auto complete need.</summary>
     public bool CanRun { get; init; } = false;
 
+    /// <summary>Whether the text may be dictated, as developers of the product may.</summary>
+    public bool CanDictate { get; init; } = false;
+
     /// <summary>Whether auto merge may be turned on.</summary>
     public bool CanMerge { get; init; } = false;
 

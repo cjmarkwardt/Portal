@@ -7,38 +7,26 @@
   "properties": {
     "$schema": { "type": "string" },
     "setup": {
-      "$ref": "#/$defs/special",
-      "description": "Installs what the isolated environments of the product need. Runs on the server."
+      "$ref": "#/$defs/script",
+      "description": "Installs what the isolated environments of the product need."
     },
     "check": {
-      "$ref": "#/$defs/special",
-      "description": "The full check before a release. Runs on the server."
+      "$ref": "#/$defs/script",
+      "description": "The full check before a release."
     },
-    "publish": {
-      "$ref": "#/$defs/special",
-      "description": "Makes a release's files. Runs on the server."
+    "build": {
+      "$ref": "#/$defs/script",
+      "description": "Makes a release's files."
+    },
+    "deploy": {
+      "$ref": "#/$defs/script",
+      "description": "Sends a release's files out, with the product's secrets. Approved before it runs, again after every change."
     },
     "actions": {
-      "type": "array",
-      "description": "Actions people run by hand. Names are unique, ignoring case.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "script", "server"],
-        "properties": {
-          "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 60,
-            "not": { "pattern": "^\\s*([Ss][Ee][Tt][Uu][Pp]|[Cc][Hh][Ee][Cc][Kk]|[Pp][Uu][Bb][Ll][Ii][Ss][Hh])?\\s*$" }
-          },
-          "script": { "$ref": "#/$defs/script" },
-          "server": {
-            "type": "boolean",
-            "description": "true to run on the server, false to run on the computer of the person who runs it."
-          }
-        }
-      }
+      "type": "object",
+      "description": "Actions people run by hand on their computer: a script by the name of each. Names are unique, ignoring case.",
+      "propertyNames": { "minLength": 1, "maxLength": 60, "pattern": "\\S" },
+      "additionalProperties": { "$ref": "#/$defs/script" }
     }
   },
   "$defs": {
@@ -46,12 +34,6 @@
       "type": "string",
       "maxLength": 999,
       "pattern": "^(?!/)(?!.*(^|/)(\\.|\\.\\.|\\.[Gg][Ii][Tt])(/|$))(?!.*//)[^\\\\]+\\.[Cc][Ss]$"
-    },
-    "special": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["script"],
-      "properties": { "script": { "$ref": "#/$defs/script" } }
     }
   }
 }

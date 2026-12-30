@@ -95,8 +95,7 @@ public sealed class SecurityTests
         await using Rig rig = await Rig.Create(listen: true);
         await rig.Merged();
         await rig.Send("manager", new MakeRelease { LineId = rig.LineId });
-        ReleaseTests.Publish(rig, rig.Worker.Of<BuildRelease>()[^1]);
-        await rig.Pump();
+        await rig.Ran();
         string latest = $"{DevRoutes.Releases}{rig.SuiteId}/{rig.ProductId}/latest";
         string token = (await rig.Send("manager", new CreateToken { ProductId = rig.ProductId, Name = "Server" })).Text;
         using HttpClient anonymous = Client(rig, ownPage: false);
@@ -121,6 +120,32 @@ public sealed class SecurityTests
     }
 
     [Fact]
+    public async Task ABannedAccountAndAddressGetNoReleaseNotEvenAPublicOneOrWithAToken()
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        await rig.Merged();
+        await rig.Send("manager", new MakeRelease { LineId = rig.LineId });
+        await rig.Ran();
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, IsPublic = true });
+        string latest = $"{DevRoutes.Releases}{rig.SuiteId}/{rig.ProductId}/latest";
+        string token = (await rig.Send("manager", new CreateToken { ProductId = rig.ProductId, Name = "Server" })).Text;
+        using HttpClient banned = Client(rig, "outsider");
+        banned.DefaultRequestHeaders.Add("X-Test-Address", "203.0.113.7");
+        using HttpClient anonymous = Client(rig, ownPage: false);
+        anonymous.DefaultRequestHeaders.Add("X-Test-Address", "203.0.113.7");
+        using HttpClient elsewhere = Client(rig, ownPage: false);
+        using HttpResponseMessage before = await banned.GetAsync(latest);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        await rig.Send("manager", new BanUser { SuiteId = rig.SuiteId, UserId = "outsider" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await banned.GetAsync(latest)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync(latest)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync($"{latest}?token={token}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await elsewhere.GetAsync(latest)).StatusCode);
+    }
+
+    [Fact]
     public async Task TheRunnerApiNeedsAPairedComputer()
     {
         await using Rig rig = await Rig.Create(listen: true);
@@ -137,7 +162,7 @@ public sealed class SecurityTests
     public async Task ALocalActionRunsOnItsUsersComputerAndNoOtherComputerSeesIt()
     {
         await using Rig rig = await Rig.Create(listen: true);
-        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs", IsRemote = false }] };
+        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs" }] };
         rig.Worker.Answers[typeof(ListSources)] = _ => new SourceListing
         {
             Files = [new() { File = new() { Product = "App", Path = "Play.cs", Sha256 = "abc", Size = 7 }, ProductId = rig.ProductId, Object = "blob" }],

@@ -25,4 +25,7 @@ public sealed record Member
 
     /// <summary>Whether the viewer may remove them.</summary>
     public bool CanRemove { get; init; } = false;
+
+    /// <summary>Whether the viewer may ban them from the suite.</summary>
+    public bool CanBan { get; init; } = false;
 }

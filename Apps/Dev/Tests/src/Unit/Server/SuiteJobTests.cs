@@ -34,6 +34,7 @@ public sealed class SuiteJobTests
         await rig.Send("manager", new MakeRelease { LineId = rig.LineId, Notes = "Notes" });
 
         Assert.Equal(engine, rig.Runner.Jobs.Single(job => job.Kind == JobKind.Highlights).Engine.EngineId);
+        Assert.Equal(ReleaseStep.Build, Assert.Single(rig.Runner.Scripts).Step);
     }
 
     [Fact]

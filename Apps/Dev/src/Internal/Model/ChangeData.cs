@@ -39,6 +39,9 @@ internal sealed record ChangeData
     /// <summary>The state.</summary>
     public ChangeState State { get; set; }
 
+    /// <summary>Gets or sets whether it is being planned or done; changes from before modes are done.</summary>
+    public ChangeMode Mode { get; set; }
+
     /// <summary>When reported.</summary>
     public DateTimeOffset Created { get; set; }
 
@@ -188,9 +191,6 @@ internal sealed record ChangeData
 
     /// <summary>A prompt whose work failed before it began, run again on resuming.</summary>
     public PromptData? Retry { get; set; }
-
-    /// <summary>When the change was last altered at the time its idle copy was removed from the server.</summary>
-    public DateTimeOffset? CopyFreed { get; set; }
 
     /// <summary>Gets or sets the agent and level of its work.</summary>
     public AgentPick? Agent { get; set; }

@@ -23,4 +23,7 @@ public enum JobKind
 
     /// <summary>Fixing what the check of a release found.</summary>
     Fix,
+
+    /// <summary>A script of a release, which uses no AI.</summary>
+    Script,
 }

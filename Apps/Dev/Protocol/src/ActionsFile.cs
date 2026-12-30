@@ -11,8 +11,11 @@ public sealed record ActionsFile
     /// <summary>Gets the script that checks a release before it is made, if one is defined.</summary>
     public string? Check { get; init; }
 
-    /// <summary>Gets the script that publishes a release, if one is defined.</summary>
-    public string? Publish { get; init; }
+    /// <summary>Gets the script that makes a release's files, if one is defined.</summary>
+    public string? Build { get; init; }
+
+    /// <summary>Gets the script that sends a release's files elsewhere, if one is defined.</summary>
+    public string? Deploy { get; init; }
 
     /// <summary>Gets the actions people run by hand.</summary>
     public IReadOnlyList<ActionEntry> Actions { get; init; } = [];

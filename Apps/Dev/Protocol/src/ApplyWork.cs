@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Applies the work of a local engine to a change's copy and commits it.
+/// Commits the work of a local engine on a change's branch.
 /// </summary>
 public sealed record ApplyWork : IRequest<CheckpointResult>
 {

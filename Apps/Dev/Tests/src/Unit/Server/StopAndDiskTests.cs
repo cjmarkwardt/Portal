@@ -8,13 +8,14 @@ public sealed class StopAndDiskTests
         Rig rig = await Rig.Create();
         rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile
         {
-            Actions = [new() { Name = "Seed", Script = "Seed.cs", IsRemote = true }, new() { Name = "Play", Script = "Play.cs", IsRemote = false }],
+            Build = "Build.cs",
+            Actions = [new() { Name = "Seed", Script = "Seed.cs" }, new() { Name = "Play", Script = "Play.cs" }],
         };
         return rig;
     }
 
     [Fact]
-    public async Task ARunIsStoppedByWhoStartedItOrAManagerAndTheWorkIsToldToo()
+    public async Task ARunIsStoppedByWhoStartedItOrAManager()
     {
         await using Rig rig = await Create();
         await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = "outsider", Role = Role.Developer });
@@ -30,7 +31,6 @@ public sealed class StopAndDiskTests
         RunInfo stopped = await rig.Send("developer", new GetRun { RunId = run });
         Assert.Equal((RunState.Failed, false), (stopped.State, stopped.CanStop));
         Assert.StartsWith("Stopped by", stopped.Problem);
-        Assert.Equal(run, Assert.Single(rig.Worker.Of<CancelJob>()).JobId);
     }
 
     [Fact]
@@ -83,31 +83,13 @@ public sealed class StopAndDiskTests
         {
             await rig.Merged();
             await rig.Send("manager", new MakeRelease { LineId = rig.LineId });
-            ReleaseTests.Publish(rig, rig.Worker.Of<BuildRelease>()[^1]);
-            await rig.Pump();
+            await rig.Ran();
         }
 
         string[] files = Directory.GetFiles(Path.Combine(rig.Folder, "suite"), "app.dll", SearchOption.AllDirectories);
 
         Assert.Equal(2, files.Length);
         Assert.Equal(await Inode(files[0]), await Inode(files[1]));
-    }
-
-    [Fact]
-    public async Task ChangesLeftIdleForTwoWeeksGiveUpTheirCopies()
-    {
-        await using Rig rig = await Create();
-        string change = await rig.Report();
-        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
-        await rig.Complete(change);
-        await rig.Tick();
-        Assert.Empty(rig.Worker.Of<FreeCopy>());
-        Assert.NotEmpty(rig.Worker.Of<TidySuite>());
-
-        rig.Time.Pass(TimeSpan.FromDays(15));
-        await rig.Tick();
-
-        Assert.Equal(change, Assert.Single(rig.Worker.Of<FreeCopy>()).ChangeId);
     }
 
     [Fact]

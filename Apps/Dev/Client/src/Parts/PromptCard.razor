@@ -28,7 +28,7 @@
     </div>
     @if (editing)
     {
-        <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="Prompt" OnEnter="Save">
+        <Composer SuiteId="@SuiteId" DictateFor="DictateFor" @bind-Value="text" Files="files" Placeholder="Prompt" OnEnter="Save">
             <button type="button" class="ghost" @onclick="Leave">Discard</button>
             <Act Text="Save" Run="Save" />
         </Composer>
@@ -86,6 +86,10 @@
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product typed about, when the viewer may dictate on it.</summary>
+    [Parameter]
+    public string? DictateFor { get; set; }
 
     /// <summary>Gets or sets the view that reloads after a change.</summary>
     [Parameter, EditorRequired]

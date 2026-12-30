@@ -56,7 +56,7 @@
                         @if (writing == number)
                         {
                             <div class="diff-comment">
-                                <Composer SuiteId="@SuiteId" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2" OnEnter="@(() => Send(number))">
+                                <Composer SuiteId="@SuiteId" DictateFor="DictateFor" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2" OnEnter="@(() => Send(number))">
                                     <button type="button" class="ghost" @onclick="() => writing = null">Discard</button>
                                     <Act Text="Comment" Run="@(() => Send(number))" />
                                 </Composer>
@@ -90,6 +90,10 @@
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product typed about, when the viewer may dictate on it.</summary>
+    [Parameter]
+    public string? DictateFor { get; set; }
 
     /// <summary>Gets or sets a value indicating whether lines can be commented on.</summary>
     [Parameter]

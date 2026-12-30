@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>An image engine as the Runner page shows it.</summary>
+/// <summary>An image engine as the Agents page shows it under its runner.</summary>
 public sealed record RunnerImageEngine
 {
     /// <summary>The image engine.</summary>

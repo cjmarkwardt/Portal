@@ -41,6 +41,9 @@ public sealed record ChangeSummary
     /// <summary>The state.</summary>
     public required ChangeState State { get; init; }
 
+    /// <summary>Whether it is being planned or done.</summary>
+    public ChangeMode Mode { get; init; } = ChangeMode.Act;
+
     /// <summary>Whether a soft pause is waiting.</summary>
     public bool IsPausing { get; init; } = false;
 

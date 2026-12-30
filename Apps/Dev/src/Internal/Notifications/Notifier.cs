@@ -13,6 +13,11 @@ internal interface INotifier
     /// <param name="text">The text.</param>
     /// <param name="url">Where it leads, within the web app.</param>
     void Notify(IEnumerable<string> userIds, string title, string text, string url);
+
+    /// <summary>Takes back what someone was told of a suite; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">Who.</param>
+    void Withdraw(SuiteState suite, string userId);
 }
 
 /// <inheritdoc />
@@ -30,7 +35,9 @@ internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, T
     /// <inheritdoc />
     public void Notify(IEnumerable<string> userIds, string title, string text, string url)
     {
-        List<string> users = [.. userIds.Distinct()];
+        // Those banned from the suite it is of are told nothing of it, whoever asks to tell them.
+        HashSet<string> banned = [.. store.Suites.Where(suite => suite.Data.Banned.Count > 0 && Leads(suite, url)).SelectMany(suite => suite.Data.Banned)];
+        List<string> users = [.. userIds.Distinct().Where(userId => !banned.Contains(userId))];
         if (users.Count == 0)
         {
             return;
@@ -60,6 +67,27 @@ internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, T
             return Task.CompletedTask;
         });
     }
+
+    /// <inheritdoc />
+    public void Withdraw(SuiteState suite, string userId)
+    {
+        foreach (NotificationData item in store.Global.Notifications.Where(item => item.UserId == userId && Leads(suite, item.Url)).ToList())
+        {
+            store.Global.Notifications.Remove(item.Id);
+        }
+    }
+
+    // Whether an address within the web app is of the suite or of something in it.
+    private bool Leads(SuiteState suite, string url)
+        => url.Split('?')[0].Split('/') is [string kind, string id] && kind switch
+        {
+            "suites" => id == suite.Id || id == suite.Data.UrlId,
+            "products" => suite.Products.Find(id) is not null || suite.Imports.Find(id) is not null,
+            "changes" => suite.Changes.Find(id) is not null,
+            "releases" => suite.Releases.Find(id) is not null,
+            "runs" => suite.Runs.Find(id) is not null,
+            _ => false,
+        };
 
     private async Task Deliver(IReadOnlyList<SubscriptionData> targets, ReadOnlyMemory<byte> payload, string key, CancellationToken cancellation = default)
     {

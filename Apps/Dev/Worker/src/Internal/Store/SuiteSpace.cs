@@ -35,6 +35,12 @@ internal sealed record SuiteSpace
     public string Metadata(string changeId)
         => $"{Root}/gits/{changeId.AsId()}";
 
+    /// <summary>Gets the file that records an update of a change that is prepared and not finished.</summary>
+    /// <param name="changeId">The change.</param>
+    /// <returns>The file.</returns>
+    public string Update(string changeId)
+        => $"{Root}/updates/{changeId.AsId()}";
+
     /// <summary>Gets the folder of a release build or action run.</summary>
     /// <param name="jobId">The job.</param>
     /// <returns>The folder.</returns>

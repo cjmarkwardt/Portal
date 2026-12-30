@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// How the worker runs.
+/// The limits of a runner's worker.
 /// </summary>
 public sealed record WorkerSettings
 {
@@ -16,7 +16,4 @@ public sealed record WorkerSettings
 
     /// <summary>The largest a suite's disk image may grow; 0 follows the computer.</summary>
     public int SuiteDiskGb { get; init; }
-
-    /// <summary>Whether text is dictated.</summary>
-    public bool DictationEnabled { get; init; } = false;
 }

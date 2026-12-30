@@ -14,9 +14,8 @@ internal interface ISpeech
 
 /// <inheritdoc />
 /// <param name="options">How the worker was started.</param>
-/// <param name="settings">Says whether dictation is on.</param>
 /// <param name="audio">Reads recordings.</param>
-internal sealed class Speech(WorkerOptions options, ISettingsStore settings, IWaveReader audio) : ISpeech
+internal sealed class Speech(WorkerOptions options, IWaveReader audio) : ISpeech
 {
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -25,11 +24,6 @@ internal sealed class Speech(WorkerOptions options, ISettingsStore settings, IWa
     /// <inheritdoc />
     public async Task<string> Transcribe(string path, CancellationToken cancellation = default)
     {
-        if (!settings.Current.DictationEnabled)
-        {
-            throw new WorkerException("Dictation is turned off.");
-        }
-
         float[] samples = await audio.Read(path, cancellation);
         await gate.WaitAsync(cancellation);
 

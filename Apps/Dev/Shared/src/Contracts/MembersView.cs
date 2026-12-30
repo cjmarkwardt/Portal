@@ -17,6 +17,12 @@ public sealed record MembersView
     /// <summary>Portal users who are not members.</summary>
     public IReadOnlyList<Person> Addable { get; init; } = [];
 
+    /// <summary>The banned accounts, for managers.</summary>
+    public IReadOnlyList<Person> Banned { get; init; } = [];
+
+    /// <summary>The banned addresses, for managers.</summary>
+    public IReadOnlyList<BannedAddress> BannedAddresses { get; init; } = [];
+
     /// <summary>Whether the viewer may add and invite members.</summary>
     public bool CanManage { get; init; } = false;
 }

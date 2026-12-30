@@ -69,7 +69,7 @@
                                             }
                                         </select>
                                     }
-                                    @if (ProductId is null && (member.CanRemove || member.User.Id == Session.User?.Id))
+                                    @if (ProductId is null && (member.CanRemove || member.CanBan || member.User.Id == Session.User?.Id))
                                     {
                                         <More Small="true" Label="@($"{member.User.Name}")">
                                             @if (member.User.Id == Session.User?.Id)
@@ -78,8 +78,15 @@
                                             }
                                             else
                                             {
-                                                <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
-                                                     Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
+                                                @if (member.CanRemove)
+                                                {
+                                                    <Act Text="Remove" Icon="close" Class="danger" Confirm="@($"Remove {member.User.Name} from the suite?")"
+                                                         Run="@(() => Do(new RemoveMember { SuiteId = SuiteId, UserId = member.User.Id }))" />
+                                                }
+                                                @if (member.CanBan)
+                                                {
+                                                    <BanAct SuiteId="@SuiteId" User="member.User" Run="Do" />
+                                                }
                                             }
                                         </More>
                                     }
@@ -88,6 +95,36 @@
                         }
                     </ul>
                 </div>
+                @if (view.Banned.Count > 0 || view.BannedAddresses.Count > 0)
+                {
+                    <h2>Banned</h2>
+                    <div class="card flush">
+                        <ul class="list big">
+                            @foreach (Person person in view.Banned)
+                            {
+                                <li class="with-links" @key="person.Id">
+                                    <div class="item">
+                                        <Avatar Person="person" />
+                                        <span class="item-text"><span class="item-title"><Who Person="person" /></span></span>
+                                    </div>
+                                    <span class="links"><Act Text="Unban" Class="ghost small" Run="@(() => Do(new UnbanUser { SuiteId = SuiteId, UserId = person.Id }))" /></span>
+                                </li>
+                            }
+                            @foreach (BannedAddress item in view.BannedAddresses)
+                            {
+                                <li class="with-links" @key="item.Address">
+                                    <div class="item">
+                                        <span class="item-text">
+                                            <span class="item-title"><code>@item.Address</code></span>
+                                            <span class="item-meta">@item.User.Name</span>
+                                        </span>
+                                    </div>
+                                    <span class="links"><Act Text="Unban" Class="ghost small" Run="@(() => Do(new UnbanAddress { SuiteId = SuiteId, Address = item.Address }))" /></span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
             </section>
             @if (invited)
             {

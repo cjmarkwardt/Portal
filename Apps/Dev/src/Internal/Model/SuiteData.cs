@@ -39,6 +39,18 @@ internal sealed record SuiteData
     /// <summary>Whether everyone gets the releases of products that say nothing else.</summary>
     public bool IsPublic { get; set; }
 
+    /// <summary>Gets or sets whether any signed-in user acts as a Reporter on products that say nothing else.</summary>
+    public bool IsOpen { get; set; }
+
+    /// <summary>Gets or sets the accounts banned from the suite.</summary>
+    public HashSet<string> Banned { get; set; } = [];
+
+    /// <summary>Gets or sets the addresses refused to those with no role, each with the account that used it.</summary>
+    public Dictionary<string, string> BannedAddresses { get; set; } = new();
+
+    /// <summary>Gets or sets the latest addresses each account used in the suite, and when, for a ban to refuse.</summary>
+    public Dictionary<string, Dictionary<string, DateTimeOffset>> UsedAddresses { get; set; } = new();
+
     /// <summary>Which way of keeping access the suite is in: 0 for roles that could be edited.</summary>
     public int AccessVersion { get; set; }
 

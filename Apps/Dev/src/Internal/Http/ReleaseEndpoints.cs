@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="access">The permissions.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="people">The users.</param>
-internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, IReleases releases, IPeople people) : IEndpoints
+/// <param name="visits">Notes where accounts ask from.</param>
+internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, IReleases releases, IPeople people, IVisits visits) : IEndpoints
 {
     /// <inheritdoc />
     public void Map(WebApplication app)
@@ -36,8 +37,15 @@ internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, I
     {
         SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The product");
         ProductData product = suite.Products.Find(productId) ?? throw DevException.Missing("The product");
+        // A download token does not let in whom the suite refuses.
+        if (access.IsRefused(suite.Data, caller.Id))
+        {
+            throw DevException.Forbidden("You may not get these releases.");
+        }
+
         if (access.Has(suite.Data, caller.Id, PermissionKeys.Download, product))
         {
+            visits.Note(suite, caller);
             return suite;
         }
 

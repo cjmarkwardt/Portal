@@ -103,6 +103,12 @@ public sealed record ChangeView
     /// <summary>The agents the viewer may switch it to.</summary>
     public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
 
+    /// <summary>Whether the viewer may ban the reporter from the suite.</summary>
+    public bool CanBanReporter { get; init; } = false;
+
+    /// <summary>Whether the viewer may switch its mode.</summary>
+    public bool CanSetMode { get; init; } = false;
+
     /// <summary>Whether a waiting merge can be taken out by the viewer.</summary>
     public bool CanWithdraw { get; init; } = false;
 }

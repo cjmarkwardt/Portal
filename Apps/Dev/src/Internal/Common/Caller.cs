@@ -18,6 +18,9 @@ internal sealed record Caller
     /// <summary>The lower role the browser says the user has taken on.</summary>
     public Assumption? Assumption { get; init; }
 
+    /// <summary>The address the request is from, or null where it is this computer's own, which is never refused.</summary>
+    public string? Address { get; init; }
+
     /// <summary>The user's identifier, or null for a visitor.</summary>
     public string? Id => User?.Id;
 

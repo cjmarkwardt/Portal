@@ -26,7 +26,7 @@
                 {
                     <SuiteFind Url="@product.Address" />
                 }
-                @if (line.Can.May(PermissionKeys.SeeChanges))
+                @if (Desktop && line.Can.May(PermissionKeys.SeeChanges))
                 {
                     <nav class="segmented" aria-label="View As">
                         <a href="@BoardAddress" aria-current="@(Section == "changes" && !Listing ? "page" : null)"><Icon Name="columns" />Board</a>
@@ -37,14 +37,7 @@
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
-                @if (Desktop)
-                {
-                    <SectionMenu ChildContent="@(HasEntries ? Entries : null)" />
-                }
-                else if (HasEntries)
-                {
-                    <More>@Entries</More>
-                }
+                <SectionMenu ChildContent="@(HasEntries ? Entries : null)" />
             </Actions>
         </PageHead>
 
@@ -60,6 +53,15 @@
         @if (product.Can.May(PermissionKeys.SeeFiles) && (Desktop || Tab is null || Section == "changes"))
         {
             <ProductActions @key="Id" ProductId="@product.Id" LineId="@Id" Compact="true" />
+        }
+
+        @if (!Desktop && line.Can.May(PermissionKeys.SeeChanges))
+        {
+            <nav class="tabbar page-tabs" aria-label="Sections">
+                <a class="@(Section == "changes" && !Listing ? "active" : null)" href="@BoardAddress" aria-current="@(Section == "changes" && !Listing ? "page" : null)">Board</a>
+                <a class="@(Listing ? "active" : null)" href="@($"{BoardAddress}?tab=changes")" aria-current="@(Listing ? "page" : null)">List</a>
+                <a class="@(Section == "releases" ? "active" : null)" href="@($"{BoardAddress}?tab=releases")" aria-current="@(Section == "releases" ? "page" : null)">Releases <span class="count">@line.Releases.Count</span></a>
+            </nav>
         }
 
         @if (Desktop)
@@ -124,7 +126,7 @@
     private bool releasing;
     private bool listed;
 
-    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
     [CascadingParameter(Name = "Desktop")]
     public bool Desktop { get; set; }
 
@@ -218,7 +220,7 @@
         => @<text>
             @if (suite is not null)
             {
-                <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" Title="Changes"
+                <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" Title="@(Desktop ? "Changes" : string.Empty)"
                               LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" Results="@(Listing ? null : Board)" />
             }
         </text>;
@@ -240,9 +242,13 @@
             }
         </text>;
 
+    // A narrow window's tab says what it is, so the list has no heading of its own there.
     private RenderFragment Releases
         => @<text>
-            <h2>Releases <span class="count">@line!.Releases.Count</span></h2>
+            @if (Desktop || !line!.Can.May(PermissionKeys.SeeChanges))
+            {
+                <h2>Releases <span class="count">@line!.Releases.Count</span></h2>
+            }
             <div class="card flush">
                 <ReleaseList Releases="line.Releases" />
             </div>

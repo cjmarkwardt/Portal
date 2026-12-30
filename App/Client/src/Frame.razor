@@ -5,8 +5,17 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Portal</PageTitle>
-<PortalShell Title="Portal" Icon="module" HomeUrl="/" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
-             SignOutUrl="logout" Target="_self" Narrow="@Narrow" Extra="@extra">
+<PortalShell Title="Portal" Icon="module" HomeUrl="/" PortalUrl="@PortalUrl" Apps="@Apps" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
+             SignOutUrl="logout" SignInUrl="@SignInUrl" Target="_self" Narrow="@Narrow" Extra="@extra">
+    @if (Current is not null)
+    {
+        <nav class="tabbar" aria-label="Administration">
+            @foreach (HeaderLink area in sections)
+            {
+                <a class="@(area.Url == Area ? "active" : null)" href="@area.Url" aria-current="@(area.Url == Area ? "page" : null)" @key="area.Url">@area.Text</a>
+            }
+        </nav>
+    }
     @if (Notices.Current is { } notice)
     {
         <div class="card flash@(notice.IsError ? " bad" : string.Empty)" role="status">
@@ -23,13 +32,15 @@
 @code {
     private readonly HeaderLink[] sections =
     [
-        new("Modules", "admin/modules") { Icon = "module" },
-        new("Users", "admin/users") { Icon = "people" },
-        new("Invites", "admin/invites") { Icon = "link" },
-        new("Roles", "admin/roles") { Icon = "shield" },
-        new("Mail", "admin/mail") { Icon = "mail" },
-        new("System", "admin/system") { Icon = "server" },
+        new("Modules", "admin/modules"),
+        new("Users", "admin/users"),
+        new("Invites", "admin/invites"),
+        new("Roles", "admin/roles"),
+        new("Mail", "admin/mail"),
+        new("System", "admin/system"),
     ];
+
+    private readonly HeaderLink[] places = [new("Admin", "admin/modules") { Icon = "shield" }];
 
     private readonly string[] narrow = ["login", "logout", "forgot", "password", "signup", "invite", "email"];
 
@@ -39,9 +50,22 @@
 
     private bool Narrow => narrow.Contains(Path);
 
-    private IReadOnlyList<HeaderLink> Menu => Account.Me is { IsAdmin: true } ? sections : [];
+    // Signed in, or administering at this computer without signing in.
+    private bool Known => Account.Me is { SignedIn: true } or { Local: true };
 
-    private string? Current => sections.Select(section => section.Url).FirstOrDefault(url => Path == url || Path.StartsWith($"{url}/", StringComparison.Ordinal));
+    // A visitor on a sign-in page is offered nothing to get about to.
+    private string? PortalUrl => Known || !Narrow ? "/" : null;
+
+    private IReadOnlyList<HeaderLink> Apps => (Known || !Narrow) && Account.Me is { } me ? [.. me.Modules.Select(module => new HeaderLink(module.Name, module.Url))] : [];
+
+    private string? SignInUrl => Account.Me is { SignedIn: false, Local: false } && !Narrow ? "login" : null;
+
+    private IReadOnlyList<HeaderLink> Menu => Account.Me is { IsAdmin: true } ? places : [];
+
+    private string? Area => sections.Select(area => area.Url).FirstOrDefault(url => Path == url || Path.StartsWith($"{url}/", StringComparison.Ordinal));
+
+    // The administration's one entry in the menu is the one shown anywhere within it.
+    private string? Current => Account.Me is { IsAdmin: true } && Area is not null ? places[0].Url : null;
 
     private string? UserName => Account.Me is { SignedIn: true } me ? me.Name.Length > 0 ? me.Name : me.Email : null;
 

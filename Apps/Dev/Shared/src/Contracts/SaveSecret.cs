@@ -13,7 +13,4 @@ public sealed record SaveSecret : IRequest<Done>
 
     /// <summary>The value.</summary>
     public required string Value { get; init; }
-
-    /// <summary>The names of the actions that get it.</summary>
-    public IReadOnlyList<string> Actions { get; init; } = [];
 }

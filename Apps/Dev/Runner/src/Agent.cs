@@ -19,6 +19,7 @@ internal interface IAgent : ILocalDesk
 /// <param name="copies">The copies jobs run in.</param>
 /// <param name="actions">Runs actions.</param>
 /// <param name="work">Runs AI work.</param>
+/// <param name="scripts">Runs the scripts of releases.</param>
 /// <param name="asks">Has engines write what alters no file.</param>
 /// <param name="engines">Answers about engines.</param>
 /// <param name="isolation">Says whether engines can run.</param>
@@ -27,7 +28,7 @@ internal interface IAgent : ILocalDesk
 /// <param name="autostart">Has the runner start with the computer.</param>
 /// <param name="server">Listens for Dev's pages.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, TextWriter log) : IAgent
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, TextWriter log) : IAgent
 {
     private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
 
@@ -35,6 +36,10 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     // A page asking how the runner is does not wait long for a check of isolation.
     private readonly TimeSpan statusWait = TimeSpan.FromSeconds(2);
+
+    private readonly TimeSpan firstTidy = TimeSpan.FromMinutes(10);
+
+    private readonly TimeSpan tidyEvery = TimeSpan.FromHours(6);
 
     private readonly string platform = OperatingSystem.IsWindows() ? "windows" : "linux";
 
@@ -76,6 +81,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         }
 
         Track(Isolate(stopping.Token));
+        Track(Tidy(stopping.Token));
         await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach ((CancellationTokenSource cancel, _) in active.Values.Concat(loops.Values))
         {
@@ -421,6 +427,45 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         }
     }
 
+    // What goes unused is removed even where nothing is merged or cancelled to set it off.
+    private async Task Tidy(CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        TimeSpan wait = firstTidy;
+        while (!cancellation.IsCancellationRequested)
+        {
+            await Task.Delay(wait, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            wait = tidyEvery;
+
+            // Only where there are engines is there a machine, and tidying must not make one.
+            foreach (string registrationId in engineCounts.Where(count => count.Value > 0).Select(count => count.Key).ToList())
+            {
+                string suites = Path.Combine(paths.Suites, registrationId);
+                foreach (string folder in Directory.Exists(suites) ? Directory.GetDirectories(suites) : [])
+                {
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        SuiteRef suite = new() { Id = Path.GetFileName(folder), Location = folder };
+                        await worker.Send(new TidySuite { Suite = suite, Keep = new Dictionary<string, IReadOnlyList<string>>() }, cancellation);
+                    }
+                    catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OperationCanceledException)
+                    {
+                        log.WriteLine($"{DateTimeOffset.Now:u} What goes unused could not be removed. {exception.Message}");
+                    }
+                }
+            }
+        }
+    }
+
     // Dev says the account no longer has this runner: what was kept for it goes.
     private async Task Unregister(Registration registration, CancellationToken cancellation = default)
     {
@@ -513,6 +558,10 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             if (job.Kind == RunnerJobKind.Action)
             {
                 await actions.Run(client, job, cancel.Token);
+            }
+            else if (job.Kind == RunnerJobKind.Script)
+            {
+                await scripts.Run(registrationId ?? throw new InvalidDataException("Only a registration runs release scripts."), client, job, cancel.Token);
             }
             else if (job.Kind == RunnerJobKind.Ask)
             {

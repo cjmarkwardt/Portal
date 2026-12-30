@@ -15,9 +15,9 @@
                 </select>
             }
             <label>Discussion</label>
-            <Composer SuiteId="@SuiteId" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="5" />
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="5" />
             <label>Prompt</label>
-            <Composer SuiteId="@SuiteId" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="5" />
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="5" />
             <p class="muted small">Fill in either or both.</p>
         </div>
         @if (HasSide)
@@ -66,6 +66,15 @@
                 }
                 @if (options.CanRun)
                 {
+                    <label for="report-mode">Mode</label>
+                    <select id="report-mode" value="@Mode" @onchange="args => mode = Enum.Parse<ChangeMode>((string)args.Value!)">
+                        <option value="@ChangeMode.Plan">Plan</option>
+                        <option value="@ChangeMode.Act">Act</option>
+                    </select>
+                    @if (Mode == ChangeMode.Plan && (autoComplete || autoMerge))
+                    {
+                        <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
+                    }
                     <label class="check">
                         <input type="checkbox" class="switch" @bind="autoComplete" />
                         Auto Complete
@@ -115,6 +124,7 @@
     private string prompt = string.Empty;
     private string version = string.Empty;
     private AgentPick? pick;
+    private ChangeMode? mode;
     private bool start;
     private bool autoComplete;
     private bool autoMerge;
@@ -164,6 +174,9 @@
     private bool Startable => Lined && Prompted;
 
     private bool Starting => start && HasAgents && Startable && (pick ?? options.Default) is not null;
+
+    // One set by hand stays as set, whatever is then turned on or off.
+    private ChangeMode Mode => mode ?? (Starting ? ChangeMode.Act : ChangeMode.Plan);
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -225,6 +238,7 @@
         options = new();
         labelIds.Clear();
         pick = null;
+        mode = null;
         string asked = productId;
         ReportOptions answer;
         try
@@ -285,6 +299,7 @@
             AgentId = HasAgents ? pick?.AgentId : null,
             LevelId = HasAgents ? pick?.LevelId : null,
             Start = Starting,
+            Mode = options.CanRun ? mode : null,
             AutoComplete = options.CanRun && autoComplete,
             AutoMerge = options.CanMerge && autoMerge,
             LabelIds = [.. labelIds],

@@ -13,4 +13,7 @@ public sealed record SetProductAccess : IRequest<Done>
 
     /// <summary>Whether everyone gets its releases, or null for the suite's.</summary>
     public bool? IsPublic { get; init; }
+
+    /// <summary>Whether any signed-in user acts as a Reporter on it, or null for the suite's.</summary>
+    public bool? IsOpen { get; init; }
 }

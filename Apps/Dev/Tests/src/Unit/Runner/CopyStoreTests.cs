@@ -124,6 +124,16 @@ public sealed class CopyStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Prepares_a_folder_that_was_never_used_when_asked_to_start_clean()
+    {
+        CopyStore store = new(new RunnerPaths(folder));
+
+        using ICopy clean = await store.Prepare(client.Object, Job("release-1") with { IsClean = true }, Manifest(("a.txt", "one")));
+
+        Assert.Equal("one", await File.ReadAllTextAsync(Path.Combine(clean.Folder, "App", "a.txt")));
+    }
+
+    [Fact]
     public async Task Keeps_a_content_in_the_store_only_while_no_folder_holds_it()
     {
         CopyStore store = new(new RunnerPaths(folder));

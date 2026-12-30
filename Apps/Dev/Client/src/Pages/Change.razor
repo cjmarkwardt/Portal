@@ -31,6 +31,7 @@
                 }
             </Badges>
             <Actions>
+                <ChangeModeSwitch View="view" Page="this" />
                 <ChangeAgentButton @key="@($"agent-{Id}")" View="view" Page="this" />
                 <ChangeActions View="view" Page="this" />
                 @if (CanFollow)
@@ -107,6 +108,18 @@
         }
 
         @* A wide window shows the files and both conversations side by side, a narrow one shows one section at a time. *@
+        @if (wide == false)
+        {
+            <nav class="tabbar page-tabs" aria-label="Sections">
+                <a class="@(Section == "discussion" ? "active" : null)" href="@($"{change.Address}?tab=discussion")" aria-current="@(Section == "discussion" ? "page" : null)">Discussion <span class="count">@view.Comments.Count</span></a>
+                <a class="@(Section == "work" ? "active" : null)" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "work" ? "page" : null)">Work</a>
+                @if (view.HasFiles)
+                {
+                    @* One tab for what was altered and for browsing all of it, which the section switches between. *@
+                    <a class="@(IsFileSection ? "active" : null)" href="@($"{change.Address}?tab=files")" aria-current="@(IsFileSection ? "page" : null)">Files</a>
+                }
+            </nav>
+        }
         <div class="@Layout" @ref="layout">
             <div class="change-main">
                 @if (wide == true && CanBrowse)

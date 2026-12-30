@@ -23,7 +23,7 @@ public sealed record WorkerEvent
     /// <summary>Whether files differ.</summary>
     public bool HasChanges { get; init; } = false;
 
-    /// <summary>Whether a run or build succeeded.</summary>
+    /// <summary>Whether a script run succeeded.</summary>
     public bool Success { get; init; } = false;
 
     /// <summary>Files made.</summary>
@@ -46,9 +46,6 @@ public sealed record WorkerEvent
 
     /// <summary>Whether a merge failed because the AI rejected the change.</summary>
     public bool IsRejection { get; init; } = false;
-
-    /// <summary>Whether a build failed at its check, which the AI may be able to fix.</summary>
-    public bool IsFixable { get; init; } = false;
 
     /// <summary>The image asked for.</summary>
     public ImageRequest? Image { get; init; }

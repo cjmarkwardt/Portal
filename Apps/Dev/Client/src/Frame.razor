@@ -6,8 +6,9 @@
 @inject IDevScripts Scripts
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
-<PortalShell Title="@(place?.Title ?? "Dev")" Icon="@(place?.Icon ?? "terminal")" HomeUrl="@(place?.Url ?? "./")" Trail="@(place?.Trail ?? [])" Menu="@(place?.Menu ?? [])" Current="@place?.Current"
-             Tools="@(place?.SuiteId is null || desktop ? null : Search)" Apps="@Modules"
+@* Dev is no level of its own, so its name leads nowhere: the account menu has its two places. *@
+<PortalShell Title="Dev" Icon="terminal" HomeUrl="" PortalUrl="@(session?.PortalUrl is { Length: > 0 } portal ? portal : null)" Apps="@Modules" Menu="@Sections" Current="@Current"
+             Unread="@session?.Unread" Tools="@(place?.SuiteId is null || desktop ? null : Search)"
              Extra="@(place?.HelpSuiteId is { } helped && helped == helpSuite && session?.User is not null ? Help : null)"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
@@ -29,11 +30,6 @@
                 </select>
                 <button type="button" class="quiet" @onclick="() => Assume(null)">Stop</button>
             </div>
-        }
-        @if (place?.Corner is not null)
-        {
-            @* Told to the styles, which then leave the level's sections out of the sidebar on a desktop. *@
-            <span class="paged" hidden></span>
         }
         <CascadingValue Value="place">
             <CascadingValue Name="Desktop" Value="desktop">
@@ -64,6 +60,29 @@
 
     private IReadOnlyList<HeaderLink> Modules => session is null ? [] : [.. session.Apps.Select(app => new HeaderLink(app.Name, app.Url))];
 
+    // Offered wherever one is in Dev. A visitor may see public suites, and has no agents.
+    private IReadOnlyList<HeaderLink> Sections
+    {
+        get
+        {
+            if (session is null)
+            {
+                return [];
+            }
+
+            HeaderLink suites = new("Suites", "./") { Icon = "suite", Count = session.Unread };
+            return session.User is null ? [suites] : [suites, new("Agents", "agents") { Icon = "spark" }];
+        }
+    }
+
+    private string? Current
+        => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/') switch
+        {
+            "" => "./",
+            "agents" => "agents",
+            _ => null,
+        };
+
     // By way of the module's own address, so that signing in comes back to this page.
     private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
 
@@ -90,7 +109,7 @@
     {
         State.SessionChanged += Refresh;
         Navigation.LocationChanged += Moved;
-        // The width at which the frame gets its sidebar.
+        // The width from which pages show their sections side by side.
         watching = await Scripts.Watch("(min-width: 48rem)", matches =>
         {
             desktop = matches;
@@ -111,7 +130,7 @@
 
     private string? Portal(string page) => session?.PortalUrl is { Length: > 0 } portal ? $"{portal.TrimEnd('/')}/{page}" : null;
 
-    // The session is read again with every change on the server, which may rename or add what the sidebar lists.
+    // The session is read again with every change on the server, which may rename what the page shows or add to what its menu offers.
     private void Refresh()
     {
         session = State.Session;
@@ -121,7 +140,7 @@
     private void Moved(object? sender, LocationChangedEventArgs args)
         => InvokeAsync(Locate);
 
-    // One at a time: with changes arriving faster than answers, the sidebar would otherwise never be filled in.
+    // One at a time: with changes arriving faster than answers, the place would otherwise never be filled in.
     private Task Locate()
     {
         if (locating is { IsCompleted: false })

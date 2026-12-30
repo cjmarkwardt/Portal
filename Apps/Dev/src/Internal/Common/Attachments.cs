@@ -123,10 +123,10 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
             cancellation);
 
     private bool MayRead(SuiteState suite, AttachmentData file, string? userId)
-        => (userId is not null && file.UserId == userId)
-            || suite.Changes.Any(change => access.Has(suite.Data, userId, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId))
+        => !access.IsRefused(suite.Data, userId)
+            && ((userId is not null && file.UserId == userId) || suite.Changes.Any(change => access.Has(suite.Data, userId, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId))
                 && (change.ReportAttachmentIds.Contains(file.Id)
                     || change.Comments.Any(comment => comment.AttachmentIds.Contains(file.Id))
                     || change.Prepared.Concat(change.Queued).Any(prompt => prompt.AttachmentIds.Contains(file.Id))
-                    || change.Thread.Any(entry => entry.AttachmentIds.Contains(file.Id))));
+                    || change.Thread.Any(entry => entry.AttachmentIds.Contains(file.Id)))));
 }

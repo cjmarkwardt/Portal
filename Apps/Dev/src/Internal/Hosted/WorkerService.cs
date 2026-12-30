@@ -1,14 +1,12 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Keeps the worker configured and takes in what it reports.</summary>
-/// <param name="store">The state.</param>
-/// <param name="outbox">The requests to the worker.</param>
+/// <summary>Takes in what the worker reports.</summary>
 /// <param name="events">Handles the reports.</param>
 /// <param name="imports">The products being imported.</param>
 /// <param name="people">The users.</param>
 /// <param name="behind">Counts how far changes are behind.</param>
 /// <param name="logger">Reports failures.</param>
-internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcessor events, IImports imports, IPeople people, IBehind behind, ILogger<WorkerService> logger) : BackgroundService
+internal sealed class WorkerService(IEventProcessor events, IImports imports, IPeople people, IBehind behind, ILogger<WorkerService> logger) : BackgroundService
 {
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -23,7 +21,6 @@ internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcesso
                 if (!isReconciled)
                 {
                     await imports.Recover(stoppingToken);
-                    await store.Run(Configure, stoppingToken);
                     await events.Reconcile(stoppingToken);
                     isReconciled = true;
 
@@ -58,7 +55,4 @@ internal sealed class WorkerService(IStore store, IOutbox outbox, IEventProcesso
 
         await counting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
-
-    private void Configure()
-        => outbox.Add(store.Global.Meta.Settings.ToWorker());
 }

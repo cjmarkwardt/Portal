@@ -124,6 +124,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
         change.AutoMerge = request.AutoMerge;
         change.AutoMergeBy = request.AutoMerge ? user.Id : null;
+        change.Mode = request.Mode ?? (request.Start ? ChangeMode.Act : ChangeMode.Plan);
         change.Dependencies = waits;
         change.WasBlocked = dependencies.Unmet(suite, change).Count > 0;
         if (request.Start)
@@ -234,7 +235,12 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             guard.Require(suite, caller, PermissionKeys.Merge, product);
         }
 
-        if (request.Start || request.AgentId is not null || request.AutoComplete)
+        if (request.Mode is { } mode && !Enum.IsDefined(mode))
+        {
+            throw new DevException("Choose a mode.");
+        }
+
+        if (request.Start || request.AgentId is not null || request.AutoComplete || request.Mode is not null)
         {
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
         }
@@ -271,6 +277,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         return new()
         {
             CanRun = canRun,
+            CanDictate = access.Has(suite.Data, caller.Id, PermissionKeys.Dictate, product),
             CanMerge = access.Has(suite.Data, caller.Id, PermissionKeys.Merge, product),
             CanDepend = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product),
             Agents = canRun ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
@@ -457,6 +464,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 copy.LabelIds = [.. source.LabelIds];
                 copy.OwnLabels = source.OwnLabels;
                 copy.OriginalId = source.OriginalId ?? source.Id;
+                copy.Mode = source.Mode;
                 string diff = changes.Length <= 200_000 ? changes : changes[..200_000] + "\n[The rest of the changes is left out.]";
                 copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{diff}";
                 source.OriginalId ??= source.Id;

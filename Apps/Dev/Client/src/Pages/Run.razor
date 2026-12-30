@@ -17,7 +17,6 @@
                     @run.State
                 </span>
                 <span>On @run.Target</span>
-                <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
                 <Who Person="run.User" Pictured="true" />
                 <When Time="run.Time" />
                 @if (Unfinished && run.CanStop)
@@ -46,13 +45,12 @@
                 </Actions>
                 <About>
                     <span>On @run.Target</span>
-                    <span class="with-icon"><Icon Name="@(run.IsRemote ? "server" : "computer")" />@(run.IsRemote ? "Server" : "Computer")</span>
-                    <Who Person="run.User" Pictured="true" />
+                        <Who Person="run.User" Pictured="true" />
                     <When Time="run.Time" />
                 </About>
             </PageHead>
         }
-        @if (Unfinished && (run.Activity ?? (!run.IsRemote && run.State == RunState.Waiting ? "Waiting for the runner" : null)) is { } activity)
+        @if (Unfinished && (run.Activity ?? (run.State == RunState.Waiting ? "Waiting for the runner" : null)) is { } activity)
         {
             <div class="card">
                 <div class="meter" role="status">
@@ -67,18 +65,6 @@
         else if (run.Problem is not null)
         {
             <p class="bad run-problem" role="alert">@run.Problem</p>
-        }
-        @if (run.Files.Count > 0)
-        {
-            <h2>Files <span class="count">@run.Files.Count</span></h2>
-            <div class="card flush">
-                <ul class="list">
-                    @foreach (RunFile file in run.Files)
-                    {
-                        <li @key="file.Name"><a class="item" href="@file.Url" download><Icon Name="download" /><span class="item-title">@file.Name</span><span class="item-end">@file.Size.Size</span></a></li>
-                    }
-                </ul>
-            </div>
         }
         <h2>Output</h2>
         @if (Quiet is { } minutes)
@@ -164,18 +150,14 @@
 
     private async Task Stop()
     {
-        bool isRemote = run!.IsRemote;
         await Api.Send(new StopRun { RunId = Id });
-        if (!isRemote)
+        try
         {
-            try
-            {
-                // The runner of this computer ends it at once; one elsewhere hears of it from Dev.
-                await Local.Send(new LocalStop { RunId = Id });
-            }
-            catch (DevError)
-            {
-            }
+            // The runner of this computer ends it at once; one elsewhere hears of it from Dev.
+            await Local.Send(new LocalStop { RunId = Id });
+        }
+        catch (DevError)
+        {
         }
 
         await Reload();

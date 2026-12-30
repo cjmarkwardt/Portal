@@ -1,0 +1,14 @@
+@* Addresses of pages that are now part of another, kept for bookmarks, old notices and what installed runners print. *@
+@page "/notifications"
+@page "/runner"
+@page "/computers"
+@inject NavigationManager Navigation
+
+@code {
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        string path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+        Navigation.NavigateTo(path == "notifications" ? "./?tab=notices" : "agents?tab=computer", replace: true);
+    }
+}

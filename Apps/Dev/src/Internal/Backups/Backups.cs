@@ -41,10 +41,11 @@ internal interface IBackups
 /// <param name="upgrade">Carries older suites over.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="releases">The releases.</param>
+/// <param name="deployments">Deploys releases.</param>
 /// <param name="actions">The actions.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IAccessUpgrade upgrade, INotifier notifier, IReleases releases, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
+internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IAccessUpgrade upgrade, INotifier notifier, IReleases releases, IDeployments deployments, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly int kept = 7;
@@ -368,7 +369,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
             }
         }
 
-        foreach (ReleaseData release in suite.Releases.Where(releases.IsUnderway).ToList())
+        foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) || deployments.IsDeploying(release)).ToList())
         {
             releases.Fail(suite, release, "Restored from a backup.");
         }

@@ -54,7 +54,7 @@ internal sealed class Rig : IAsyncDisposable
     public static async Task<Rig> Create(ProductKind kind = ProductKind.Maintained, bool listen = false, string? socket = null)
     {
         Rig rig = new(Directory.CreateTempSubdirectory("dev-server-test-").FullName);
-        rig.AddUser("owner", "create-suites", "settings", "invite");
+        rig.AddUser("owner", "create-suites", "invite");
         foreach (string id in (string[])["reporter", "developer", "manager", "outsider"])
         {
             rig.AddUser(id);
@@ -137,10 +137,10 @@ internal sealed class Rig : IAsyncDisposable
         where T : notnull
         => App.Services.GetRequiredService<T>();
 
-    public async Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null)
+    public async Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null, string? address = null)
     {
         await Runner.Take();
-        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption });
+        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption, Address = address });
         await Serve(sending);
         return await sending;
     }
@@ -162,6 +162,10 @@ internal sealed class Rig : IAsyncDisposable
     /// <summary>Waits for the help chat's answers.</summary>
     public Task Settle()
         => Serve(Get<IHelpDesk>().Settle());
+
+    /// <summary>Sends a request from an address.</summary>
+    public Task<T> From<T>(string? user, string address, IRequest<T> request)
+        => Send(user, request, address: address);
 
     /// <summary>Sends a request as someone who has taken on a lower role in the suite.</summary>
     public Task<T> As<T>(string user, Role role, IRequest<T> request)
@@ -199,6 +203,32 @@ internal sealed class Rig : IAsyncDisposable
         Worker.Emit(job.JobId, WorkerEventKind.Started);
         Worker.Emit(job.JobId, WorkerEventKind.Completed, item => item with { Text = summary, Commit = "commit-" + job.JobId, HasChanges = true });
         await Pump();
+    }
+
+    /// <summary>Has the rig's runner end the release script it was last given, handing back a file where it built.</summary>
+    public async Task<RunnerJob> Ran(bool isSuccess = true, string file = "app.dll", bool isBroken = false)
+    {
+        await Runner.Take();
+        RunnerJob job = Runner.Scripts[^1];
+        IRunnerService runners = Get<IRunnerService>();
+        bool isBuilt = isSuccess && job.Step == ReleaseStep.Build;
+        if (isBuilt)
+        {
+            using MemoryStream content = new("built"u8.ToArray());
+            await runners.Upload(Runner.Id, job.Id, file, content);
+        }
+
+        await runners.Report(Runner.Id, new() { JobId = job.Id, Output = $"{job.Step} ran.\n" });
+        Task finishing = runners.Finish(Runner.Id, new()
+        {
+            JobId = job.Id,
+            Success = isSuccess,
+            Error = isSuccess ? null : "It broke.",
+            OutputFiles = isBuilt ? [file] : [],
+            IsUnprompted = isBroken,
+        });
+        await Serve(finishing);
+        return job;
     }
 
     /// <summary>A change taken all the way into its line.</summary>
@@ -280,6 +310,13 @@ internal sealed class Rig : IAsyncDisposable
                 app.Use((context, proceed) =>
                 {
                     string name = context.Request.Headers["X-Test-User"].ToString();
+
+                    // The portal gives the address of whoever asks, which over a test's connection is this computer.
+                    if (IPAddress.TryParse(context.Request.Headers["X-Test-Address"].ToString(), out IPAddress? address))
+                    {
+                        context.Connection.RemoteIpAddress = address;
+                    }
+
                     context.Features.Set(new PortalIdentity { User = users.GetValueOrDefault(name), PortalUrl = "https://portal.test/", AppUrl = AppUrl });
                     return proceed(context);
                 });

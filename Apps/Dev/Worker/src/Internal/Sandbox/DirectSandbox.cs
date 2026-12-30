@@ -7,10 +7,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="host">This computer.</param>
 /// <param name="lfs">Git LFS.</param>
 /// <param name="sources">Finds what Setup runs on.</param>
-internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs lfs, ISetupSources sources) : ISandbox
+/// <param name="disk">The suites' folders.</param>
+internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs lfs, ISetupSources sources, ISuiteDisk disk) : ISandbox
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> gates = new();
-
     private readonly SemaphoreSlim setting = new(1, 1);
 
     /// <inheritdoc />
@@ -19,7 +18,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
     /// <inheritdoc />
     public async Task<SuiteSpace> Open(SuiteRef suite, CancellationToken cancellation = default)
     {
-        SuiteSpace space = new() { Suite = suite, Machine = host, Root = Path.Combine(Path.GetFullPath(suite.Location), "data"), Gate = gates.GetOrAdd(suite.Id, _ => new SemaphoreSlim(1, 1)) };
+        SuiteSpace space = disk.Space(suite);
         Directory.CreateDirectory(space.Root);
         await lfs.Prepare(space, cancellation);
         return space;
@@ -41,7 +40,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
     /// <inheritdoc />
     public async Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
     {
-        if (await Prepare(run, cancellation) is { } problem)
+        if (!run.IsDeploy && await Prepare(run, cancellation) is { } problem)
         {
             return new CommandResult { ExitCode = 1, Error = $"Setup failed: {problem}" };
         }
@@ -50,20 +49,25 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
         run.Written?.Invoke("");
         string folder = $"{run.Folder}/{run.Name}";
         string script = run.Script.AsRelativePath();
+
+        // A Deploy is built where its script is, so that nothing in the folder it runs in tells the SDK anything.
+        string source = run.IsDeploy ? $"{run.Folder}/{run.Uses[0].Name}" : folder;
+        string built = $"{run.Folder}-deploy";
+        string[] output = run.IsDeploy ? ["--output", built] : [];
         Dictionary<string, string> variables = Variables(run.Variables(run.Output), run.Secrets);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(options.BuildLimit);
 
         try
         {
-            foreach ((string step, string[] arguments) in new (string, string[])[] { ("Restoring packages", ["restore", script]), ("Building", ["build", "--no-restore", script]) })
+            foreach ((string step, string[] arguments) in new (string, string[])[] { ("Restoring packages", ["restore", script]), ("Building", ["build", "--no-restore", .. output, script]) })
             {
                 run.Step?.Invoke(step);
-                CommandResult built = await host.Run(new MachineCommand { Arguments = ["dotnet", .. arguments], Folder = folder, Environment = variables, Written = run.Written }, limit.Token);
+                CommandResult compiled = await host.Run(new MachineCommand { Arguments = ["dotnet", .. arguments], Folder = source, Environment = variables, Written = run.Written }, limit.Token);
 
-                if (!built.IsSuccess)
+                if (!compiled.IsSuccess)
                 {
-                    return built;
+                    return compiled;
                 }
             }
         }
@@ -73,7 +77,21 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
         }
 
         run.Step?.Invoke("Running");
-        return await host.Run(new MachineCommand { Arguments = ["dotnet", "run", "--no-build", script], Folder = folder, Environment = variables, Written = run.Written }, cancellation);
+        string[] start = run.IsDeploy
+            ? [$"{Directory.GetFiles(built, "*.runtimeconfig.json").Single()[..^".runtimeconfig.json".Length]}.dll"]
+            : ["run", "--no-build", script];
+
+        try
+        {
+            return await host.Run(new MachineCommand { Arguments = ["dotnet", .. start], Folder = folder, Environment = variables, Written = run.Written }, cancellation);
+        }
+        finally
+        {
+            if (Directory.Exists(built))
+            {
+                Directory.Delete(built, true);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -94,37 +112,11 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
 
     /// <inheritdoc />
     public Task Delete(SuiteRef suite, CancellationToken cancellation = default)
-        => host.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\"", [Path.Combine(Path.GetFullPath(suite.Location), "data")], cancellation);
+        => disk.Delete(suite, cancellation);
 
     /// <inheritdoc />
-    public async Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
-    {
-        using Process process = Process.GetCurrentProcess();
-        TimeSpan before = process.TotalProcessorTime;
-        long started = Stopwatch.GetTimestamp();
-        await Task.Delay(200, cancellation);
-        process.Refresh();
-        double percent = (process.TotalProcessorTime - before) / Stopwatch.GetElapsedTime(started) / Environment.ProcessorCount * 100;
-        string data = Path.Combine(Path.GetFullPath(suite.Location), "data");
-        CommandResult disk = await host.Run(new MachineCommand { Arguments = ["du", "-s", "-B1", data] }, cancellation);
-        List<DiskPart> parts = [];
-
-        foreach ((string name, string[] folders) in new (string, string[])[] { ("Repositories and Large Files", ["repos"]), ("Copies", ["copies", "gits", "shared", "prepared", "build"]) })
-        {
-            CommandResult sizes = await host.Run(new MachineCommand { Arguments = ["sh", "-c", "cd \"$1\" 2>/dev/null && shift && du -s -c -B1 \"$@\" 2>/dev/null | tail -n1", "sh", data, .. folders] }, cancellation);
-            parts.Add(new DiskPart { Name = name, Bytes = long.TryParse(sizes.Output.Split('\t')[0], CultureInfo.InvariantCulture, out long size) ? size : 0 });
-        }
-        return new ResourceUse
-        {
-            MemoryBytes = process.WorkingSet64,
-            MemoryCapacity = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
-            CpuPercent = Math.Round(percent, 1),
-            Cpus = Environment.ProcessorCount,
-            DiskBytes = long.TryParse(disk.Output.Split('\t')[0], CultureInfo.InvariantCulture, out long bytes) ? bytes : 0,
-            DiskParts = parts,
-            DiskCapacity = Directory.Exists(suite.Location) ? new DriveInfo(suite.Location).TotalSize : 0
-        };
-    }
+    public Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
+        => disk.Measure(suite, cancellation);
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()

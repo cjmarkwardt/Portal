@@ -52,6 +52,15 @@ public sealed record ProductView
     /// <summary>Whether the suite's releases are for everyone.</summary>
     public bool SuiteIsPublic { get; init; } = false;
 
+    /// <summary>Whether any signed-in user acts as a Reporter on it, or null for the suite's.</summary>
+    public bool? IsOpen { get; init; }
+
+    /// <summary>Whether they do on the suite's products that say nothing else.</summary>
+    public bool SuiteIsOpen { get; init; } = false;
+
+    /// <summary>Whether the viewer is a member of the suite.</summary>
+    public bool IsMember { get; init; } = false;
+
     /// <summary>Its lines, newest first.</summary>
     public IReadOnlyList<LineSummary> Lines { get; init; } = [];
 

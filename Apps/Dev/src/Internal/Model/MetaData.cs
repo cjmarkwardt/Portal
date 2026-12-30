@@ -6,9 +6,6 @@ internal sealed record MetaData
     /// <summary>The identifier.</summary>
     public required string Id { get; set; }
 
-    /// <summary>Settings.</summary>
-    public DevSettings Settings { get; set; } = new();
-
     /// <summary>The private key of push messages.</summary>
     public string VapidKey { get; set; } = "";
 

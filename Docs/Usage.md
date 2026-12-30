@@ -150,38 +150,43 @@ that does not start goes back too, and module updates that need it are dropped.
 
 ## Dev
 
-**Dev** is a module released with the portal: install it under **Modules**. It needs a computer with hardware
-virtualization, and Incus, `sshfs` and `git`, which it sets up itself under its **Settings** with passwordless
-`sudo`, or shows the command for.
+**Dev** is a module released with the portal: install it under **Modules**. The server needs `git` 2.41 or newer and
+`git-lfs` (`sudo apt install git git-lfs`), and Dev's start page says when they are missing. It runs nothing of a
+product and needs no virtual machine.
 
 The server runs no AI: it runs on engines that people define on their own computers. A developer registers a runner,
 adds an engine on it (signed in to a subscription, given an API key, or pointed at a local model server) and makes an
 agent from it on **Agents**; a Host of a suite then adds that agent there and shares it. A suite's page lists what is
 still missing to its Hosts.
 
+Developers and up can dictate instead of typing; the server turns speech into text itself.
+
 A suite is stored in a folder you choose, and a backup folder is optional. Both are folders of the server, chosen
 in a dialog. Dev uses them as the portal's account, which is normally kept out of other accounts' home folders:
 for a folder it may not use, the page shows commands to run on the server, which let the account in with access
 lists (package `acl`, on a drive that supports them).
 
-**Help**, in the sidebar of any page inside a suite with an agent to answer, answers the questions of developers and up
+The account icon at the top right of every page leads to the portal, the modules and, in Dev, **Suites** and
+**Agents**.
+
+**Help**, beside that icon on any page inside a suite with an agent to answer, answers the questions of developers and up
 about Dev.
 
 A suite or product is found at the **URL ID** you give it, or a generated one, such as
 `suites/orchard/products/harvest`, and each product numbers its changes from 1. Change a URL ID under the suite's or
 product's **Settings**; links using the old one then stop working.
 
-People install its runner from **Runner**, which shows the command for Linux and for Windows, on their own
-computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. The browser may ask
-to let Dev reach programs on the local network, which that page needs. **Set Up Isolation** prepares a computer for
-engines, or shows the command to run once; its virtual machine is there only while it has an engine.
+People install its runner from **This Computer** on the **Agents** page, which shows the command for Linux and for Windows, on their own
+computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. A release checks,
+builds and deploys on the runner of an engine in the suite's Release agent, and waits while none is online. The browser
+may ask to let Dev reach programs on the local network, which that page needs. Engines need a computer with hardware
+virtualization, Incus, `sshfs` and `git`: **Set Up Isolation** sets these up with passwordless `sudo`, or shows the
+command to run once. Its virtual machine is there only while it has an engine.
 `dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner and that machine.
 
-Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names
-the machine (`dev-...`), then
+That leaves the machine's network and firewall rules. Remove them by hand:
 
 ```sh
-incus delete --force <machine>
 incus network delete devbr0
 incus network acl delete devbr0-isolated
 ```

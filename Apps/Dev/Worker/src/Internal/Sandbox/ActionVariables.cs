@@ -14,7 +14,6 @@ internal static class ActionVariables
             => new()
             {
                 ["DEV_VERSION"] = run.Version,
-                ["DEV_REBUILD"] = run.IsRebuild ? "1" : "",
                 ["DEV_OUTPUT"] = output
             };
     }

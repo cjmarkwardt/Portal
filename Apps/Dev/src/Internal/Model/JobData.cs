@@ -85,6 +85,9 @@ internal sealed record JobData
     /// <summary>Gets or sets the release it is for, rather than a change.</summary>
     public string? ReleaseId { get; set; }
 
+    /// <summary>Gets or sets which script of the release it runs.</summary>
+    public ReleaseStep? Step { get; set; }
+
     /// <summary>Gets or sets the agent and level it works for.</summary>
     public AgentPick? Agent { get; set; }
 

@@ -28,7 +28,7 @@ public sealed class ActionRunnerTests : IDisposable
         Directory.CreateDirectory(Path.Combine(copy, "App"));
         Directory.CreateDirectory(Path.Combine(copy, "My Library"));
         await File.WriteAllTextAsync(Path.Combine(copy, "App", "hello.cs"), """
-            Console.WriteLine($"{Path.GetFileName(Environment.CurrentDirectory)} {Directory.Exists("../My Library")} [{Environment.GetEnvironmentVariable("DEV_VERSION")}{Environment.GetEnvironmentVariable("DEV_REBUILD")}] [{Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_USES")}]");
+            Console.WriteLine($"{Path.GetFileName(Environment.CurrentDirectory)} {Directory.Exists("../My Library")} [{Environment.GetEnvironmentVariable("DEV_VERSION")}] [{Environment.GetEnvironmentVariable("DEV_PRODUCT")}{Environment.GetEnvironmentVariable("DEV_USES")}]");
             File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("DEV_OUTPUT")!, "out.txt"), "made");
             """);
         Mock<IDotnet> dotnet = new();

@@ -142,6 +142,7 @@ public sealed class ChangeTests
     {
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
+        await rig.Send("developer", new SetMode { ChangeId = id, Mode = ChangeMode.Act });
         await rig.Send("developer", new SetAuto { ChangeId = id, AutoComplete = true, AutoMerge = true });
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
 

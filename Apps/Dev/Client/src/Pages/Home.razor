@@ -1,78 +1,103 @@
 @page "/"
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
-    <PageHead Title="Suites">
-        <Actions>
-            @if (Session.CanCreateSuites)
+    @* The sections' own headings, or their tabs, say where one is. A visitor has no notices. *@
+    <h1 class="sr-only">Suites</h1>
+    @if (Session.User is not null)
+    {
+        <nav class="tabbar page-tabs pair-tabs" aria-label="Sections">
+            <a class="@(Noticing ? null : "active")" href="./" aria-current="@(Noticing ? null : "page")">Suites</a>
+            <a class="@(Noticing ? "active" : null)" href="./?tab=notices" aria-current="@(Noticing ? "page" : null)">
+                Notices
+                @if (Session.Unread > 0)
+                {
+                    <span class="badge accent">@Session.Unread</span>
+                }
+            </a>
+        </nav>
+    }
+    <div class="sections@(Session.User is null ? null : " pair")">
+        <section class="@(Noticing ? null : "shown")" aria-label="Suites">
+            <div class="section-head">
+                <h2>Suites</h2>
+                @if (Session.CanCreateSuites)
+                {
+                    <div class="actions">
+                        <button type="button" class="quiet small" @onclick="New"><Icon Name="plus" />New</button>
+                        <More Small="true">
+                            <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore</button>
+                        </More>
+                    </div>
+                }
+            </div>
+            @if (problem.Length > 0)
             {
-                <button type="button" @onclick="New"><Icon Name="plus" />New</button>
-                <More>
-                    <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore</button>
-                </More>
+                <div class="card notice waiting">
+                    <Icon Name="alert" />
+                    <span class="grow">@problem</span>
+                </div>
             }
-        </Actions>
-    </PageHead>
-    @if (isolation is { IsReady: false })
-    {
-        <div class="card notice waiting">
-            <Icon Name="alert" />
-            <span class="grow">Isolation is not set up, so no AI work or remote actions can run.</span>
-            <a class="button quiet" href="settings">Set Up</a>
-        </div>
-    }
-    @if (Session.User is null)
-    {
-        <div class="card notice">
-            <Icon Name="person" />
-            <span class="grow">Sign in to see the suites you work on.</span>
-            <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign In</a>
-        </div>
-    }
-    @if (suites.Count > 0)
-    {
-        <ul class="card list big">
-            @foreach (SuiteSummary suite in suites)
+            @if (Session.User is null)
             {
-                <li @key="suite.Id">
-                    <a class="item" href="@suite.Address">
-                        <span class="mark"><Icon Name="@(suite.IsSingle ? "product" : "suite")" /></span>
-                        <span class="item-text">
-                            <span class="item-title">@suite.Name</span>
-                            @if (suite.IsImporting)
-                            {
-                                <span class="item-meta">Importing…</span>
-                            }
-                            else if (suite.HasFailedImport)
-                            {
-                                <span class="item-meta"><span class="badge bad">Import Failed</span></span>
-                            }
-                            else
-                            {
-                                <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
-                            }
-                        </span>
-                        <span class="item-end">
-                            @if (suite.State == LifeState.Retired)
-                            {
-                                <span class="badge warn">Retired</span>
-                            }
-                            @if (suite.Waiting > 0)
-                            {
-                                <span class="badge accent">@suite.Waiting Waiting</span>
-                            }
-                            <Icon Name="forward" />
-                        </span>
-                    </a>
-                </li>
+                <div class="card notice">
+                    <Icon Name="person" />
+                    <span class="grow">Sign in to see the suites you work on.</span>
+                    <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign In</a>
+                </div>
             }
-        </ul>
-    }
-    else if (Session.User is not null)
-    {
-        <div class="card">
-            <Blank Icon="suite" Text="No suites yet" />
-        </div>
-    }
+            @if (suites.Count > 0)
+            {
+                <ul class="card list big">
+                    @foreach (SuiteSummary suite in suites)
+                    {
+                        <li @key="suite.Id">
+                            <a class="item" href="@suite.Address">
+                                <span class="mark"><Icon Name="@(suite.IsSingle ? "product" : "suite")" /></span>
+                                <span class="item-text">
+                                    <span class="item-title">@suite.Name</span>
+                                    @if (suite.IsImporting)
+                                    {
+                                        <span class="item-meta">Importing…</span>
+                                    }
+                                    else if (suite.HasFailedImport)
+                                    {
+                                        <span class="item-meta"><span class="badge bad">Import Failed</span></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
+                                    }
+                                </span>
+                                <span class="item-end">
+                                    @if (suite.State == LifeState.Retired)
+                                    {
+                                        <span class="badge warn">Retired</span>
+                                    }
+                                    @if (suite.Waiting > 0)
+                                    {
+                                        <span class="badge accent">@suite.Waiting Waiting</span>
+                                    }
+                                    <Icon Name="forward" />
+                                </span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+            else if (Session.User is not null)
+            {
+                <div class="card">
+                    <Blank Icon="suite" Text="No suites yet" />
+                </div>
+            }
+        </section>
+        @if (Session.User is not null)
+        {
+            <section class="@(Noticing ? "shown" : null)" aria-label="Notices">
+                <NoticeList />
+            </section>
+        }
+    </div>
 </Loading>
 
 @if (creating)
@@ -101,7 +126,7 @@
 
 @code {
     private IReadOnlyList<SuiteSummary> suites = [];
-    private IsolationSetup? isolation;
+    private string problem = string.Empty;
     private bool asked;
     private bool creating;
     private bool restoring;
@@ -112,23 +137,29 @@
     private string location = string.Empty;
     private string backup = string.Empty;
 
+    /// <summary>Gets or sets the section a narrow window shows.</summary>
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
+
+    private bool Noticing => Tab == "notices" && Session.User is not null;
+
     /// <inheritdoc />
     protected override async Task Load()
     {
         suites = (await Api.Send(new ListSuites())).Suites;
-        if (Session.CanManageDev && !asked)
+        if (Session.CanCreateSuites && !asked)
         {
             asked = true;
-            _ = CheckIsolation();
+            _ = CheckServer();
         }
     }
 
     // Asking the worker can take a while, which the list does not wait for.
-    private async Task CheckIsolation()
+    private async Task CheckServer()
     {
         try
         {
-            isolation = await Api.Send(new GetIsolation());
+            problem = (await Api.Send(new GetHostProblem())).Text;
             StateHasChanged();
         }
         catch (DevError)

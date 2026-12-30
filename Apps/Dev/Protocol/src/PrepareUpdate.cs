@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Begins an update that is carried out away from the server: the line's newest state is merged into the change's copy,
+/// Begins an update that is carried out away from the server: the line's newest state is merged into the change,
 /// with what conflicts marked, and kept as a commit whoever does the work starts from.
 /// </summary>
 public sealed record PrepareUpdate : IRequest<PreparedUpdate>

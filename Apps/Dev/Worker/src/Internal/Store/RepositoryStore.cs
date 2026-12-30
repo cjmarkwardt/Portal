@@ -84,14 +84,12 @@ internal interface IRepositoryStore
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
-/// <param name="lfs">Git LFS.</param>
-internal sealed class RepositoryStore(IGit git, ILfs lfs) : IRepositoryStore
+internal sealed class RepositoryStore(IGit git) : IRepositoryStore
 {
     /// <inheritdoc />
     public async Task Create(SuiteSpace space, string productId, string lineId, CancellationToken cancellation = default)
     {
         using IDisposable held = await space.Lock(cancellation);
-        await lfs.Prepare(space, cancellation);
         string repository = space.Repository(productId);
         string branch = Line(lineId);
 

@@ -39,14 +39,14 @@ internal interface IJobFiles
     /// <returns>The instructions.</returns>
     string Instructions(string instructions, string product, IReadOnlyList<UsedFolder> uses, IWorkEnvironment environment);
 
-    /// <summary>Copies a state, with what it uses, into a folder that is thrown away, and runs a script there.</summary>
+    /// <summary>Copies the files of a run into a folder that is thrown away, and runs its script there.</summary>
     /// <param name="run">The run; its folder and output are filled here.</param>
-    /// <param name="commit">The state of the product.</param>
-    /// <param name="uses">What it uses.</param>
+    /// <param name="folder">A folder of this computer holding the folder the script runs in and those of what it uses.</param>
+    /// <param name="uses">The names of the latter.</param>
     /// <param name="output">A folder of this computer for the files handed back.</param>
     /// <param name="cancellation">Stops it.</param>
     /// <returns>How it ended, and the files handed back when it ended well.</returns>
-    Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string commit, IReadOnlyList<UsedFolder> uses, string? output, CancellationToken cancellation = default);
+    Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string folder, IReadOnlyList<string> uses, string output, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -63,22 +63,11 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
 
         foreach (ProductSource source in sources)
         {
+            string commit = source.Commit ?? await repositories.Head(space, source.ProductId, source.LineId, cancellation);
             string folder;
 
-            if (source.ReleaseFolder is not null)
+            using (await space.Lock(cancellation))
             {
-                folder = $"{space.Root}/releases/{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source.ReleaseFolder)))[..16]}";
-                await space.Machine.Shell("rm -rf \"$1\"; mkdir -p \"$1\"", [folder], cancellation);
-
-                if (Directory.Exists(source.ReleaseFolder))
-                {
-                    await space.Machine.Push(host, source.ReleaseFolder, folder, cancellation: cancellation);
-                }
-            }
-            else
-            {
-                string commit = source.Commit ?? await repositories.Head(space, source.ProductId, source.LineId, cancellation);
-                using IDisposable held = await space.Lock(cancellation);
                 folder = await copies.Shared(space, source.ProductId, commit, cancellation);
             }
 
@@ -145,31 +134,31 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
     }
 
     /// <inheritdoc />
-    public async Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string commit, IReadOnlyList<UsedFolder> uses, string? output, CancellationToken cancellation = default)
+    public async Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string folder, IReadOnlyList<string> uses, string output, CancellationToken cancellation = default)
     {
         SuiteSpace space = run.Space;
 
         try
         {
-            string shared;
+            await space.Machine.Shell("rm -rf \"$1\" \"$2\"; mkdir -p \"$1\" \"$2\"", [run.Folder, run.Output], cancellation);
+            List<UsedFolder> used = [];
 
-            using (await space.Lock(cancellation))
+            foreach (string name in (string[])[run.Name, .. uses.Select(use => use.AsName())])
             {
-                shared = await copies.Shared(space, run.ProductId, commit, cancellation);
-            }
+                string copy = $"{run.Folder}/{name}";
+                await space.Machine.Push(host, Path.Combine(folder, name), copy, cancellation: cancellation);
 
-            await space.Machine.Shell("rm -rf \"$2\" \"$4\"; mkdir -p \"$2\" \"$4\" && cp -a --reflink=auto \"$1\" \"$2/$3\"", [shared, run.Folder, run.Name, run.Output], cancellation);
-
-            foreach (UsedFolder used in uses)
-            {
-                await space.Machine.Shell("cp -a --reflink=auto \"$1\" \"$2\"", [used.Folder, $"{run.Folder}/{used.Name}"], cancellation);
+                if (name != run.Name)
+                {
+                    used.Add(new UsedFolder { Name = name, Folder = copy });
+                }
             }
 
             Action<string>? written = run.Written;
             SecretFilter filter = new(run.Secrets);
-            CommandResult result = await sandbox.Run(run with { Uses = uses, Written = written is null ? null : text => written(filter.Pass(text)) }, cancellation);
+            CommandResult result = await sandbox.Run(run with { Uses = used, Written = written is null ? null : text => written(filter.Pass(text)) }, cancellation);
             written?.Invoke(filter.Rest());
-            return (result, result.IsSuccess && output is not null ? await Collect(space, run.Output, output, cancellation) : []);
+            return (result, result.IsSuccess ? await Collect(space, run.Output, output, cancellation) : []);
         }
         finally
         {

@@ -14,7 +14,4 @@ internal sealed record OutboxData
 
     /// <summary>The request.</summary>
     public string Json { get; set; } = "";
-
-    /// <summary>The job it starts.</summary>
-    public string? JobId { get; set; }
 }

@@ -102,6 +102,55 @@ public sealed class ImportTests
     }
 
     [Fact]
+    public async Task OnTheServerGitAndLargeFilesGoOnlyThroughTheCheckedConnections()
+    {
+        await using WorkerFixture worker = await WorkerFixture.Start(false);
+        string source = await Source(worker);
+        string served = worker.Folder("served");
+        string hosted = Path.Combine(served, "team.git");
+        await Git(served, "clone", "--quiet", "--bare", source, hosted);
+        CopyFolder(Path.Combine(source, ".git", "lfs"), Path.Combine(hosted, "lfs"));
+        await using GitServer server = await GitServer.Start(served, "token-of-mine");
+
+        Mock<IPublicNetwork> tunnelled = Reaching();
+        Mock<IPublicNetwork> downloaded = Reaching();
+        HostMachine host = new(new ProcessRunner());
+        Git git = new();
+        Lfs lfs = new(git);
+        LfsDownloader downloader = new(() => new SocketsHttpHandler
+        {
+            UseProxy = false,
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+            ConnectCallback = async (context, cancellation) => new System.Net.Sockets.NetworkStream(await downloaded.Object.Connect(context.DnsEndPoint.Host, context.DnsEndPoint.Port, cancellation), true),
+        });
+        Importer importer = new(git, lfs, new RepositoryStore(git), new WorkerOptions { Socket = "s", Data = worker.Data }, new IGuardedProxy.Factory(tunnelled.Object), downloader);
+        SuiteSpace space = new SuiteDisk(host).Space(worker.Suite);
+        Directory.CreateDirectory(Path.Combine(space.Root, "repos"));
+
+        await importer.Import(space, Request(worker, "x") with { Url = $"{server.Url}/team.git", Token = "token-of-mine" });
+
+        Assert.Equal(100_000, (await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Line() })).Files.Single(file => file.Name == "big.bin").Size);
+        Assert.Single(Directory.GetFiles(Path.Combine(space.Root, "repos", "p1.git", "lfs", "objects"), "*", SearchOption.AllDirectories), file => new FileInfo(file).Length == 100_000);
+        foreach (Mock<IPublicNetwork> network in (Mock<IPublicNetwork>[])[tunnelled, downloaded])
+        {
+            network.Verify(item => item.Connect("127.0.0.1", new Uri(server.Url).Port, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        }
+    }
+
+    // Stands in for the internet, since a test's server is on this computer.
+    private static Mock<IPublicNetwork> Reaching()
+    {
+        Mock<IPublicNetwork> network = new();
+        network.Setup(item => item.Connect(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(async (string host, int port, CancellationToken cancellation) =>
+        {
+            System.Net.Sockets.Socket socket = new(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            await socket.ConnectAsync(host, port, cancellation);
+            return socket;
+        });
+        return network;
+    }
+
+    [Fact]
     public async Task AnImportIsStoppedWhereverItIs()
     {
         await using WorkerFixture worker = await WorkerFixture.Start(false);

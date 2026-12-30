@@ -1,113 +1,124 @@
-@* The frame of a page of the portal or a module: a sidebar that is a strip of icons until opened on a desktop, a header and a tab bar on a phone. *@
+@* The frame of a page of the portal or a module: a bar with the site's name and, at its right end, the account menu to get about. Each page has navigation of its own. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
-<div class="@Layout">
-    <button type="button" class="sidebar-toggle" aria-expanded="@(open ? "true" : "false")" aria-controls="sidebar"
-            aria-label="@(open ? "Collapse Sidebar" : "Expand Sidebar")" title="@(open ? "Collapse Sidebar" : "Expand Sidebar")" @onclick="Toggle">
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10H2zM6 3v10" /></svg>
-    </button>
-    <header class="top" id="sidebar">
-        <div class="where">
-            @if (Trail.Count > 0)
+<div class="shell@(Bare ? " bare" : null)">
+    @if (!Bare)
+    {
+        <header class="top">
+            @if (HomeUrl.Length > 0)
             {
-                <button type="button" class="levels" popovertarget="levels-menu" aria-label="Levels Above" title="Levels Above"><Icon Name="levels" /></button>
+                <a class="brand" href="@HomeUrl" title="@Title"><Icon Name="@Icon" /><span class="text">@Title</span></a>
             }
-            <a class="brand" href="@HomeUrl" title="@Title"><Icon Name="@Icon" /><span class="text">@Title</span></a>
-        </div>
-        @if (Trail.Count > 0)
-        {
-            <nav id="levels-menu" class="popup" popover="auto" aria-label="Levels Above">
-                @foreach (HeaderLink link in Trail)
+            else
+            {
+                <span class="brand"><Icon Name="@Icon" /><span class="text">@Title</span></span>
+            }
+            @if (Tools is not null)
+            {
+                <div class="tools">@Tools</div>
+            }
+            <div class="account">
+                @Extra
+                @if (HasMenu)
                 {
-                    <a href="@link.Url" @key="link.Url"><Icon Name="@link.Icon" />@link.Text</a>
-                }
-            </nav>
-        }
-        @if (Tools is not null)
-        {
-            <div class="tools">@Tools</div>
-        }
-        @if (Menu.Count > 0)
-        {
-            <nav class="menu" aria-label="Sections">
-                @foreach (HeaderLink link in Menu)
-                {
-                    <a href="@link.Url" download="@link.Download" title="@link.Text" aria-current="@(link.Url == Current ? "page" : null)" @key="link.Url">
-                        @if (link.Icon is null)
+                    <button type="button" class="account-button me" popovertarget="account-menu" title="@(UserName ?? "Menu")"
+                            aria-label="@(Unread > 0 ? $"{UserName ?? "Menu"}, {Unread} unread" : UserName ?? "Menu")">
+                        @if (UserName is { Length: > 0 })
                         {
-                            <span class="icon initial" aria-hidden="true">@link.Text[..Math.Min(1, link.Text.Length)]</span>
+                            <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(UserName[0])</span>
                         }
                         else
                         {
-                            <Icon Name="@link.Icon" />
+                            <Icon Name="person" />
                         }
-                        <span class="text">@link.Text</span>
-                        @if (link.Count is > 0)
+                        @if (Unread > 0)
                         {
-                            <span class="count">@link.Count</span>
+                            <span class="count" aria-hidden="true">@Unread</span>
                         }
-                    </a>
+                    </button>
+                    <nav id="account-menu" class="popup" popover="auto" aria-label="Account Menu">
+                        @if (PortalUrl is not null || Apps.Count > 0)
+                        {
+                            <div class="menu-part">
+                                @if (PortalUrl is not null)
+                                {
+                                    <a href="@PortalUrl" target="@(PortalUrl == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
+                                }
+                                @foreach (HeaderLink app in Apps)
+                                {
+                                    <a href="@app.Url" target="_top" @key="app.Url"><Icon Name="@(app.Icon ?? "product")" />@app.Text</a>
+                                }
+                            </div>
+                        }
+                        @if (Above.Count > 0)
+                        {
+                            <div class="menu-part">
+                                @foreach (HeaderLink link in Above)
+                                {
+                                    <a href="@link.Url" @key="link.Url"><Icon Name="@link.Icon" />@link.Text</a>
+                                }
+                            </div>
+                        }
+                        @if (Menu.Count > 0)
+                        {
+                            <div class="menu-part">
+                                @foreach (HeaderLink link in Menu)
+                                {
+                                    <a href="@link.Url" download="@link.Download" aria-current="@(link.Url == Current ? "page" : null)" @key="link.Url">
+                                        @if (link.Icon is null)
+                                        {
+                                            <span class="icon initial" aria-hidden="true">@link.Text[..Math.Min(1, link.Text.Length)]</span>
+                                        }
+                                        else
+                                        {
+                                            <Icon Name="@link.Icon" />
+                                        }
+                                        <span class="text">@link.Text</span>
+                                        @if (link.Count is > 0)
+                                        {
+                                            <span class="count">@link.Count</span>
+                                        }
+                                    </a>
+                                }
+                            </div>
+                        }
+                        @if (UserName is not null)
+                        {
+                            <div class="menu-part">
+                                <span class="menu-group">@UserName</span>
+                                <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
+                                @if (SignOutUrl is not null)
+                                {
+                                    <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
+                                }
+                            </div>
+                        }
+                        else if (SignInUrl is not null)
+                        {
+                            <div class="menu-part">
+                                <a href="@SignInUrl" target="@Target"><Icon Name="enter" />Sign In</a>
+                            </div>
+                        }
+                    </nav>
                 }
-            </nav>
-        }
-        <div class="account">
-            @Extra
-            @if (UserName is null && SignInUrl is not null)
-            {
-                <a class="account-button" href="@SignInUrl" target="@Target" title="Sign In"><Icon Name="enter" /><span class="text">Sign In</span></a>
-            }
-            @if (UserName is not null || PortalUrl is not null || Apps.Count > 0)
-            {
-                <button type="button" class="account-button" popovertarget="account-menu" title="@(UserName ?? "Modules")">
-                    @if (UserName is { Length: > 0 })
-                    {
-                        <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(UserName[0])</span>
-                    }
-                    else
-                    {
-                        <Icon Name="module" />
-                    }
-                    <span class="text">@(UserName ?? "Modules")</span>
-                </button>
-                <div id="account-menu" class="popup" popover="auto">
-                    @if (PortalUrl is not null || Apps.Count > 0)
-                    {
-                        <span class="menu-group">Modules</span>
-                        @if (PortalUrl is not null)
-                        {
-                            <a href="@PortalUrl" target="_top"><Icon Name="module" />Portal</a>
-                        }
-                        @foreach (HeaderLink app in Apps)
-                        {
-                            <a href="@app.Url" target="_top"><Icon Name="@(app.Icon ?? "product")" />@app.Text</a>
-                        }
-                    }
-                    @if (UserName is not null)
-                    {
-                        <span class="menu-group">@UserName</span>
-                        <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
-                        @if (SignOutUrl is not null)
-                        {
-                            <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
-                        }
-                    }
-                </div>
-            }
-        </div>
-    </header>
+            </div>
+        </header>
+    }
     <main class="@(Narrow ? "narrow" : null)">
         @ChildContent
     </main>
 </div>
 
 @code {
-    private IJSObjectReference? stored;
-    private bool open;
+    private IJSObjectReference? script;
 
-    private string Layout => $"shell{(Menu.Count > 0 ? " tabs" : string.Empty)}{(open ? " open" : string.Empty)}{(Bare ? " bare" : string.Empty)}";
+    // Signing in has nothing to get about to, so a bar would only be empty.
+    private bool Bare => Narrow && Extra is null && Tools is null && !HasMenu;
 
-    // Signing in has nothing for a sidebar to hold, which would only be an empty strip.
-    private bool Bare => Narrow && UserName is null && SignInUrl is null && PortalUrl is null && Extra is null && Tools is null && Menu.Count + Trail.Count + Apps.Count == 0;
+    private bool HasMenu => UserName is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
+
+    // The levels above that the menu does not already lead to.
+    private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => link.Url != PortalUrl && Menu.All(entry => entry.Url != link.Url))];
 
     /// <summary>Gets or sets the name shown at the top.</summary>
     [Parameter]
@@ -117,15 +128,15 @@
     [Parameter]
     public string? Icon { get; set; }
 
-    /// <summary>Gets or sets where the name leads.</summary>
+    /// <summary>Gets or sets where the name leads, or an empty string where the site has no page that stands for it.</summary>
     [Parameter]
     public string HomeUrl { get; set; } = "./";
 
-    /// <summary>Gets or sets the levels the site is nested in here, the outermost first, to go back up to.</summary>
+    /// <summary>Gets or sets the levels the site is nested in here, the outermost first, which the account menu lists.</summary>
     [Parameter]
     public IReadOnlyList<HeaderLink> Trail { get; set; } = [];
 
-    /// <summary>Gets or sets what goes between the name and the sections, such as a search box.</summary>
+    /// <summary>Gets or sets what goes between the name and the account, such as a search box.</summary>
     [Parameter]
     public RenderFragment? Tools { get; set; }
 
@@ -137,19 +148,23 @@
     [Parameter]
     public IReadOnlyList<HeaderLink> Apps { get; set; } = [];
 
-    /// <summary>Gets or sets the sections of this site.</summary>
+    /// <summary>Gets or sets the main places of this site, which the account menu lists.</summary>
     [Parameter]
     public IReadOnlyList<HeaderLink> Menu { get; set; } = [];
 
-    /// <summary>Gets or sets the address of the section shown.</summary>
+    /// <summary>Gets or sets the address of the place shown.</summary>
     [Parameter]
     public string? Current { get; set; }
+
+    /// <summary>Gets or sets how many notices are unread, which the account button shows.</summary>
+    [Parameter]
+    public int? Unread { get; set; }
 
     /// <summary>Gets or sets the viewer's name, or null for a visitor.</summary>
     [Parameter]
     public string? UserName { get; set; }
 
-    /// <summary>Gets or sets where the viewer's name leads.</summary>
+    /// <summary>Gets or sets where the viewer's account is.</summary>
     [Parameter]
     public string? UserUrl { get; set; }
 
@@ -169,7 +184,7 @@
     [Parameter]
     public bool Narrow { get; set; }
 
-    /// <summary>Gets or sets what else is shown beside the account.</summary>
+    /// <summary>Gets or sets what else is shown beside the account button.</summary>
     [Parameter]
     public RenderFragment? Extra { get; set; }
 
@@ -180,25 +195,14 @@
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (stored is not null)
+        if (script is not null)
         {
-            await stored.DisposeAsync();
+            await script.DisposeAsync();
         }
     }
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
-    {
-        stored = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
-        open = await stored.InvokeAsync<bool>("isOpen");
-    }
-
-    private async Task Toggle()
-    {
-        open = !open;
-        if (stored is not null)
-        {
-            await stored.InvokeVoidAsync("setOpen", open);
-        }
-    }
+        // Loaded for what it does by itself: it closes the menu once something in it is followed.
+        => script = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
 }

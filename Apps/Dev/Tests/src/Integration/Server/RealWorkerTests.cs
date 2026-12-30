@@ -38,8 +38,8 @@ public sealed class RealWorkerTests
         await rig.Send("developer", new SendPrompt
         {
             ChangeId = change,
-            Text = "write hello.txt hello\nwrite Publish.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"), \"built\");\n"
-                + "write actions.json {\"publish\":{\"script\":\"Publish.cs\"}}",
+            Text = "write hello.txt hello\nwrite Build.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"app.dll\"), \"built\");\n"
+                + "write actions.json {\"build\":\"Build.cs\"}",
         });
         await UntilState(rig, change, ChangeState.Ready);
 

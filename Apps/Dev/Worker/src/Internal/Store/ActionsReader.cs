@@ -34,8 +34,6 @@ internal sealed class ActionsReader(IGit git) : IActionsReader
 
     private readonly int limit = 100_000;
 
-    private readonly string[] special = ["Setup", "Check", "Publish"];
-
     /// <inheritdoc />
     public ActionsFile Parse(string text)
     {
@@ -47,30 +45,35 @@ internal sealed class ActionsReader(IGit git) : IActionsReader
         try
         {
             using JsonDocument document = JsonDocument.Parse(text.TrimStart('\uFEFF'));
-            Dictionary<string, JsonElement> root = Properties(document.RootElement, "The file", "$schema", "setup", "check", "publish", "actions");
+            Dictionary<string, JsonElement> root = Properties(document.RootElement, "The file", "$schema", "setup", "check", "build", "deploy", "actions");
             List<ActionEntry> actions = [];
 
             if (root.TryGetValue("actions", out JsonElement list))
             {
-                if (list.ValueKind != JsonValueKind.Array)
+                if (list.ValueKind != JsonValueKind.Object)
                 {
-                    throw new FormatException("\"actions\" is not a list.");
+                    throw new FormatException("\"actions\" is not an object of script paths by name.");
                 }
 
-                foreach (JsonElement item in list.EnumerateArray())
+                foreach (JsonProperty item in list.EnumerateObject())
                 {
-                    ActionEntry entry = Entry(item);
+                    string title = item.Name.Trim();
 
-                    if (actions.Any(other => other.Name.Equals(entry.Name, StringComparison.OrdinalIgnoreCase)))
+                    if (title.Length is 0 or > 60)
                     {
-                        throw new FormatException($"Two actions are named {entry.Name}.");
+                        throw new FormatException("Every action needs a name of up to 60 characters.");
                     }
 
-                    actions.Add(entry);
+                    if (actions.Any(other => other.Name.Equals(title, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        throw new FormatException($"Two actions are named {title}.");
+                    }
+
+                    actions.Add(new() { Name = title, Script = Script(item.Value, $"The action {title}") });
                 }
             }
 
-            return new() { Setup = Special(root, "setup"), Check = Special(root, "check"), Publish = Special(root, "publish"), Actions = actions };
+            return new() { Setup = Special(root, "setup"), Check = Special(root, "check"), Build = Special(root, "build"), Deploy = Special(root, "deploy"), Actions = actions };
         }
         catch (JsonException exception)
         {
@@ -140,39 +143,16 @@ internal sealed class ActionsReader(IGit git) : IActionsReader
     }
 
     private string? Special(Dictionary<string, JsonElement> root, string key)
-        => root.TryGetValue(key, out JsonElement element) ? Script(Properties(element, $"\"{key}\"", "script"), $"\"{key}\"") : null;
+        => root.TryGetValue(key, out JsonElement element) ? Script(element, $"\"{key}\"") : null;
 
-    private ActionEntry Entry(JsonElement element)
+    private string Script(JsonElement element, string what)
     {
-        Dictionary<string, JsonElement> properties = Properties(element, "An action", "name", "script", "server");
-        string title = properties.TryGetValue("name", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()!.Trim() : "";
-
-        if (title.Length is 0 or > 60)
-        {
-            throw new FormatException("Every action needs a \"name\" of up to 60 characters.");
-        }
-
-        if (special.Contains(title, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new FormatException($"An action cannot be named {title}, which is a special action.");
-        }
-
-        if (!properties.TryGetValue("server", out JsonElement server) || server.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-        {
-            throw new FormatException($"The action {title} needs \"server\", true or false.");
-        }
-
-        return new() { Name = title, Script = Script(properties, $"The action {title}"), IsRemote = server.GetBoolean() };
-    }
-
-    private string Script(Dictionary<string, JsonElement> properties, string what)
-    {
-        string path = properties.TryGetValue("script", out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+        string path = element.ValueKind == JsonValueKind.String ? element.GetString()! : "";
         bool isInside = path.Length is > 0 and < 1000 && !path.Contains('\\') && !path.Contains('\0')
             && path.Split('/').All(part => part is not ("" or "." or "..") && !part.Equals(".git", StringComparison.OrdinalIgnoreCase));
 
         return isInside && path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
             ? path
-            : throw new FormatException($"{what} needs a \"script\", the path of a .cs file from the root of the product's files.");
+            : throw new FormatException($"{what} is not the path of a .cs file from the root of the product's files.");
     }
 }

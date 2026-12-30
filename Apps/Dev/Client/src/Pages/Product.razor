@@ -28,14 +28,7 @@
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
-                @if (Desktop)
-                {
-                    <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
-                }
-                else if (HasOwnActions)
-                {
-                    <More>@OwnEntries</More>
-                }
+                <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
         </PageHead>
         @if (Sole)
@@ -44,12 +37,20 @@
         }
         <SetupList Items="product.Setup" HasNoAgent="product.HasNoAgent" />
 
+        @if (!Desktop && product.Can.May(PermissionKeys.SeeChanges))
+        {
+            <nav class="tabbar page-tabs" aria-label="Sections">
+                <a class="@(Section == "changes" ? null : "active")" href="@product.Address" aria-current="@(Section == "changes" ? null : "page")">Overview</a>
+                <a class="@(Section == "changes" ? "active" : null)" href="@($"{product.Address}?tab=changes")" aria-current="@(Section == "changes" ? "page" : null)">Changes</a>
+            </nav>
+        }
+
         @switch (Section)
         {
             case "changes":
                 @if (suite is not null)
                 {
-                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="Changes" />
+                    <SuiteChanges @key="Id" Suite="suite" ProductId="@Id" ProductOnly="true" Title="@string.Empty" />
                 }
                 break;
             default:
@@ -157,8 +158,8 @@
                     }
                     @if (product.Can.May(PermissionKeys.ProductAccess))
                     {
-                        <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic"
-                                      Save="@((source, isPublic) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic }))" />
+                        <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" IsOpen="product.IsOpen" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic" SuiteOpen="product.SuiteIsOpen"
+                                      Save="@((source, isPublic, isOpen) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic, IsOpen = isOpen }))" />
                     }
                     <div>
                         <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
@@ -224,7 +225,7 @@
     private bool reporting;
     private bool retired;
 
-    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
     [CascadingParameter(Name = "Desktop")]
     public bool Desktop { get; set; }
 

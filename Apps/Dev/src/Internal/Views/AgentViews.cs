@@ -78,8 +78,8 @@ internal sealed class AgentViews(IStore store, IAccess access, IPeople people, I
         {
             return
             [
-                new() { Text = "Register a runner", Address = "runner", IsDone = store.Global.Runners.Any(runner => runner.UserId == userId && !runner.IsRemoved) },
-                new() { Text = "Add an engine to it", Address = "runner", IsDone = store.Global.Engines.Any(engine => engine.OwnerId == userId) },
+                new() { Text = "Register a runner", Address = "agents?tab=computer", IsDone = store.Global.Runners.Any(runner => runner.UserId == userId && !runner.IsRemoved) },
+                new() { Text = "Add an engine to it", Address = "agents?tab=runners", IsDone = store.Global.Engines.Any(engine => engine.OwnerId == userId) },
                 new() { Text = "Make an agent from it", Address = "agents", IsDone = store.Global.Agents.Any(agent => agent.OwnerId == userId) },
                 new() { Text = "Add it to the suite and share it", Address = page },
             ];

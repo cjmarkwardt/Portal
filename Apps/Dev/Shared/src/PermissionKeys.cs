@@ -92,14 +92,14 @@ public static class PermissionKeys
     /// <summary>The key product-access.</summary>
     public static readonly string ProductAccess = "product-access";
 
-    /// <summary>The key run-on-server.</summary>
-    public static readonly string RunOnServer = "run-on-server";
-
     /// <summary>Registering a runner and asking for help: developing anywhere in the suite.</summary>
     public static readonly string Develop = "develop";
 
     /// <summary>Adding own agents to the suite.</summary>
     public static readonly string AddAgents = "add-agents";
+
+    /// <summary>Speaking instead of typing, which the server's computer turns into text.</summary>
+    public static readonly string Dictate = "dictate";
 
     /// <summary>Making suite agents, setting defaults, assigning suite jobs and removing agents.</summary>
     public static readonly string ManageAgents = "manage-agents";

@@ -58,7 +58,8 @@ internal interface IViews
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="dependencies">What changes wait on.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAgents agents, IAgentViews agentViews, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies) : IViews
+/// <param name="roles">Who may ban whom.</param>
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAgents agents, IAgentViews agentViews, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies, IRoleLimits roles) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -103,6 +104,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             LineName = line is null ? null : product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Title = change.Title,
             State = change.State,
+            Mode = change.Mode,
             IsPausing = suite.Jobs.Find(change.JobId) is { Pausing: true, Restart: false, Kind: not JobKind.Update },
             IsUpdating = suite.Jobs.Find(change.JobId) is { Kind: JobKind.Update },
             Behind = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? 0 : change.Missing.Count,
@@ -133,6 +135,8 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
         JobData? job = suite.Jobs.Find(change.JobId);
         AgentPick? pick = agents.Of(suite, change);
         AgentUse use = new() { UserId = viewer, Product = product, Line = change.LineId is null ? null : briefs.LineOf(suite, change) };
+        bool MayBan(string userId)
+            => viewer is not null && people.Find(userId) is not null && roles.MayBan(suite.Data, viewer, userId);
         bool runs = Has(PermissionKeys.RunAi);
         DateTimeOffset now = time.GetUtcNow();
         bool mayPrompt = Has(PermissionKeys.EditPrompts);
@@ -170,6 +174,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
                 Line = comment.Line,
                 CanEdit = comment.AuthorId == viewer && Has(PermissionKeys.Report),
                 CanDelete = (comment.AuthorId == viewer && Has(PermissionKeys.Report)) || Has(PermissionKeys.Moderate),
+                CanBan = MayBan(comment.AuthorId),
             })],
             Thread = [.. change.Thread.Select(entry => new ThreadEntry
             {
@@ -197,6 +202,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             Agent = !runs || pick is null ? null : Agent(suite, change, pick, use, job),
             Agents = !runs ? [] : agentViews.Choices(suite, use, change.Agent?.AgentId),
             CanWithdraw = isQueued && Has(PermissionKeys.Merge),
+            CanBanReporter = MayBan(change.ReporterId),
+            CanSetMode = runs && change.State is not (ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+                && (pick is null || agents.Level(suite, pick) is null || (viewer is not null && agents.MayPrompt(suite, change, pick, viewer))),
             CheckpointTime = change.CheckpointTime,
             CheckpointBehind = change.CheckpointBehind,
             AutoComplete = change.AutoComplete,
@@ -333,6 +341,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             Time = release.Time,
             State = release.State,
             IsRetired = release.IsRetired,
+            Deploy = release.Deploy,
         };
 
     /// <inheritdoc />

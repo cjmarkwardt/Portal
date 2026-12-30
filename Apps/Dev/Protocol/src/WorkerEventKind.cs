@@ -32,10 +32,7 @@ public enum WorkerEventKind
     /// <summary>Tokens used and usage windows of the engine.</summary>
     Usage,
 
-    /// <summary>The AI fixed something before a release; Commit is on the line and Text says what.</summary>
-    Fixed,
-
-    /// <summary>A run or release build ended; Success says how, Files what it made, Commit what was built.</summary>
+    /// <summary>A script run ended; Success says how, Files what it handed back.</summary>
     Finished,
 
     /// <summary>A script run went on to its next step, named by the text.</summary>

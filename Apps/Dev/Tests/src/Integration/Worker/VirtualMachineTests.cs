@@ -151,11 +151,12 @@ public sealed class VirtualMachineTests
         string work = worker.Folder("actions");
         await File.WriteAllTextAsync(Path.Combine(work, "setup.cs"), setup);
         await File.WriteAllTextAsync(Path.Combine(work, "action.cs"), action);
-        await File.WriteAllTextAsync(Path.Combine(work, "actions.json"), """{"setup":{"script":"setup.cs"}}""");
+        await File.WriteAllTextAsync(Path.Combine(work, "actions.json"), """{"setup":"setup.cs"}""");
         await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeId = "c4", Folder = work });
         string output = worker.Folder("out");
 
-        await worker.Send(new RunScript { JobId = "run1", Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c4"), Script = "action.cs", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
+        Dictionary<string, string> others = new() { ["app/setup.cs"] = setup, ["app/actions.json"] = """{"setup":"setup.cs"}""" };
+        await worker.Send(worker.Script("run1", "action.cs", action, others) with { ChangeId = "c4", OutputFolder = output, Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" } });
         WorkerEvent end = await worker.End("run1");
 
         string printed = string.Concat(worker.Events.Where(item => item.JobId == "run1" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
@@ -175,19 +176,20 @@ public sealed class VirtualMachineTests
     // Only runs of merged code add to the product's package cache: a change reads it and keeps what it adds to itself.
     private async Task Caching(WorkerFixture worker)
     {
-        await worker.Do("c6", "write add.cs File.WriteAllText(\"/cache/merged.txt\", \"merged\");\n"
-            + "write change.cs File.AppendAllText(\"/cache/merged.txt\", \" changed\"); File.WriteAllText(\"/cache/change.txt\", \"x\"); Console.WriteLine(File.ReadAllText(\"/cache/merged.txt\"));\n"
-            + "write check.cs Console.WriteLine($\"{File.ReadAllText(\"/cache/merged.txt\")}|{File.Exists(\"/cache/change.txt\")}|{File.Exists(\"/cache/ai.txt\")}|\");");
+        string add = "File.WriteAllText(\"/cache/merged.txt\", \"merged\");";
+        string change = "File.AppendAllText(\"/cache/merged.txt\", \" changed\"); File.WriteAllText(\"/cache/change.txt\", \"x\"); Console.WriteLine(File.ReadAllText(\"/cache/merged.txt\"));";
+        string check = "Console.WriteLine($\"{File.ReadAllText(\"/cache/merged.txt\")}|{File.Exists(\"/cache/change.txt\")}|{File.Exists(\"/cache/ai.txt\")}|\");";
+        await worker.Do("c6", $"write add.cs {add}\nwrite change.cs {change}\nwrite check.cs {check}");
         Assert.Null((await worker.Merge("c6")).Problem);
 
-        await Script(worker, "cache1", worker.Line(), "add.cs");
-        Assert.Contains("merged changed", await Script(worker, "cache2", worker.Change("c6"), "change.cs"));
+        await Script(worker, "cache1", null, "add.cs", add);
+        Assert.Contains("merged changed", await Script(worker, "cache2", "c6", "change.cs", change));
         StartJob job = worker.Work("c7", "run cat /cache/merged.txt > seen.txt && echo y > /cache/ai.txt");
         await worker.Send(job);
         Assert.Equal(WorkerEventKind.Completed, (await worker.End(job.JobId)).Kind);
 
         Assert.Equal("merged", await worker.Text(worker.Change("c7"), "seen.txt"));
-        Assert.Contains("merged|False|False|", await Script(worker, "cache3", worker.Line(), "check.cs"));
+        Assert.Contains("merged|False|False|", await Script(worker, "cache3", null, "check.cs", check));
     }
 
     // Idle copies go and come back, tidying removes what is not used, and the suite's disk gives space back.
@@ -216,9 +218,9 @@ public sealed class VirtualMachineTests
     private async Task<long> Used(string file)
         => long.Parse((await Command("du", "-B1", file)).Output.Split('\t')[0], CultureInfo.InvariantCulture);
 
-    private async Task<string> Script(WorkerFixture worker, string jobId, TreeRef tree, string script)
+    private async Task<string> Script(WorkerFixture worker, string jobId, string? changeId, string script, string content)
     {
-        await worker.Send(new RunScript { JobId = jobId, Suite = worker.Suite, Product = worker.App, Tree = tree, Script = script, OutputFolder = worker.Folder(jobId) });
+        await worker.Send(worker.Script(jobId, script, content) with { ChangeId = changeId });
         WorkerEvent end = await worker.End(jobId);
         string printed = string.Concat(worker.Events.Where(item => item.JobId == jobId && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
         Assert.True(end.Success, end.Text + printed);

@@ -14,7 +14,7 @@
     }
     @foreach (ChangedFile file in files)
     {
-        <Diff @key="file.Path" File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId"
+        <Diff @key="file.Path" File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
               CanComment="CanComment" StartOpen="@(files.Count <= 5)" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)" />
     }
 </Loading>

@@ -45,6 +45,13 @@ the download is. Dev takes a run whose runner has asked for and reported nothing
 arrived stays, so running again continues from there. Actions run with the user's rights, with the desktop session's
 display even when the runner started before anyone signed in.
 
+## Release scripts
+
+A runner with an engine also runs Check, Build and Deploy of releases, with no AI, through the same worker and isolation.
+Check and Build start from an empty copy of the release's source, Deploy from an empty folder with the release's files and
+the approved script. What the script prints is sent as it comes, the files it hands back when it ends, and everything
+brought for it is then removed.
+
 ## Engines
 
 For AI work it runs the same worker the server does, isolated the same way, brings the change's files to it and sends

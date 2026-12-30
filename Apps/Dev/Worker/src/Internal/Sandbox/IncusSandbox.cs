@@ -34,6 +34,21 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         exec dotnet run --no-build "$2"
         """;
 
+    // A Deploy is built where its script is, so that nothing in the folder it runs in tells the SDK anything.
+    private readonly string deploySteps = """
+        cd "$1" || exit 1
+        step() { printf '\001%s\001' "$1"; }
+        step 'Restoring packages'
+        DOTNET_CLI_USE_MSBUILD_SERVER=0 MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false timeout -k 10 "$3" sh -c 'dotnet restore "$1" && printf "\001Building\001" && dotnet build --no-restore --output /tmp/dev-deploy "$1"' sh "$2"
+        code=$?
+        if [ "$code" = 124 ] || [ "$code" = 137 ]; then echo "Restoring and building took too long and were stopped."; exit 124; fi
+        [ "$code" = 0 ] || exit "$code"
+        step Running
+        cd "$4" || exit 1
+        set -- /tmp/dev-deploy/*.runtimeconfig.json
+        exec dotnet "${1%.runtimeconfig.json}.dll"
+        """;
+
     public bool IsIsolated => true;
 
     /// <inheritdoc />
@@ -106,7 +121,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     public async Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
     {
         IMachine machine = run.Space.Machine;
-        (string image, string? problem) = await images.Product(run, cancellation);
+        (string image, string? problem) = run.IsDeploy ? (await images.Base(machine, cancellation), null) : await images.Product(run, cancellation);
 
         if (problem is not null)
         {
@@ -116,7 +131,8 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         string name = $"devr-{Short($"{run.Space.Suite.Id}/{run.JobId}")}";
         await machine.Shell("podman rm -f \"$1\" >/dev/null 2>&1; mkdir -p \"$2\"", [name, run.Output], cancellation);
         // Only merged code adds to the product's cache; anything else writes over it in a layer thrown away with the run.
-        string cache = $"{await Cache(machine, run.ProductId, cancellation)}:/cache{(run.ChangeId is null ? "" : ":O")}";
+        // Deploy has a cache that no product code ever writes to, since it is given secrets.
+        string cache = $"{await Cache(machine, run.IsDeploy ? DeployCache(run.ProductId) : run.ProductId, cancellation)}:/cache{(run.ChangeId is null ? "" : ":O")}";
         List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Id}", "--memory", $"{Ceiling()}m", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", cache, "-e", "NUGET_PACKAGES=/cache/nuget"];
         arguments.AddRange(run.Variables("/output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
 
@@ -130,7 +146,10 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             arguments.AddRange(["-e", secret]);
         }
 
-        arguments.AddRange([image, "sh", "-c", steps, "sh", $"/work/{run.Name}", run.Script.AsRelativePath(), $"{(int)Math.Ceiling(options.BuildLimit.TotalSeconds)}"]);
+        string seconds = $"{(int)Math.Ceiling(options.BuildLimit.TotalSeconds)}";
+        arguments.AddRange(run.IsDeploy
+            ? [image, "sh", "-c", deploySteps, "sh", $"/work/{run.Uses[0].Name}", run.Script.AsRelativePath(), seconds, $"/work/{run.Name}"]
+            : [image, "sh", "-c", steps, "sh", $"/work/{run.Name}", run.Script.AsRelativePath(), seconds]);
         StepFilter filter = new(run.Written, run.Step);
 
         try
@@ -161,7 +180,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
 
     /// <inheritdoc />
     public Task RemoveProduct(SuiteSpace space, string productId, CancellationToken cancellation = default)
-        => space.Machine.Shell("for image in $(podman images -q --filter \"label=dev.product=$1\"); do podman rmi -f \"$image\" >/dev/null; done; podman volume rm -f \"dev-cache-$1\" >/dev/null 2>&1; rm -f \"$HOME/.dev-cache-used/$1\"; true", [productId.AsId()], cancellation);
+        => space.Machine.Shell("for image in $(podman images -q --filter \"label=dev.product=$1\"); do podman rmi -f \"$image\" >/dev/null; done; podman volume rm -f \"dev-cache-$1\" \"dev-cache-$2\" >/dev/null 2>&1; rm -f \"$HOME/.dev-cache-used/$1\" \"$HOME/.dev-cache-used/$2\"; true", [productId.AsId(), DeployCache(productId).AsId()], cancellation);
 
     /// <inheritdoc />
     public async Task Delete(SuiteRef suite, CancellationToken cancellation = default)
@@ -259,6 +278,9 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         entered.Clear();
     }
 
+    private string DeployCache(string productId)
+        => $"deploy-{productId}";
+
     private string Upper(string key)
         => $"/home/dev/.dev-upper/{key}";
 
@@ -282,15 +304,17 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             root=$1
             mountpoint -q "$root" || exit 0
             total() { column=$1; shift; btrfs filesystem du -s --raw "$@" 2>/dev/null | awk -v column="$column" 'NR > 1 { sum += $column } END { printf "%.0f", sum }'; }
-            printf 'Repositories and Large Files\t%s\n' "$(total 1 "$root/repos")"
+            printf 'Repositories And Large Files\t%s\n' "$(total 1 "$root/repos")"
             printf 'Copies\t%s\n' "$(total 2 $(ls -d "$root/copies" "$root/gits" "$root/shared" "$root/prepared" "$root/build" 2>/dev/null))"
             sum=0
             base=$(podman images --filter 'reference=localhost/dev-base' --format '{{.ID}}' | head -n1)
             common=$([ -n "$base" ] && podman image inspect -f '{{.Size}}' "$base" || echo 0)
             for repository in "$root"/repos/*.git; do
               name=${repository##*/}; product=${name%.git}
-              folder=$(podman volume inspect -f '{{.Mountpoint}}' "dev-cache-$product" 2>/dev/null)
-              [ -n "$folder" ] && sum=$((sum + $(podman unshare du -s -B1 "$folder" 2>/dev/null | cut -f1)))
+              for cache in "dev-cache-$product" "dev-cache-deploy-$product"; do
+                folder=$(podman volume inspect -f '{{.Mountpoint}}' "$cache" 2>/dev/null)
+                [ -n "$folder" ] && sum=$((sum + $(podman unshare du -s -B1 "$folder" 2>/dev/null | cut -f1)))
+              done
               for image in $(podman images --filter "label=dev.product=$product" --format '{{.ID}}'); do
                 sum=$((sum + $(podman image inspect -f '{{.Size}}' "$image") - common))
               done

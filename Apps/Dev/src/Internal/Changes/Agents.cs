@@ -14,6 +14,9 @@ internal sealed record AgentUse
 
     // A short question, which takes no session and waits for none.
     public bool IsAside { get; init; }
+
+    // A script of a release, which uses no AI: usage and session limits do not hold it, nor a sign-in.
+    public bool IsScript { get; init; }
 }
 
 /// <summary>One engine and its settings that a level comes down to.</summary>
@@ -307,6 +310,7 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
 
         List<AgentLeaf> allowed = [.. leaves.Where(leaf => May(suite, leaf, use))];
         return allowed.Count == 0 ? "Waiting: its agent may not be used here."
+            : use.IsScript ? "Waiting for a runner of the Release agent."
             : allowed.Any(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId))) ? "Waiting: at the usage limit."
             : allowed.All(leaf => leaf.Engine.IsUnready) ? "Waiting: its agent needs signing in or a key."
             : allowed.Any(leaf => engines.IsReady(leaf.Engine) && IsFull(leaf)) ? "Waiting: at the session limit."
@@ -356,10 +360,12 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
         => leaf.Engine.OwnerId == userId;
 
     private bool IsAvailable(SuiteState suite, AgentLeaf leaf, AgentUse use)
-        => May(suite, leaf, use) && engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId));
+        => May(suite, leaf, use) && (use.IsScript
+            ? engines.IsReachable(leaf.Engine)
+            : engines.IsReady(leaf.Engine) && !limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId)));
 
     private bool IsFree(SuiteState suite, AgentLeaf leaf, AgentUse use)
-        => IsAvailable(suite, leaf, use) && (use.IsAside || !IsFull(leaf));
+        => IsAvailable(suite, leaf, use) && (use.IsAside || use.IsScript || !IsFull(leaf));
 
     // Work that alters files is a session, in whichever suite it runs.
     private bool IsFull(AgentLeaf leaf)

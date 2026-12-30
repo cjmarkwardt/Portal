@@ -73,7 +73,7 @@
 @foreach (Prompt prompt in View.Queued)
 {
     place++;
-    <PromptCard @key="prompt.Id" Prompt="prompt" Queued="true" Position="place" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
+    <PromptCard @key="prompt.Id" Prompt="prompt" Queued="true" Position="place" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" Page="Page"
                 CanModerate="@View.Can.May(PermissionKeys.Moderate)" />
 }
 @if (View.Prepared.Count > 0)
@@ -82,7 +82,7 @@
 }
 @foreach (Prompt prompt in View.Prepared)
 {
-    <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" Page="Page"
+    <PromptCard @key="prompt.Id" Prompt="prompt" ChangeId="@View.Summary.Id" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" Page="Page"
                 CanSend="CanSend" CanQueue="Working" QueueOnly="View.Summary.IsHeld" CanModerate="@View.Can.May(PermissionKeys.Moderate)"
                 OffersUpdate="@(prompt.Id == View.Prepared[0].Id && Unstarted)" />
 }
@@ -111,7 +111,7 @@
 @if (CanSend || CanSave)
 {
     <div class="dock">
-        <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
+        <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
                   OnEnter="@(CanSend ? () => Send(Paused || Later) : CanSave ? SaveForLater : null)">
             <ChildContent>
                 @if (CanSend && View.Loop is null)

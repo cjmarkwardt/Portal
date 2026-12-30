@@ -12,7 +12,10 @@ public enum ActionKind
     Check,
 
     /// <summary>Makes a release's files.</summary>
-    Publish,
+    Build,
+
+    /// <summary>Sends a release's files elsewhere.</summary>
+    Deploy,
 
     /// <summary>Run by people.</summary>
     Custom

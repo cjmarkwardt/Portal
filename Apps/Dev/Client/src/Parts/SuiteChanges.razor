@@ -2,7 +2,11 @@
 @if (Title is not null)
 {
     <div class="section-head titled">
-        <h2>@Title</h2>
+        @* Left empty where a tab above already says what this is. *@
+        @if (Title.Length > 0)
+        {
+            <h2>@Title</h2>
+        }
         @* Filters put away still apply, so the button shows when some do. *@
         <button type="button" class="ghost small@(Filtered ? " set" : null)" aria-label="Filters" title="Filters" aria-expanded="@(filtering ? "true" : "false")"
                 @onclick="() => filtering = !filtering"><Icon Name="filter" /></button>
@@ -85,7 +89,7 @@
     private string label = string.Empty;
     private bool filtering;
 
-    /// <summary>Gets or sets a heading over the list; with one, the filters stay hidden until asked for beside it.</summary>
+    /// <summary>Gets or sets a heading over the list, which may be empty; with one, the filters stay hidden until asked for beside it.</summary>
     [Parameter]
     public string? Title { get; set; }
 

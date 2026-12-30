@@ -92,7 +92,6 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
         }
 
         environment["DEV_VERSION"] = job.Version ?? string.Empty;
-        environment["DEV_REBUILD"] = string.Empty;
         environment["DEV_OUTPUT"] = output;
         if (await network.IsIpv6Broken(cancellation))
         {

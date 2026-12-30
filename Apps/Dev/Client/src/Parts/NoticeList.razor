@@ -1,23 +1,24 @@
-@page "/notifications"
+@* What needs the viewer's attention, with browser push for when the page is closed. *@
 @inherits LiveView
 @inject IDevScripts Scripts
+<div class="section-head">
+    <h2>Notices</h2>
+    <div class="actions">
+        @if (items.Any(item => !item.IsRead))
+        {
+            <Act Text="Mark All Read" Icon="check" Class="quiet small" Run="ReadAll" />
+        }
+        @if (subscribed)
+        {
+            <Act Text="Turn Off Push" Class="quiet small" Run="TurnOff" />
+        }
+        else if (Session.PushKey is not null)
+        {
+            <Act Text="Turn On Push" Icon="bell" Class="quiet small" Run="TurnOn" />
+        }
+    </div>
+</div>
 <Loading Loaded="Loaded" Problem="@Problem">
-    <PageHead Title="Notices">
-        <Actions>
-            @if (items.Any(item => !item.IsRead))
-            {
-                <Act Text="Mark All Read" Icon="check" Class="quiet" Run="ReadAll" />
-            }
-            @if (subscribed)
-            {
-                <Act Text="Turn Off Push" Class="quiet" Run="TurnOff" />
-            }
-            else if (Session.PushKey is not null)
-            {
-                <Act Text="Turn On Push" Icon="bell" Class="quiet" Run="TurnOn" />
-            }
-        </Actions>
-    </PageHead>
     <div class="card flush">
         @if (items.Count == 0)
         {

@@ -21,6 +21,12 @@ public static class WorkerEnvironment
     /// <summary>The variable that, set to <c>1</c>, offers the scripted stand-in engine, for tests only.</summary>
     public static readonly string StandIn = "DEV_STAND_IN";
 
+    /// <summary>
+    /// The variable that, set to <c>1</c>, says the worker does a runner's AI work, in a virtual machine of this computer.
+    /// Without it the worker is the server's, which keeps repositories and runs nothing of a product.
+    /// </summary>
+    public static readonly string Runner = "DEV_RUNNER";
+
     /// <summary>The path of requests.</summary>
     public static readonly string Rpc = "rpc/";
 

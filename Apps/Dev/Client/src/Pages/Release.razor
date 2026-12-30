@@ -5,13 +5,17 @@
         ReleaseSummary release = view.Summary;
         <PageHead Title="@($"{view.ProductName} {release.Version}")">
             <Badges>
-                @if (view.IsWaiting)
+                @if (view.Waiting is not null && release.State != RunState.Succeeded)
                 {
                     <span class="badge warn">Waiting</span>
                 }
                 else if (release.State != RunState.Succeeded)
                 {
                     <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Building" : release.State.ToString())</span>
+                }
+                @if (release.Deploy != DeployState.None)
+                {
+                    <span class="badge @release.Deploy.Style">@release.Deploy.Label</span>
                 }
                 @if (release.IsRetired)
                 {
@@ -27,23 +31,7 @@
                 {
                     <button type="button" class="quiet" @onclick="Edit"><Icon Name="edit" />Edit Notes</button>
                 }
-                @if (CanMore)
-                {
-                    <More>
-                        @if (view.Can.May(PermissionKeys.ManageReleases))
-                        {
-                            @if (release.IsRetired)
-                            {
-                                <Act Text="Restore" Icon="cycle" Confirm="@($"Build {release.Version} again from its source?")" Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = false }))" />
-                            }
-                            else if (release.State == RunState.Succeeded)
-                            {
-                                <Act Text="Retire" Icon="close" Class="danger" Confirm="@($"Retire {release.Version}? Its files are deleted. It can be restored by building it again.")"
-                                     Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = true }))" />
-                            }
-                        }
-                    </More>
-                }
+                <SectionMenu ChildContent="@(CanMore ? Retiring : null)" />
             </Actions>
             <About>
                 <span>@release.Time.Full</span>
@@ -54,13 +42,60 @@
             </About>
         </PageHead>
 
-        @if (view.IsWaiting)
+        @if (view.Waiting is not null)
         {
-            <div class="card notice waiting"><Icon Name="clock" /><span class="grow">This release waits for an agent.</span></div>
+            <div class="card notice waiting"><Icon Name="clock" /><span class="grow">@view.Waiting</span></div>
         }
         @if (view.Failure is not null)
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow">@view.Failure</span></div>
+        }
+        @if (release.Deploy == DeployState.Held)
+        {
+            <div class="card notice">
+                <Icon Name="shield" />
+                <span class="grow">The Deploy script needs approval before it runs.</span>
+                @if (view.CanDeploy)
+                {
+                    <Act Text="Run Deploy Again" Icon="cycle" Class="quiet" Run="@(() => Do(new RunDeploy { ReleaseId = Id }))" />
+                }
+                @if (view.CanApprove && view.Script is { } waiting)
+                {
+                    <Act Text="Approve Script" Icon="check" Confirm="@($"Approve {waiting.Path} to run with this product's secrets?")"
+                         Run="@(() => Do(new ApproveDeploy { ReleaseId = Id, Hash = waiting.Hash }))" />
+                }
+            </div>
+        }
+        else if (view.DeployFailure is not null && release.Deploy == DeployState.Failed)
+        {
+            <div class="card notice flash bad">
+                <Icon Name="alert" />
+                <span class="grow">@view.DeployFailure</span>
+                @if (view.CanDeploy)
+                {
+                    <Act Text="Run Deploy Again" Icon="cycle" Class="quiet" Run="@(() => Do(new RunDeploy { ReleaseId = Id }))" />
+                }
+            </div>
+        }
+        @if (view.Script is { } script)
+        {
+            <details class="diff" open>
+                <summary>
+                    <span class="diff-path">@script.Path</span>
+                    <span class="badge">@(script.Approved is null ? "New" : "Changed")</span>
+                </summary>
+                <div class="diff-lines">
+                    @foreach (DiffLine line in script.Content.Since(script.Approved))
+                    {
+                        <div class="diff-line kind-@(line.Kind switch { '+' => "add", '-' => "remove", _ => "same" })">
+                            <span class="diff-number">@line.Old</span>
+                            <span class="diff-number">@line.New</span>
+                            <span class="diff-sign">@line.Kind</span>
+                            <code>@line.Text</code>
+                        </div>
+                    }
+                </div>
+            </details>
         }
         <div class="split">
             <section>
@@ -91,10 +126,29 @@
                         </ul>
                     </div>
                 }
+                @if (view.Runs.Count > 0)
+                {
+                    <h2>Runs <span class="count">@view.Runs.Count</span></h2>
+                    <div class="card flush">
+                        <ul class="list">
+                            @foreach (ReleaseRunInfo run in view.Runs)
+                            {
+                                <li @key="run">
+                                    <div class="item">
+                                        <span class="badge @(run.IsSuccess ? "good" : "bad")">@(run.IsSuccess ? "Succeeded" : "Failed")</span>
+                                        <span class="item-title">@run.Step</span>
+                                        <code class="muted">@(run.Commit.Length > 8 ? run.Commit[..8] : run.Commit)</code>
+                                        <span class="item-end"><Who Person="run.User" /><When Time="run.Time" /></span>
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
                 @if (view.Output.Length > 0)
                 {
-                    <details class="output-box" open="@(release.State != RunState.Succeeded)">
-                        <summary>Build Output</summary>
+                    <details class="output-box" open="@(release.State != RunState.Succeeded || release.Deploy is not (DeployState.None or DeployState.Done))">
+                        <summary>Output</summary>
                         <pre class="output">@view.Output</pre>
                     </details>
                 }
@@ -167,6 +221,22 @@
         product = owner;
         view = next;
     }
+
+    private RenderFragment Retiring
+        => @<text>
+            @if (view!.Can.May(PermissionKeys.ManageReleases))
+            {
+                @if (view.Summary.IsRetired)
+                {
+                    <Act Text="Restore" Icon="cycle" Confirm="@($"Build {view.Summary.Version} again from its source?")" Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = false }))" />
+                }
+                else if (view.Summary.State == RunState.Succeeded)
+                {
+                    <Act Text="Retire" Icon="close" Class="danger" Confirm="@($"Retire {view.Summary.Version}? Its files are deleted. It can be restored by building it again.")"
+                         Run="@(() => Do(new SetReleaseState { ReleaseId = Id, Retired = true }))" />
+                }
+            }
+        </text>;
 
     private async Task Edit()
     {

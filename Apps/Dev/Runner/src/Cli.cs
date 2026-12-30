@@ -67,7 +67,7 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
 
         Dotnet dotnet = new(paths, commands, http);
         string program = Path.Combine(AppContext.BaseDirectory, "dev-runner.dll");
-        output.WriteLine(await autostart.Start(await dotnet.Sdk(cancellation), program, cancellation) ?? "Installed. Open the Runner page of Dev on this computer.");
+        output.WriteLine(await autostart.Start(await dotnet.Sdk(cancellation), program, cancellation) ?? "Installed. Open Agents in Dev on this computer.");
     }
 
     private async Task RemoveIsolation(HttpClient http, ICommands commands, CancellationToken cancellation = default)
@@ -107,6 +107,7 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
         await using LocalWorker worker = new(paths, dotnet);
         AccountStore accounts = new(paths);
         CopyStore copies = new(paths);
+        WorkerFeed feed = new(worker);
         DevClient Client(string token) => new(http, config.Url, token);
         Agent agent = new(
             paths,
@@ -114,7 +115,8 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             Client,
             copies,
             new ActionRunner(paths, dotnet, copies, new Desktop(commands, Environment.GetEnvironmentVariable), new Network("api.nuget.org", 443, TimeSpan.FromSeconds(3))),
-            new WorkRunner(paths, worker, accounts),
+            new WorkRunner(paths, worker, accounts, feed),
+            new ScriptRunner(paths, worker, copies, feed),
             new AskRunner(worker, accounts),
             new EngineDesk(worker, accounts, output),
             new IsolationState(worker),

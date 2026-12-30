@@ -18,3 +18,8 @@ an API call answers `401` or `403`.
 
 A change answers with a message to show and possibly a link to pass on or a page to go to. A refusal is a
 `400` with the reason, which is how `PortalException` reaches the page.
+
+## Pages
+
+The account menu of the frame leads to the portal, the modules, administration and the account. Administration is
+one entry there: its pages have a row of tabs between themselves. A visitor on a sign-in page is offered no menu.

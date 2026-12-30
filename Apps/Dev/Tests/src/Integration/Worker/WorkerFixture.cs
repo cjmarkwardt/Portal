@@ -1,7 +1,8 @@
 namespace Markwardt.Portal.Dev.Worker.Tests;
 
 /// <summary>
-/// A real worker on its socket, without isolation and with the stand-in engine, in a folder of its own.
+/// A real worker on its socket, without isolation and with the stand-in engine, in a folder of its own. It does both the
+/// server's requests and a runner's work, unless started as the server's.
 /// </summary>
 internal sealed class WorkerFixture : IAsyncDisposable
 {
@@ -48,13 +49,15 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public bool IsStandIn { get; set; } = true;
 
+    public bool IsRunner { get; set; } = true;
+
     public TimeSpan BuildLimit { get; set; } = TimeSpan.FromMinutes(10);
 
     public string Data => Folder("data");
 
-    public static async Task<WorkerFixture> Start(bool hasRepository = true, bool isDirect = true, TimeSpan? buildLimit = null)
+    public static async Task<WorkerFixture> Start(bool hasRepository = true, bool isDirect = true, TimeSpan? buildLimit = null, bool isRunner = true)
     {
-        WorkerFixture fixture = new() { IsDirect = isDirect, BuildLimit = buildLimit ?? TimeSpan.FromMinutes(10) };
+        WorkerFixture fixture = new() { IsDirect = isDirect, IsRunner = isRunner, BuildLimit = buildLimit ?? TimeSpan.FromMinutes(10) };
         await fixture.Run();
 
         if (hasRepository)
@@ -74,7 +77,7 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public async Task Run()
     {
-        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsStandIn = IsStandIn, BuildLimit = BuildLimit });
+        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsRunner = IsRunner, IsStandIn = IsStandIn, BuildLimit = BuildLimit });
         await app.StartAsync();
     }
 
@@ -121,6 +124,21 @@ internal sealed class WorkerFixture : IAsyncDisposable
             Credits = credits
         };
 
+    /// <summary>A script's job, on files written to a folder of their own as a runner would bring them.</summary>
+    public RunScript Script(string jobId, string script, string content, IReadOnlyDictionary<string, string>? others = null)
+    {
+        string folder = Folder($"{jobId}-files");
+
+        foreach ((string path, string text) in new Dictionary<string, string>(others ?? new Dictionary<string, string>()) { [$"app/{script}"] = content })
+        {
+            string file = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, text);
+        }
+
+        return new() { JobId = jobId, Suite = Suite, ProductId = "p1", Name = "app", Folder = folder, Script = script, OutputFolder = Folder(jobId) };
+    }
+
     public async Task<WorkerEvent> Do(string changeId, string prompt, JobKind kind = JobKind.Work, ProductSource? product = null)
     {
         StartJob job = Work(changeId, prompt, kind, product);
@@ -129,7 +147,7 @@ internal sealed class WorkerFixture : IAsyncDisposable
     }
 
     /// <summary>
-    /// What Dev and a runner do to merge a change: the worker brings the line into the change's copy, what is in
+    /// What Dev and a runner do to merge a change: the worker brings the line into the change, what is in
     /// conflict is resolved here as a runner's AI would, and the worker lands the result.
     /// </summary>
     public async Task<MergeOutcome> Merge(string changeId, bool resolves = true, ProductSource? product = null)
@@ -142,7 +160,19 @@ internal sealed class WorkerFixture : IAsyncDisposable
     public async Task<CheckpointResult> Update(string changeId, bool resolves = true)
     {
         PreparedUpdate prepared = await Prepare(changeId, false, App);
-        return await Send(new ApplyUpdate { Work = await Resolved(changeId, prepared, resolves, App) });
+        CheckpointResult result = await Send(new ApplyUpdate { Work = await Resolved(changeId, prepared, resolves, App) });
+        await DropCopy(changeId);
+        return result;
+    }
+
+    /// <summary>
+    /// Removes the copy a job here left of a change, whose branch the server's requests have moved past, as a runner
+    /// makes its copy anew from what the server has.
+    /// </summary>
+    public async Task DropCopy(string changeId)
+    {
+        using System.Diagnostics.Process remove = System.Diagnostics.Process.Start("sh", ["-c", "chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$2\"", "sh", Path.Combine(Suite.Location, "data", "copies", changeId), Path.Combine(Suite.Location, "data", "gits", changeId)]);
+        await remove.WaitForExitAsync();
     }
 
     public Task<WorkerEvent> End(string jobId)

@@ -12,6 +12,7 @@ WorkerOptions options = new()
     Socket = socket,
     Data = Path.GetFullPath(data),
     IsDirect = Environment.GetEnvironmentVariable(WorkerEnvironment.Sandbox) == "direct",
+    IsRunner = Environment.GetEnvironmentVariable(WorkerEnvironment.Runner) == "1",
     IsStandIn = Environment.GetEnvironmentVariable(WorkerEnvironment.StandIn) == "1"
 };
 

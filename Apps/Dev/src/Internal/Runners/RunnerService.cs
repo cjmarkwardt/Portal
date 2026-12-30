@@ -124,6 +124,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly IActions actions;
     private readonly IChangeMachine machine;
     private readonly IReleases releases;
+    private readonly IReleaseScripts scripts;
     private readonly IEngineLimits limits;
     private readonly IEngines engines;
     private readonly IRemovals removals;
@@ -145,6 +146,7 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="actions">The runs.</param>
     /// <param name="machine">The change states.</param>
     /// <param name="releases">The releases.</param>
+    /// <param name="scripts">What the scripts of releases are given.</param>
     /// <param name="limits">The engine limits.</param>
     /// <param name="engines">The engines.</param>
     /// <param name="removals">Removes engines.</param>
@@ -155,7 +157,7 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="time">The clock.</param>
     /// <param name="updates">The updates that need no AI.</param>
     /// <param name="lifetime">Says when the module stops.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime)
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IReleaseScripts scripts, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime)
     {
         this.store = store;
         this.lifetime = lifetime;
@@ -168,6 +170,7 @@ internal sealed class RunnerService : IRunnerService
         this.actions = actions;
         this.machine = machine;
         this.releases = releases;
+        this.scripts = scripts;
         this.limits = limits;
         this.engines = engines;
         this.removals = removals;
@@ -495,7 +498,7 @@ internal sealed class RunnerService : IRunnerService
                     if (request.Output is not null)
                     {
                         ticketed.Run.State = RunState.Running;
-                        actions.Handle(ticketed.Suite, ticketed.Run, new() { Number = 0, JobId = request.JobId, Kind = WorkerEventKind.Output, Text = request.Output });
+                        actions.Print(ticketed.Run, request.Output);
                     }
                 }
             },
@@ -543,6 +546,7 @@ internal sealed class RunnerService : IRunnerService
     public async Task Finish(string runner, FinishJob request, CancellationToken cancellation = default)
     {
         Outcome outcome = await store.Run(() => Result(runner, request), cancellation);
+        List<WorkerFile> files = outcome.Folder is null ? [] : await Handed(outcome.Folder, request.OutputFiles, cancellation);
         CheckpointResult? applied = null;
         MergeOutcome? merged = null;
         string? problem = null;
@@ -568,7 +572,7 @@ internal sealed class RunnerService : IRunnerService
             }
         }
 
-        bool isKept = await store.Run(() => Conclude(runner, request, applied, merged, problem, binaries), cancellation);
+        bool isKept = await store.Run(() => Conclude(runner, request, applied, merged, problem, binaries, files), cancellation);
         if (!isKept && staged.TryRemove(request.JobId, out Staged? stage))
         {
             Paths.Delete(stage.Folder);
@@ -582,10 +586,11 @@ internal sealed class RunnerService : IRunnerService
         foreach (JobData job in suite.Jobs.Where(job => job.ComputerId is not null).ToList())
         {
             bool isQuiet = link.LastHeard(job.ComputerId!) < before;
+            bool isScript = job.Kind == JobKind.Script;
             if (job.Delivered is null)
             {
                 // What has not been taken yet may as well be done by another.
-                if (engines.Find(job.EngineId) is not { } engine || engine.IsUnready || (isQuiet && job.Created < before))
+                if (engines.Find(job.EngineId) is not { } engine || (engine.IsUnready && !isScript) || (isQuiet && job.Created < before))
                 {
                     CutOff(suite, job, "Its runner was not there to take it.");
                 }
@@ -664,6 +669,11 @@ internal sealed class RunnerService : IRunnerService
             return [];
         }
 
+        if (work.Job.Kind == JobKind.Script)
+        {
+            return [.. scripts.Files(work.Suite, work.Job).Select(file => new RunnerAttachment { Id = file.Sha256, Name = file.Name })];
+        }
+
         return [.. work.Job.AttachmentIds
             .Concat(work.Job.Joined.SelectMany(prompt => prompt.AttachmentIds))
             .Distinct()
@@ -676,7 +686,17 @@ internal sealed class RunnerService : IRunnerService
     private async Task<(Stream Content, long Size)?> Attachment(string runner, string jobId, string attachmentId, CancellationToken cancellation)
     {
         string? path = await store.Run(
-            () => Attached(runner, jobId).Any(file => file.Id == attachmentId) ? Path.Combine(Work(runner, jobId)!.Value.Suite.Location, "attachments", attachmentId) : null,
+            () =>
+            {
+                if (Work(runner, jobId) is not { } work)
+                {
+                    return null;
+                }
+
+                return work.Job.Kind == JobKind.Script ? scripts.Files(work.Suite, work.Job).FirstOrDefault(file => file.Sha256 == attachmentId)?.Path
+                    : Attached(runner, jobId).Any(file => file.Id == attachmentId) ? Path.Combine(work.Suite.Location, "attachments", attachmentId)
+                    : null;
+            },
             cancellation);
         if (path is null || !File.Exists(path))
         {
@@ -713,6 +733,11 @@ internal sealed class RunnerService : IRunnerService
     private void Said(SuiteState suite, JobData job, ReportJob request)
     {
         job.IsStarted = true;
+        if (job.Kind == JobKind.Script && request.Output is not null && suite.Releases.Find(job.ReleaseId) is { } release)
+        {
+            scripts.Print(release, request.Output);
+        }
+
         ChangeData? change = suite.Changes.Find(job.ChangeId);
         bool isMain = change?.JobId == job.Id;
         if (!string.IsNullOrWhiteSpace(request.Activity))
@@ -902,10 +927,12 @@ internal sealed class RunnerService : IRunnerService
                 continue;
             }
 
-            found.Add(jobs.ForRunner(suite, job));
+            found.Add(job.Kind == JobKind.Script ? scripts.ForRunner(suite, job) : jobs.ForRunner(suite, job));
             job.Delivered = time.GetUtcNow();
             job.Activity = "Working";
-            if (!isAsk)
+
+            // A script's copy is let go of when it ends, so it leaves nothing to drop later.
+            if (!isAsk && job.Kind != JobKind.Script)
             {
                 change?.RunnerIds.Add(runner.Id);
                 release?.RunnerIds.Add(runner.Id);
@@ -990,7 +1017,15 @@ internal sealed class RunnerService : IRunnerService
                     unapplied = Apply(suite, change.Id, line, sent.Changed, sent.Deleted, Path.Combine(suite.Location, "runner", sent.JobId, "work"), change.Title, change.CreditIds.Append(work.Job.UserId));
                 }
             }
-            else if (suite.Releases.Find(work.Job.ReleaseId) is { } fixing)
+            else if (suite.Releases.Find(work.Job.ReleaseId) is { StepCommit: { } step } releasing && work.Job.Kind == JobKind.Script && work.Job.Step != ReleaseStep.Deploy)
+            {
+                // What it uses is given as release files, not as source.
+                product = suite.Products.Find(releasing.ProductId)!;
+                line = suite.Lines.Find(releasing.LineId)!;
+                tree = new() { ProductId = product.Id, Commit = step };
+                uses = [];
+            }
+            else if (suite.Releases.Find(work.Job.ReleaseId) is { } fixing && work.Job.Kind == JobKind.Fix)
             {
                 product = suite.Products.Find(fixing.ProductId)!;
                 line = suite.Lines.Find(fixing.LineId)!;
@@ -1063,6 +1098,11 @@ internal sealed class RunnerService : IRunnerService
         }
 
         (SuiteState suite, JobData job) = work;
+        if (job.Kind == JobKind.Script)
+        {
+            return new(null, job.Kind, Path.Combine(Stage(runner, job.Id, suite.Ref).Folder, "work"));
+        }
+
         ChangeData? change = suite.Changes.Find(job.ChangeId);
         ReleaseData? release = change is null ? suite.Releases.Find(job.ReleaseId) : null;
         bool isWhole = job.Kind is JobKind.Update or JobKind.Merge or JobKind.Fix;
@@ -1089,20 +1129,33 @@ internal sealed class RunnerService : IRunnerService
         return new(apply, job.Kind);
     }
 
+    // The files a script handed back, as they arrived; what was not sent, or is no single name, is left out.
+    private async Task<List<WorkerFile>> Handed(string folder, IReadOnlyList<string> names, CancellationToken cancellation)
+    {
+        List<WorkerFile> files = [];
+        foreach (string name in names.Distinct().Where(name => name == Path.GetFileName(name) && File.Exists(Path.Combine(folder, name))))
+        {
+            await using FileStream content = File.OpenRead(Path.Combine(folder, name));
+            files.Add(new() { Name = name, Size = content.Length, Sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(content, cancellation)) });
+        }
+
+        return files;
+    }
+
     private string? Rejection(JobData job, FinishJob request)
         => !job.MayReject || !request.Success || request.Summary is not { } reply ? null
             : reply.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith("REJECT:", StringComparison.Ordinal))?["REJECT:".Length..].Trim()
                 is { Length: > 0 } reason && !reason.Equals("none", StringComparison.OrdinalIgnoreCase) ? reason : null;
 
     // Returns whether what was sent is still to be taken in, so that it must not be removed.
-    private bool Conclude(string runner, FinishJob request, CheckpointResult? applied, MergeOutcome? merged, string? problem, List<string>? binaries)
+    private bool Conclude(string runner, FinishJob request, CheckpointResult? applied, MergeOutcome? merged, string? problem, List<string>? binaries, List<WorkerFile> files)
     {
         if (Ticketed(runner, request.JobId) is { Run.Delivered: not null } found)
         {
             (SuiteState owner, RunData run) = found;
             if (request.OutputFiles.Count > 0)
             {
-                actions.Handle(owner, run, new() { Number = 0, JobId = run.Id, Kind = WorkerEventKind.Output, Text = $"\nSaved to your downloads folder: {string.Join(", ", request.OutputFiles)}\n" });
+                actions.Print(run, $"\nSaved to your downloads folder: {string.Join(", ", request.OutputFiles)}\n");
             }
 
             actions.Finish(owner, run, request.Success, request.Success ? null : request.Error ?? "The run failed.");
@@ -1149,6 +1202,11 @@ internal sealed class RunnerService : IRunnerService
 
             change.BinaryPaths = binaries ?? change.BinaryPaths;
             Conclude(suite, change, job, request, applied, merged, problem);
+        }
+        else if (job.Kind == JobKind.Script)
+        {
+            string folder = Path.Combine(suite.Location, "runner", job.Id, "work");
+            releases.Ran(suite, job, request.Success, request.Error ?? "The runner reports a failure.", files, folder, request.IsUnprompted);
         }
         else if (problem is not null)
         {
@@ -1249,7 +1307,8 @@ internal sealed class RunnerService : IRunnerService
     /// <summary>What a finished job has for the worker to take in.</summary>
     /// <param name="Apply">What was altered, or null for nothing to take in.</param>
     /// <param name="Kind">What the job was.</param>
-    private sealed record Outcome(ApplyWork? Apply, JobKind Kind);
+    /// <param name="Folder">For a script, the folder what it handed back is in.</param>
+    private sealed record Outcome(ApplyWork? Apply, JobKind Kind, string? Folder = null);
 
     /// <summary>What one job has on the server.</summary>
     private sealed record Staged

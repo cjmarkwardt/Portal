@@ -61,6 +61,7 @@ public sealed class SignInTests
         ChangeView view = await rig.Change(change);
         Assert.Equal((ChangeState.Paused, "Waiting: its agent needs signing in or a key."), (view.Summary.State, view.Pause!.Reason));
         Assert.True(Engine(rig, rig.EngineId).IsOwnerTold);
+        Assert.Contains((await rig.Send("owner", new GetNotifications())).Notifications, notice => notice.Url == "agents?tab=runners");
         Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 }

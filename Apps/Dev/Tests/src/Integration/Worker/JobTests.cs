@@ -86,7 +86,7 @@ public sealed class JobTests
         StartJob work = worker.Work("c1", "write one.txt 1\nstatus going\nsleep 3\nwrite two.txt 2");
         await worker.Send(work);
         await worker.Until(item => item.Text == "going");
-        await worker.Send(new RunScript { JobId = "script1", Suite = worker.Suite, Product = worker.App, Tree = worker.Line(), Script = "slow.cs", OutputFolder = worker.Folder("out") });
+        await worker.Send(worker.Script("script1", "slow.cs", "System.Threading.Thread.Sleep(60000);"));
         await worker.Until(item => item.JobId == "script1" && item.Kind == WorkerEventKind.Started);
         long last = worker.Events[^1].Number;
 

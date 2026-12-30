@@ -6,8 +6,8 @@ namespace Markwardt.Portal.Dev.Worker;
 internal interface ITidier
 {
     /// <summary>
-    /// Removes old leftovers, git data and large files nothing reaches, Setup images no script asks for any longer and,
-    /// near the disk limit, idle copies and caches; then gives the freed space back.
+    /// Removes old leftovers, git data and large files nothing reaches, Setup images no script asks for any longer, the
+    /// copies of changes idle for two weeks and, near the disk limit, idle copies and caches; then gives the freed space back.
     /// </summary>
     /// <param name="space">The suite.</param>
     /// <param name="keep">The commits of each product to keep though no line may reach them.</param>
@@ -22,6 +22,8 @@ internal interface ITidier
 internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore repositories, ICopyStore copies, IActionsReader actions) : ITidier
 {
     private readonly double fullShare = 0.9;
+
+    private readonly int idleDays = 14;
 
     private readonly string stale = """
         for folder in "$1/build" "$1/index"; do
@@ -72,6 +74,7 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
             await space.Machine.Shell("touch \"$1\"", [$"{space.Root}/tidied"], cancellation);
         }
 
+        await FreeIdle(space, found, isBusy, cancellation);
         await Evict(space, found, isBusy, cancellation);
 
         // An image being built or about to be run is not yet known to be used, so images wait for a quiet suite.
@@ -111,6 +114,29 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
         }
     }
 
+    // A copy is made again from its checkpoints when the change is next worked on.
+    private async Task FreeIdle(SuiteSpace space, List<ChangeCopy> found, Func<string, bool> isBusy, CancellationToken cancellation)
+    {
+        string[] idle = (await space.Machine.Shell("for folder in \"$1\"/gits/*; do [ -d \"$folder\" ] && [ -n \"$(find \"$folder/dev-used\" -mtime \"+$2\" 2>/dev/null)\" ] && printf '%s\\n' \"${folder##*/}\"; done; true", [space.Root, (idleDays - 1).ToString(CultureInfo.InvariantCulture)], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (string change in idle)
+        {
+            await Free(space, found, change, isBusy, cancellation);
+        }
+    }
+
+    private async Task<bool> Free(SuiteSpace space, List<ChangeCopy> found, string change, Func<string, bool> isBusy, CancellationToken cancellation)
+    {
+        if (!await copies.Free(space, change, () => isBusy(change), cancellation))
+        {
+            return false;
+        }
+
+        await sandbox.Remove(space, change, cancellation);
+        found.RemoveAll(copy => copy.ChangeId == change);
+        return true;
+    }
+
     // What can be made again goes first, the longest unused of each kind first, until there is room.
     private async Task Evict(SuiteSpace space, List<ChangeCopy> found, Func<string, bool> isBusy, CancellationToken cancellation)
     {
@@ -134,19 +160,11 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
             }
         }
 
-        string[] idle = (await space.Machine.Shell("for folder in \"$1\"/gits/*; do [ -d \"$folder\" ] && printf '%s %s\\n' \"$(stat -c %Y \"$folder\")\" \"${folder##*/}\"; done | sort -n | cut -d' ' -f2-", [space.Root], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string[] idle = (await space.Machine.Shell("for folder in \"$1\"/gits/*; do [ -d \"$folder\" ] && printf '%s %s\\n' \"$(stat -c %Y \"$folder/dev-used\" 2>/dev/null || echo 0)\" \"${folder##*/}\"; done | sort -n | cut -d' ' -f2-", [space.Root], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         foreach (string change in idle)
         {
-            if (!await copies.Free(space, change, () => isBusy(change), cancellation))
-            {
-                continue;
-            }
-
-            await sandbox.Remove(space, change, cancellation);
-            found.RemoveAll(copy => copy.ChangeId == change);
-
-            if (await sandbox.Fill(space, cancellation) < fullShare)
+            if (await Free(space, found, change, isBusy, cancellation) && await sandbox.Fill(space, cancellation) < fullShare)
             {
                 return;
             }

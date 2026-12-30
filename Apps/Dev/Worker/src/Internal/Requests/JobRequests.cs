@@ -13,7 +13,6 @@ internal sealed class JobRequests(IJobQueue queue, IEventLog events, ISandbox sa
     {
         routes.Add<StartJob>((request, cancellation) => queue.Add(new JobRecord { Work = request }, cancellation));
         routes.Add<RunScript>((request, cancellation) => queue.Add(new JobRecord { Script = request }, cancellation));
-        routes.Add<BuildRelease>((request, cancellation) => queue.Add(new JobRecord { Build = request }, cancellation));
         routes.Add<CancelJob>((request, cancellation) => queue.Cancel(request.JobId, cancellation));
         routes.Add<PauseJob>((request, cancellation) => queue.Pause(request.JobId, request.Hard, cancellation));
         routes.Add<SendToJob>((request, cancellation) => queue.Send(request, cancellation));

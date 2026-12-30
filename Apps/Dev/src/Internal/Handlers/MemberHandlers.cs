@@ -39,6 +39,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
 
             // An owner is one everywhere, so roles set on products go.
             suite.Data.Members[user.Id] = new() { Role = Role.Owner };
+            suite.Data.Banned.Remove(user.Id);
         });
     }
 
@@ -60,6 +61,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 }
 
                 bool manages = access.Has(data, userId, PermissionKeys.ManageMembers, product);
+                bool seesBans = product is null && canManage && access.RoleOf(data, userId) >= Role.Manager;
                 IReadOnlyList<Role> Given(ProductData? on)
                     => [.. Enum.GetValues<Role>().Where(role => roles.MayGive(data, userId, role, on))];
                 return new MembersView
@@ -77,6 +79,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                                 .OrderBy(item => item.ProductName)],
                             Roles = manages && roles.MayManage(data, userId, pair.Key, product) ? Given(product) : [],
                             CanRemove = canManage && roles.MayManage(data, userId, pair.Key),
+                            CanBan = product is null && roles.MayBan(data, userId, pair.Key),
                         })
                         .OrderByDescending(member => member.ProductRole ?? member.Role).ThenBy(member => member.User.Name)],
                     Roles = canManage ? Given(null) : [],
@@ -90,7 +93,11 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                         NeedsApproval = link.NeedsApproval,
                         AllowsNewAccounts = link.AllowsSignUp,
                     }).Where(invite => invite.UsesLeft is not <= 0 && !(invite.Expires <= time.GetUtcNow()))],
-                    Addable = !canManage ? [] : [.. people.All.Where(user => !data.Members.ContainsKey(user.Id)).Select(user => people.Person(user.Id)).OrderBy(person => person.Name)],
+                    Addable = !canManage ? [] : [.. people.All.Where(user => !data.Members.ContainsKey(user.Id) && !data.Banned.Contains(user.Id)).Select(user => people.Person(user.Id)).OrderBy(person => person.Name)],
+                    Banned = !seesBans ? [] : [.. data.Banned.Select(people.Person).OrderBy(person => person.Name)],
+                    BannedAddresses = !seesBans ? [] : [.. data.BannedAddresses
+                        .Select(pair => new BannedAddress { Address = pair.Key, User = people.Person(pair.Value) })
+                        .OrderBy(item => item.User.Name).ThenBy(item => item.Address)],
                     CanManage = canManage,
                 };
             },
@@ -121,6 +128,11 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
         if (people.Find(request.UserId) is null)
         {
             throw DevException.Missing("The user");
+        }
+
+        if (suite.Data.Banned.Contains(request.UserId))
+        {
+            throw new DevException("They are banned. Unban them first.");
         }
 
         if (!suite.Data.Members.TryAdd(request.UserId, new() { Role = request.Role }))

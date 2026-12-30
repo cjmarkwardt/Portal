@@ -37,7 +37,7 @@ internal sealed class DevPortal : IAsyncDisposable
         dev.Admin = await dev.Enter(admin);
 
         // The worker is started without waiting for it to listen, which a busy computer is slow to do.
-        await dev.Admin.Until(async () => (await dev.Admin.Call(new GetIsolation())).Status == HttpStatusCode.OK, () => "Dev's worker");
+        await dev.Admin.Until(async () => (await dev.Admin.Call(new GetHostProblem())).Status == HttpStatusCode.OK, () => "Dev's worker");
         return dev;
     }
 

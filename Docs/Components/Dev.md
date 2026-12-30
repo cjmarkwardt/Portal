@@ -1,8 +1,8 @@
 # Dev
 
 `Apps/Dev/` is the module people collaborate in: it holds suites, products, changes, people, agents, releases and
-notifications. It never runs AI or git itself: the server's worker does git, scripts and release builds, and all AI
-work runs on people's runners.
+notifications. It never runs AI, git or a product's scripts itself: the server's worker does git, and AI work, releases
+and actions run on people's runners.
 
 ## Records
 
@@ -11,7 +11,7 @@ Records are JSON documents in SQLite: `dev.db` in the module's data folder for w
 are held in memory and changed one at a time. A change that throws is undone, and one that succeeds is saved
 whole. The schema is one table, so it only ever grows.
 
-Runners, engines, image engines and personal agents belong to people, so they are in `dev.db`. Action secrets are
+Runners, engines, image engines and personal agents belong to people, so they are in `dev.db`. Secrets are
 stored as they are in the suite's records; engines' API keys and sign-ins stay on their runners.
 
 ## Addresses
@@ -45,7 +45,7 @@ The product takes the suite's name and URL ID and afterwards only follows them: 
 the product are refused, and those that merely name it mean the suite. Turning the switch off therefore gives back the
 suite's page, but not what differed before. Restoring a retired product turns it off.
 
-The suite's address resolves to the product for whoever sees it, and the web app gives the product's page and sidebar
+The suite's address resolves to the product for whoever sees it, and the web app gives the product's page and menu
 what the suite's have. A new one is made with its product, or not at all: if the repository cannot be made or an import
 is cancelled, the suite and its folder go too. While it imports, it is listed as importing and its page offers only to
 cancel. A failed import keeps the suite, with only trying again or deleting it, which removes the suite.
@@ -166,6 +166,11 @@ prompts. It can settle at once what its reporter's permissions would let them se
 labels, auto complete, auto merge and starting the work on the prompt. All of it is checked before the change is made,
 so a refusal leaves none.
 
+A change is in Plan or Act. The AI is told which in the instructions of every work job, read when its runner takes the
+job, and with a prompt that joins work under way; a switch during work is said to it the same way. That is instruction
+only: telling a plan from the work is left to the AI. Since a plan is not the work, a change in Plan neither completes
+nor merges by itself, and switching starts nothing. Changes from before modes are in Act.
+
 The AI titles and labels a change. A new one is described from its report and first prompt alone, by the Titles And
 Labels job, a question that puts no files anywhere and runs beside any work. After that the replies of work, updates
 and merges end with lines saying what the change now is, which are taken from the reply, so revising costs no further
@@ -188,11 +193,10 @@ line has and the change's branch does not. The module keeps them, so lists need 
 merge or a release's fix lands, after an update and on reaching the worker again. A landing is also added to them at
 once, so that nothing counts as having it in the meantime.
 
-A change with no file edits is updated by moving its branch, and its copy if it has one, to the line: at once, with no
-AI, so whatever its engine. Only the worker knows whether a copy holds edits, as work that was paused or failed leaves
-them uncommitted, so it decides, and the module starts the update below where it finds some.
+A change with no file edits is updated by moving its branch to the line: at once, with no AI, so whatever its engine.
+The worker decides whether the branch holds edits, and the module starts the update below where it finds some.
 
-That update is a merge stopped short: the server's worker takes the line into the change's copy and commits it
+That update is a merge stopped short: the server's worker merges the line into the change and commits it
 unfinished, the runner fetches that, the AI of the change's agent resolves, and the server takes what comes back onto
 the change alone. Either way the change goes back to the state it was in, paused work included, except that a failed
 one is complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
@@ -204,6 +208,11 @@ and fails after three tries. An update and a merge are taken in whole or not at 
 A new change's copy on a runner is cloned from what the runner keeps of the change last merged into its line there,
 and brought to the line's state, so build output and import caches carry over. Release builds and script runs still
 start clean.
+
+## Dictation
+
+The server turns speech into text. It is always on, for developers and higher of the product being typed about, a lower
+role viewed as included: the server checks it, and the pages show others no microphone.
 
 ## Instructions
 
@@ -229,11 +238,21 @@ something more is merged.
 ## Permissions
 
 Roles are fixed (Reporter, Developer, Host, Manager, Owner), so what may be done is one map from each action to the
-lowest role that may do it. Host is what it takes to add, make and assign agents in a suite. Only two things
-are set per suite and product, the role that gets the source and whether releases are public, and a member's role can
-be set per product. Each request finds its suite, product or change through one guard, which answers for what a
+lowest role that may do it. Host is what it takes to add, make and assign agents in a suite. Only three things
+are set per suite and product, the role that gets the source, whether releases are public and whether reporting is
+open, and a member's role can be set per product. Each request finds its suite, product or change through one guard, which answers for what a
 person may not see as though it were not there. Portal permissions cover only what no suite role can: creating
 suites, Dev's own settings and inviting people who have no account.
+
+Open reporting makes any signed-in user at least a Reporter on a product, member or not, so that no request treats them
+apart. Such a Reporter gets the source where Reporters do, which the rule about what a product may use takes into
+account. It does nothing at suite level: the suite shows to them because a product in it does.
+
+A ban is a suite's list of accounts and of addresses, and the same permission checks refuse both, so that no way in has
+to remember to: a banned account everything, and a banned address everything to whoever has no role there, public
+releases and download tokens included. Addresses are noted as requests are let into a suite, the latest few for each
+account, at most once an hour each, since a write makes every page read again. This computer's own address is never
+noted. A Manager bans only those below them, and a portal admin who takes a suite over is unbanned from it.
 
 A suite whose roles could still be edited is carried over once, when loaded, to the nearest fixed roles and access
 that give nothing more. Its old tables stay in the records unread.
@@ -249,49 +268,61 @@ code, and the AI, told the format, can add them. Its schema is served at the mod
 ```json
 {
   "$schema": "https://<dev address>/actions.schema.json",
-  "setup":   { "script": "Scripts/Setup.cs" },
-  "check":   { "script": "Scripts/Check.cs" },
-  "publish": { "script": "Scripts/Publish.cs" },
-  "actions": [
-    { "name": "Seed Data", "script": "Scripts/Seed.cs", "server": true },
-    { "name": "Open Editor", "script": "Scripts/Open.cs", "server": false }
-  ]
+  "setup":  "Scripts/Setup.cs",
+  "check":  "Scripts/Check.cs",
+  "build":  "Scripts/Build.cs",
+  "deploy": "Scripts/Deploy.cs",
+  "actions": {
+    "Seed Data": "Scripts/Seed.cs",
+    "Open Editor": "Scripts/Open.cs"
+  }
 }
 ```
 
-Everything is optional. `setup` prepares isolated environments, `check` and `publish` belong to releases and run
-only as part of them, and all three run on the server. `actions` are run by hand, on the server or, with `server`
-false, on the computer of whoever runs one. Scripts are single-file C# apps, given by their path from the root with
-forward slashes. A file with anything wrong or unknown in it defines nothing: it is shown where the actions would
-be, and a release fails on it rather than going out unchecked.
+Everything is optional. `setup` prepares isolated environments, `check`, `build` and `deploy` run only as part of a
+release, and `actions` are run by hand on the computer of whoever runs one, shown by their names in the file's order.
+Scripts are single-file C# apps, given by their path from the root with forward slashes. A file with anything wrong or
+unknown in it defines nothing: it is shown where the actions would be, and a release fails on it rather than going out
+unchecked.
 
 A script runs in its product's folder, with the products it uses in the folders beside it: their source, or their
-release files when a release is made. Dev tells it only these, and the AI is told the same:
+release files when a release is checked or built. Dev tells it only these, and the AI is told the same:
 
-| Variable      | Value                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------- |
-| `DEV_OUTPUT`  | The folder to put the files it hands back in                                                |
-| `DEV_VERSION` | The version of the release it is run for, else empty                                        |
-| `DEV_REBUILD` | `1` when a retired release is being rebuilt, so nothing is to be published elsewhere, else empty |
-
-Secrets come as environment variables under their own names, which may not start with `DEV_`.
+| Variable      | Value                                                |
+| ------------- | ---------------------------------------------------- |
+| `DEV_OUTPUT`  | The folder to put the files it hands back in         |
+| `DEV_VERSION` | The version of the release it is run for, else empty |
 
 The worker is the only reader of the file, since it holds every state. The module asks it when actions are listed
 and again when one is run, so what runs is what the file says at that moment.
 
-Getting a product's source is all it takes to run its actions on your own computer. Running them on the server, where
-secrets are, also takes the developer role. Secrets are the one thing still set in Dev, each naming
-the actions given it (`Check`, `Publish` or a custom one's name), and only runs of merged code get them. Whoever can
-merge a change can therefore point a named action at another script, as they could alter the script itself.
-
-A run is kept only to carry it and show how it went: an hour after it ends it and its files are removed, and no
-page lists runs. It can be stopped by whoever started it or a manager, and then counts as failed.
+Getting a product's source is all it takes to run its actions on your own computer. A run is kept only to carry it and
+show how it went: an hour after it ends it is removed, and no page lists runs. It can be stopped by whoever started it
+or a manager, and then counts as failed.
 
 ## Releases
 
-A release is made from a line: the Release job writes its summary, the server's worker checks and publishes, and what
-the check finds that job fixes on a runner. Its files are plain files in the suite's folder, so they download without the worker. Releases hard link the files
-that are identical between them, so a release's files are replaced, never written over.
+A release is made from a line: the Release job writes its summary, then Check and Build run as scripts, with no AI, on a
+runner of the engine behind that job's agent, chosen as for AI work except that usage and session limits, which a script
+does not spend, are ignored. While no such runner is online the release waits, saying why, and can be withdrawn. Its
+files are plain files in the suite's folder, so they download without the worker. Releases hard link the files that are
+identical between them, so a release's files are replaced, never written over. A release page lists each run.
+
+A failed Check, Build or Deploy has the Release agent fix the script or the code, a few times at most, and the step runs
+again. A fix for Check or Build lands on the line once the release is made with it, one for Deploy at once. A runner that
+could not run the script at all fails the step without a fix. A failed Check or Build makes no release. A retired
+release built again runs Build only.
+
+Deploy sends a release's files out. The release is made either way, and shows as not deployed while the script waits for
+approval or after it failed, when whoever manages releases can run it again. It is given only the built files and its own
+script, in an empty folder, with standard tools and no Setup image, and a package cache no other script writes, so that
+product code cannot reach it. It alone gets the product's secrets, as environment variables under their own names, which
+may not start with `DEV_`. Someone with the secrets permission approves the script. Dev keeps the approval against the
+script's content, never reading it from the product's files, so any change holds Deploy back until approved again. It
+has to be safe to run again, and be one file with packages at fixed versions, which the AI is told whenever it writes it.
+
+The owner of an engine in the Release job's agent runs the suite's scripts on their computer and can read what they are
+given, which Hosts are told where they share such agents.
 
 Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
 `<version>` and `<version>/files/<name>`. A product whose downloads are not public takes a download token, as a
@@ -300,15 +331,15 @@ bearer token or `?token=`; only its hash is kept. A portal installs modules thro
 ## Binary files
 
 Git LFS keeps what a product's `.gitattributes` tracks, which the AI's instructions tell it to do for binary files.
-The worker adds no rules of its own. A change's git metadata is apart from its product's repository, so git is told
-to keep content in the repository, where it goes when the product is deleted. Checkouts leave pointers, which the
+The worker adds no rules of its own. Git is told to keep content in the product's repository, where it goes when the
+product is deleted, also from a runner's copy, whose git metadata is apart from it. Checkouts leave pointers, which the
 worker replaces with copy-on-write copies of the content, rather than having Git LFS copy it. What cannot be merged,
 a file kept by Git LFS or one that is binary anyway, reaches the merging AI as both versions to choose between.
 
 ## Disk space
 
-The scheduler has each suite tidied by the worker and frees the copies of changes left idle for two weeks, cancelled
-ones included. A suite's page shows its disk use by kind.
+The scheduler has each suite tidied by the worker. The server has no copies to free and puts no limit on a suite. A
+suite's page shows its disk use by kind.
 
 ## Importing
 
@@ -321,10 +352,14 @@ gets in its way.
 
 The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and copies only the
 objects of its files into a new repository, committed afresh, so that nothing of where it came from comes along. The
-repository is moved into place in one step. The token reaches git and Git LFS through a credential helper limited to
-the repository's host, from a file only Dev reads, so other places the repository names never get it. Ending the
-client of a command in the virtual machine leaves the command running, so those of an import run as units that are
-stopped.
+repository is moved into place in one step. The token reaches git through a credential helper limited to
+the repository's host, from a file only Dev reads, so other places the repository names never get it.
+
+An import runs on the server, and its address is someone's to type, so it must not lead to the server or its local
+networks, where things answer that trust whoever is there (the portal's local admin port among them). Git connects
+through a proxy of the worker's own that tunnels only to addresses of the internet, which covers redirects and names
+that resolve elsewhere the second time. Git LFS content is downloaded by the worker itself with the same check, since
+Git LFS goes past a proxy for addresses of its own computer.
 
 ## Backups
 
@@ -350,8 +385,8 @@ as they can: folders on the way only for passing through, and nothing recursive 
 
 ## Help chat
 
-Developers and up (on any one product is enough) have a chat about how Dev works, from a button in the sidebar on
-every page inside a suite where the Help job or the default has an agent: it costs an engine's usage, so it is for
+Developers and up (on any one product is enough) have a chat about how Dev works, from a button beside the account
+icon on every page inside a suite where the Help job or the default has an agent: it costs an engine's usage, so it is for
 those who may use one. Each user has a conversation, kept in the suite.
 
 Each question is a single question to a runner, with the latest of the conversation and what the AI is told about
@@ -372,24 +407,29 @@ again. Every rule is enforced by the module.
 The addresses of suites and what is in them all lead to one page (`Entity`), which asks the module what the
 address names and shows that, at its readable address.
 
-Agents and engines are a person's own, so their pages (`Agents`, `Runner`) are beside the suites, not inside one. A
-change's agent and level are on one button in its head, which switches them and shows their usage; prompts have no
-choice of their own. While something is missing for AI work, a suite's page lists it for its Hosts.
+Agents and engines are a person's own, so they are beside the suites, not inside one: one Agents page holds the
+personal agents, the registered runners with their engines, and This Computer. Notices are part of the Suites page. On
+a wide window each of the two fills the width with its sections side by side, and on a narrow one the sections are
+tabs (`?tab=`), laid out by style alone. The addresses of the pages they replaced lead there (`Moved`). A change's
+agent and level are on one button in its head, which switches them and shows their usage; prompts have no choice of
+their own. While something is missing for AI work, a suite's page lists it for its Hosts.
 
-The sidebar follows where the viewer is: Portal, Dev, suite (unless a single product suite), product, line (of a
-maintained product), change, each inside the one before. A button above the current one's name lists the levels above. Releases and runs are shown
-inside the level they belong to. What each level has is worked out from the address alone (`Places`), apart
-from the page.
+The account menu of the frame has Suites and Agents wherever one is, and the unread notice count shows on its icon,
+on Suites and on the Notices tab. Dev is no level of its own: nothing stands for it, its name at the top leads
+nowhere, and the way up from a suite is Suites. Each page's own navigation is what fits it. Where the viewer is (suite,
+unless a single product suite, product, line of a maintained product, change, each inside the one before) and what the
+page's menu offers are worked out from the address alone (`Places`), apart from the page. Releases and runs are shown
+inside the level they belong to.
 
-A phone lists the level's sections along the bottom and shows one at a time. A window wide enough for the sidebar
-has the room to show a suite, product or line at once, so their pages are full width, with what belongs together side
-by side: a suite its products and changes; a maintained product its lines, changes and releases; a line its board,
-releases and instructions. The rest, which is managed rather than watched, is in a menu in the page's corner
-(`SectionMenu`), and the sidebar then lists no sections.
+A window from 48rem wide has the room to show a suite, product or line at once, so their pages are full width, with
+what belongs together side by side: a suite its products and changes; a maintained product its lines, changes and
+releases; a line its board and releases. A narrower one shows them one at a time, chosen by tabs under the head: a
+suite's products or changes, a product's overview or changes, a line's board, list or releases. The rest, which is
+managed rather than watched, is on any window in a menu in the page's corner (`SectionMenu`).
 
 What that menu opens (members, agents, settings, a line's uses, the files of a line, release or change, and so on)
 is a large popup (`Panel`) over the page it was opened from, not a page of its own, so closing it loses no place. It
-still has its own address (`?tab=` or `/files`), so links, the back button and a phone's sections reach it. A screen
+still has its own address (`?tab=` or `/files`), so links and the back button reach it. A screen
 whose edits are saved together registers them with its panel, which then has the one Save button and asks before
 throwing unsaved edits away. Other screens save each action as it is made. Releases and changes are things rather
 than screens, so they stay pages. A narrow change view shows one section at a time, and its files are one of them
@@ -405,21 +445,20 @@ page, on any window. Both are searched and filtered alike, except that a board's
 product's list of lines has a switch of the same kind, between active and retired, and choosers elsewhere offer only
 active ones.
 
-Every page starts with the same head (`PageHead`): the way up, what it is with its state, and its actions. On a
-product or line the way up is the path from the suite, each part a link (`TitlePath`), and elsewhere it is an arrow
-to the level above. Only what is done next is a button there; the rest is in a menu beside them (`More`). The way up
+A page inside a suite starts with the same head (`PageHead`): the way up, what it is with its state, and its
+actions. On a suite, product or line the way up is a path, each part a link (`TitlePath`): a suite's starts at Suites,
+and a product's or line's at the suite. Elsewhere it is an arrow to the level above. Only what is done next is a button there; the rest is in a menu beside them (`More`). The way up
 is a component of its own, because the place changes before a page has read what it shows, and the rest of the head
 must not render between.
 
 A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
-between them, whose widths the browser keeps as shares of the window; the sidebar then shows
-no entries, since each would only pick what a pane shows already. The files pane lists what was altered, or on request
+between them, whose widths the browser keeps as shares of the window. The files pane lists what was altered, or on request
 everything there is, beside the diff or file chosen. A narrow window's files are a section that likewise opens on
 what was altered (`?tab=files`, its diffs) and switches to the browser of all of them (`/files`). The AI's work opens on what was said last, the discussion on the report. The
 change's facts are behind a button, as a further column where the window is wider still and sliding over the
 panes otherwise; its labels also stand beside its state. A narrow window shows one section at a time, picked by
-`?tab=`. Which
+tabs (`?tab=`). Which
 of the two it is is asked of the browser (`MediaWatch`) rather than left to the style sheet, so that only what is
 shown reads the files, and both conversations are the same components either way, so what is typed survives a
 resize.
@@ -428,6 +467,6 @@ A file is shown as it reads (`FileView`): markdown with its diagrams and the pic
 pictures and SVGs as pictures, each with its source a click away where it is text. A picture from anywhere else
 stays a link, since loading it would tell its host who reads the page.
 
-A phone starts a line or a rolling product with its board, since that is what it is opened for.
+A narrow window starts a line or a rolling product with its board, since that is what it is opened for.
 
 Notifications use browser push, so they arrive with the page closed.

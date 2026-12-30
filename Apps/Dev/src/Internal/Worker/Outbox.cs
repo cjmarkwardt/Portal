@@ -6,18 +6,9 @@ namespace Markwardt.Portal.Dev;
 /// </summary>
 internal interface IOutbox
 {
-    /// <summary>Told of a job the worker refused to start.</summary>
-    Func<OutboxData, string, CancellationToken, Task>? Rejected { get; set; }
-
     /// <summary>Queues a request; only within <see cref="IStore.Run{T}" />.</summary>
     /// <param name="request">The request.</param>
-    /// <param name="jobId">The job it starts.</param>
-    void Add<TResponse>(IRequest<TResponse> request, string? jobId = null);
-
-    /// <summary>Takes back the request that starts a job, when not yet sent; only within <see cref="IStore.Run{T}" />.</summary>
-    /// <param name="jobId">The job.</param>
-    /// <returns>Whether there was one.</returns>
-    bool Withdraw(string jobId);
+    void Add<TResponse>(IRequest<TResponse> request);
 
     /// <summary>Sends what waits, until done or the worker is away.</summary>
     /// <param name="cancellation">Cancels the sending.</param>
@@ -39,13 +30,9 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
     private readonly TimeSpan patience = TimeSpan.FromMilliseconds(500);
 
     private readonly SemaphoreSlim sending = new(1, 1);
-    private readonly HashSet<string> inFlight = [];
 
     /// <inheritdoc />
-    public Func<OutboxData, string, CancellationToken, Task>? Rejected { get; set; }
-
-    /// <inheritdoc />
-    public void Add<TResponse>(IRequest<TResponse> request, string? jobId = null)
+    public void Add<TResponse>(IRequest<TResponse> request)
     {
         store.Global.Outbox.Add(new()
         {
@@ -53,23 +40,8 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
             Order = store.Global.NextOrder(),
             Type = request.GetType().Name,
             Json = JsonSerializer.Serialize(request, request.GetType(), DevJson.Options),
-            JobId = jobId,
         });
         store.Defer(Deliver);
-    }
-
-    /// <inheritdoc />
-    public bool Withdraw(string jobId)
-    {
-        List<OutboxData> found = [.. store.Global.Outbox.Where(item => item.JobId == jobId)];
-
-        if (found.Any(item => inFlight.Contains(item.Id)))
-        {
-            return false;
-        }
-
-        found.ForEach(item => store.Global.Outbox.Remove(item.Id));
-        return found.Count > 0;
     }
 
     /// <inheritdoc />
@@ -79,14 +51,11 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
     /// <inheritdoc />
     public async Task Flush(CancellationToken cancellation = default)
     {
-        List<(OutboxData Item, string Error)> refused = [];
         await sending.WaitAsync(cancellation);
         try
         {
-            while (await store.Run(Take, cancellation) is { } next)
+            while (await store.Run(Next, cancellation) is { } next)
             {
-                string? error = null;
-                bool isAway = false;
                 try
                 {
                     await Send(next, cancellation);
@@ -94,45 +63,18 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                 catch (DevException exception) when (exception.Status != 503)
                 {
                     logger.LogWarning("The worker refused {Type}: {Message}", next.Type, exception.Message);
-                    error = exception.Message;
                 }
                 catch (DevException)
-                {
-                    isAway = true;
-                }
-
-                await store.Run(
-                    () =>
-                    {
-                        inFlight.Remove(next.Id);
-                        if (!isAway)
-                        {
-                            store.Global.Outbox.Remove(next.Id);
-                        }
-                    },
-                    cancellation);
-                if (isAway)
                 {
                     break;
                 }
 
-                if (error is not null && next.JobId is not null)
-                {
-                    refused.Add((next, error));
-                }
+                await store.Run(() => store.Global.Outbox.Remove(next.Id), cancellation);
             }
         }
         finally
         {
             sending.Release();
-        }
-
-        foreach ((OutboxData item, string error) in refused)
-        {
-            if (Rejected is { } rejected)
-            {
-                await rejected(item, error, cancellation);
-            }
         }
     }
 
@@ -148,17 +90,8 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         }
     }
 
-    private OutboxData? Take()
-    {
-        OutboxData? next = store.Global.Outbox.OrderBy(item => item.Order).FirstOrDefault();
-
-        if (next is not null)
-        {
-            inFlight.Add(next.Id);
-        }
-
-        return next;
-    }
+    private OutboxData? Next()
+        => store.Global.Outbox.OrderBy(item => item.Order).FirstOrDefault();
 
     private Task Send(OutboxData item, CancellationToken cancellation = default)
         => item.Type switch
@@ -171,8 +104,6 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
             nameof(DeleteRepository) => Send<DeleteRepository, Done>(item, cancellation),
             nameof(DeleteSuiteData) => Send<DeleteSuiteData, Done>(item, cancellation),
             nameof(CancelImport) => Send<CancelImport, Done>(item, cancellation),
-            nameof(BuildRelease) => Send<BuildRelease, Done>(item, cancellation),
-            nameof(RunScript) => Send<RunScript, Done>(item, cancellation),
             nameof(Configure) => Send<Configure, Done>(item, cancellation),
             _ => Task.CompletedTask,
         };

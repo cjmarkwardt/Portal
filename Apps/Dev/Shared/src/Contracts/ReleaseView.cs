@@ -32,15 +32,30 @@ public sealed record ReleaseView
     /// <summary>Why it failed.</summary>
     public string? Failure { get; init; }
 
-    /// <summary>What Check and Publish printed, for those who may see it.</summary>
+    /// <summary>What Check, Build and Deploy printed, for those who may see it.</summary>
     public required string Output { get; init; }
 
     /// <summary>Whether the links can still be edited.</summary>
     public bool CanEditLinks { get; init; } = false;
 
-    /// <summary>Whether it waits for an agent.</summary>
-    public bool IsWaiting { get; init; } = false;
+    /// <summary>Why it waits for a runner, or null when it does not.</summary>
+    public string? Waiting { get; init; }
 
     /// <summary>Whether the viewer may give it up while it waits.</summary>
     public bool CanWithdraw { get; init; } = false;
+
+    /// <summary>Why it is not deployed.</summary>
+    public string? DeployFailure { get; init; }
+
+    /// <summary>Whether the viewer may run Deploy again.</summary>
+    public bool CanDeploy { get; init; } = false;
+
+    /// <summary>The script that waits to be approved, for those who may see or approve it.</summary>
+    public DeployScript? Script { get; init; }
+
+    /// <summary>Whether the viewer may approve it.</summary>
+    public bool CanApprove { get; init; } = false;
+
+    /// <summary>The runs of its scripts, oldest first, for those who may see the output.</summary>
+    public IReadOnlyList<ReleaseRunInfo> Runs { get; init; } = [];
 }

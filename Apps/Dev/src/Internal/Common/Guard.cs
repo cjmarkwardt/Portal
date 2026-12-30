@@ -57,11 +57,20 @@ internal interface IGuard
 /// <inheritdoc />
 /// <param name="store">The state.</param>
 /// <param name="access">The permissions.</param>
-internal sealed class Guard(IStore store, IAccess access) : IGuard
+/// <param name="visits">Notes where accounts ask from.</param>
+internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGuard
 {
     /// <inheritdoc />
     public SuiteState Suite(string id, Caller caller)
-        => store.Suite(id) is { } suite && access.SeesSuite(suite, caller.Id) ? suite : throw DevException.Missing("The suite");
+    {
+        if (store.Suite(id) is not { } suite || !access.SeesSuite(suite, caller.Id))
+        {
+            throw DevException.Missing("The suite");
+        }
+
+        visits.Note(suite, caller);
+        return suite;
+    }
 
     /// <inheritdoc />
     public ProductRef Product(string id, Caller caller)
@@ -70,6 +79,7 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
         {
             if (suite.Products.Find(id) is { } product && access.Sees(suite.Data, caller.Id, product))
             {
+                visits.Note(suite, caller);
                 return new(suite, product);
             }
         }
@@ -84,6 +94,7 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
         {
             if (suite.Lines.Find(id) is { } line && suite.Products.Find(line.ProductId) is { } product && access.Sees(suite.Data, caller.Id, product))
             {
+                visits.Note(suite, caller);
                 return new(suite, product, line);
             }
         }
@@ -99,6 +110,7 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
             if (suite.Changes.Find(id) is { } change && suite.Products.Find(change.ProductId) is { } product
                 && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
             {
+                visits.Note(suite, caller);
                 return new(suite, product, change);
             }
         }
@@ -113,6 +125,7 @@ internal sealed class Guard(IStore store, IAccess access) : IGuard
         {
             if (suite.Releases.Find(id) is { } release && suite.Products.Find(release.ProductId) is { } product && access.SeesReleases(suite.Data, caller.Id, product))
             {
+                visits.Note(suite, caller);
                 return new(suite, product, release);
             }
         }

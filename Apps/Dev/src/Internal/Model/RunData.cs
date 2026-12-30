@@ -21,9 +21,6 @@ internal sealed record RunData
     /// <summary>What it ran on.</summary>
     public string Target { get; set; } = "";
 
-    /// <summary>On the server.</summary>
-    public bool IsRemote { get; set; }
-
     /// <summary>When.</summary>
     public DateTimeOffset Time { get; set; }
 
@@ -50,9 +47,6 @@ internal sealed record RunData
 
     /// <summary>Whether a local run starts without anything built before.</summary>
     public bool IsClean { get; set; }
-
-    /// <summary>Files handed back.</summary>
-    public List<WorkerFile> Files { get; set; } = [];
 
     /// <summary>The hash of what a runner shows to carry out a local run.</summary>
     public string? TicketHash { get; set; }

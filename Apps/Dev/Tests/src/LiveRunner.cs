@@ -26,7 +26,7 @@ internal sealed class LiveRunner : IAsyncDisposable
     public static async Task<LiveRunner> Start(Rig rig, string root, string user)
     {
         string socket = Path.Combine(root, "l.sock");
-        WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "local"), IsDirect = true, IsStandIn = true });
+        WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "local"), IsDirect = true, IsRunner = true, IsStandIn = true });
         await worker.StartAsync();
         Mock<IPortal> portal = new();
         portal.Setup(item => item.WorkerSocket).Returns(socket);
@@ -63,13 +63,15 @@ internal sealed class LiveRunner : IAsyncDisposable
         AccountStore accounts = new(paths);
         CopyStore copies = new(paths);
         LocalWorkerStand stand = new(client);
+        WorkerFeed feed = new(stand);
         Agent agent = new(
             paths,
             configs,
             token => new DevClient(http, url, token),
             copies,
             new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
-            new WorkRunner(paths, stand, accounts),
+            new WorkRunner(paths, stand, accounts, feed),
+            new ScriptRunner(paths, stand, copies, feed),
             new AskRunner(stand, accounts),
             new EngineDesk(stand, accounts, TextWriter.Null),
             new IsolationState(stand),

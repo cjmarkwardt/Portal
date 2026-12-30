@@ -6,8 +6,8 @@ namespace Markwardt.Portal.Dev;
 internal interface IAccess
 {
     /// <summary>
-    /// Has what follows go by the role the caller has taken on, until the async method or request that called this
-    /// ends.
+    /// Has what follows go by the role the caller has taken on, and by the address they ask from, until the async
+    /// method or request that called this ends.
     /// </summary>
     /// <param name="caller">Who is asking.</param>
     void Apply(Caller caller);
@@ -32,6 +32,21 @@ internal interface IAccess
     /// <param name="userId">The user.</param>
     /// <returns>The roles, highest first.</returns>
     IReadOnlyList<Role> Lower(SuiteData suite, string? userId);
+
+    /// <summary>
+    /// Whether a suite refuses someone everything: a banned account, or whoever asks from a banned address without
+    /// having a role there.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">The user, or null for one not signed in.</param>
+    /// <returns>Whether it does.</returns>
+    bool IsRefused(SuiteData suite, string? userId);
+
+    /// <summary>Whether any signed-in user acts as a Reporter on a product, member or not.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <returns>Whether they do.</returns>
+    bool IsOpen(SuiteData suite, ProductData product);
 
     /// <summary>Whether someone is a member of the suite, which they are not while taking on no role.</summary>
     /// <param name="suite">The suite.</param>
@@ -125,9 +140,9 @@ internal sealed class Access : IAccess
         [PermissionKeys.DeleteChanges] = Role.Developer,
         [PermissionKeys.Moderate] = Role.Developer,
         [PermissionKeys.Develop] = Role.Developer,
+        [PermissionKeys.Dictate] = Role.Developer,
         [PermissionKeys.AddAgents] = Role.Host,
         [PermissionKeys.ManageAgents] = Role.Host,
-        [PermissionKeys.RunOnServer] = Role.Developer,
         [PermissionKeys.ManageReleases] = Role.Manager,
         [PermissionKeys.ManageLines] = Role.Manager,
         [PermissionKeys.ProductInstructions] = Role.Manager,
@@ -155,13 +170,27 @@ internal sealed class Access : IAccess
     private readonly HashSet<string> ofAnywhere = [PermissionKeys.Develop, PermissionKeys.AddAgents];
 
     private readonly HashSet<string> needingFiles = [PermissionKeys.EditPrompts, PermissionKeys.RunAi, PermissionKeys.Merge, PermissionKeys.MergeRejected,
-        PermissionKeys.Replicate, PermissionKeys.RunOnServer, PermissionKeys.ManageSecrets];
+        PermissionKeys.Replicate, PermissionKeys.ManageSecrets];
 
     private readonly AsyncLocal<Assumption?> assumption = new();
+    private readonly AsyncLocal<(string? UserId, string? Address)> visitor = new();
 
     /// <inheritdoc />
     public void Apply(Caller caller)
-        => assumption.Value = caller.Assumption is { } taken && taken.UserId == caller.Id ? taken : null;
+    {
+        assumption.Value = caller.Assumption is { } taken && taken.UserId == caller.Id ? taken : null;
+        visitor.Value = (caller.Id, caller.Address);
+    }
+
+    /// <inheritdoc />
+    public bool IsRefused(SuiteData suite, string? userId)
+        => (userId is not null && suite.Banned.Contains(userId))
+            // An address is that of whoever asks, not of others whose rights their request looks at.
+            || (visitor.Value is (var asking, { } address) && asking == userId && suite.BannedAddresses.ContainsKey(address) && Top(suite, userId) == Role.None);
+
+    /// <inheritdoc />
+    public bool IsOpen(SuiteData suite, ProductData product)
+        => product.IsOpen ?? suite.IsOpen;
 
     /// <inheritdoc />
     public T Actual<T>(Func<T> check)
@@ -191,7 +220,7 @@ internal sealed class Access : IAccess
 
     /// <inheritdoc />
     public bool IsMember(SuiteData suite, string? userId)
-        => userId is not null && suite.Members.ContainsKey(userId) && Taken(suite, userId) != Role.None;
+        => userId is not null && suite.Members.ContainsKey(userId) && Taken(suite, userId) != Role.None && !IsRefused(suite, userId);
 
     /// <inheritdoc />
     public bool MayOpen(SuiteState suite, PortalUser? user)
@@ -199,8 +228,16 @@ internal sealed class Access : IAccess
 
     /// <inheritdoc />
     public Role RoleOf(SuiteData suite, string? userId, ProductData? product = null)
-        => userId is null || !suite.Members.TryGetValue(userId, out MemberData? member) ? Role.None
+    {
+        if (userId is null || IsRefused(suite, userId))
+        {
+            return Role.None;
+        }
+
+        Role role = !suite.Members.TryGetValue(userId, out MemberData? member) ? Role.None
             : Capped(suite, userId, product is not null && member.ProductRoles.TryGetValue(product.Id, out Role own) ? own : member.Role);
+        return role < Role.Reporter && product is not null && IsOpen(suite, product) ? Role.Reporter : role;
+    }
 
     /// <inheritdoc />
     public bool IsOwner(SuiteData suite, string? userId)
@@ -213,6 +250,12 @@ internal sealed class Access : IAccess
     /// <inheritdoc />
     public bool Has(SuiteData suite, string? userId, string key, ProductData? product = null)
     {
+        // Ahead of everything, since public releases and source open to anyone take no role.
+        if (IsRefused(suite, userId))
+        {
+            return false;
+        }
+
         // An owner of the suite can always put roles back, their own too, however low one is set on a product.
         if (key == PermissionKeys.ManageMembers && IsOwner(suite, userId))
         {

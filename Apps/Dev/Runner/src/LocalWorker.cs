@@ -74,6 +74,7 @@ internal sealed class LocalWorker(RunnerPaths paths, IDotnet dotnet) : ILocalWor
             ProcessStartInfo start = new(await dotnet.Sdk(cancellation), [Path.Combine(AppContext.BaseDirectory, "Markwardt.Portal.Dev.Worker.dll")]);
             start.Environment[WorkerEnvironment.Socket] = socket;
             start.Environment[WorkerEnvironment.Data] = paths.Worker;
+            start.Environment[WorkerEnvironment.Runner] = "1";
             process = Process.Start(start)!;
             http?.Dispose();
             http = new HttpClient(new SocketsHttpHandler

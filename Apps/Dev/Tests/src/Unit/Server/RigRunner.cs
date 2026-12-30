@@ -32,6 +32,9 @@ internal sealed class RigRunner(Rig rig)
     /// <summary>Every piece of work and question job it was given, in order.</summary>
     public List<RigJob> Jobs { get; } = [];
 
+    /// <summary>The release scripts it was given to run, in order.</summary>
+    public List<RunnerJob> Scripts { get; } = [];
+
     /// <summary>Everything else it was told, in order.</summary>
     public List<RunnerJob> Controls { get; } = [];
 
@@ -144,6 +147,12 @@ internal sealed class RigRunner(Rig rig)
 
     private async Task Accept(RunnerJob job)
     {
+        if (job.Kind == RunnerJobKind.Script)
+        {
+            Scripts.Add(job);
+            return;
+        }
+
         if (job.Kind is not (RunnerJobKind.Work or RunnerJobKind.Ask))
         {
             Controls.Add(job);

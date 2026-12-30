@@ -1,0 +1,21 @@
+@* Bans an account from a suite, asking first. *@
+<Act Text="@Text" Icon="shield" Class="danger" Confirm="@($"Ban {User.Name} from the suite? They lose their role and all access, and the addresses they used are refused.")"
+     Run="@(() => Run(new BanUser { SuiteId = SuiteId, UserId = User.Id }))" />
+
+@code {
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the account.</summary>
+    [Parameter, EditorRequired]
+    public Person User { get; set; } = default!;
+
+    /// <summary>Gets or sets what sends the ban.</summary>
+    [Parameter, EditorRequired]
+    public Func<IRequest<Done>, Task> Run { get; set; } = default!;
+
+    /// <summary>Gets or sets what the button says.</summary>
+    [Parameter]
+    public string Text { get; set; } = "Ban";
+}

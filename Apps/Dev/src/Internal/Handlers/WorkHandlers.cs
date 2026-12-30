@@ -52,6 +52,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             machine.Touch(item.Change, caller.Id);
         });
         rpc.Do<SetAutoResume>(AutoResume);
+        rpc.Do<SetMode>(Mode);
         rpc.Add<UpdateCheckpoint, Done>(Checkpoint);
         rpc.Do<UpdateChange>((request, caller) =>
         {
@@ -280,6 +281,30 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         machine.Prompt(suite, change, next, request.Queue);
     }
 
+    // Whoever may prompt the change switches it.
+    private void Mode(SetMode request, Caller caller)
+    {
+        ChangeRef item = Runnable(request.ChangeId, caller);
+        (SuiteState suite, ProductData _, ChangeData change) = item;
+        guard.Active(item);
+        if (!Enum.IsDefined(request.Mode))
+        {
+            throw new DevException("Choose a mode.");
+        }
+
+        if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+        {
+            throw new DevException("It takes no prompts in this state.");
+        }
+
+        if (agents.Of(suite, change) is { } pick && agents.Level(suite, pick) is not null && !machine.MayRun(suite, change, caller.Require().Id))
+        {
+            throw DevException.Forbidden($"You may not use {agents.Name(suite, pick)}.");
+        }
+
+        machine.SetMode(suite, change, request.Mode, caller.Require().Id);
+    }
+
     private void AutoResume(SetAutoResume request, Caller caller)
     {
         ChangeRef item = Runnable(request.ChangeId, caller);
@@ -307,7 +332,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             () =>
             {
                 ChangeRef item = Updatable(request.ChangeId, caller);
-                return new Checkpoint { Suite = item.Suite.Ref, ProductId = item.Product.Id, ChangeId = item.Change.Id, Title = item.Change.Title, Credits = people.Contributors(item.Change.CreditIds) };
+                return new Checkpoint { Suite = item.Suite.Ref, ProductId = item.Product.Id, LineId = item.Change.LineId, ChangeId = item.Change.Id, Title = item.Change.Title, Credits = people.Contributors(item.Change.CreditIds) };
             },
             cancellation);
         CheckpointResult result = await worker.Send(checkpoint, cancellation);

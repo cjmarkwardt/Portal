@@ -37,11 +37,17 @@ internal sealed record ProductData
     /// <summary>Whether everyone gets the releases, or null for the suite's.</summary>
     public bool? IsPublic { get; set; }
 
+    /// <summary>Gets or sets whether any signed-in user acts as a Reporter on it, or null for the suite's.</summary>
+    public bool? IsOpen { get; set; }
+
     /// <summary>The product's table from before roles were fixed, only read to carry the suite over.</summary>
     public Dictionary<string, string> Cells { get; set; } = new();
 
     /// <summary>What the product adds to the suite's instructions of each kind of work.</summary>
     public Dictionary<InstructionKind, string> Guides { get; set; } = new();
+
+    /// <summary>Gets or sets the approved Deploy script of each line.</summary>
+    public Dictionary<string, DeployApproval> Approvals { get; set; } = new();
 
     /// <summary>Secrets.</summary>
     public List<SecretData> Secrets { get; set; } = [];

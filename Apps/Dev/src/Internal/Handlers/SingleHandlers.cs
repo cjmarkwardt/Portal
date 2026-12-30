@@ -111,8 +111,15 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
             data.IsPublic = isPublic;
         }
 
+        if (product.IsOpen is { } isOpen && isOpen != data.IsOpen)
+        {
+            retired.ForEach(other => other.IsOpen ??= data.IsOpen);
+            data.IsOpen = isOpen;
+        }
+
         product.SourceRole = null;
         product.IsPublic = null;
+        product.IsOpen = null;
         data.DefaultAgent = product.DefaultAgent ?? data.DefaultAgent;
         product.DefaultAgent = null;
         foreach (LabelData label in data.Labels.Where(label => label.ProductId == product.Id))

@@ -1,13 +1,17 @@
 # Dev's worker
 
-`Apps/Dev/Worker/` is the program that does the git, the scripts and the AI work. The portal runs it as a service of
-its own for the Dev module, so that none of this shares the portal's process and it carries on while the portal
-restarts, and each runner runs one for its engines. The server's does no AI work. It is talked to in HTTP over a Unix
-socket, with the records of `Protocol/`.
+`Apps/Dev/Worker/` is the program that does the git and the AI work. The portal runs it as a service of its own for
+the Dev module, so that none of this shares the portal's process and it carries on while the portal restarts, and each
+runner runs one for its engines, which `DEV_RUNNER=1` tells it. It is talked to in HTTP over a Unix socket, with the
+records of `Protocol/`.
+
+The server's keeps each suite as plain folders (repositories with their Git LFS content) in the suite's location, keeps
+no working copy of anything and runs nothing of a product, so it needs no virtual machine, only `git` and `git-lfs`,
+whose absence it reports. A runner's has a virtual machine and works on copies of changes.
 
 ## Jobs
 
-AI work, merges, script runs and release builds are jobs. No count limits how many run at once: a job waits for
+AI work, merges and release scripts are jobs. No count limits how many run at once: a job waits for
 memory, of which the AI's own processes on the computer and what the virtual machine uses are both counted. One may
 always run, some is held back for each just started, and when it runs short new commands in the machine wait while
 running ones finish. What waits goes by priority (merges, releases and what someone just started, then queued prompts,
@@ -19,18 +23,29 @@ A pause while a job still prepares its environment (which the first run in a new
 spends minutes on) stops it at once; a virtual machine being started is left to finish. A hard pause of the AI
 interrupts it, and ends its program if it has not stopped within seconds.
 
+A release's script is run by a runner's worker on the files the runner brought it, and what it hands back is left for the
+runner to send. Deploy is built from its one file into a folder outside the release's files and started in them, so that
+no SDK command runs among files the product made.
+
 ## Repositories
 
 Each product is a bare repository with a branch for each line and unmerged change, a change's made at its line's
-commit before anything works on it. A change's copy is a folder of
-plain files whose git data is kept outside it, so nothing the AI writes there can become a git setting or hook.
-Files over 5 MB stay out of git: each content is stored once and the repository holds a small pointer.
+commit before anything works on it. Files that `.gitattributes` gives to Git LFS stay out of git: each content is
+stored once and the repository holds a small pointer.
 
-A merge brings the line into the change's copy on the server, has the AI on a runner check and resolve, and only then
-moves the line, so a failed merge lands nothing. The change goes into the line as one commit, so the versions its earlier checkpoints held
-are not kept. Its copy, build output included, is kept as the start of the line's next change.
+The server makes commits in the repository alone. Files a runner sends back are written through a temporary index
+beside a temporary folder holding only the state's `.gitattributes` and `.gitignore`, so Git LFS keeps and git
+ignores what it would in a working copy. An update or merge is `git merge-tree` of the line into the change, by the
+change's attributes: conflicts are marked in the commit the runner starts from, and a binary or Git LFS file altered
+on both sides is there as both versions. The AI on the runner resolves, and only then does the change or the line
+move, so a failed merge lands nothing. A release's fix of a script lands the same way, only on the line it was made
+from. The change goes into the line as one commit, so the versions its earlier checkpoints held are not kept.
 
-A change left idle gives up its copy, keeping its branch and conversation, and gets a new one when next needed.
+On a runner a change's copy is a folder of plain files whose git data is kept outside it, so nothing the AI writes
+there can become a git setting or hook. A merged change's copy, build output included, is kept as the start of the
+line's next change. The copy of a change untouched for two weeks is removed, unless it holds edits no commit does, and
+made again from its checkpoints when next needed.
+
 Tidying a suite, once a day while nothing runs, packs the repositories and removes large files nothing has pointed to
 for two weeks. A run's files are listed from git, remembered for each commit, and each is read from the repository as
 it is fetched, so no copy of them is made on the server.
@@ -63,6 +78,8 @@ A script is restored, built and run as separate steps, restoring and building wi
 Secrets are masked in everything a script prints, including one split between two pieces of output.
 
 ## Development and tests
+
+The server's worker also turns dictated speech into text, with Whisper.
 
 `DEV_SANDBOX=direct` runs everything on the computer itself without isolation, and `DEV_STAND_IN=1` replaces the
 AI with a scripted engine. Both are for tests and development only.

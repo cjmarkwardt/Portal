@@ -159,7 +159,7 @@ public sealed class RunnerEngineTests
     public async Task ALocalRunIsClaimedOnceWithItsTicket()
     {
         await using Rig rig = await Rig.Create();
-        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs", IsRemote = false }] };
+        rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs" }] };
 
         RunStarted started = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId });
 

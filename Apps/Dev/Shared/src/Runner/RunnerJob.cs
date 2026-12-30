@@ -35,6 +35,15 @@ public sealed record RunnerJob
     /// <summary>The script to run.</summary>
     public string? Script { get; init; }
 
+    /// <summary>Which script of a release this is.</summary>
+    public ReleaseStep? Step { get; init; }
+
+    /// <summary>The content of a Deploy script, which is all of the product's files that run gets.</summary>
+    public string? ScriptContent { get; init; }
+
+    /// <summary>For a script of a release, the change its files are of when they are not on the line yet.</summary>
+    public string? UnmergedId { get; init; }
+
     /// <summary>Variables for the script.</summary>
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
 
@@ -95,7 +104,10 @@ public sealed record RunnerJob
     /// <summary>For a drop, that the change was merged, so it is what the next of its line is cloned from.</summary>
     public bool IsMerged { get; init; } = false;
 
-    /// <summary>For a prompt sent to work under way, the files attached to it.</summary>
+    /// <summary>
+    /// For a prompt sent to work under way, the files attached to it; for a script of a release, the release files it is
+    /// given, named by their paths in its folder.
+    /// </summary>
     public IReadOnlyList<RunnerAttachment> Attachments { get; init; } = [];
 
     /// <summary>Whether the work goes on where interrupted work of the same conversation was.</summary>

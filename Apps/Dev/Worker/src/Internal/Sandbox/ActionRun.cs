@@ -29,8 +29,11 @@ internal sealed record ActionRun
     /// <summary>The version.</summary>
     public string Version { get; init; } = "";
 
-    /// <summary>Whether a retired release is being rebuilt.</summary>
-    public bool IsRebuild { get; init; } = false;
+    /// <summary>
+    /// Whether this is a Deploy: the folder of its script is beside the one it runs in, and it gets the standard tools,
+    /// no Setup and a package cache of its own.
+    /// </summary>
+    public bool IsDeploy { get; init; } = false;
 
     /// <summary>Secret variables.</summary>
     public IReadOnlyDictionary<string, string> Secrets { get; init; } = new Dictionary<string, string>();

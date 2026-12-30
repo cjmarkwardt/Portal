@@ -1,13 +1,12 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Requests about the viewer and what is set for all of Dev.</summary>
+/// <summary>Requests about the viewer and the computer.</summary>
 /// <param name="store">The state.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="notifier">The notifications.</param>
-/// <param name="outbox">The requests to the worker.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="folders">The folders of the computer.</param>
-internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IOutbox outbox, IWorkerClient worker, IFolderBrowser folders) : IHandlers
+internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IWorkerClient worker, IFolderBrowser folders) : IHandlers
 {
     // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
     private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
@@ -19,27 +18,9 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
     {
         rpc.Run<GetSession, Session>(Session);
         rpc.Add<WaitChanges, WaitResult>(async (request, _, cancellation) => new() { Version = await store.Wait(request.After, wait, cancellation) });
-        rpc.Run<GetDevSettings, DevSettings>((_, caller) =>
-        {
-            RequireSettings(caller);
-            return store.Global.Meta.Settings;
-        });
-        rpc.Do<SaveDevSettings>(Save);
-        rpc.Add<GetIsolation, IsolationSetup>(async (_, caller, cancellation) =>
-        {
-            RequireSettings(caller);
-            return await worker.Send(new CheckIsolation(), cancellation);
-        });
-        rpc.Add<GetMachine, MachineInfo>(async (_, caller, cancellation) =>
-        {
-            RequireSettings(caller);
-            return await worker.Send(new GetMachine(), cancellation);
-        });
-        rpc.Add<ConfigureIsolation, IsolationSetup>(async (_, caller, cancellation) =>
-        {
-            RequireSettings(caller);
-            return await worker.Send(new SetUpIsolation(), cancellation);
-        });
+        rpc.Add<GetHostProblem, TextResult>(async (_, caller, cancellation) => caller.Require().Can("create-suites")
+            ? await worker.Send(new CheckHost(), cancellation)
+            : throw DevException.Forbidden());
         rpc.Run<ListFolders, FolderListing>((request, caller) =>
         {
             RequireFolders(caller);
@@ -101,10 +82,8 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             SignInUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.SignIn}",
             Apps = [.. caller.Apps.Select(app => new AppLink { Name = app.Name, Url = app.Url })],
             CanCreateSuites = user?.Can("create-suites") == true,
-            CanManageDev = user?.Can("settings") == true,
             CanInviteAccounts = user?.Can("invite") == true,
             PushKey = user is null ? null : notifier.PushKey(),
-            DictationAvailable = user is not null && store.Global.Meta.Settings.DictationEnabled,
             Unread = user is null ? 0 : store.Global.Notifications.Count(item => item.UserId == user.Id && !item.IsRead),
             Assumed = Assumed(caller),
         };
@@ -115,33 +94,11 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             ? new() { SuiteId = suite.Id, SuiteName = suite.Data.Name, Role = role, Lower = access.Lower(suite.Data, caller.Id) }
             : null;
 
-    private void RequireSettings(Caller caller)
-    {
-        if (!caller.Require().Can("settings"))
-        {
-            throw DevException.Forbidden("That takes the portal permission to set up Dev.");
-        }
-    }
-
-    private void Save(SaveDevSettings request, Caller caller)
-    {
-        RequireSettings(caller);
-        DevSettings next = request.Settings;
-        // Nothing set follows the computer.
-        if (next.VmCpus is < 0 or > 256 || next.VmMemoryGb is < 0 or > 4096 || next.VmDiskGb is < 0 or (> 0 and < 10) or > 10_000 || next.SuiteDiskGb is < 0 or > 100_000)
-        {
-            throw new DevException("A value is out of range.");
-        }
-
-        store.Global.Meta.Settings = next;
-        outbox.Add(store.Global.Meta.Settings.ToWorker());
-    }
-
     // Choosing where suites and backups go is what lets someone see the computer's folders.
     private void RequireFolders(Caller caller)
     {
         PortalUser user = caller.Require();
-        if (!user.Can("create-suites") && !user.Can("settings") && !store.Suites.Any(suite => access.IsOwner(suite.Data, user.Id)))
+        if (!user.Can("create-suites") && !store.Suites.Any(suite => access.IsOwner(suite.Data, user.Id)))
         {
             throw DevException.Forbidden();
         }

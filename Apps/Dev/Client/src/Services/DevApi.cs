@@ -23,11 +23,12 @@ internal interface IDevApi
 
     /// <summary>Turns recorded audio into text.</summary>
     /// <param name="suiteId">The suite.</param>
+    /// <param name="productId">The product being typed about.</param>
     /// <param name="audio">A WAV recording.</param>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>The text.</returns>
     /// <exception cref="DevError">The server refused or did not answer.</exception>
-    Task<string> Dictate(string suiteId, ReadOnlyMemory<byte> audio, CancellationToken cancellation = default);
+    Task<string> Dictate(string suiteId, string productId, ReadOnlyMemory<byte> audio, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -49,11 +50,11 @@ internal sealed class DevApi(HttpClient http) : IDevApi
     }
 
     /// <inheritdoc />
-    public async Task<string> Dictate(string suiteId, ReadOnlyMemory<byte> audio, CancellationToken cancellation = default)
+    public async Task<string> Dictate(string suiteId, string productId, ReadOnlyMemory<byte> audio, CancellationToken cancellation = default)
     {
         using ReadOnlyMemoryContent body = new(audio);
         body.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
-        return (await Post<TextResult>($"{DevRoutes.Dictation}?suite={Uri.EscapeDataString(suiteId)}", body, cancellation)).Text;
+        return (await Post<TextResult>($"{DevRoutes.Dictation}?suite={Uri.EscapeDataString(suiteId)}&product={Uri.EscapeDataString(productId)}", body, cancellation)).Text;
     }
 
     private async Task<TResponse> Post<TResponse>(string path, HttpContent content, CancellationToken cancellation = default)

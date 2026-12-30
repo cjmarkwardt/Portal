@@ -2,7 +2,7 @@
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (suite is not null)
     {
-        <PageHead Title="@suite.Name">
+        <PageHead ShowsPath="true" Title="@suite.Name">
             <Badges>
                 @if (suite.State == LifeState.Retired)
                 {
@@ -22,25 +22,23 @@
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
-                @if (Desktop)
+                @if (!Desktop && !suite.IsSingle && Section == "overview" && CanCreate)
                 {
-                    <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
+                    <button type="button" class="quiet" @onclick="New">New Product</button>
                 }
-                else if (Section == "overview")
-                {
-                    @if (CanCreate)
-                    {
-                        <button type="button" class="quiet" @onclick="New">New Product</button>
-                    }
-                    @if (HasOwnActions)
-                    {
-                        <More>@OwnEntries</More>
-                    }
-                }
+                <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
         </PageHead>
         <BackupWarning Text="@suite.BackupWarning" Url="@suite.Address" />
         <SetupList Items="suite.Setup" HasNoAgent="suite.HasNoAgent" />
+
+        @if (!Desktop && !suite.IsSingle)
+        {
+            <nav class="tabbar page-tabs" aria-label="Sections">
+                <a class="@(Section == "overview" ? "active" : null)" href="@suite.Address" aria-current="@(Section == "overview" ? "page" : null)">Products <span class="count">@suite.Products.Count</span></a>
+                <a class="@(Section == "changes" ? "active" : null)" href="@($"{suite.Address}?tab=changes")" aria-current="@(Section == "changes" ? "page" : null)">Changes</a>
+            </nav>
+        }
 
         @if (suite.IsSingle)
         {
@@ -52,7 +50,7 @@
             @switch (Section)
             {
                 case "changes":
-                    <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="Changes" />
+                    <SuiteChanges Suite="suite" ProductId="@ProductFilter" Title="@string.Empty" />
                     break;
                 default:
                     @if (Desktop)
@@ -75,7 +73,6 @@
                     }
                     else
                     {
-                        <h2>Products <span class="count">@suite.Products.Count</span></h2>
                         @Products
                     }
                     break;
@@ -146,7 +143,7 @@
     private NewProductForm form = new();
     private bool isCancelled;
 
-    /// <summary>Gets or sets a value indicating whether the window is wide enough for the sidebar.</summary>
+    /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
     [CascadingParameter(Name = "Desktop")]
     public bool Desktop { get; set; }
 

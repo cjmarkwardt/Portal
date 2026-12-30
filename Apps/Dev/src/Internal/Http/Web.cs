@@ -33,6 +33,7 @@ internal sealed class Web(IAccess access, ILogger<Web> logger) : IWeb
     public Caller Caller(HttpContext context)
     {
         PortalIdentity identity = context.PortalIdentity ?? throw new DevException("The request did not come through the portal.");
+        IPAddress? address = context.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : context.Connection.RemoteIpAddress;
         Caller caller = new()
         {
             User = identity.User,
@@ -40,6 +41,7 @@ internal sealed class Web(IAccess access, ILogger<Web> logger) : IWeb
             PortalUrl = identity.PortalUrl,
             Apps = identity.Apps,
             Assumption = Assumption.Read(context.Request.Cookies[DevRoutes.AssumptionCookie]),
+            Address = address is null || IPAddress.IsLoopback(address) ? null : address.ToString(),
         };
 
         // Not async, so this holds for the rest of the request.

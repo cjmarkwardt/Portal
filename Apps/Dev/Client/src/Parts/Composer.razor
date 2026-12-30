@@ -1,7 +1,6 @@
 @* A text with attached files and dictation, and whatever buttons send it. *@
 @implements IAsyncDisposable
 @inject IDevApi Api
-@inject IDevState State
 @inject IDevScripts Scripts
 
 <div class="composer">
@@ -23,7 +22,7 @@
             }
             <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach" />
         </label>
-        @if (State.Session?.DictationAvailable == true)
+        @if (DictateFor is not null)
         {
             <button type="button" class="ghost@(recording ? " recording" : string.Empty)" disabled="@transcribing" title="@(recording ? "Stop" : "Dictate")" @onclick="Dictate">
                 <Icon Name="@(recording ? "pause" : "mic")" />@(recording ? "Stop" : transcribing ? "Writing..." : null)
@@ -45,6 +44,10 @@
     /// <summary>Gets or sets the suite, which attached files belong to.</summary>
     [Parameter, EditorRequired]
     public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product typed about, when the viewer may dictate on it.</summary>
+    [Parameter]
+    public string? DictateFor { get; set; }
 
     /// <summary>Gets or sets the text.</summary>
     [Parameter]
@@ -151,6 +154,11 @@
     private async Task Dictate()
     {
         error = null;
+        if (DictateFor is not { } product)
+        {
+            return;
+        }
+
         try
         {
             if (!recording)
@@ -163,7 +171,7 @@
             recording = false;
             transcribing = true;
             ReadOnlyMemory<byte> audio = await Scripts.Stop();
-            string text = (await Api.Dictate(SuiteId, audio)).Trim();
+            string text = (await Api.Dictate(SuiteId, product, audio)).Trim();
             Value = Value.Length == 0 ? text : $"{Value.TrimEnd()} {text}";
             await ValueChanged.InvokeAsync(Value);
         }

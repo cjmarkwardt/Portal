@@ -101,7 +101,7 @@ public sealed class ProductNameTests
         Assert.Contains("the product Editor, in the folder `App`", job.Instructions);
         Assert.Contains("DEV_OUTPUT", job.Instructions);
         Assert.Contains("DEV_VERSION", job.Instructions);
-        Assert.Contains("DEV_REBUILD", job.Instructions);
+        Assert.Contains("safe to run again", job.Instructions);
     }
 
     private static Task<ProductView> Product(Rig rig, string id)

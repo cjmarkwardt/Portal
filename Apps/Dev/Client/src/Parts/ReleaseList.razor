@@ -15,6 +15,10 @@ else
                     {
                         <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Building" : release.State.ToString())</span>
                     }
+                    @if (release.Deploy is not (DeployState.None or DeployState.Done))
+                    {
+                        <span class="badge @release.Deploy.Style">@release.Deploy.Label</span>
+                    }
                     @if (release.IsRetired)
                     {
                         <span class="badge warn">Retired</span>

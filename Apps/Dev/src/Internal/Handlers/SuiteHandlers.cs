@@ -18,7 +18,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="maker">Adds products.</param>
 /// <param name="unfinished">Removes a suite left without its product.</param>
 /// <param name="agentViews">Says what is missing for AI work.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews) : IHandlers
+/// <param name="visits">Notes where accounts ask from.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -154,6 +155,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteState suite = store.Suite(suiteId) is { } found && access.MayOpen(found, caller.User)
             ? found
             : throw DevException.Missing("The suite");
+        visits.Note(suite, caller);
         SuiteData data = suite.Data;
         string? viewer = caller.Id;
         List<ProductData> seen = [.. suite.Products.Where(product => access.Sees(data, viewer, product)).OrderBy(product => product.Name, StringComparer.OrdinalIgnoreCase)];
@@ -360,6 +362,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Name = data.Name,
             SourceRole = data.SourceRole,
             IsPublic = data.IsPublic,
+            IsOpen = data.IsOpen,
             StatusMinutes = data.StatusMinutes,
             Location = suite.Location,
             BackupLocation = data.BackupLocation,
@@ -405,6 +408,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         data.Name = name;
         data.SourceRole = request.SourceRole;
         data.IsPublic = request.IsPublic;
+        data.IsOpen = request.IsOpen;
         lines.Check(suite);
         data.StatusMinutes = request.StatusMinutes;
         data.BackupHours = request.BackupHours;

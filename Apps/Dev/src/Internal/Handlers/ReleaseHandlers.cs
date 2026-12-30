@@ -4,12 +4,15 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="releases">The releases.</param>
+/// <param name="deployments">Deploys releases.</param>
+/// <param name="scripts">Says why a release waits.</param>
+/// <param name="people">The names of users.</param>
 /// <param name="views">The views.</param>
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="store">The state.</param>
 /// <param name="worker">Reads what actions files define.</param>
-internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IViews views, TimeProvider time, IAddresses addresses, IStore store, IWorkerClient worker) : IHandlers
+internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IDeployments deployments, IReleaseScripts scripts, IPeople people, IViews views, TimeProvider time, IAddresses addresses, IStore store, IWorkerClient worker) : IHandlers
 {
     private readonly TimeSpan readLimit = TimeSpan.FromSeconds(10);
 
@@ -50,6 +53,19 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
                 guard.Active(suite, product, suite.Lines.Find(release.LineId));
                 releases.Restore(suite, release, caller.Require().Id);
             }
+        });
+        rpc.Do<ApproveDeploy>((request, caller) =>
+        {
+            (SuiteState suite, ProductData product, ReleaseData release) = guard.Release(request.ReleaseId, caller);
+            guard.Require(suite, caller, PermissionKeys.ManageSecrets, product);
+            guard.Active(suite, product, suite.Lines.Find(release.LineId));
+            deployments.Approve(suite, release, caller.Require().Id, request.Hash);
+        });
+        rpc.Do<RunDeploy>((request, caller) =>
+        {
+            (SuiteState suite, ProductData product, ReleaseData release) = Managed(request.ReleaseId, caller);
+            guard.Active(suite, product, suite.Lines.Find(release.LineId));
+            deployments.Again(suite, release, caller.Require().Id);
         });
         rpc.Run<CreateToken, TextResult>((request, caller) =>
         {
@@ -102,7 +118,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         }
         catch (Exception exception) when (exception is DevException or OperationCanceledException && !cancellation.IsCancellationRequested)
         {
-            // Only warnings come of it, and the build reads the file itself.
+            // Only warnings come of it, and making the release reads the file itself.
             return preview;
         }
 
@@ -118,9 +134,9 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
                 warnings.Add("There is no check action, so the release is not checked.");
             }
 
-            if (file.Publish is null)
+            if (file.Build is null)
             {
-                warnings.Add("There is no publish action, so the release has no files.");
+                warnings.Add("There is no build action, so the release has no files.");
             }
         }
 
@@ -156,6 +172,16 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         }
 
         bool manages = Has(PermissionKeys.ManageReleases);
+        bool sees = Has(PermissionKeys.SeeFiles) || manages;
+        bool approves = Has(PermissionKeys.ManageSecrets);
+        string? waiting = release.State is RunState.Waiting or RunState.Running
+            ? releases.IsWaiting(suite, release) && release.Stage != ReleaseStage.Reading ? scripts.Waiting(suite, release, release.Stage is ReleaseStage.Checking or ReleaseStage.Building) : null
+            : release.Deploy switch
+            {
+                DeployState.Waiting => scripts.Waiting(suite, release, true),
+                DeployState.Fixing => scripts.Waiting(suite, release, false),
+                _ => null,
+            };
         string url = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}/{release.Version}/files/";
         return new()
         {
@@ -169,11 +195,24 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
             Files = !release.IsPublished || release.IsRetired || !Has(PermissionKeys.Download) ? []
                 : [.. release.Files.Select(file => new ReleaseFile { Name = file.Name, Size = file.Size, Sha256 = file.Sha256, Url = url + Uri.EscapeDataString(file.Name) })],
             Links = [.. release.Links.Where(link => Sees(suite, caller, link.ProductId))],
-            Failure = Has(PermissionKeys.SeeFiles) || manages ? release.Failure : release.Failure is null ? null : "It failed.",
-            Output = Has(PermissionKeys.SeeFiles) || manages ? release.Output : "",
+            Failure = sees ? release.Failure : release.Failure is null ? null : "It failed.",
+            Output = sees ? release.Output : "",
             CanEditLinks = manages && !release.IsPublished && releases.IsUnderway(release),
-            IsWaiting = releases.IsWaiting(suite, release),
+            Waiting = waiting,
             CanWithdraw = manages && releases.IsWaiting(suite, release),
+            DeployFailure = sees ? release.DeployFailure : null,
+            CanDeploy = manages && release.IsPublished && !release.IsRetired && release.Deploy is DeployState.Failed or DeployState.Held,
+            CanApprove = approves && release.Deploy == DeployState.Held,
+            Script = release.Deploy == DeployState.Held && (approves || sees) ? new()
+            {
+                Path = release.DeployScript!,
+                Content = release.DeployText!,
+                Hash = release.DeployHash!,
+
+                // What the line's releases were approved with, else what was approved last, shows what changed.
+                Approved = (product.Approvals.GetValueOrDefault(release.LineId) ?? product.Approvals.Values.MaxBy(approval => approval.Time))?.Content,
+            } : null,
+            Runs = !sees ? [] : [.. release.Runs.Select(run => new ReleaseRunInfo { Step = run.Step, User = people.Person(run.UserId), Commit = run.Commit, Time = run.Time, IsSuccess = run.IsSuccess })],
         };
     }
 }

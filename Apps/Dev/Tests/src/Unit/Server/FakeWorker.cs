@@ -16,6 +16,9 @@ internal sealed class FakeWorker : IWorkerClient
         [typeof(ApplyWork)] = _ => new CheckpointResult { Commit = "applied", HasChanges = true },
         [typeof(Checkpoint)] = _ => new CheckpointResult { Commit = "checkpoint", HasChanges = true },
         [typeof(MoveChange)] = _ => new ChangeMoved { Moved = true },
+        [typeof(LandFix)] = _ => new ChangeMoved { Moved = true },
+        [typeof(GetHead)] = _ => new TextResult { Text = "head" },
+        [typeof(ReadActions)] = _ => new ActionsFile { Build = "Scripts/Build.cs" },
     };
 
     /// <summary>What the worker is slow with: requests of the type are only answered once its task ends.</summary>

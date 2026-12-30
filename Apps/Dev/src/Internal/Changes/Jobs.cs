@@ -20,6 +20,12 @@ internal interface IJobs
     /// <param name="prompt">The prompt.</param>
     void Send(SuiteState suite, JobData job, PromptData prompt);
 
+    /// <summary>Says something to a job its runner has, which nothing waits to hear was taken.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="job">The job.</param>
+    /// <param name="text">What to say.</param>
+    void Say(SuiteState suite, JobData job, string text);
+
     /// <summary>Asks a job to pause.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="job">The job.</param>
@@ -120,6 +126,10 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
                 .Select(file => new RunnerAttachment { Id = file.Id, Name = file.Name })]);
         }
     }
+
+    /// <inheritdoc />
+    public void Say(SuiteState suite, JobData job, string text)
+        => Control(suite, job, RunnerJobKind.Send, text);
 
     /// <inheritdoc />
     public bool Pause(SuiteState suite, JobData job, bool hard)
@@ -230,7 +240,9 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             ProductFolder = "",
             CopyKey = "",
             Prompt = job.Prompt,
-            Instructions = job.Instructions,
+            Instructions = job.Kind == JobKind.Work && suite.Changes.Find(job.ChangeId) is { } worked
+                ? $"{job.Instructions}\n\n## Mode\n{briefs.Mode(worked.Mode)}"
+                : job.Instructions,
             Provider = engine.Provider.ToString().ToLowerInvariant(),
             EngineId = engine.Id,
             Priority = job.Priority,

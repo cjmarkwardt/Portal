@@ -46,6 +46,12 @@
                             <option value="@bool.TrueString">Public</option>
                         </select>
                         <p class="muted small">Public releases need no account.</p>
+                        <label for="settings-reporting">Reporting</label>
+                        <select id="settings-reporting" @bind="Reporting" @bind:after="Edited">
+                            <option value="@bool.FalseString">Members</option>
+                            <option value="@bool.TrueString">Any Signed-In User</option>
+                        </select>
+                        <p class="muted small">Who may act as a Reporter.</p>
                     </div>
                 </div>
                 <div class="setting">
@@ -173,6 +179,7 @@
     private string? saveError;
     private Role source;
     private bool isPublic;
+    private bool isOpen;
 
     /// <summary>Gets or sets the panel whose button saves the settings.</summary>
     [CascadingParameter]
@@ -197,6 +204,12 @@
         set => isPublic = bool.Parse(value);
     }
 
+    private string Reporting
+    {
+        get => isOpen.ToString();
+        set => isOpen = bool.Parse(value);
+    }
+
     /// <inheritdoc />
     protected override string Key => Suite.Id;
 
@@ -217,6 +230,7 @@
             status = settings.StatusMinutes;
             source = settings.SourceRole;
             isPublic = settings.IsPublic;
+            isOpen = settings.IsOpen;
             hours = settings.BackupHours;
             backupLocation = settings.BackupLocation;
         }
@@ -248,7 +262,7 @@
         saveError = null;
         try
         {
-            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, IsOpen = isOpen, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
             dirty = false;
             await Reload();
         }

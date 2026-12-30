@@ -86,6 +86,7 @@
             </select>
             <label class="check"><input type="checkbox" class="switch" @bind="isShared" />Share With Suite</label>
             <label class="check"><input type="checkbox" class="switch" @bind="othersCanUse" disabled="@isShared" />Others Can Use My Changes</label>
+            <p class="muted small">@scriptsNote</p>
         }
     </FormDialog>
 }
@@ -97,11 +98,16 @@
 {
     <FormDialog Title="@Titled(assigned)" Wide="true" OnSubmit="SaveJob" OnClose="() => job = null">
         <p class="muted">With nothing assigned it uses the default.</p>
+        @if (assigned == SuiteJobKind.Release)
+        {
+            <p class="muted small">@scriptsNote</p>
+        }
         <PickGroups Groups="jobGroups" Agents="view.Open" SuiteId="@SuiteId" />
     </FormDialog>
 }
 
 @code {
+    private readonly string scriptsNote = "In the Release job's agent, an engine's owner also runs the suite's scripts and can read the secrets given to them.";
     private SuiteAgentsView? view;
     private AgentInfo? edited;
     private bool editing;
@@ -177,7 +183,7 @@
         => @<text>
             @if (agent.CanShare && !agent.IsSuite)
             {
-                <Act Text="Share With Suite" Icon="people" Pressed="@(agent.IsShared ? "true" : "false")" Run="@(() => Share(agent, !agent.IsShared, agent.OthersCanUse))" />
+                <Act Text="Share With Suite" Icon="people" Pressed="@(agent.IsShared ? "true" : "false")" Confirm="@(agent.IsShared ? null : scriptsNote)" Run="@(() => Share(agent, !agent.IsShared, agent.OthersCanUse))" />
                 <Act Text="Others Can Use My Changes" Icon="edit" Pressed="@(agent.OthersCanUse ? "true" : "false")" Disabled="agent.IsShared"
                      Run="@(() => Share(agent, agent.IsShared, !agent.OthersCanUse))" />
             }

@@ -10,7 +10,4 @@ public sealed record ActionEntry
 
     /// <summary>Gets its script, relative to the root of the product's files.</summary>
     public required string Script { get; init; }
-
-    /// <summary>Gets a value indicating whether it runs on the server rather than on the person's computer.</summary>
-    public required bool IsRemote { get; init; }
 }

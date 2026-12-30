@@ -97,7 +97,7 @@ public sealed class SuiteTests
     public async Task ABackupLeavesOutSecretsWhichARestoreInPlaceKeepsAsItDoesAgents()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "TOKEN", Value = "secret-to-keep-out", Actions = ["Publish"] });
+        await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "TOKEN", Value = "secret-to-keep-out" });
         string location = Path.Combine(rig.Folder, "backups");
         await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Developer, IsPublic = false, StatusMinutes = 5, BackupHours = 24, BackupLocation = location });
 
@@ -206,8 +206,7 @@ public sealed class SuiteTests
         string change = await rig.Merged();
         string release = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId })).Id;
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetSuiteState { SuiteId = rig.SuiteId, State = LifeState.Retired }));
-        ReleaseTests.Publish(rig, rig.Worker.Of<BuildRelease>()[^1]);
-        await rig.Pump();
+        await rig.Ran();
         string token = (await rig.Send("manager", new CreateToken { ProductId = rig.ProductId, Name = "Portal" })).Text;
         await rig.Send("manager", new RemoveToken { ProductId = rig.ProductId, TokenId = (await rig.Send("manager", new GetProduct { ProductId = rig.ProductId })).Tokens[0].Id });
         Assert.NotEmpty(token);

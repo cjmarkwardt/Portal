@@ -5,7 +5,7 @@ namespace Markwardt.Portal.Dev.Shared;
 /// </summary>
 public sealed record ResourceUse
 {
-    /// <summary>Memory in use by the virtual machine.</summary>
+    /// <summary>Memory in use by what works on the suite.</summary>
     public long MemoryBytes { get; init; } = 0;
 
     /// <summary>Its cap.</summary>

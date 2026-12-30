@@ -73,6 +73,12 @@ internal sealed class LineRules(IAccess access, IPeople people) : ILineRules
             throw Refused(user, used, needed == Role.Owner ? "only owners get it" : $"it takes the {needed.ToString().ToLowerInvariant()} role");
         }
 
+        // Open reporting gives any signed-in user what a reporter gets, the source included.
+        if (needed == Role.Reporter && access.SourceRole(suite.Data, user) == Role.Reporter && access.IsOpen(suite.Data, user) && !access.IsOpen(suite.Data, used))
+        {
+            throw Refused(user, used, "not every signed-in user does");
+        }
+
         // A role set on one of the two products can part them for that member alone.
         string? without = access.Actual(() => suite.Data.Members.Keys.FirstOrDefault(id =>
             access.Has(suite.Data, id, PermissionKeys.SeeFiles, user) && !access.Has(suite.Data, id, PermissionKeys.SeeFiles, used)));

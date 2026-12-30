@@ -31,4 +31,7 @@ public sealed record Comment
 
     /// <summary>Whether the viewer may delete it.</summary>
     public bool CanDelete { get; init; } = false;
+
+    /// <summary>Whether the viewer may ban its author from the suite.</summary>
+    public bool CanBan { get; init; } = false;
 }

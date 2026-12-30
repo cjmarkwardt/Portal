@@ -11,7 +11,7 @@ public sealed class RunnerFlowTests
     {
         string root = Directory.CreateTempSubdirectory("devr-").FullName;
         await using WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "s.sock"), Data = Path.Combine(root, "server"), IsDirect = true, IsStandIn = true });
-        await using WebApplication local = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "l.sock"), Data = Path.Combine(root, "local"), IsDirect = true, IsStandIn = true });
+        await using WebApplication local = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "l.sock"), Data = Path.Combine(root, "local"), IsDirect = true, IsRunner = true, IsStandIn = true });
         await worker.StartAsync();
         await local.StartAsync();
         try
@@ -38,6 +38,7 @@ public sealed class RunnerFlowTests
             updater.Setup(item => item.Version).Returns("1.0.0");
             AccountStore accounts = new(paths);
             CopyStore copies = new(paths);
+            WorkerFeed feed = new(localWorker);
             int port = FreePort();
             Agent agent = new(
                 paths,
@@ -45,7 +46,8 @@ public sealed class RunnerFlowTests
                 token => new DevClient(http, url, token),
                 copies,
                 new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
-                new WorkRunner(paths, localWorker, accounts),
+                new WorkRunner(paths, localWorker, accounts, feed),
+                new ScriptRunner(paths, localWorker, copies, feed),
                 new AskRunner(localWorker, accounts),
                 new EngineDesk(localWorker, accounts, TextWriter.Null),
                 new IsolationState(localWorker),
@@ -78,7 +80,7 @@ public sealed class RunnerFlowTests
                 ChangeId = change,
                 Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");\n"
                     + "write Slow.cs Console.WriteLine(\"started\"); Thread.Sleep(TimeSpan.FromMinutes(5));\n"
-                    + "write actions.json {\"actions\":[{\"name\":\"Play\",\"script\":\"Play.cs\",\"server\":false},{\"name\":\"Slow\",\"script\":\"Slow.cs\",\"server\":false}]}",
+                    + "write actions.json {\"actions\":{\"Play\":\"Play.cs\",\"Slow\":\"Slow.cs\"}}",
             });
             await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
             ChangeView view = await rig.Change(change);

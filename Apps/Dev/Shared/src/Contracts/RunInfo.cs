@@ -20,9 +20,6 @@ public sealed record RunInfo
     /// <summary>What it ran on, in words.</summary>
     public required string Target { get; init; }
 
-    /// <summary>Whether on the server.</summary>
-    public required bool IsRemote { get; init; }
-
     /// <summary>When.</summary>
     public required DateTimeOffset Time { get; init; }
 
@@ -40,9 +37,6 @@ public sealed record RunInfo
 
     /// <summary>What it printed, when the viewer may see it.</summary>
     public required string Output { get; init; }
-
-    /// <summary>What it handed back.</summary>
-    public IReadOnlyList<RunFile> Files { get; init; } = [];
 
     /// <summary>When it last printed something or went on to another step, while it runs.</summary>
     public DateTimeOffset? PrintedAt { get; init; }

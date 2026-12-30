@@ -13,7 +13,4 @@ public sealed record ActionInfo
 
     /// <summary>What it is for. Only custom ones are run by hand.</summary>
     public required ActionKind Kind { get; init; }
-
-    /// <summary>Whether it runs on the server.</summary>
-    public required bool IsRemote { get; init; }
 }

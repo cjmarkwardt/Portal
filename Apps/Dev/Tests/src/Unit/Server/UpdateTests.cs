@@ -224,6 +224,7 @@ public sealed class UpdateTests
         await using Rig rig = await Rig.Create();
         string change = await Behind(rig);
         await rig.Send("developer", new SetComplete { ChangeId = change, Complete = true });
+        await rig.Send("developer", new SetMode { ChangeId = change, Mode = ChangeMode.Act });
         await rig.Send("developer", new SetAuto { ChangeId = change, AutoComplete = false, AutoMerge = true });
         rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "Broke." });
         await rig.Pump();

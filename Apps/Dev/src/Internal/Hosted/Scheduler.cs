@@ -21,7 +21,6 @@ internal sealed class Scheduler : IScheduler
     private readonly TimeSpan untaken = TimeSpan.FromMinutes(5);
     private readonly TimeSpan silent = TimeSpan.FromMinutes(2);
     private readonly TimeSpan tidyEvery = TimeSpan.FromHours(1);
-    private readonly TimeSpan idleAfter = TimeSpan.FromDays(14);
     private readonly IStore store;
     private readonly IEngines engines;
     private readonly IAgents agents;
@@ -139,7 +138,7 @@ internal sealed class Scheduler : IScheduler
                             Try(() => Retitle(suite, change));
                         }
 
-                        foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) && release.JobId is null).ToList())
+                        foreach (ReleaseData release in suite.Releases.Where(releases.IsPending).ToList())
                         {
                             Try(() => releases.Proceed(suite, release));
                         }
@@ -196,52 +195,29 @@ internal sealed class Scheduler : IScheduler
         }
     }
 
-    // Has the worker remove what nothing needs, and the copies of changes left alone for two weeks.
+    // Has the worker remove what nothing needs.
     private async Task Tidy(CancellationToken cancellation = default)
     {
-        DateTimeOffset before = time.GetUtcNow() - idleAfter;
-        List<(string SuiteId, TidySuite Request, List<(string Id, DateTimeOffset Updated)> Idle)> found = await store.Run(
-            () => store.Suites.Select(suite => (
-                    suite.Id,
-                    new TidySuite
-                    {
-                        Suite = suite.Ref,
-                        Keep = suite.Releases.Where(release => release.Commit is not null)
-                            .GroupBy(release => release.ProductId)
-                            .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(release => release.Commit!).Distinct()]),
-                    },
-                    suite.Changes.Where(change => change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Working or ChangeState.Merging)
-                            && change.JobId is null && (change.WorkedOn || change.IsPinned) && change.Updated < before && change.CopyFreed != change.Updated)
-                        .Select(change => (change.Id, change.Updated))
-                        .ToList()))
+        List<TidySuite> found = await store.Run(
+            () => store.Suites.Select(suite => new TidySuite
+            {
+                Suite = suite.Ref,
+                Keep = suite.Releases.Where(release => release.Commit is not null)
+                        .GroupBy(release => release.ProductId)
+                        .ToDictionary(group => group.Key, group => (IReadOnlyList<string>)[.. group.Select(release => release.Commit!).Distinct()]),
+            })
                 .ToList(),
             cancellation);
 
-        foreach ((string suiteId, TidySuite request, List<(string Id, DateTimeOffset Updated)> idle) in found)
+        foreach (TidySuite request in found)
         {
             try
             {
-                foreach ((string changeId, DateTimeOffset updated) in idle)
-                {
-                    if ((await worker.Send(new FreeCopy { Suite = request.Suite, ChangeId = changeId }, cancellation)).IsFreed)
-                    {
-                        await store.Run(
-                            () =>
-                            {
-                                if (store.Suite(suiteId)?.Changes.Find(changeId) is { } change)
-                                {
-                                    change.CopyFreed = updated;
-                                }
-                            },
-                            cancellation);
-                    }
-                }
-
                 await worker.Send(request, cancellation);
             }
             catch (DevException exception)
             {
-                logger.LogDebug("The suite {Suite} could not be tidied: {Message}", suiteId, exception.Message);
+                logger.LogDebug("The suite {Suite} could not be tidied: {Message}", request.Suite.Id, exception.Message);
             }
         }
     }
@@ -269,7 +245,7 @@ internal sealed class Scheduler : IScheduler
     private void Lost(SuiteState suite)
     {
         DateTimeOffset now = time.GetUtcNow();
-        foreach (RunData run in suite.Runs.Where(run => !run.IsRemote && run.State is RunState.Waiting or RunState.Running).ToList())
+        foreach (RunData run in suite.Runs.Where(run => run.State is RunState.Waiting or RunState.Running).ToList())
         {
             if (run.Delivered is null && run.Time < now - untaken)
             {
@@ -395,9 +371,14 @@ internal sealed class Scheduler : IScheduler
             Waits(suite, SuiteJobKind.Merge, suite.Products.Find(change.ProductId), waiting);
         }
 
-        foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) && release.JobId is null && release.Stage != ReleaseStage.Building).ToList())
+        // Reading and recording on the line wait for the worker rather than for an agent.
+        foreach (ReleaseData release in suite.Releases.Where(releases.IsPending).ToList())
         {
-            Waits(suite, SuiteJobKind.Release, suite.Products.Find(release.ProductId), waiting);
+            bool isScript = releases.IsUnderway(release) ? release.Stage is ReleaseStage.Checking or ReleaseStage.Building : release.Deploy == DeployState.Waiting;
+            if (isScript || (releases.IsUnderway(release) ? release.Stage is ReleaseStage.Summarizing or ReleaseStage.Fixing : release.Deploy == DeployState.Fixing))
+            {
+                Waits(suite, SuiteJobKind.Release, suite.Products.Find(release.ProductId), waiting, isScript);
+            }
         }
 
         foreach (ChangeData change in suite.Changes.Where(change => change.NeedsTitle && change.TitleJobId is null && change.State == ChangeState.Open).ToList())
@@ -431,9 +412,9 @@ internal sealed class Scheduler : IScheduler
         }
     }
 
-    private void Waits(SuiteState suite, SuiteJobKind kind, ProductData? product, HashSet<string> waiting)
+    private void Waits(SuiteState suite, SuiteJobKind kind, ProductData? product, HashSet<string> waiting, bool isScript = false)
     {
-        AgentUse use = new() { Product = product };
+        AgentUse use = new() { Product = product, IsScript = isScript };
         if (!agents.Job(suite, kind, product).SelectMany(group => group).Any(pick => agents.IsAvailable(suite, pick, use)))
         {
             waiting.Add(kind.ToString());
@@ -447,7 +428,7 @@ internal sealed class Scheduler : IScheduler
         {
             if (engine.IsUnready && !engine.IsOwnerTold)
             {
-                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The engine lacks its API key" : "The engine is signed out", "runner");
+                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The engine lacks its API key" : "The engine is signed out", "agents?tab=runners");
             }
 
             engine.IsOwnerTold = engine.IsUnready;
@@ -457,7 +438,7 @@ internal sealed class Scheduler : IScheduler
         {
             if (engine.IsUnready && !engine.IsOwnerTold)
             {
-                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "runner");
+                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "agents?tab=runners");
             }
 
             engine.IsOwnerTold = engine.IsUnready;

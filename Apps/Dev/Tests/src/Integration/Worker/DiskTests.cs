@@ -51,6 +51,22 @@ public sealed class DiskTests
     }
 
     [Fact]
+    public async Task TidyingFreesTheCopyOfAChangeIdleForTwoWeeks()
+    {
+        await using WorkerFixture worker = await WorkerFixture.Start();
+        await worker.Do("c1", "write a.txt idle");
+        await worker.Do("c2", "write b.txt used");
+        string data = Path.Combine(worker.Suite.Location, "data");
+        File.SetLastWriteTimeUtc(Path.Combine(data, "gits", "c1", "dev-used"), DateTime.UtcNow.AddDays(-15));
+
+        await worker.Send(new TidySuite { Suite = worker.Suite, Keep = new Dictionary<string, IReadOnlyList<string>>() });
+
+        Assert.False(Directory.Exists(Path.Combine(data, "copies", "c1")));
+        Assert.True(Directory.Exists(Path.Combine(data, "copies", "c2")));
+        Assert.Equal("idle", await worker.Text(worker.Change("c1"), "a.txt"));
+    }
+
+    [Fact]
     public async Task FilesAreListedAndReadFromTheSuiteWithoutCopies()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
@@ -133,7 +149,7 @@ public sealed class DiskTests
     }
 
     private static RunScript Script(WorkerFixture worker, string jobId)
-        => new() { JobId = jobId, Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c1"), Script = "hello.cs", OutputFolder = worker.Folder(jobId) };
+        => worker.Script(jobId, "hello.cs", "Console.WriteLine(\"hello\");");
 
     private static async Task Merge(WorkerFixture worker, string changeId)
         => Assert.Null((await worker.Merge(changeId)).Problem);

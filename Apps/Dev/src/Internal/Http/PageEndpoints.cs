@@ -8,10 +8,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="access">The permissions.</param>
 /// <param name="attachments">The attached files.</param>
 /// <param name="browser">Finds states of files.</param>
-/// <param name="actions">The runs.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IBrowser browser, IActions actions, IPeople people, IWorkerClient worker) : IEndpoints
+internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IBrowser browser, IPeople people, IWorkerClient worker) : IEndpoints
 {
     private readonly long requestLimit = 4L * 1024 * 1024;
     private readonly long attachmentLimit = 101L * 1024 * 1024;
@@ -25,10 +24,9 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
         app.MapPost(DevRoutes.Rpc + "{name}", (HttpContext context, string name) => web.Answer(context, () => Request(context, name))).AllowAnonymous();
         app.MapPost(DevRoutes.Attachments, (HttpContext context, string suite, string name) => web.Answer(context, () => Upload(context, suite, name))).AllowAnonymous();
         app.MapGet(DevRoutes.Attachments + "/{id}", (HttpContext context, string id) => web.Answer(context, () => Attachment(context, id))).AllowAnonymous();
-        app.MapPost(DevRoutes.Dictation, (HttpContext context, string suite) => web.Answer(context, () => Dictate(context, suite))).AllowAnonymous();
+        app.MapPost(DevRoutes.Dictation, (HttpContext context, string suite, string product) => web.Answer(context, () => Dictate(context, suite, product))).AllowAnonymous();
         app.MapGet(DevRoutes.Zip, (HttpContext context, string product, string? line, string? release, string? change)
             => web.Answer(context, () => Zip(context, new() { ProductId = product, LineId = line, ReleaseId = release, ChangeId = change }))).AllowAnonymous();
-        app.MapGet("api/runs/{id}/files/{name}", (HttpContext context, string id, string name) => web.Answer(context, () => RunFile(context, id, name))).AllowAnonymous();
     }
 
     private async Task<IResult> Request(HttpContext context, string name)
@@ -73,7 +71,7 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
             : Results.File(path, "application/octet-stream", name);
     }
 
-    private async Task<IResult> Dictate(HttpContext context, string suiteId)
+    private async Task<IResult> Dictate(HttpContext context, string suiteId, string productId)
     {
         web.RequireOwnPage(context);
         web.Allow(context, audioLimit);
@@ -84,14 +82,10 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
             () =>
             {
                 SuiteState suite = guard.Suite(suiteId, caller);
-                if (!store.Global.Meta.Settings.DictationEnabled)
-                {
-                    throw new DevException("Dictation is turned off.");
-                }
-
-                return new[] { PermissionKeys.Report, PermissionKeys.RunAi, PermissionKeys.EditPrompts }.Any(key => access.HasAnywhere(suite, userId, key))
+                ProductData product = suite.Products.Find(productId) ?? throw DevException.Missing("The product");
+                return access.Has(suite.Data, userId, PermissionKeys.Dictate, product)
                     ? Path.Combine(suite.Location, "dictation")
-                    : throw DevException.Forbidden();
+                    : throw DevException.Forbidden("Dictation is for developers.");
             },
             context.RequestAborted);
         Directory.CreateDirectory(folder);
@@ -136,26 +130,5 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
             File.Delete(file);
             throw;
         }
-    }
-
-    private async Task<IResult> RunFile(HttpContext context, string runId, string name)
-    {
-        Caller caller = web.Caller(context);
-        await people.Refresh(caller.User, context.RequestAborted);
-        string path = await store.Run(
-            () =>
-            {
-                foreach (SuiteState suite in store.Suites)
-                {
-                    if (suite.Runs.Find(runId) is { } run && actions.MaySee(suite, run, caller.Id) && run.Files.Any(file => file.Name == name))
-                    {
-                        return Path.Combine(actions.Folder(suite, run.Id), name);
-                    }
-                }
-
-                throw DevException.Missing("The file");
-            },
-            context.RequestAborted);
-        return File.Exists(path) && new FileInfo(path).LinkTarget is null ? Results.File(path, "application/octet-stream", name) : throw DevException.Missing("The file");
     }
 }

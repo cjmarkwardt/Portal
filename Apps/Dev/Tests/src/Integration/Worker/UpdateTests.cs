@@ -160,18 +160,17 @@ public sealed class UpdateTests
         Assert.Empty(lacking["talked"]);
         Assert.Equal(head, await Head(worker));
 
-        // Its copy took the files, keeping what git ignores, and is worked on as before.
-        await worker.Do("talked", "run cat a.txt out.log > seen.txt");
-        Assert.Equal("abuilt\n", await worker.Text(worker.Change("talked"), "seen.txt"));
+        // Only its branch moved, from which a runner makes its copy anew.
+        await worker.DropCopy("talked");
+        await worker.Do("talked", "run cat a.txt > seen.txt");
+        Assert.Equal("a", await worker.Text(worker.Change("talked"), "seen.txt"));
     }
 
-    [Theory]
-    [InlineData("write mine.txt mine")]
-    [InlineData("write mine.txt mine\nfail")]
-    public async Task AChangeWithEditsIsNotMoved(string work)
+    [Fact]
+    public async Task AChangeWithEditsIsNotMoved()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await worker.Do("c2", work);
+        await worker.Do("c2", "write mine.txt mine");
         await worker.Do("c1", "write a.txt a");
         await worker.Merge("c1");
 

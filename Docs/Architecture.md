@@ -72,12 +72,13 @@ A change needs a header of the web app's own and an `Origin` that is the page's,
 send. The few pages that answer a browser directly, such as a module's host saying it is stopped, are plain
 HTML built by an interpolated-string handler that encodes every value.
 
-Desktop and phone get the same markup, laid out by style alone. From 48rem wide the menu is a sidebar, a
-strip of icons until opened, and cards sit in two columns where there is room; below that the menu is a tab bar
-at the bottom, and tables marked `stack` become labelled rows, so each of their cells carries a `data-label`. Whether the
-sidebar is open is kept in a cookie of the domain that the portal and its modules share, because they are
-separate origins and would otherwise each remember their own. The menu is one flat list. A site with nested
-levels gives the frame the levels above, which a button over the current one's name lists.
+Desktop and phone get the same markup, laid out by style alone: below 48rem tables marked `stack` become labelled
+rows, so each of their cells carries a `data-label`, and cards that sat in two columns are one. There is no sidebar
+and no tab bar at the foot of a screen: the frame is a bar with the site's name and, at its right end, an account
+icon whose menu is the way about (the portal, the modules, the site's main places, the account), and each page has
+navigation of its own. A menu that is opened takes no room from what is worked on, and leaves a page to show the
+links that fit it. The frame is the module library's, so it changes for every module at once, and what a module
+gives it (its sections, the levels above) appears in that menu.
 
 ## Updates by replacing one file
 
