@@ -67,4 +67,24 @@ public sealed class FormatsTests
         Assert.All(states[^3..], state => Assert.True(state.IsOver));
         Assert.All(states[..^3], state => Assert.False(state.IsOver));
     }
+
+    [Theory]
+    [InlineData("gpt-image-2", "GPT Image 2")]
+    [InlineData("gpt-image-2.6-flare", "GPT Image 2.6 Flare")]
+    [InlineData("gpt-image-2-2026-04-21", "GPT Image 2-2026-04-21")]
+    [InlineData("v1-5-pruned", "v1-5-pruned")]
+    public void ImageModelsOfOpenAiAreNamedAsItWritesThemAndOthersAsTheyAre(string model, string shown)
+        => Assert.Equal(shown, model.AsImageModel);
+
+    [Fact]
+    public void TheDefaultImageModelIsNamedWhereItIsKnown()
+    {
+        ModelList listed = new() { Models = [new() { Name = "gpt-image-2.6-flare" }] };
+
+        Assert.Equal("Default (GPT Image 2.6 Flare)", listed.ImageDefault(false));
+        Assert.Equal("Default (GPT Image 2)", listed.ImageDefault(false, "gpt-image-2"));
+        Assert.Equal("Default (sd-xl)", listed.ImageDefault(true, "sd-xl"));
+        Assert.Equal("Default", listed.ImageDefault(true));
+        Assert.Equal("Default", ((ModelList?)null).ImageDefault(false));
+    }
 }

@@ -207,6 +207,45 @@ public sealed class AgentTests
         }
     }
 
+    [Theory]
+    [InlineData(null, "gpt-image-2.5-flare")]
+    [InlineData("gpt-image-2.6-sunburst", "gpt-image-2.6-sunburst")]
+    public async Task AnImageIsMadeWithTheModelOfTheLevelOrElseThatOfTheImageEngine(string? named, string used)
+    {
+        await using Rig rig = await Rig.Create();
+        string images = (await rig.Send("owner", new SaveImageEngine
+        {
+            RunnerId = rig.Runner.Id,
+            Engine = new() { Id = "", Name = "Pictures", IsLocal = true, Server = "http://localhost:7860", Model = "gpt-image-2.5-flare" },
+        })).Id;
+        AgentPick agent = await rig.AddAgent("Painter", "owner", [rig.Level([[rig.EngineId]]) with { ImageEngineId = images, ImageModel = named }]);
+        rig.Runner.Answers[RunnerQueryKind.Image] = query => new() { QueryId = query.Id, Images = ["aGVsbG8="] };
+        RigJob job = rig.Job(await Given(rig, agent, user: "owner"));
+
+        Task<ImageAnswer> making = rig.Get<IRunnerService>().Image(rig.Runner.Id, new() { JobId = job.JobId, Image = new() { Id = "1", Prompt = "A cat" } });
+        await rig.Serve(making);
+        await making;
+
+        Assert.Equal(used, rig.Runner.Asked.Single(query => query.Kind == RunnerQueryKind.Image).Image!.Model);
+    }
+
+    [Fact]
+    public async Task TheModelsOfAnImageEngineBeingAddedAreListedWithTheKeyTypedByADeveloperOnTheirOwnRunner()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Runner.Answers[RunnerQueryKind.ImageModels] = query => new() { QueryId = query.Id, Models = new() { Models = [new() { Name = "gpt-image-2.6-flare" }] } };
+        ListImageModels request = new() { RunnerId = rig.Runner.Id, ApiKey = " typed " };
+
+        Task<ModelList> listing = rig.Send("owner", request);
+        await rig.Serve(listing);
+
+        Assert.Equal("gpt-image-2.6-flare", Assert.Single((await listing).Models).Name);
+        RunnerQuery asked = rig.Runner.Asked.Single(query => query.Kind == RunnerQueryKind.ImageModels);
+        Assert.Equal(((string?)null, "typed", false), (asked.EngineId, asked.ApiKey, asked.Image!.IsLocal));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", request));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", request));
+    }
+
     [Fact]
     public async Task ImagesAreMadeByTheImageEngineOfTheLevelUpToTheLimitThatHoldsForWhoAsks()
     {

@@ -200,7 +200,7 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
                 ImageAnswer made = await worker.Send(new GenerateImage { Image = image, ApiKey = saved }, cancellation);
                 return new() { QueryId = query.Id, Images = made.Images, Problem = made.Problem };
             case RunnerQueryKind.ImageModels when query.Image is { } service:
-                ModelList offered = await worker.Send(new ListImageServiceModels { IsLocal = service.IsLocal, Server = service.Server, ApiKey = saved }, cancellation);
+                ModelList offered = await worker.Send(new ListImageServiceModels { IsLocal = service.IsLocal, Server = service.Server, ApiKey = query.ApiKey ?? saved }, cancellation);
                 return new() { QueryId = query.Id, Models = offered };
             default:
                 return new() { QueryId = query.Id, Problem = "The runner does not know that question. Update it." };

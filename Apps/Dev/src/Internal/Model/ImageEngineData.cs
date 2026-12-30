@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>A hosted image service or a local image server, on a runner of the person it belongs to.</summary>
+/// <summary>OpenAI or a local image server, on a runner of the person it belongs to.</summary>
 internal sealed record ImageEngineData
 {
     /// <summary>Gets or sets its identifier.</summary>
@@ -15,11 +15,14 @@ internal sealed record ImageEngineData
     /// <summary>Gets or sets the registered runner it is on.</summary>
     public string ComputerId { get; set; } = "";
 
-    /// <summary>Gets or sets a value indicating whether it is a local image server rather than a hosted service.</summary>
+    /// <summary>Gets or sets a value indicating whether it is a local image server rather than OpenAI.</summary>
     public bool IsLocal { get; set; }
 
     /// <summary>Gets or sets the address of the local server.</summary>
     public string? Server { get; set; }
+
+    /// <summary>Gets or sets the model it uses where a level names none, or null for the default.</summary>
+    public string? Model { get; set; }
 
     /// <summary>Gets or sets a value indicating whether its runner keeps a key for it.</summary>
     public bool HasKey { get; set; }

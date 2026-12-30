@@ -845,7 +845,7 @@ internal sealed class RunnerService : IRunnerService
                 Quality = use.Quality ?? request.Image.Quality,
                 IsLocal = engine.IsLocal,
                 Server = engine.Server,
-                Model = use.Model,
+                Model = use.Model ?? engine.Model,
             },
         };
         return (engine.Id, engine.ComputerId, query, null);

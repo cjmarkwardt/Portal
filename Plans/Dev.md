@@ -280,8 +280,8 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Image engines
 
-- An image engine makes images: a hosted image service with an API key, or a local image server. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Runner page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
-- A level of a personal agent may name one of its owner's image engines, with its settings, such as model and quality, and work at that level can then generate images. Without one it cannot. A level that borrows another takes that one's image engine unless it names its own. A suite agent level names none: images come from the personal level used.
+- An image engine makes images: OpenAI with an API key, or a local image server, with a model picked from those it lists. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Runner page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
+- A level of a personal agent may name one of its owner's image engines, with its settings, such as quality and a model other than the engine's, and work at that level can then generate images. Without one it cannot. A level that borrows another takes that one's image engine unless it names its own. A suite agent level names none: images come from the personal level used.
 - The image engine may be on another runner than the work: requests pass through Dev, and its key never leaves its runner.
 - One that cannot be used, such as with its runner off or at its limit, holds nothing back: the work goes on, and the AI is told that it cannot make images just now.
 

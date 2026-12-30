@@ -72,6 +72,7 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
                     Name = engine.Name,
                     IsLocal = engine.IsLocal,
                     Server = engine.Server,
+                    Model = engine.Model,
                     HasKey = engine.HasKey,
                     LimitImages = engine.LimitImages,
                     SharedImages = engine.SharedImages,

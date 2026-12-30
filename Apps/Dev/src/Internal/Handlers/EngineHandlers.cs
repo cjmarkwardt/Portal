@@ -323,6 +323,12 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
 
         string name = info.Name.Trim();
         string? server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();
+        string? model = string.IsNullOrWhiteSpace(info.Model) ? null : info.Model.Trim();
+        if (model is { Length: > 200 })
+        {
+            throw new DevException("That is not a model's name.");
+        }
+
         if (name.Length is 0 or > 40 || info.LimitImages <= 0 || info.SharedImages <= 0 || info.LimitPeriodHours is < 0 or > 24 * 31)
         {
             throw new DevException("An image engine needs a name of up to 40 characters and limits above zero.");
@@ -347,6 +353,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
 
         engine.Name = name;
         engine.Server = info.IsLocal ? server : null;
+        engine.Model = model;
         engine.LimitImages = info.LimitImages;
         engine.SharedImages = info.SharedImages;
         engine.LimitPeriodHours = info.LimitPeriodHours > 0 ? info.LimitPeriodHours : 24;
@@ -368,12 +375,20 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         (string runnerId, RunnerQuery query) = await store.Run(
             () =>
             {
-                ImageEngineData engine = MineImages(request.ImageEngineId, caller);
-                RunnerData runner = Own(engine.ComputerId, caller);
+                ImageEngineData? engine = request.ImageEngineId is { } id ? MineImages(id, caller) : null;
+                if (engine is null)
+                {
+                    RequireDeveloper(caller);
+                }
+
+                RunnerData runner = Own(engine?.ComputerId ?? request.RunnerId ?? string.Empty, caller);
+                bool isLocal = engine?.IsLocal ?? request.IsLocal;
+                string? server = string.IsNullOrWhiteSpace(request.Server) ? engine?.Server : request.Server.Trim();
                 return (runner.Id, Query(runner, RunnerQueryKind.ImageModels, ProviderKind.Codex) with
                 {
-                    EngineId = engine.Id,
-                    Image = new() { Id = Ids.New(), Prompt = "", IsLocal = engine.IsLocal, Server = engine.Server },
+                    EngineId = engine?.Id,
+                    ApiKey = isLocal || string.IsNullOrWhiteSpace(request.ApiKey) ? null : request.ApiKey.Trim(),
+                    Image = new() { Id = Ids.New(), Prompt = "", IsLocal = isLocal, Server = isLocal ? server : null },
                 });
             },
             cancellation);

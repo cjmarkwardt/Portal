@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>An image engine: a hosted image service or a local image server, on a registered runner.</summary>
+/// <summary>An image engine: OpenAI or a local image server, on a registered runner.</summary>
 public sealed record ImageEngineInfo
 {
     /// <summary>Its identifier, or empty for a new one.</summary>
@@ -9,13 +9,16 @@ public sealed record ImageEngineInfo
     /// <summary>Its name.</summary>
     public required string Name { get; init; }
 
-    /// <summary>Whether it is a local image server rather than a hosted service.</summary>
+    /// <summary>Whether it is a local image server rather than OpenAI.</summary>
     public bool IsLocal { get; init; } = false;
 
     /// <summary>The address of the local image server.</summary>
     public string? Server { get; init; }
 
-    /// <summary>A new API key for the hosted service, or null to leave it. Never given out.</summary>
+    /// <summary>The model it uses where a level names none, or null for the default.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>A new OpenAI API key, or null to leave it. Never given out.</summary>
     public string? ApiKey { get; init; }
 
     /// <summary>Whether a key is kept.</summary>

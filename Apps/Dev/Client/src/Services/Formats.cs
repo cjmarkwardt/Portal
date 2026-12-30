@@ -55,6 +55,25 @@ internal static class Formats
                 : $"Resets {resets.Shown}";
     }
 
+    extension(ModelList? offered)
+    {
+        /// <summary>Words the choice of leaving an image model to the default, naming what that is where it is known.</summary>
+        /// <param name="isLocal">Whether it is a local image server, whose own choice is not known.</param>
+        /// <param name="chosen">The model the image engine uses, or null.</param>
+        /// <returns>The words.</returns>
+        public string ImageDefault(bool isLocal, string? chosen = null)
+            => (chosen ?? (isLocal ? null : offered?.Models.FirstOrDefault()?.Name)) is { } name ? $"Default ({name.AsImageModel})" : "Default";
+    }
+
+    extension(string model)
+    {
+        /// <summary>Gets an image model's name as OpenAI writes it, leaving any other as it is.</summary>
+        public string AsImageModel
+            => model.StartsWith("gpt-image-", StringComparison.Ordinal)
+                ? "GPT Image " + Regex.Replace(model["gpt-image-".Length..], "-([a-z])", match => $" {match.Groups[1].Value.ToUpperInvariant()}")
+                : model;
+    }
+
     extension(EngineInfo engine)
     {
         /// <summary>Gets a value indicating whether it is limited in tokens rather than in shares of a subscription's windows.</summary>

@@ -227,11 +227,11 @@
                         <option value="">Default</option>
                         @foreach (ModelOption option in offered)
                         {
-                            <option value="@option.Name" @key="option.Name">@Named(option, engine)</option>
+                            <option value="@option.Name" @key="option.Name" selected="@(option.Name == target.Model)">@Named(option, engine)</option>
                         }
                         @if (target.Model.Length > 0 && offered.All(option => option.Name != target.Model))
                         {
-                            <option value="@target.Model">@target.Model.Capitalized</option>
+                            <option value="@target.Model" selected>@target.Model.Capitalized</option>
                         }
                     </select>
                     @if (efforts.Count > 0 || target.Effort.Length > 0)
@@ -296,14 +296,14 @@
                 @if (level.ImageEngineId.Length > 0)
                 {
                     <select aria-label="Image Model" value="@level.ImageModel" @onchange="args => level.ImageModel = (string)args.Value!">
-                        <option value="">Default</option>
+                        <option value="">@ImageDefault(level.ImageEngineId, list)</option>
                         @foreach (ModelOption option in list?.Models ?? [])
                         {
-                            <option value="@option.Name" @key="option.Name">@option.Name</option>
+                            <option value="@option.Name" @key="option.Name" selected="@(option.Name == level.ImageModel)">@option.Name.AsImageModel</option>
                         }
                         @if (level.ImageModel.Length > 0 && list?.Models.Any(option => option.Name == level.ImageModel) != true)
                         {
-                            <option value="@level.ImageModel">@level.ImageModel</option>
+                            <option value="@level.ImageModel" selected>@level.ImageModel.AsImageModel</option>
                         }
                     </select>
                     <select aria-label="Quality" value="@level.ImageQuality" @onchange="args => level.ImageQuality = (string)args.Value!">
@@ -319,6 +319,12 @@
                 <p class="muted small">@problem</p>
             }
         </div>;
+    }
+
+    private string ImageDefault(string engineId, ModelList? list)
+    {
+        ImageChoice? engine = ImageEngines.FirstOrDefault(item => item.Id == engineId);
+        return list.ImageDefault(engine?.IsLocal == true, engine?.Model);
     }
 
     private async Task ImageChosen(LevelDraft level, string id)

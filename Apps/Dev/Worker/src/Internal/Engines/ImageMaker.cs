@@ -24,7 +24,7 @@ internal sealed class ImageMaker(HttpClient http) : IImageMaker
 
     private readonly string localDefault = "http://localhost:7860";
 
-    private readonly string fallback = "gpt-image-1";
+    private readonly string family = "gpt-image-";
 
     /// <inheritdoc />
     public async Task<ImageAnswer> Make(GenerateImage request, CancellationToken cancellation = default)
@@ -80,8 +80,17 @@ internal sealed class ImageMaker(HttpClient http) : IImageMaker
         JsonElement list = await Send(HttpMethod.Get, $"{hosted}/models", key, null, cancellation);
         return [.. list.GetProperty("data").EnumerateArray()
             .Select(model => model.GetProperty("id").GetString()!)
-            .Where(id => id.StartsWith("gpt-image", StringComparison.Ordinal))
-            .OrderDescending(StringComparer.Ordinal)];
+            .Where(id => id.StartsWith(family, StringComparison.Ordinal))
+            .OrderByDescending(Generation)
+            .ThenByDescending(id => id.EndsWith("-flare", StringComparison.Ordinal))
+            .ThenBy(id => id.Length)
+            .ThenByDescending(id => id, StringComparer.Ordinal)];
+    }
+
+    private Version Generation(string id)
+    {
+        string number = id[family.Length..].Split('-')[0];
+        return Version.TryParse(number.Contains('.') ? number : $"{number}.0", out Version? version) ? version : new(0, 0);
     }
 
     private async Task<IReadOnlyList<string>> Hosted(ImageRequest image, string? key, CancellationToken cancellation)
@@ -95,7 +104,8 @@ internal sealed class ImageMaker(HttpClient http) : IImageMaker
         double shape = image is { Width: > 0 and { } width, Height: > 0 and { } height } ? (double)width / height : 1;
         Dictionary<string, object> body = new()
         {
-            ["model"] = image.Model ?? fallback,
+            // OpenAI retires image models, so none is named here: one left to the default takes the newest offered.
+            ["model"] = image.Model ?? (await HostedModels(key, cancellation)).FirstOrDefault() ?? throw new InvalidOperationException("No image models are offered there."),
             ["prompt"] = image.Prompt,
             ["n"] = image.Count,
             ["size"] = shape > 1.2 ? "1536x1024" : shape < 0.83 ? "1024x1536" : "1024x1024",

@@ -94,6 +94,7 @@ internal sealed class AgentHandlers(IStore store, IGuard guard, IAccess access, 
                 Name = engine.Name,
                 RunnerName = store.Global.Runners.Find(engine.ComputerId)?.Name ?? "",
                 IsLocal = engine.IsLocal,
+                Model = engine.Model,
             })],
         };
 

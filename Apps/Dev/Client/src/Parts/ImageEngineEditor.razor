@@ -4,19 +4,40 @@
     <label for="image-name">Name</label>
     <input id="image-name" type="text" @bind="name" maxlength="40" required />
     <label for="image-kind">Kind</label>
-    <select id="image-kind" value="@(isLocal ? "local" : "hosted")" @onchange="args => isLocal = (string)args.Value! == localKind" disabled="@(Engine is not null)">
-        <option value="hosted">Hosted Service</option>
+    <select id="image-kind" value="@(isLocal ? "local" : "openai")" @onchange="args => KindChosen((string)args.Value!)" disabled="@(Engine is not null)">
+        <option value="openai">OpenAI</option>
         <option value="local">Local Server</option>
     </select>
     @if (isLocal)
     {
         <label for="image-server">Server Address</label>
-        <input id="image-server" type="url" @bind="server" required />
+        <input id="image-server" type="url" @bind="server" @bind:after="ReadModels" required />
     }
     else
     {
         <label for="image-key">API Key</label>
-        <input id="image-key" type="password" autocomplete="off" @bind="apiKey" placeholder="@(Engine?.HasKey == true ? "Saved" : string.Empty)" />
+        <input id="image-key" type="password" autocomplete="off" @bind="apiKey" @bind:after="ReadModels" placeholder="@(Engine?.HasKey == true ? "Saved" : string.Empty)" />
+    }
+    @* The list arrives after the dialog opens, so each option says whether it is the one: the select alone forgets. *@
+    <label for="image-model">Model</label>
+    <select id="image-model" value="@model" @onchange="args => model = (string)args.Value!">
+        <option value="">@offered.ImageDefault(isLocal)</option>
+        @foreach (ModelOption option in offered?.Models ?? [])
+        {
+            <option value="@option.Name" @key="option.Name" selected="@(option.Name == model)">@option.Name.AsImageModel</option>
+        }
+        @if (model.Length > 0 && offered?.Models.Any(option => option.Name == model) != true)
+        {
+            <option value="@model" selected>@model.AsImageModel</option>
+        }
+    </select>
+    @if (isReading)
+    {
+        <p class="muted small">Listing models...</p>
+    }
+    else if (offered?.Problem is { } problem)
+    {
+        <p class="muted small">@problem</p>
     }
     <div class="limit-fields">
         <div>
@@ -41,7 +62,11 @@
     private string name = string.Empty;
     private string server = string.Empty;
     private string apiKey = string.Empty;
+    private string model = string.Empty;
+    private ModelList? offered;
     private bool isLocal;
+    private bool isReading;
+    private int asked;
     private int? limit;
     private int? shared;
     private int period = 24;
@@ -63,7 +88,7 @@
     public EventCallback OnClose { get; set; }
 
     /// <inheritdoc />
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         if (Engine is null)
         {
@@ -76,6 +101,52 @@
         limit = Engine.LimitImages;
         shared = Engine.SharedImages;
         period = Engine.LimitPeriodHours;
+        model = Engine.Model ?? string.Empty;
+        await ReadModels();
+    }
+
+    private async Task KindChosen(string kind)
+    {
+        isLocal = kind == localKind;
+        model = string.Empty;
+        await ReadModels();
+    }
+
+    // The list comes from the service or server itself, by way of the runner, so it takes a key or an address first.
+    private async Task ReadModels()
+    {
+        int reading = ++asked;
+        offered = null;
+        isReading = isLocal ? server.Length > 0 : apiKey.Length > 0 || Engine?.HasKey == true;
+        if (!isReading)
+        {
+            return;
+        }
+
+        StateHasChanged();
+        ModelList list;
+        try
+        {
+            list = await Api.Send(new ListImageModels
+            {
+                ImageEngineId = Engine?.Id,
+                RunnerId = RunnerId,
+                IsLocal = isLocal,
+                Server = isLocal ? server : null,
+                ApiKey = !isLocal && apiKey.Length > 0 ? apiKey : null,
+            });
+        }
+        catch (DevError error)
+        {
+            list = new() { Problem = error.Message };
+        }
+
+        // What was asked before the key or address changed is not wanted any more.
+        if (reading == asked)
+        {
+            (offered, isReading) = (list, false);
+            StateHasChanged();
+        }
     }
 
     private async Task Save()
@@ -99,6 +170,7 @@
                 Name = name,
                 IsLocal = isLocal,
                 Server = isLocal ? server : null,
+                Model = model.Length > 0 ? model : null,
                 ApiKey = !isLocal && apiKey.Length > 0 ? apiKey : null,
                 LimitImages = limit,
                 SharedImages = shared,

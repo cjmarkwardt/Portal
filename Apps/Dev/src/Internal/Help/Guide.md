@@ -131,7 +131,7 @@ server runs no AI. Until a suite has an agent that others may use, its page list
    terminal on Linux, PowerShell on Windows), then **Register** it to your account. Engines need Linux.
 2. **Add** an **engine** there: **Claude** or **Codex** with your own subscription or an API key, or **Local Models** (a
    model server). **Usage Limit %** (or a token limit and period for a key) caps your own use, **Shared Limit %** work
-   done for others. **Image Engines**, a hosted image service or a local server, make images, with limits of their own.
+   done for others. **Image Engines**, OpenAI with an API key or a local server, make images, with a model and limits of their own.
 3. **Agents** (same sidebar): **New** makes a personal agent. It has **levels**, such as Quick and Careful, one of them
    **Default**. Each level names engines with their model, version and effort, or a level of another of your agents,
    and may name an image engine so that the AI can make pictures.

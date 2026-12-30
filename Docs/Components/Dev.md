@@ -151,7 +151,9 @@ shown, at most once a minute for each engine, and every five minutes while a pau
 
 A level of a personal agent may name one of its owner's image engines, which work at that level, or at one borrowing
 it that names none, can use. An image engine can be on another runner: the work's runner asks the module, which asks
-the image engine's, where its key stays. One that cannot be used holds nothing back; the AI is told.
+the image engine's, where its key stays. One that cannot be used holds nothing back; the AI is told. The model is the
+level's, else the image engine's; with neither, OpenAI is asked what it offers and the newest is taken, since it
+retires models and a named default would stop working.
 
 ## Changes
 

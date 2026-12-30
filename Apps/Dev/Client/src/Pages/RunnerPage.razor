@@ -207,7 +207,11 @@
                                                     }
                                                 </span>
                                                 <span class="item-meta">
-                                                    <span>@(engine.IsLocal ? $"Local Server · {engine.Server}" : "Hosted Service")</span>
+                                                    <span>@(engine.IsLocal ? $"Local Server · {engine.Server}" : "OpenAI")</span>
+                                                    @if (engine.Model is { } chosen)
+                                                    {
+                                                        <span>@chosen.AsImageModel</span>
+                                                    }
                                                     <span>@Images(engine)</span>
                                                     <span>@Used(held.Agents)</span>
                                                 </span>
