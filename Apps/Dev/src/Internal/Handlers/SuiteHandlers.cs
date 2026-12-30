@@ -229,10 +229,10 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         string id = await store.Run(
             () =>
             {
-                string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value));
+                string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value || other.Id == value));
                 List<AgentData> added = [.. request.AgentIds.Distinct().Select(agentId => store.Global.Agents.Find(agentId) is { } own && own.OwnerId == user.Id ? own : throw DevException.Missing("The agent"))];
-                AgentPick? releaser = request.ReleaseAgent;
-                if (releaser is not null && !(request.ShareAgents && added.Any(agent => agent.Id == releaser.AgentId && agent.Levels.Any(level => level.Id == releaser.LevelId))))
+                AgentPick? chosen = request.DefaultAgent;
+                if (chosen is not null && !(request.ShareAgents && added.Any(agent => agent.Id == chosen.AgentId && agent.Levels.Any(level => level.Id == chosen.LevelId))))
                 {
                     throw new DevException("Choose an agent that everyone who runs AI work may use.");
                 }
@@ -251,15 +251,11 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 foreach (AgentData agent in added)
                 {
                     data.Added[agent.Id] = new() { IsShared = request.ShareAgents, OthersCanUse = true };
-                    if (request.ShareAgents)
-                    {
-                        data.DefaultAgent ??= new() { AgentId = agent.Id, LevelId = agent.DefaultLevelId };
-                    }
                 }
 
-                if (releaser is not null)
+                if (request.ShareAgents && added.Count > 0)
                 {
-                    data.JobPicks[SuiteJobKind.Release] = [[releaser]];
+                    data.DefaultAgent = chosen ?? new() { AgentId = added[0].Id, LevelId = added[0].DefaultLevelId };
                 }
 
                 if (data.IsSingle)
@@ -446,7 +442,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
     {
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
         ProductData? sole = suite.Sole;
-        suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && other.Data.UrlId == value)
+        suite.Data.UrlId = urlIds.Choose(request.UrlId, suite.Data.UrlId, value => store.Suites.Any(other => other.Id != suite.Id && (other.Data.UrlId == value || other.Id == value))
             || (suite.Data.IsSingle && suite.Products.Any(product => product != sole && product.UrlId == value)));
         if (sole is not null)
         {

@@ -4,10 +4,6 @@
     {
         <PageHead ShowsPath="true" Title="@(line.Kind == ProductKind.Rolling ? line.ProductName : line.Line.Name)">
             <Badges>
-                @if (line.Kind == ProductKind.Rolling)
-                {
-                    <Tip Text="Versions are dates"><span class="badge">@line.Kind</span></Tip>
-                }
                 @if (line.Line.LatestVersion is not null)
                 {
                     <span class="badge" title="Latest Release"><Icon Name="release" />@line.Line.LatestVersion</span>
@@ -16,22 +12,11 @@
                 {
                     <span class="badge warn">Retired</span>
                 }
-                @if (Sole && suite?.RoleName is not null)
-                {
-                    <span class="badge">@suite.RoleName</span>
-                }
             </Badges>
             <Actions>
                 @if (Sole)
                 {
                     <SuiteFind Url="@product.Address" />
-                }
-                @if (Desktop && line.Can.May(PermissionKeys.SeeChanges))
-                {
-                    <nav class="segmented" aria-label="View As">
-                        <a href="@BoardAddress" aria-current="@(Section == "changes" && !Listing ? "page" : null)"><Icon Name="columns" />Board</a>
-                        <a href="@($"{BoardAddress}?tab=changes")" aria-current="@(Listing ? "page" : null)"><Icon Name="list" />List</a>
-                    </nav>
                 }
                 @if (line.Can.May(PermissionKeys.Report) && Active)
                 {
@@ -58,8 +43,7 @@
         @if (!Desktop && line.Can.May(PermissionKeys.SeeChanges))
         {
             <nav class="tabbar page-tabs" aria-label="Sections">
-                <a class="@(Section == "changes" && !Listing ? "active" : null)" href="@BoardAddress" aria-current="@(Section == "changes" && !Listing ? "page" : null)">Board</a>
-                <a class="@(Listing ? "active" : null)" href="@($"{BoardAddress}?tab=changes")" aria-current="@(Listing ? "page" : null)">List</a>
+                <a class="@(Section == "changes" ? "active" : null)" href="@BoardAddress" aria-current="@(Section == "changes" ? "page" : null)">Changes</a>
                 <a class="@(Section == "releases" ? "active" : null)" href="@($"{BoardAddress}?tab=releases")" aria-current="@(Section == "releases" ? "page" : null)">Releases <span class="count">@line.Releases.Count</span></a>
             </nav>
         }
@@ -124,7 +108,6 @@
     private SuiteView? suite;
     private bool reporting;
     private bool releasing;
-    private bool listed;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -145,16 +128,10 @@
     // What a panel shows over the page.
     private string? Sheet => Tab == "uses" ? Tab : null;
 
-    // What the page shows: under a panel, what it showed before.
-    private string? Behind => Sheet is null ? Tab : listed ? "changes" : null;
-
-    // Whoever may not see the changes starts on the releases.
-    private string Section => Behind ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
+    // What the page shows. Whoever may not see the changes starts on the releases.
+    private string Section => (Sheet is null ? Tab : null) ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
 
     private bool Active => line?.State == LifeState.Active;
-
-    // The changes are had as a board, or as a list of all of them, finished ones too.
-    private bool Listing => Behind == "changes" && line?.Can.May(PermissionKeys.SeeChanges) == true;
 
     private bool CanRelease => line is not null && line.Can.May(PermissionKeys.ManageReleases) && Active;
 
@@ -171,15 +148,6 @@
     private bool CanChangeUses => line is not null && line.Can.May(PermissionKeys.ManageLines) && Active && (line.CanUse.Count > 0 || line.Uses.Count > 0);
 
     private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
-
-    /// <inheritdoc />
-    protected override void OnParametersSet()
-    {
-        if (Sheet is null)
-        {
-            listed = Tab == "changes";
-        }
-    }
 
     /// <inheritdoc />
     protected override void Reset()
@@ -214,31 +182,13 @@
             }
         </text>;
 
-    // The board and the list share the search and filters. A maintained line has its own changes alone; a rolling
-    // product's has what has no line yet too.
+    // A maintained line has its own changes alone; a rolling product's has what has no line yet too.
     private RenderFragment Changes
         => @<text>
             @if (suite is not null)
             {
                 <SuiteChanges @key="Id" Suite="suite" ProductId="@product!.Id" ProductOnly="true" Title="@(Desktop ? "Changes" : string.Empty)"
-                              LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" Results="@(Listing ? null : Board)" />
-            }
-        </text>;
-
-    private RenderFragment<SuiteChanges> Board
-        => list => @<text>
-            <div class="board">
-                @foreach ((string title, ChangeState state, IReadOnlyList<ChangeSummary> changes) in Columns(list.Found))
-                {
-                    <section class="@(changes.Count == 0 ? "empty" : null)" @key="title">
-                        <h2><StateIcon State="state" />@title <span class="count">@changes.Count</span></h2>
-                        <ChangeList Changes="changes" Labels="suite!.Labels" ShowProduct="false" Cards="true" Empty="@null" />
-                    </section>
-                }
-            </div>
-            @if (Columns(list.Found).All(column => column.Changes.Count == 0))
-            {
-                <Blank Icon="change" Text="@(list.Filtered ? "No change matches" : "Nothing to do")" />
+                              LineId="@(line!.Kind == ProductKind.Rolling ? null : Id)" StartsAsBoard="true" />
             }
         </text>;
 
@@ -254,20 +204,6 @@
             </div>
         </text>;
 
-    // Released and cancelled changes are on the list only.
-    private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns(IReadOnlyList<ChangeSummary> found)
-    {
-        IReadOnlyList<ChangeSummary> In(params ChangeState[] states) => [.. found.Where(change => states.Contains(change.State))];
-        return
-        [
-            ("Open", ChangeState.Open, In(ChangeState.Open)),
-            ("In Progress", ChangeState.Working, In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed)),
-            ("Ready", ChangeState.Ready, In(ChangeState.Ready)),
-            ("Complete", ChangeState.Complete, In(ChangeState.Complete, ChangeState.Merging)),
-            ("Unreleased", ChangeState.Merged, In(ChangeState.Merged)),
-        ];
-    }
-
     private void Close()
-        => Navigation.NavigateTo(listed ? $"{BoardAddress}?tab=changes" : BoardAddress, replace: true);
+        => Navigation.NavigateTo(BoardAddress, replace: true);
 }

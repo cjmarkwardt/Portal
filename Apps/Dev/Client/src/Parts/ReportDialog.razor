@@ -1,9 +1,10 @@
 @* A report of a bug, idea or task, with what its reporter may settle about it at once. *@
 @inject IDevApi Api
 @inject NavigationManager Navigation
-<FormDialog Title="@(Follows is null ? "Report" : "Add Follow-Up")" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" Disabled="@(!Filled)" OnSubmit="Submit" OnClose="OnClose">
+<FormDialog Title="@(Follows is null ? "New Report" : "Add Follow-Up")" SubmitText="@(Starting ? "Report And Start" : "Report")" Wide="true" Disabled="@(!Filled)"
+            Kept="@Filled" Note="@Missing" OnSubmit="Submit" OnClose="OnClose">
     <div class="report">
-        <div>
+        <div class="report-main">
             @if (Products.Count > 1)
             {
                 <label for="report-product">Product</label>
@@ -14,100 +15,130 @@
                     }
                 </select>
             }
-            <label>Discussion</label>
-            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="5" />
-            <label>Prompt</label>
-            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="5" />
-            <p class="muted small">Fill in either or both.</p>
+            <div class="field-head">
+                <span class="field-name">Discussion</span>
+                <span class="muted small">For people</span>
+            </div>
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="4" OnEnter="Send" />
+            <div class="field-head">
+                <span class="field-name">Prompt</span>
+                <span class="muted small">For the AI</span>
+            </div>
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="4" OnEnter="Send" />
         </div>
         @if (HasSide)
         {
             <div class="report-side">
                 @if (Product is { Kind: ProductKind.Maintained } maintained)
                 {
-                    <label for="report-version">Seen In Version</label>
-                    <input id="report-version" type="text" value="@version" @onchange="Seen" placeholder="Optional" />
-                    @if (suggested.Count > 0)
-                    {
-                        <p class="muted">
-                            Likely Lines:
-                            @foreach (LineSummary line in suggested)
+                    <section class="group">
+                        <label for="report-line">Line</label>
+                        <select id="report-line" @bind="lineId">
+                            <option value="">Decide Later</option>
+                            @foreach (LineSummary line in maintained.Lines.InUse)
                             {
-                                <button type="button" class="quiet" @onclick="() => lineId = line.Id">@line.Name</button>
+                                <option value="@line.Id">@line.Name</option>
                             }
-                        </p>
-                    }
-                    <label for="report-line">Line</label>
-                    <select id="report-line" @bind="lineId">
-                        <option value="">Decide Later</option>
-                        @foreach (LineSummary line in maintained.Lines.InUse)
+                        </select>
+                        <label for="report-version">Seen In Version (Optional)</label>
+                        <input id="report-version" type="text" value="@version" @onchange="Seen" />
+                        @if (suggested.Count > 0)
                         {
-                            <option value="@line.Id">@line.Name</option>
+                            <div class="chips">
+                                <span class="muted small">Likely Lines</span>
+                                @foreach (LineSummary line in suggested)
+                                {
+                                    <button type="button" class="quiet small" aria-pressed="@(lineId == line.Id ? "true" : "false")" @onclick="() => lineId = line.Id">@line.Name</button>
+                                }
+                            </div>
                         }
-                    </select>
+                    </section>
                 }
-                @if (HasAgents)
+                @if (HasAgents || options.CanRun || options.CanMerge)
                 {
-                    <label>Agent</label>
-                    <AgentLevelPicker @key="productId" Agents="options.Agents" @bind-Value="pick" SuiteId="@SuiteId" Fallback="options.Default"
-                                      EmptyText="@(options.Default is null ? null : options.Agents.Named(options.Default) is { } usual ? $"Default ({usual})" : "Default")" />
-                    <label class="check">
-                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (pick ?? options.Default) is null)" @onchange="args => start = args.Value is true" />
-                        Start Now
-                    </label>
-                    @if (!Lined)
-                    {
-                        <p class="muted small">Choose a line to start now.</p>
-                    }
-                    else if (!Prompted)
-                    {
-                        <p class="muted small">Write a prompt to start now.</p>
-                    }
-                }
-                @if (options.CanRun)
-                {
-                    <label for="report-mode">Mode</label>
-                    <select id="report-mode" value="@Mode" @onchange="args => mode = Enum.Parse<ChangeMode>((string)args.Value!)">
-                        <option value="@ChangeMode.Plan">Plan</option>
-                        <option value="@ChangeMode.Act">Act</option>
-                    </select>
-                    @if (Mode == ChangeMode.Plan && (autoComplete || autoMerge))
-                    {
-                        <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
-                    }
-                    <label class="check">
-                        <input type="checkbox" class="switch" @bind="autoComplete" />
-                        Auto Complete
-                    </label>
-                }
-                @if (options.CanMerge)
-                {
-                    <label class="check">
-                        <input type="checkbox" class="switch" @bind="autoMerge" />
-                        Auto Merge
-                    </label>
-                }
-                @if (options.CanDepend || depends.Count > 0)
-                {
-                    <label>Depends On</label>
-                    <DependencyList Items="depends" Candidates="Candidates" ProductId="@productId"
-                                    OnSet="@(EventCallback.Factory.Create<DependencyChoice>(this, Depend))"
-                                    OnRemove="@(EventCallback.Factory.Create<string>(this, Undepend))" />
-                    @if (Starting && depends.Any(item => item.Strict && !item.IsMet))
-                    {
-                        <p class="muted small">Starts once it is no longer blocked.</p>
-                    }
+                    <section class="group">
+                        <h3>AI</h3>
+                        @if (HasAgents)
+                        {
+                            <AgentLevelPicker @key="productId" Agents="options.Agents" @bind-Value="pick" SuiteId="@SuiteId" Fallback="options.Default"
+                                              EmptyText="@(options.Default is null ? null : options.Agents.Named(options.Default) is { } usual ? $"Default ({usual})" : "Default")" />
+                        }
+                        @if (options.CanRun)
+                        {
+                            <div class="option">
+                                <span>Mode</span>
+                                <div class="segmented" role="group" aria-label="Mode">
+                                    @foreach (ChangeMode item in new[] { ChangeMode.Plan, ChangeMode.Act })
+                                    {
+                                        <button type="button" aria-pressed="@(Mode == item ? "true" : "false")" @onclick="() => mode = item">@item</button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        @if (HasAgents)
+                        {
+                            <label class="option">
+                                <span>
+                                    Start Now
+                                    @if (!Lined)
+                                    {
+                                        <small>Needs a line</small>
+                                    }
+                                    else if (!Prompted)
+                                    {
+                                        <small>Needs a prompt</small>
+                                    }
+                                </span>
+                                <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (pick ?? options.Default) is null)" @onchange="args => start = args.Value is true" />
+                            </label>
+                        }
+                        @if (options.CanRun)
+                        {
+                            <label class="option">
+                                <span>Auto Complete</span>
+                                <input type="checkbox" class="switch" @bind="autoComplete" />
+                            </label>
+                        }
+                        @if (options.CanMerge)
+                        {
+                            <label class="option">
+                                <span>Auto Merge</span>
+                                <input type="checkbox" class="switch" @bind="autoMerge" />
+                            </label>
+                        }
+                        @if (options.CanRun && Mode == ChangeMode.Plan && (autoComplete || autoMerge))
+                        {
+                            <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
+                        }
+                    </section>
                 }
                 @if (options.Labels.Count > 0)
                 {
-                    <label>Labels</label>
-                    @foreach (Label label in options.Labels)
-                    {
-                        <label class="check" @key="label.Id">
-                            <input type="checkbox" checked="@labelIds.Contains(label.Id)" @onchange="args => Toggle(label.Id, args.Value is true)" />
-                            <span class="dot" style="background:@label.Color"></span>@label.Name
-                        </label>
-                    }
+                    <section class="group">
+                        <h3>Labels</h3>
+                        <div class="chips">
+                            @foreach (Label label in options.Labels)
+                            {
+                                <label class="chip-check" @key="label.Id">
+                                    <input type="checkbox" checked="@labelIds.Contains(label.Id)" @onchange="args => Toggle(label.Id, args.Value is true)" />
+                                    <span class="dot" style="background:@label.Color"></span>@label.Name
+                                </label>
+                            }
+                        </div>
+                    </section>
+                }
+                @if (depends.Count > 0 || (options.CanDepend && Candidates.Count > 0))
+                {
+                    <section class="group">
+                        <h3>Depends On</h3>
+                        <DependencyList Items="depends" Candidates="Candidates" ProductId="@productId"
+                                        OnSet="@(EventCallback.Factory.Create<DependencyChoice>(this, Depend))"
+                                        OnRemove="@(EventCallback.Factory.Create<string>(this, Undepend))" />
+                        @if (Starting && depends.Any(item => item.Strict && !item.IsMet))
+                        {
+                            <p class="muted small">Starts once it is no longer blocked.</p>
+                        }
+                    </section>
                 }
             </div>
         }
@@ -157,7 +188,9 @@
 
     private bool HasAgents => options.CanRun && (options.Agents.Count > 0 || options.Default is not null);
 
-    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || options.CanDepend || depends.Count > 0 || options.Labels.Count > 0;
+    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || (options.CanDepend && Candidates.Count > 0) || depends.Count > 0 || options.Labels.Count > 0;
+
+    private string? Missing => Filled ? null : "Write a discussion, a prompt or both.";
 
     private IReadOnlyList<ChangeSummary> Candidates
         => [.. changes
@@ -283,6 +316,13 @@
         {
             suggested = [];
         }
+    }
+
+    // Ctrl+Enter in either text reports, as the button does.
+    private async Task Send()
+    {
+        await Submit();
+        await OnClose.InvokeAsync();
     }
 
     private async Task Submit()

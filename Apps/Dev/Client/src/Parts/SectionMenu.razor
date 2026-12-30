@@ -1,5 +1,5 @@
 @* What a page does not show itself, in the menu in its corner. *@
-@if (Links.Count > 0 || ChildContent is not null)
+@if (Links.Count > 0 || ChildContent is not null || Help is not null)
 {
     <More Label="Menu">
         @foreach (HeaderLink link in Links)
@@ -13,6 +13,7 @@
             <hr />
         }
         @ChildContent
+        <HelpEntry />
     </More>
 }
 
@@ -20,6 +21,10 @@
     /// <summary>Gets or sets where the viewer is.</summary>
     [CascadingParameter]
     internal Place? Place { get; set; }
+
+    /// <summary>Gets or sets what opens the help chat, or null where there is none to ask.</summary>
+    [CascadingParameter(Name = "Help")]
+    public Action? Help { get; set; }
 
     /// <summary>Gets or sets what else the menu offers, below those; null where there is nothing, so that no empty menu is made.</summary>
     [Parameter]

@@ -1,4 +1,4 @@
-@* The levels above a suite, a product or a line before its name: from its suite, and from Suites where the page is the suite's own. Apart from the page's head, as the way up is. *@
+@* The levels above a product or a line before its name, from its suite, which is the top: the list of suites is in the account menu. Apart from the page's head, as the way up is. *@
 @foreach (HeaderLink link in Levels)
 {
     <a class="crumb" href="@link.Url" @key="link.Url">@link.Text</a><span class="crumb-mark" aria-hidden="true">&gt;</span>
@@ -9,6 +9,6 @@
     [CascadingParameter]
     internal Place? Place { get; set; }
 
-    // The trail starts at Suites, which a page further in leaves out.
-    private IReadOnlyList<HeaderLink> Levels => Place?.Trail is { Count: > 1 } trail ? [.. trail.Skip(1)] : Place?.Trail ?? [];
+    // The trail starts at Suites.
+    private IReadOnlyList<HeaderLink> Levels => [.. Place?.Trail.Skip(1) ?? []];
 }

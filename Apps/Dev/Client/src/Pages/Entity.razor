@@ -115,7 +115,7 @@
 
     private bool CameFromBase => under == Base || under.StartsWith($"{Base}?", StringComparison.Ordinal);
 
-    private string? TabUnder => CameFromBase && under.EndsWith("?tab=changes", StringComparison.Ordinal) ? "changes" : null;
+    private string? TabUnder => CameFromBase && under.EndsWith("?tab=releases", StringComparison.Ordinal) ? "releases" : null;
 
     private void CloseFiles()
         => Navigation.NavigateTo(CameFromBase ? under : Base, replace: true);

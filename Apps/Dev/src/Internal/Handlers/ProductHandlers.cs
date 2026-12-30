@@ -83,7 +83,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
     // A product being imported holds its URL ID already.
     private bool IsTaken(SuiteState suite, string urlId, string? productId)
-        => suite.Products.Any(product => product.Id != productId && product.UrlId == urlId) || suite.Imports.Any(import => import.Product.UrlId == urlId);
+        => suite.Products.Any(product => product.Id != productId && (product.UrlId == urlId || product.Id == urlId)) || suite.Imports.Any(import => import.Product.UrlId == urlId || import.Id == urlId);
 
     private void CancelImport(CancelProductImport request, Caller caller)
     {

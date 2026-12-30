@@ -9,14 +9,9 @@
     {
         <PageHead ShowsPath="true" Title="@product.Name">
             <Badges>
-                <Tip Text="@(product.Kind == ProductKind.Rolling ? "Versions are dates" : "Major and minor lines, each released on its own")"><span class="badge">@product.Kind</span></Tip>
                 @if (product.State == LifeState.Retired || (Sole && suite?.State == LifeState.Retired))
                 {
                     <span class="badge warn">Retired</span>
-                }
-                @if (Sole && suite?.RoleName is not null)
-                {
-                    <span class="badge">@suite.RoleName</span>
                 }
             </Badges>
             <Actions>

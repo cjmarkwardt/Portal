@@ -8,10 +8,6 @@
                 {
                     <span class="badge warn">Retired</span>
                 }
-                @if (suite.RoleName is not null)
-                {
-                    <span class="badge">@suite.RoleName</span>
-                }
             </Badges>
             <Actions>
                 @if (!suite.IsSingle)
@@ -21,10 +17,6 @@
                 @if (Reportable.Count > 0 && Session.User is not null)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
-                }
-                @if (!Desktop && !suite.IsSingle && Section == "overview" && CanCreate)
-                {
-                    <button type="button" class="quiet" @onclick="New">New Product</button>
                 }
                 <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
@@ -74,6 +66,10 @@
                     else
                     {
                         @Products
+                        @if (CanCreate)
+                        {
+                            <button type="button" class="quiet add-row" @onclick="New"><Icon Name="plus" />New Product</button>
+                        }
                     }
                     break;
             }
@@ -114,11 +110,8 @@
 
 @if (creating)
 {
-    <FormDialog Title="New Product" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
-        <label for="product-name">Name</label>
-        <input id="product-name" type="text" @bind="name" maxlength="80" required />
-        <label for="product-url">URL ID (Optional)</label>
-        <input id="product-url" type="text" @bind="urlId" maxlength="40" />
+    <FormDialog Title="New Product" SubmitText="Create" Kept="@(name.Length > 0)" OnSubmit="Create" OnClose="() => creating = false">
+        <NameFields @bind-Name="name" @bind-UrlId="urlId" Prefix="products/" />
         <NewProductFields Form="form" />
     </FormDialog>
 }

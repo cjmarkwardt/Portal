@@ -27,31 +27,42 @@
                         }
                     </button>
                     <nav id="account-menu" class="popup" popover="auto" aria-label="Account Menu">
-                        @if (PortalUrl is not null || Others.Count > 0)
+                        @if (PortalUrl is not null || UserName is not null || SignInUrl is not null)
                         {
                             <div class="menu-part">
+                                @if (UserName is not null)
+                                {
+                                    <span class="menu-group">@UserName</span>
+                                }
                                 @if (PortalUrl is not null)
                                 {
                                     <a href="@PortalUrl" target="@(PortalUrl == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
                                 }
-                                @foreach (HeaderLink app in Others)
+                                @if (UserName is not null)
                                 {
-                                    <a href="@app.Url" target="_top" @key="app.Url"><Icon Name="@(app.Icon ?? "product")" />@app.Text</a>
+                                    <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
+                                    @if (SignOutUrl is not null)
+                                    {
+                                        <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
+                                    }
+                                }
+                                else if (SignInUrl is not null)
+                                {
+                                    <a href="@SignInUrl" target="@Target"><Icon Name="enter" />Sign In</a>
                                 }
                             </div>
                         }
-                        @if (Above.Count > 0)
+                        @if (Home.Count + Above.Count + Menu.Count > 0)
                         {
                             <div class="menu-part">
+                                @foreach (HeaderLink link in Home)
+                                {
+                                    <a href="@link.Url" target="_top" @key="link.Url"><Icon Name="@(link.Icon ?? "product")" />@link.Text</a>
+                                }
                                 @foreach (HeaderLink link in Above)
                                 {
                                     <a href="@link.Url" @key="link.Url"><Icon Name="@link.Icon" />@link.Text</a>
                                 }
-                            </div>
-                        }
-                        @if (Menu.Count > 0)
-                        {
-                            <div class="menu-part">
                                 @foreach (HeaderLink link in Menu)
                                 {
                                     <a href="@link.Url" download="@link.Download" aria-current="@(link.Url == Current ? "page" : null)" @key="link.Url">
@@ -72,23 +83,6 @@
                                 }
                             </div>
                         }
-                        @if (UserName is not null)
-                        {
-                            <div class="menu-part">
-                                <span class="menu-group">@UserName</span>
-                                <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
-                                @if (SignOutUrl is not null)
-                                {
-                                    <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
-                                }
-                            </div>
-                        }
-                        else if (SignInUrl is not null)
-                        {
-                            <div class="menu-part">
-                                <a href="@SignInUrl" target="@Target"><Icon Name="enter" />Sign In</a>
-                            </div>
-                        }
                     </nav>
                 }
             </div>
@@ -106,8 +100,8 @@
 
     private bool HasMenu => UserName is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
 
-    // The module one is in is left out where its own places already lead into it; without any, it is the way home.
-    private IReadOnlyList<HeaderLink> Others => Menu.Count == 0 ? Apps : [.. Apps.Where(app => !IsHere(app.Url))];
+    // A module without places of its own still needs a way to its start: its own entry among the modules.
+    private IReadOnlyList<HeaderLink> Home => Menu.Count == 0 ? [.. Apps.Where(app => IsHere(app.Url))] : [];
 
     // The levels above that the menu does not already lead to.
     private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => link.Url != PortalUrl && Menu.All(entry => entry.Url != link.Url))];
@@ -136,7 +130,10 @@
     [Parameter]
     public string? PortalUrl { get; set; }
 
-    /// <summary>Gets or sets the modules the viewer may open. The one shown is left out of the menu where <see cref="Menu" /> has places.</summary>
+    /// <summary>
+    /// Gets or sets the modules the viewer may open. The menu only offers the one shown, and only where
+    /// <see cref="Menu" /> has no places: the others are reached through the portal.
+    /// </summary>
     [Parameter]
     public IReadOnlyList<HeaderLink> Apps { get; set; } = [];
 

@@ -9,7 +9,10 @@ internal interface IUrlIds
     /// <summary>The identifier to use for one that is wanted.</summary>
     /// <param name="wanted">What was asked for, or empty for a generated one.</param>
     /// <param name="current">What is used now, which may stay whatever its form.</param>
-    /// <param name="isTaken">Whether another already has an identifier.</param>
+    /// <param name="isTaken">
+    /// Whether another already has an identifier, as its own or as its permanent one: addresses are looked up by both, so
+    /// one must never pose as something else's.
+    /// </param>
     /// <returns>The identifier.</returns>
     /// <exception cref="DevException">It has the wrong form or is taken.</exception>
     string Choose(string wanted, string current, Func<string, bool> isTaken);
@@ -40,10 +43,9 @@ internal sealed class UrlIds : IUrlIds
             return id;
         }
 
-        // One shaped like a GUID could pose as the permanent identifier of something else.
-        if (!form.IsMatch(id) || Guid.TryParse(id, out _))
+        if (!form.IsMatch(id))
         {
-            throw new DevException("A URL ID is up to 40 lowercase letters, digits and inner hyphens, and not a GUID.");
+            throw new DevException("A URL ID is up to 40 lowercase letters, digits and inner hyphens.");
         }
 
         return isTaken(id) ? throw new DevException("That URL ID is taken.") : id;

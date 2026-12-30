@@ -24,8 +24,6 @@ public sealed class AddressTests
     [InlineData("trailing-")]
     [InlineData("under_score")]
     [InlineData("a/b")]
-    [InlineData("12345678123456781234567812345678")]
-    [InlineData("12345678-1234-1234-1234-123456781234")]
     [InlineData("abcdefghijabcdefghijabcdefghijabcdefghijk")]
     public async Task AUrlIdOfTheWrongFormIsRefusedAndNoFolderIsMade(string urlId)
     {
@@ -37,6 +35,21 @@ public sealed class AddressTests
 
         Assert.False(Directory.Exists(folder));
         Assert.Empty(rig.Worker.Of<CreateRepository>().Skip(1));
+    }
+
+    [Fact]
+    public async Task AUrlIdMayBeARandomGuidButNotAnothersPermanentIdentifier()
+    {
+        await using Rig rig = await Rig.Create();
+        string random = Guid.NewGuid().ToString("n");
+        string folder = Path.Combine(rig.Folder, "other");
+
+        await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = random });
+
+        Assert.Equal($"suites/{random}", (await Suite(rig)).Address);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = rig.SuiteId, Location = folder }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Other", Kind = ProductKind.Rolling, UrlId = rig.ProductId }));
+        Assert.False(Directory.Exists(folder));
     }
 
     [Fact]

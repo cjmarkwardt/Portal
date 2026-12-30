@@ -102,42 +102,72 @@
 
 @if (creating)
 {
-    <FormDialog Title="New Suite" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
-        <label for="suite-name">Name</label>
-        <input id="suite-name" type="text" @bind="name" maxlength="80" required />
-        <label for="suite-url">URL ID (Optional)</label>
-        <input id="suite-url" type="text" @bind="urlId" maxlength="40" />
-        <label class="check"><input type="checkbox" @bind="single" /> Single Product</label>
-        @if (single)
-        {
-            <NewProductFields Form="product" />
-        }
-        <FolderPicker Label="Folder" @bind-Value="location" />
-        <FolderPicker Label="Backup Folder (Optional)" @bind-Value="backup" Required="false" />
-        @if (agents.Count > 0)
-        {
-            <label>Agents (Optional)</label>
-            @foreach (AgentView agent in agents)
-            {
-                string id = agent.Agent.Id;
-                <label class="check" @key="id"><input type="checkbox" checked="@chosen.Contains(id)" @onchange="args => Choose(id, args)" />@agent.Agent.Name</label>
-            }
-            @if (chosen.Count > 0)
-            {
-                <label class="check"><input type="checkbox" class="switch" @bind="share" />Share With Suite</label>
-            }
-            @if (Releasers.Count > 0)
-            {
-                <label for="suite-releaser">Release Agent</label>
-                <select id="suite-releaser" @bind="releaser">
-                    <option value="" selected="@(releaser.Length == 0)">Default</option>
-                    @foreach ((string key, string label, AgentPick _) in Releasers)
+    <FormDialog Title="New Suite" SubmitText="Create" Wide="true" Kept="@(name.Length > 0)" OnSubmit="Create" OnClose="() => creating = false">
+        <div class="new-suite">
+            <div>
+                <section class="group">
+                    <NameFields @bind-Name="name" @bind-UrlId="urlId" Prefix="suites/" />
+                    <span class="field-name">Products</span>
+                    <div class="choices" role="radiogroup" aria-label="Products">
+                        <label class="choice">
+                            <input type="radio" name="suite-products" checked="@single" @onchange="() => single = true" />
+                            <span><strong>Single Product</strong><small>The suite is the product</small></span>
+                        </label>
+                        <label class="choice">
+                            <input type="radio" name="suite-products" checked="@(!single)" @onchange="() => single = false" />
+                            <span><strong>Multiple Products</strong><small>Added inside the suite</small></span>
+                        </label>
+                    </div>
+                    @if (single)
                     {
-                        <option value="@key" selected="@(releaser == key)" @key="key">@label</option>
+                        <NewProductFields Form="product" />
                     }
-                </select>
-            }
-        }
+                </section>
+            </div>
+            <div>
+                <section class="group">
+                    <h3>Storage</h3>
+                    <FolderPicker Label="Folder" @bind-Value="location" />
+                    <FolderPicker Label="Backup Folder (Optional)" @bind-Value="backup" Required="false" />
+                </section>
+                @if (agents.Count > 0)
+                {
+                    <section class="group">
+                        <h3>Agents <span class="muted small">Optional</span></h3>
+                        <div class="chips">
+                            @foreach (AgentView agent in agents)
+                            {
+                                string id = agent.Agent.Id;
+                                <label class="chip-check" @key="id"><input type="checkbox" checked="@chosen.Contains(id)" @onchange="args => Choose(id, args)" />@agent.Agent.Name</label>
+                            }
+                        </div>
+                        @if (chosen.Count > 0)
+                        {
+                            <label class="option">
+                                <span>
+                                    Share With Suite
+                                    @if (!share)
+                                    {
+                                        <small>Only your own changes can use them</small>
+                                    }
+                                </span>
+                                <input type="checkbox" class="switch" @bind="share" />
+                            </label>
+                        }
+                        @if (Levels.Count > 0)
+                        {
+                            <label for="suite-agent">Default Agent</label>
+                            <select id="suite-agent" value="@DefaultKey" @onchange="args => defaultKey = (string)args.Value!">
+                                @foreach ((string key, string label, AgentPick _) in Levels)
+                                {
+                                    <option value="@key" @key="key">@label</option>
+                                }
+                            </select>
+                        }
+                    </section>
+                }
+            </div>
+        </div>
     </FormDialog>
 }
 @if (restoring)
@@ -163,7 +193,7 @@
     private IReadOnlyList<AgentView> agents = [];
     private readonly HashSet<string> chosen = [];
     private bool share = true;
-    private string releaser = string.Empty;
+    private string defaultKey = string.Empty;
 
     /// <summary>Gets or sets the section a narrow window shows.</summary>
     [SupplyParameterFromQuery]
@@ -171,12 +201,15 @@
 
     private bool Noticing => Tab == "notices" && Session.User is not null;
 
-    // Only what the suite will have and everyone may use can do its releases.
-    private IReadOnlyList<(string Key, string Label, AgentPick Pick)> Releasers
-        => share
-            ? [.. agents.Where(agent => chosen.Contains(agent.Agent.Id))
-                .SelectMany(agent => agent.Agent.Levels.Select(level => ($"{agent.Agent.Id}/{level.Id}", $"{agent.Agent.Name} · {level.Name}", new AgentPick { AgentId = agent.Agent.Id, LevelId = level.Id })))]
-            : [];
+    // Only what the suite will have and everyone may use can be its default.
+    private IReadOnlyList<(string Key, string Label, AgentPick Pick)> Levels
+        => share ? [.. Added.SelectMany(agent => agent.Levels.Select(level => (Of(agent.Id, level.Id), $"{agent.Name} · {level.Name}", new AgentPick { AgentId = agent.Id, LevelId = level.Id })))] : [];
+
+    private IEnumerable<AgentInfo> Added => agents.Select(agent => agent.Agent).Where(agent => chosen.Contains(agent.Id));
+
+    // Until one is chosen, or once the one chosen is gone, the first agent's own default level.
+    private string DefaultKey
+        => Levels.Any(option => option.Key == defaultKey) ? defaultKey : Added.Select(agent => Of(agent.Id, agent.DefaultLevelId)).FirstOrDefault() ?? string.Empty;
 
     /// <inheritdoc />
     protected override async Task Load()
@@ -212,7 +245,7 @@
         product = new();
         chosen.Clear();
         share = true;
-        releaser = string.Empty;
+        defaultKey = string.Empty;
         creating = true;
 
         // Optional, so the form does not wait for them and does without them where they cannot be read.
@@ -238,6 +271,8 @@
         }
     }
 
+    private string Of(string agentId, string levelId) => $"{agentId}/{levelId}";
+
     private void Restoring()
     {
         location = string.Empty;
@@ -248,9 +283,9 @@
     private async Task Create()
     {
         FirstProduct? first = single ? new() { Kind = product.Kind, StartingVersion = product.StartingVersion, Import = product.Source } : null;
-        string[] added = [.. agents.Select(agent => agent.Agent.Id).Where(chosen.Contains)];
-        AgentPick? release = Releasers.Where(option => option.Key == releaser).Select(option => option.Pick).FirstOrDefault();
-        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup, Single = first, AgentIds = added, ShareAgents = share, ReleaseAgent = release });
+        string[] added = [.. Added.Select(agent => agent.Id)];
+        AgentPick? usual = Levels.Where(option => option.Key == DefaultKey).Select(option => option.Pick).FirstOrDefault();
+        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup, Single = first, AgentIds = added, ShareAgents = share, DefaultAgent = usual });
         product = new();
 
         // An imported product is not there to open until all of it is.

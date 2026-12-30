@@ -12,18 +12,18 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 
 ## Getting around
 
-- The account icon at the top right opens a menu: the portal, the other modules, **Suites**, **Agents**, your account and
-  **Sign Out** (or **Sign In**). The number on the icon, on **Suites** and on **Notices** counts unread notices.
-- The title of a suite, product or line page is its path, each part a link; a change, release or run has an arrow up.
+- The account icon at the top right opens a menu: the portal, your account and **Sign Out** (or **Sign In**), then
+  **Suites** and **Agents**. Other modules are reached through the portal. The number on the icon, on **Suites** and on **Notices** counts unread notices.
+- The title of a suite, product or line page is its path from the suite, each part a link; a change, release or run has an arrow up.
 - On a wide screen a suite, product or line page shows its main things side by side. On a phone they are tabs under
-  the title: **Products** and **Changes** on a suite, **Overview** and **Changes** on a product, **Board**, **List**
+  the title: **Products** and **Changes** on a suite, **Overview** and **Changes** on a product, **Changes**
   and **Releases** on a line, **Discussion**, **Work** and **Files** on a change.
 - Everything else is in the **Menu** (`...`) in the page's corner: Members, Agents, Instructions, Labels, Resources,
   Settings, Cycles, Uses, Release API, Files and Download Zip, as they apply.
 - **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole. A
   change's files open on what it altered, with **All** for everything it holds. On a phone, a change has **Files**
   once it has changed a file.
-- **Help**, beside the account icon, opens this chat on any page inside a suite, for developers and up.
+- **Help**, in the Menu of any page inside a suite, opens this chat, for developers and up.
 
 ## Roles
 
@@ -46,12 +46,14 @@ a suite, product or line page's `...` menu, tries out a lower role for yourself 
 
 ## Creating things
 
-- **New** on the Suites page makes a suite: name, optional URL ID, **Single Product**, folder, optional backup
-  folder and optionally some of your own agents to start with, the first of them its default, and a **Release Agent** among them. It needs the portal permission to create suites.
-- **New** beside Products makes a product: name, optional URL ID, kind, starting version for maintained ones, and
+- **New** on the Suites page makes a suite: name, URL ID, **Single Product** or **Multiple Products**, folder, optional
+  backup folder and optionally some of your own agents to start with, with the **Default Agent** among them. It needs
+  the portal permission to create suites.
+- **New** beside Products makes a product: name, URL ID, kind, starting version for maintained ones, and
   optionally **Import From Git** (repository URL, branch, user name and access token for private repositories). Only
   the files are imported, not the history. A failed import can be retried with other settings or deleted.
-- A URL ID is what the address uses. Changing it under **Settings** breaks old links. A product's folder name is set
+- A URL ID is what the address uses. While making a suite or product it follows the name, until edited; the button
+  beside it puts in a random one. Changing it under **Settings** breaks old links. A product's folder name is set
   once and never changes when it is renamed.
 
 ## Reporting and working on a change
@@ -116,7 +118,7 @@ that depends on this one.
 
 - A maintained product page lists major and minor lines, with buttons to start the next minor or major line and to
   retire or restore them. A toggle switches between active and retired lines.
-- A line shows its changes as **Board** or **List**, with search and filters.
+- The changes of a suite, product or line are shown as **Board** or **List**, chosen beside the filter button.
 - **Release** (in the line's Menu, for managers) shows the version, the changes in it and any warnings, takes notes,
   and runs the product's Check and Build scripts on a runner of the Release agent. A failed or held Deploy leaves the
   release **Not Deployed**, with **Run Deploy Again** on its page for managers.

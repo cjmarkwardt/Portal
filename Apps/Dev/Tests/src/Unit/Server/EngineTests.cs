@@ -45,24 +45,26 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task ASuiteStartsWithTheReleaseAgentItIsGiven()
+    public async Task ASuiteStartsWithTheDefaultAgentItIsGiven()
     {
         await using Rig rig = await Rig.Create();
+        AgentInfo mine = Assert.Single((await rig.Send("owner", new GetAgents())).Agents, agent => agent.Agent.Id == rig.Agent.AgentId).Agent;
+        string other = (await rig.Send("owner", new SaveAgent { Agent = mine with { Id = string.Empty, Name = "Second" } })).Id;
+        AgentPick second = new() { AgentId = other, LevelId = mine.DefaultLevelId };
 
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId], ReleaseAgent = rig.Agent })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId, other], DefaultAgent = second })).Id;
 
-        SuiteJob release = (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Jobs.Single(job => job.Kind == SuiteJobKind.Release);
-        Assert.Equal(rig.Agent, Assert.Single(Assert.Single(release.Groups)));
+        Assert.Equal(second, (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default);
     }
 
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public async Task ASuiteIsNotCreatedWithAReleaseAgentItWouldNotHaveForAll(bool isAdded, bool isShared)
+    public async Task ASuiteIsNotCreatedWithADefaultAgentItWouldNotHaveForAll(bool isAdded, bool isShared)
     {
         await using Rig rig = await Rig.Create();
         string location = Path.Combine(rig.Folder, "next");
-        CreateSuite request = new() { Name = "Next", Location = location, AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, ReleaseAgent = rig.Agent };
+        CreateSuite request = new() { Name = "Next", Location = location, AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, DefaultAgent = rig.Agent };
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", request));
 

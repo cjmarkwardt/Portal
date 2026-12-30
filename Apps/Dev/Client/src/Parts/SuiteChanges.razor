@@ -1,18 +1,20 @@
 @inherits LiveView
-@if (Title is not null)
-{
-    <div class="section-head titled">
-        @* Left empty where a tab above already says what this is. *@
-        @if (Title.Length > 0)
-        {
-            <h2>@Title</h2>
-        }
-        @* Filters put away still apply, so the button shows when some do. *@
-        <button type="button" class="ghost small@(Filtered ? " set" : null)" aria-label="Filters" title="Filters" aria-expanded="@(filtering ? "true" : "false")"
-                @onclick="() => filtering = !filtering"><Icon Name="filter" /></button>
+@inject IViewChoices Choices
+<div class="section-head titled">
+    @* Left empty where a tab above already says what this is. *@
+    @if (Title.Length > 0)
+    {
+        <h2>@Title</h2>
+    }
+    @* Filters put away still apply, so the button shows when some do. *@
+    <button type="button" class="ghost small@(Filtered ? " set" : null)" aria-label="Filters" title="Filters" aria-expanded="@(filtering ? "true" : "false")"
+            @onclick="() => filtering = !filtering"><Icon Name="filter" /></button>
+    <div class="segmented" role="group" aria-label="View As">
+        <button type="button" aria-pressed="@(Boarded ? "true" : "false")" @onclick="() => Look(true)"><Icon Name="columns" />Board</button>
+        <button type="button" aria-pressed="@(Boarded ? "false" : "true")" @onclick="() => Look(false)"><Icon Name="list" />List</button>
     </div>
-}
-@if (Title is null || filtering)
+</div>
+@if (filtering)
 {
     <div class="filters">
         <label class="search">
@@ -20,7 +22,7 @@
             <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
         </label>
         @* A board's columns are the states. *@
-        @if (Results is null)
+        @if (!Boarded)
         {
             <select class="@Set(state)" aria-label="State" value="@state" @onchange="args => Filter(() => state = (string)args.Value!)">
                 <option value="">Unfinished</option>
@@ -68,9 +70,21 @@
     </div>
 }
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (Results is not null)
+    @if (Boarded)
     {
-        @Results(this)
+        <div class="board">
+            @foreach ((string title, ChangeState column, IReadOnlyList<ChangeSummary> cards) in Columns)
+            {
+                <section class="@(cards.Count == 0 ? "empty" : null)" @key="title">
+                    <h2><StateIcon State="column" />@title <span class="count">@cards.Count</span></h2>
+                    <ChangeList Changes="cards" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="@(LineId is null)" Cards="true" Empty="@null" />
+                </section>
+            }
+        </div>
+        @if (Columns.All(column => column.Changes.Count == 0))
+        {
+            <Blank Icon="change" Text="@(Filtered ? "No change matches" : "Nothing to do")" />
+        }
     }
     else
     {
@@ -88,14 +102,15 @@
     private string state = string.Empty;
     private string label = string.Empty;
     private bool filtering;
+    private bool? choice;
 
-    /// <summary>Gets or sets a heading over the list, which may be empty; with one, the filters stay hidden until asked for beside it.</summary>
+    /// <summary>Gets or sets the heading over the changes, which may be empty.</summary>
     [Parameter]
-    public string? Title { get; set; }
+    public string Title { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets what shows the changes found, in place of the list.</summary>
+    /// <summary>Gets or sets a value indicating whether they are a board until the viewer chooses otherwise.</summary>
     [Parameter]
-    public RenderFragment<SuiteChanges>? Results { get; set; }
+    public bool StartsAsBoard { get; set; }
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -116,34 +131,65 @@
     /// <inheritdoc />
     protected override string Key => $"{Suite.Id} {ProductId} {LineId}";
 
+    private bool Boarded => choice ?? StartsAsBoard;
+
+    // Released and cancelled changes are on the list only.
+    private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns
+    {
+        get
+        {
+            IReadOnlyList<ChangeSummary> In(params ChangeState[] states) => [.. changes.Where(change => states.Contains(change.State))];
+            return
+            [
+                ("Open", ChangeState.Open, In(ChangeState.Open)),
+                ("In Progress", ChangeState.Working, In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed)),
+                ("Ready", ChangeState.Ready, In(ChangeState.Ready)),
+                ("Complete", ChangeState.Complete, In(ChangeState.Complete, ChangeState.Merging)),
+                ("Unreleased", ChangeState.Merged, In(ChangeState.Merged)),
+            ];
+        }
+    }
+
     private IReadOnlyList<ChangeSummary> Shown => state.Length > 0 ? changes : [.. changes.Where(change => !change.State.IsOver)];
 
     private IReadOnlyList<LineSummary> Lines => Suite.Products.FirstOrDefault(item => item.Id == product)?.Lines ?? [];
 
-    /// <summary>Gets the changes that match, the finished ones with them.</summary>
-    internal IReadOnlyList<ChangeSummary> Found => changes;
-
-    /// <summary>Gets a value indicating whether a filter is set.</summary>
-    internal bool Filtered => text.Length + line.Length + (Results is null ? state.Length : 0) + label.Length > 0 || (!ProductOnly && product.Length > 0);
+    // A board's columns are the states, so a state chosen for the list waits there.
+    private bool Filtered => text.Length + line.Length + (Boarded ? 0 : state.Length) + label.Length > 0 || (!ProductOnly && product.Length > 0);
 
     /// <inheritdoc />
     protected override void Reset()
     {
+        choice = null;
         product = ProductId ?? string.Empty;
         filtering = false;
     }
 
     /// <inheritdoc />
     protected override async Task Load()
-        => changes = (await Api.Send(new ListChanges
+    {
+        choice = await Choices.Find(Key);
+        changes = (await Api.Send(new ListChanges
         {
             SuiteId = Suite.Id,
             ProductId = product.Length == 0 ? null : product,
             LineId = LineId ?? (line.Length == 0 ? null : line),
-            State = Results is null && Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
+            State = !Boarded && Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
             LabelId = label.Length == 0 ? null : label,
             Text = text.Length == 0 ? null : text,
         })).Changes;
+    }
+
+    // The list may ask the server for one state, which the board does not.
+    private async Task Look(bool isBoard)
+    {
+        choice = isBoard;
+        await Choices.Keep(Key, isBoard);
+        if (state.Length > 0)
+        {
+            await Reload();
+        }
+    }
 
     private string? Set(string value) => value.Length > 0 ? "set" : null;
 

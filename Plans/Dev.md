@@ -332,7 +332,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Status updates come every five minutes unless set otherwise.
 - When work waits on a job or default with nothing available, Hosts are notified, and when an engine or image engine is signed out or lacks its key, its owner is. Each once, until it clears.
 - Dictation is turned into text on the server by Whisper, as in Auto Remote. It is always on, for Developers and higher where they are typing. Dev has no settings of its own.
-- A Help button beside the account icon, on every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
+- Help, in the `...` menu of every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
 
 ### Usage
 
@@ -401,12 +401,13 @@ Auto marks what happens by itself. The others are done by the role named.
 - The interface is Blazor WebAssembly. The portal forbids script on its own pages but not on a module's.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
-- A line's page, which for a Rolling product is the product's own, shows changes open, in progress, ready, complete and unreleased, as a board or a list, and past releases.
+- A line's page, which for a Rolling product is the product's own, shows its changes and past releases.
+- The changes of a suite, product or line are shown as a board (open, in progress, ready, complete and unreleased) or a list, by a switch beside the filter button. A line starts with the board, the others with the list.
 - A Maintained product lists its active or its retired lines, by a switch beside the controls of the list, active to begin with, and retired lines look set aside. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management screens are in a menu in the page's corner.
 - Extra screens of a suite, product, line or change (management, uses, files, a run's output) are large popups that are closed, or saved, over the page they were opened from. Releases and changes are pages. Where a change shows one section at a time, as on a phone, browsing its files is a section like the others, not a popup.
-- There is no sidebar, and no bar of sections at the foot of a phone's screen, in the portal or any module. There is no bar at the top either: an account icon in the page's top right corner, at the end of its first row, after that row's buttons, opens a menu to get about: the portal, the other modules, the site's main places (in Dev, Suites and Agents), the account and signing out. A visitor gets signing in there.
-- In Dev the menu offers Suites and Agents wherever one is. Dev is no level of its own: it has no page or menu that stands for it, and paths and up buttons have no Dev step in them, a suite's path starting at Suites.
+- There is no sidebar, and no bar of sections at the foot of a phone's screen, in the portal or any module. There is no bar at the top either: an account icon in the page's top right corner, at the end of its first row, after that row's buttons, opens a menu to get about in two parts: the user's name, Portal, Account and Sign Out (or Sign In), then the places of where one is (in Dev, Suites and Agents; in the portal, Admin for administrators). Other modules are reached through the portal.
+- In Dev the menu offers Suites and Agents wherever one is. Dev is no level of its own: it has no page or menu that stands for it, and paths have no Dev or Suites step in them, the suite being the top.
 - Each page has navigation of its own, fitted to what it shows: in Dev its title's path, controls beside what they act on, the menu in its corner and, where narrow, tabs.
 - The frame is shared by the portal and every module, so it changes for all of them, and stays compatible for modules built against it: what one gives it to show in the sidebar appears in the account menu.
 - One Agents page holds personal agents, registered runners with their engines, and this computer, and there is no Runner page. Notices are part of the Suites page, and have none of their own, the count of unread ones showing on the account icon, the Suites entry of its menu and the Notices tab.
@@ -415,7 +416,10 @@ Auto marks what happens by itself. The others are done by the role named.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
 - A change's page names its agent and level (`Daily · Standard`) on a violet button left of its actions, amber while it waits on them. It opens a small menu with the level's usage and the switches of level and agent, and, for the agent's owner, Others Can Use My Changes for that change. The box a prompt is written in has no such choice.
-- A new suite can be given some of its creator's own agents to start with, shared with it unless said otherwise, the first of them its default, and one of their levels chosen for its releases. There is no list of steps to set up AI work: while no agent is set up, those who cannot add one are told so.
+- A new suite can be given some of its creator's own agents to start with, shared with it unless said otherwise, one of their levels chosen as its default.
+- While a suite or product is made, its URL ID follows the name (lowercase, hyphenated) until edited by hand, and a button puts in a random one.
+- Pages carry no tags for a product's kind or the viewer's role.
+- The New Suite and report popups group their settings, keep their buttons in reach, and once something is written close only by their buttons. Ctrl+Enter reports. There is no list of steps to set up AI work: while no agent is set up, those who cannot add one are told so.
 - A zip of a product's state at a chosen point can be downloaded.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
@@ -611,6 +615,7 @@ None at present.
 - [x] Banning a user and their addresses from a suite.
 - [x] The sidebar replaced by an account menu at the top right, in the portal and modules, with each page navigating for itself.
 - [x] Suites and Agents in the account menu everywhere in Dev, and no Dev level in navigation.
+- [x] Default agent at suite creation, suggested URL IDs, redesigned popups, Board or List beside the filters, and Help in the page's menu.
 
 ### Not yet tried
 

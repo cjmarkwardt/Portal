@@ -120,6 +120,7 @@ button.ghost.small.danger{color:var(--bad)}
 .dialog.wide:has(>.dialog-body>.panel-body){height:100%;border-radius:0}
 }
 .section-head.titled{justify-content:flex-start;gap:.4rem}
+.page-title>.row:empty{display:none}
 .section-head.titled button.ghost.small{min-width:1.9rem;justify-content:center;color:var(--muted)}
 .section-head.titled button.ghost.small[aria-expanded=true]{background:var(--hover);color:var(--text)}
 .section-head.titled button.ghost.small.set{color:var(--accent)}
@@ -268,14 +269,55 @@ input.narrow-input{width:6rem!important}
 .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;margin-bottom:.5rem;padding:.75rem 1rem;box-shadow:var(--raised)}
 .options label{margin-top:0}
 .dialog .composer{margin:0 0 .5rem}
-.dialog:has(.report){max-width:60rem}
-.report{display:grid;grid-template-columns:minmax(0,1fr);gap:0 1.5rem}
-.report>div>:first-child{margin-top:0}
+/* Popups with more than a few fields: columns where there is room, and buttons that stay in reach while the fields scroll. */
+.dialog:has(.report){max-width:64rem}
+.dialog:has(.new-suite){max-width:54rem}
+.report,.new-suite{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem 1.5rem;align-items:start}
+.report>div>:first-child,.group>:first-child{margin-top:0}
 .report #report-product{max-width:none}
-.dialog .report .composer textarea{min-height:6rem;max-height:40vh;overflow-y:auto}
+.dialog .report .composer textarea{min-height:5rem;max-height:40vh;overflow-y:auto}
+.new-suite>div{display:grid;gap:1rem;min-width:0}
+.group{min-width:0;padding:.85rem 1rem 1rem;border:1px solid var(--line);border-radius:.6rem}
+.report-side{display:grid;gap:.75rem;align-content:start;min-width:0}
+.group h3{display:flex;align-items:baseline;gap:.5rem;margin:0 0 .5rem}
+.group :is(input[type=text],input[type=url],input[type=password],select){max-width:none}
+.group>:last-child,.group>details>:last-child{margin-bottom:0}
+.group>p.small{margin:.35rem 0 0}
+.form-foot{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.5rem 1rem;margin:.9rem -1.25rem -1.25rem;padding:.6rem 1.25rem;background:var(--card);border-top:1px solid var(--line);border-radius:0 0 .75rem .75rem}
+.form-foot>p{flex:1 1 12rem;margin:0}
+.form-foot>.row{margin:0}
+.form-foot .row>:last-child{margin-right:0}
+.field-name{display:block;margin:.85rem 0 .3rem;font-weight:500}
+.field-head{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;margin:.85rem 0 .3rem}
+.field-head>.field-name{margin:0}
+.url-id{display:flex;align-items:center;gap:.4rem}
+.url-id>.affix{color:var(--muted)}
+.url-id>input{flex:1;min-width:0;max-width:none}
+.url-id>button{flex:none;margin:0;width:2.4rem;padding:0}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+label.choice{display:flex;align-items:flex-start;gap:.55rem;margin:0;padding:.55rem .7rem;border:1px solid var(--line-strong);border-radius:.5rem;font-weight:400;cursor:pointer}
+label.choice:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--card))}
+label.choice>input{flex:none;margin:.25rem 0 0;accent-color:var(--fill)}
+.choice strong,.choice small{display:block;font-weight:500}
+.choice small,.option small{color:var(--muted);font-size:.8rem;font-weight:400}
+label.option,div.option{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:2.1rem;margin:.35rem 0 0;font-weight:400}
+.option small{display:block}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+label.chip-check{display:inline-flex;align-items:center;gap:.4rem;margin:0;padding:.3rem .7rem;border:1px solid var(--line-strong);border-radius:2rem;font-weight:400;cursor:pointer}
+label.chip-check:has(input:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--card))}
+.chips button{margin:0}
+.chips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.add-row{display:flex;width:100%;margin:0}
 @media (min-width:48rem){
-.report:has(>.report-side){grid-template-columns:minmax(0,1fr) 17rem}
-.dialog .report .composer textarea{min-height:9rem}
+.report:has(>.report-side){grid-template-columns:minmax(0,1fr) 19rem}
+.new-suite{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dialog .report .composer textarea{min-height:7rem}
+}
+@media (max-width:47.99rem){
+.form-foot{border-radius:0;padding-bottom:max(.6rem,env(safe-area-inset-bottom))}
+.form-foot>.row{display:flex;width:100%}
+.form-foot .row>button{flex:1;margin:0 .4rem 0 0}
+.form-foot .row>:last-child{margin-right:0}
 }
 textarea{field-sizing:content}
 .file{position:relative;overflow:hidden}
@@ -563,6 +605,8 @@ select.role-select{min-height:2.5rem}
 main:has(.dash,.line-dash){max-width:120rem}
 main:has(.sections){max-width:none}
 .more-menu hr{margin:.35rem .25rem;border:0;border-top:1px solid var(--line)}
+/* Parts of a menu that turn out empty leave no line behind. */
+.more-menu hr:is(:first-child,:last-child),.more-menu hr+hr{display:none}
 .more-menu>a[aria-current]{background:color-mix(in srgb,var(--text) 8%,transparent);font-weight:500}
 .page-head .actions>.button{min-height:2.1rem}
 .segmented a{display:inline-flex;align-items:center;gap:.3rem;min-height:1.5rem;padding:0 .55rem;border-radius:.3rem;color:var(--muted);font-size:.82rem;font-weight:500;text-decoration:none}
@@ -595,13 +639,14 @@ main:has(.sections){max-width:none}
 @media (min-width:100rem){
 .dash:has(>.dash-extra){grid-template-columns:20rem minmax(0,1fr) 22rem}
 .dash>.dash-extra{grid-column:3;grid-row:1/span 2}
+/* A board needs the width: what was beside the changes goes under what is on the left. */
+.dash:has(>.dash-extra):has(.board){grid-template-columns:20rem minmax(0,1fr)}
+.dash:has(.board)>.dash-extra{grid-column:1;grid-row:2}
 .line-dash:has(>.line-main){grid-template-columns:minmax(0,1fr) 22rem}
 .line-dash:has(>.line-main)>.panels{grid-template-columns:minmax(0,1fr)}
 }
-.page-head .segmented :is(a,button){min-height:1.75rem}
 @media (max-width:47.99rem){
-.page-head .segmented{display:flex;flex-basis:100%}
-.page-head .segmented :is(a,button){flex:1;justify-content:center;min-height:2.2rem}
+.section-head.titled .segmented button{min-height:2.2rem;padding:0 .8rem}
 .lines-head .segmented button{min-height:2.2rem;padding:0 .8rem}
 }
 .page-tabs{position:sticky;top:var(--top);z-index:3;margin-top:-.5rem;background:var(--bg)}
@@ -620,7 +665,6 @@ main:has(.sections){max-width:none}
 /* The account button ends a page's first row, which leaves it the room. Placed outright, as a row that is a grid or a
    column would otherwise give up the whole of its width, or height, to it. */
 main:has(.page-head,.sections){--corner:3.25rem;position:relative}
-main:has(.page-head,.sections):has(>.corner .help-button){--corner:8.5rem}
 main:has(.page-head,.sections)>.corner{position:absolute;top:var(--pad-top);right:var(--pad-side);margin:-.2rem 0 0}
 main:has(.page-head,.sections)>.assumed{margin-right:var(--corner)}
 .page-head .page-title,.page-tabs{padding-right:var(--corner,0)}
@@ -632,7 +676,6 @@ main:has(.page-head,.sections)>.assumed{margin-right:var(--corner)}
 .sections.trio>section:last-child>.section-head{padding-right:var(--corner,0)}
 }
 @media (max-width:47.99rem){
-main:has(.page-head,.sections):has(>.corner .help-button){--corner:5.75rem}
 /* The buttons have a row of their own here, so only the name's row makes way. */
 .page-head .page-title{padding-right:0}
 .page-name{flex-basis:100%;min-height:2.3rem;padding-right:var(--corner,0)}
@@ -670,7 +713,6 @@ main:has(.page-head,.sections):has(>.corner .help-button){--corner:5.75rem}
 .help-chat .help-ask button{margin:0}
 @media (max-width:47.99rem){
 .help-chat{left:0;right:0;bottom:0;width:auto;height:min(75dvh,34rem);border-radius:.9rem .9rem 0 0;border-top:1px solid var(--line)}
-.help-button>.text{display:none}
 }
 .level-usage{min-width:0;font-weight:400;text-align:left}
 .level-usage p{margin:.2rem 0 0}

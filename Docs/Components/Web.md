@@ -21,5 +21,5 @@ A change answers with a message to show and possibly a link to pass on or a page
 
 ## Pages
 
-The account menu of the frame leads to the portal, the modules, administration and the account. Administration is
+The account menu of the frame leads to the portal and the account, and for an administrator to administration, which is
 one entry there: its pages have a row of tabs between themselves. A visitor on a sign-in page is offered no menu.

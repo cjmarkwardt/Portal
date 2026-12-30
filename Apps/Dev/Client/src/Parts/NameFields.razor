@@ -1,0 +1,63 @@
+@* A new suite's or product's name, and the URL ID that follows it until the URL ID is set by hand. *@
+<label for="@($"{id}-name")">Name</label>
+<input id="@($"{id}-name")" type="text" value="@Name" @oninput="Named" maxlength="80" autocomplete="off" required />
+<label for="@($"{id}-url")">URL ID</label>
+<div class="url-id">
+    <span class="affix">@Prefix</span>
+    <input id="@($"{id}-url")" type="text" value="@UrlId" @oninput="Typed" maxlength="40" placeholder="Random" autocomplete="off" spellcheck="false" />
+    <button type="button" class="quiet" aria-label="Random URL ID" title="Random URL ID" @onclick="Random"><Icon Name="shuffle" /></button>
+</div>
+
+@code {
+    private readonly string id = $"name-{Guid.NewGuid():N}";
+    private bool isOwn;
+
+    /// <summary>Gets or sets the name.</summary>
+    [Parameter]
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what takes the name.</summary>
+    [Parameter]
+    public EventCallback<string> NameChanged { get; set; }
+
+    /// <summary>Gets or sets the URL ID, empty for one the server makes up.</summary>
+    [Parameter]
+    public string UrlId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what takes the URL ID.</summary>
+    [Parameter]
+    public EventCallback<string> UrlIdChanged { get; set; }
+
+    /// <summary>Gets or sets what the address has before the URL ID.</summary>
+    [Parameter]
+    public string Prefix { get; set; } = string.Empty;
+
+    private async Task Named(ChangeEventArgs args)
+    {
+        Name = args.Value?.ToString() ?? string.Empty;
+        await NameChanged.InvokeAsync(Name);
+        if (!isOwn)
+        {
+            await Set(Name.ToUrlId());
+        }
+    }
+
+    // Once touched it is its writer's, even when emptied.
+    private async Task Typed(ChangeEventArgs args)
+    {
+        isOwn = true;
+        await Set(args.Value?.ToString() ?? string.Empty);
+    }
+
+    private async Task Random()
+    {
+        isOwn = true;
+        await Set(Guid.NewGuid().ToString("n"));
+    }
+
+    private async Task Set(string value)
+    {
+        UrlId = value;
+        await UrlIdChanged.InvokeAsync(value);
+    }
+}

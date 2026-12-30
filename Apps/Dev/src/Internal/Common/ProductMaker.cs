@@ -115,7 +115,7 @@ internal sealed class ProductMaker(IStore store, IGuard guard, IWorkerClient wor
 
     // The one product of a single product suite has the suite's. A product being imported holds its own already.
     private string UrlId(SuiteState suite, CreateProduct request)
-        => suite.Data.IsSingle ? suite.Data.UrlId : urlIds.Choose(request.UrlId, string.Empty, value => suite.Products.Any(product => product.UrlId == value) || suite.Imports.Any(import => import.Product.UrlId == value));
+        => suite.Data.IsSingle ? suite.Data.UrlId : urlIds.Choose(request.UrlId, string.Empty, value => suite.Products.Any(product => product.UrlId == value || product.Id == value) || suite.Imports.Any(import => import.Product.UrlId == value || import.Id == value));
 
     private (int Major, int Minor) Starting(ProductKind kind, string wanted)
     {

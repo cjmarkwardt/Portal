@@ -1,14 +1,20 @@
 @* A dialog with a form, which closes once what it submits is accepted. *@
-<Dialog Title="@Title" Wide="Wide" OnClose="OnClose">
+<Dialog Title="@Title" Wide="Wide" Kept="Kept" OnClose="OnClose">
     <form @onsubmit="Submit">
         @ChildContent
-        @if (error is not null)
-        {
-            <p class="bad" role="alert">@error</p>
-        }
-        <div class="row end">
-            <button type="button" class="quiet" @onclick="OnClose">@(Danger ? "Keep" : "Cancel")</button>
-            <button type="submit" class="@(Danger ? "danger" : null)" disabled="@(busy || Disabled)">@SubmitText</button>
+        <div class="form-foot">
+            @if (error is not null)
+            {
+                <p class="bad" role="alert">@error</p>
+            }
+            else if (Note is not null)
+            {
+                <p class="muted small">@Note</p>
+            }
+            <div class="row end">
+                <button type="button" class="quiet" @onclick="OnClose">@(Danger ? "Keep" : "Cancel")</button>
+                <button type="submit" class="@(Danger ? "danger" : null)" disabled="@(busy || Disabled)">@SubmitText</button>
+            </div>
         </div>
     </form>
 </Dialog>
@@ -44,6 +50,14 @@
     /// <summary>Gets or sets a value indicating whether it cannot be submitted.</summary>
     [Parameter]
     public bool Disabled { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether only its buttons close it, so that what was written is not lost.</summary>
+    [Parameter]
+    public bool Kept { get; set; }
+
+    /// <summary>Gets or sets what is said beside the buttons, such as what is still missing.</summary>
+    [Parameter]
+    public string? Note { get; set; }
 
     /// <summary>Gets or sets the fields.</summary>
     [Parameter]

@@ -1,10 +1,16 @@
 @* What a new product is, apart from its name: its kind, and where its files come from. *@
-<label for="product-kind">Kind</label>
-<select id="product-kind" @bind="Form.Kind">
-    <option value="@ProductKind.Rolling">Rolling (Date Versions)</option>
-    <option value="@ProductKind.Maintained">Maintained (Major And Minor Lines)</option>
-</select>
-<p class="muted">The kind cannot be changed.</p>
+<span class="field-name">Kind</span>
+<div class="choices" role="radiogroup" aria-label="Kind">
+    <label class="choice">
+        <input type="radio" name="@group" checked="@(Form.Kind == ProductKind.Rolling)" @onchange="() => Form.Kind = ProductKind.Rolling" />
+        <span><strong>Rolling</strong><small>Versions are dates</small></span>
+    </label>
+    <label class="choice">
+        <input type="radio" name="@group" checked="@(Form.Kind == ProductKind.Maintained)" @onchange="() => Form.Kind = ProductKind.Maintained" />
+        <span><strong>Maintained</strong><small>Major and minor lines</small></span>
+    </label>
+</div>
+<p class="muted small">The kind cannot be changed later.</p>
 @if (Form.Kind == ProductKind.Maintained)
 {
     <label for="product-version">Starting Version (Optional)</label>
@@ -16,6 +22,8 @@
 </details>
 
 @code {
+    private readonly string group = $"kind-{Guid.NewGuid():N}";
+
     /// <summary>Gets or sets what is filled in.</summary>
     [Parameter, EditorRequired]
     public NewProductForm Form { get; set; } = default!;

@@ -166,15 +166,16 @@ in a dialog. Dev uses them as the portal's account, which is normally kept out o
 for a folder it may not use, the page shows commands to run on the server, which let the account in with access
 lists (package `acl`, on a drive that supports them).
 
-The account icon in the top right corner of every page leads to the portal, the other modules and, in Dev,
-**Suites** and **Agents**.
+The account icon in the top right corner of every page leads to the portal, your account and signing out, and, below
+those, to the places of where you are: **Suites** and **Agents** in Dev, **Admin** in the portal for an administrator.
+Other modules are reached through the portal.
 
-**Help**, beside that icon on any page inside a suite with an agent to answer, answers the questions of developers and up
-about Dev.
+**Help**, in the `...` menu of any page inside a suite with an agent to answer, answers the questions of developers and
+up about Dev.
 
-A suite or product is found at the **URL ID** you give it, or a generated one, such as
-`suites/orchard/products/harvest`, and each product numbers its changes from 1. Change a URL ID under the suite's or
-product's **Settings**; links using the old one then stop working.
+A suite or product is found at its **URL ID**, such as `suites/orchard/products/harvest`. It follows the name as you
+type it, until you write your own or take a random one, and each product numbers its changes from 1. Change a URL ID
+under the suite's or product's **Settings**; links using the old one then stop working.
 
 People install its runner from **This Computer** on the **Agents** page, which shows the command for Linux and for Windows, on their own
 computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. A release checks,

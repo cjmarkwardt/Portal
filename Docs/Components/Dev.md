@@ -18,8 +18,9 @@ stored as they are in the suite's records; engines' API keys and sign-ins stay o
 
 Records refer to each other by permanent identifiers (GUIDs). Addresses are readable, each inside the one above:
 `suites/<id>/products/<id>`, then `changes/<number>`, `lines/<major.minor>` or `releases/<version>`. Suites and products have a URL ID that whoever may set them up or create them chooses and
-changes (generated when left empty): a suite's is unique on the server, a product's within its suite. Changes are
-numbered per product, and no number is used twice.
+changes (generated when left empty): a suite's is unique on the server, a product's within its suite, and neither may
+be another's permanent identifier, since an address is looked up by both. A new one is suggested from the name. Changes
+are numbered per product, and no number is used twice.
 
 A renamed ID is not kept: old links stop working, or open whatever takes it next. So what is stored or given to
 other programs (notices, invites, downloads, the release API) uses the permanent identifiers, and an address made
@@ -385,8 +386,8 @@ as they can: folders on the way only for passing through, and nothing recursive 
 
 ## Help chat
 
-Developers and up (on any one product is enough) have a chat about how Dev works, from a button beside the account
-icon on every page inside a suite where the Help job or the default has an agent: it costs an engine's usage, so it is for
+Developers and up (on any one product is enough) have a chat about how Dev works, from the menu of every page inside a
+suite where the Help job or the default has an agent: it costs an engine's usage, so it is for
 those who may use one. Each user has a conversation, kept in the suite.
 
 Each question is a single question to a runner, with the latest of the conversation and what the AI is told about
@@ -412,20 +413,20 @@ personal agents, the registered runners with their engines, and This Computer. N
 a wide window each of the two fills the width with its sections side by side, and on a narrow one the sections are
 tabs (`?tab=`), laid out by style alone. The addresses of the pages they replaced lead there (`Moved`). A change's
 agent and level are on one button in its head, which switches them and shows their usage; prompts have no choice of
-their own. A new suite can start with agents of its creator's, one of them for its releases; without any that may be used, its page says so to those
-who cannot add one.
+their own. A new suite can start with agents of its creator's, one of them its default; without any that may be used,
+its page says so to those who cannot add one.
 
 The account menu of the frame has Suites and Agents wherever one is, and the unread notice count shows on its icon,
 on Suites and on the Notices tab. Dev is no level of its own: nothing stands for it, not in that menu
-either, and the way up from a suite is Suites. Each page's own navigation is what fits it. Where the viewer is (suite,
+either, and the suite is the top of a page's path, with the list of suites reached through the account menu. Each page's own navigation is what fits it. Where the viewer is (suite,
 unless a single product suite, product, line of a maintained product, change, each inside the one before) and what the
 page's menu offers are worked out from the address alone (`Places`), apart from the page. Releases and runs are shown
 inside the level they belong to.
 
 A window from 48rem wide has the room to show a suite, product or line at once, so their pages are full width, with
 what belongs together side by side: a suite its products and changes; a maintained product its lines, changes and
-releases; a line its board and releases. A narrower one shows them one at a time, chosen by tabs under the head: a
-suite's products or changes, a product's overview or changes, a line's board, list or releases. The rest, which is
+releases; a line its changes and releases. A narrower one shows them one at a time, chosen by tabs under the head: a
+suite's products or changes, a product's overview or changes, a line's changes or releases. The rest, which is
 managed rather than watched, is on any window in a menu in the page's corner (`SectionMenu`).
 
 What that menu opens (members, agents, settings, a line's uses, the files of a line, release or change, and so on)
@@ -441,14 +442,15 @@ A control has one place. What belongs to one line (its files, actions, zip and i
 and lines are made and retired in the product's list, so no page repeats another's control, and an empty list has no
 button of its own beside the one above it.
 
-A line's changes are had as a board or as a list of all of them, finished ones too, by a switch at the top of the
-page, on any window. Both are searched and filtered alike, except that a board's columns are the states. A maintained
+The changes of a suite, product or line are had as a board or as a list of all of them, finished ones too, by a switch
+beside the filters, which the browser remembers for each. Both are searched and filtered alike, except that a board's
+columns are the states. A maintained
 product's list of lines has a switch of the same kind, between active and retired, and choosers elsewhere offer only
 active ones.
 
 A page inside a suite starts with the same head (`PageHead`): the way up, what it is with its state, and its
-actions. On a suite, product or line the way up is a path, each part a link (`TitlePath`): a suite's starts at Suites,
-and a product's or line's at the suite. Elsewhere it is an arrow to the level above. Only what is done next is a button there; the rest is in a menu beside them (`More`). The way up
+actions. On a suite, product or line the way up is a path, each part a link (`TitlePath`), from the suite down, so a
+suite's is its name alone. Elsewhere it is an arrow to the level above. Only what is done next is a button there; the rest is in a menu beside them (`More`). The way up
 is a component of its own, because the place changes before a page has read what it shows, and the rest of the head
 must not render between.
 
@@ -468,6 +470,10 @@ A file is shown as it reads (`FileView`): markdown with its diagrams and the pic
 pictures and SVGs as pictures, each with its source a click away where it is text. A picture from anywhere else
 stays a link, since loading it would tell its host who reads the page.
 
-A narrow window starts a line or a rolling product with its board, since that is what it is opened for.
+A line, and so a rolling product, starts with its board, since that is what it is opened for; a suite and a maintained
+product start with the list.
+
+The popups that make something with many settings (a suite, a report) lay them out in groups, keep their buttons in
+reach while the fields scroll, and once something is written close only by their buttons.
 
 Notifications use browser push, so they arrive with the page closed.
