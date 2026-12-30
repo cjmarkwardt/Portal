@@ -1,11 +1,11 @@
-:root{color-scheme:light dark;--bg:#fcfcfd;--card:#fff;--sunken:#f6f6f8;--hover:rgba(20,22,30,.05);--text:#1b1c20;--muted:#666a73;--line:#e6e7eb;--line-strong:#d3d5db;--accent:#4353c9;--fill:#4c5dd6;--on-accent:#fff;--bad:#c4232d;--good:#1a7f37;--warn:#946200;--violet:#7c46d1;--shadow:0 1px 2px rgba(20,22,30,.05);--top:3rem;--raised:0 8px 28px rgba(20,22,30,.16),0 0 0 1px rgba(20,22,30,.06);--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+:root{color-scheme:light dark;--bg:#fcfcfd;--card:#fff;--sunken:#f6f6f8;--hover:rgba(20,22,30,.05);--text:#1b1c20;--muted:#666a73;--line:#e6e7eb;--line-strong:#d3d5db;--accent:#4353c9;--fill:#4c5dd6;--on-accent:#fff;--bad:#c4232d;--good:#1a7f37;--warn:#946200;--violet:#7c46d1;--shadow:0 1px 2px rgba(20,22,30,.05);--top:0px;--raised:0 8px 28px rgba(20,22,30,.16),0 0 0 1px rgba(20,22,30,.06);--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root{--bg:#121316;--card:#18191d;--sunken:#101114;--hover:rgba(255,255,255,.06);--text:#e7e8eb;--muted:#989ca6;--line:#27292f;--line-strong:#383b43;--accent:#9aa5fa;--fill:#5665de;--on-accent:#fff;--bad:#f8736b;--good:#4cc364;--warn:#dba53a;--violet:#b48cf5;--shadow:none;--raised:0 12px 36px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.09)}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-underline-offset:.15em}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-main{max-width:76rem;margin:0 auto;padding:1.5rem 2rem 4rem;overflow-wrap:break-word}
+main{--pad-top:1.5rem;--pad-side:2rem;max-width:76rem;margin:0 auto;padding:var(--pad-top) var(--pad-side) 4rem;overflow-wrap:break-word}
 main.narrow{max-width:26rem;margin-top:8vh}
 h1{font-size:1.45rem;line-height:1.3;font-weight:650;letter-spacing:-.015em;margin:0 0 1.25rem}h2{font-size:1rem;font-weight:600;letter-spacing:-.005em;margin:0 0 .75rem}h3{font-size:.93rem;font-weight:600;margin:.75rem 0 .4rem}
 code,pre{font-family:var(--mono)}
@@ -82,12 +82,9 @@ code.link{display:block;overflow-wrap:anywhere;background:var(--sunken);border:1
 .popup{border:0;border-radius:.6rem;padding:.35rem;background:var(--card);color:var(--text);box-shadow:var(--raised);min-width:13rem}
 .menu-group{display:block;padding:.35rem .6rem .25rem;font-size:.75rem;font-weight:500;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .popup>.menu-group:first-child{padding-top:.35rem}
-header.top{position:sticky;top:0;z-index:4;display:flex;flex-wrap:wrap;align-items:center;gap:0 .75rem;min-height:var(--top);padding:0 .75rem;background:var(--card);border-bottom:1px solid var(--line)}
-header.top .brand{display:flex;align-items:center;gap:.6rem;min-width:0;height:calc(var(--top) - 1px);padding:0 .25rem;color:var(--text);font-size:.95rem;font-weight:600;text-decoration:none}
-header.top .brand>.icon{color:var(--accent)}
-header.top .text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header.top .tools{flex:0 1 22rem;margin-left:1rem}
-header.top .account{display:flex;align-items:center;gap:.5rem;margin-left:auto}
+/* The top right corner of a page: its first row makes way for it. A module whose first row is a grid places it itself. */
+main>.corner{float:right;position:relative;z-index:4;display:flex;align-items:center;gap:.25rem;margin:-.2rem 0 0 .75rem}
+.tools{max-width:22rem;margin-bottom:.75rem}
 .account-button{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-width:0;text-decoration:none}
 .account-button,.account-button:hover:not(:disabled){margin:0;padding:.3rem .6rem;background:none;color:var(--text);font-weight:400;border:0;border-radius:2rem}
 .account-button:hover,.account-button:hover:not(:disabled){background:var(--hover)}
@@ -95,7 +92,7 @@ header.top .account{display:flex;align-items:center;gap:.5rem;margin-left:auto}
 .account-button.me>.avatar{width:1.85rem;height:1.85rem;font-size:.8rem}
 .account-button.me>.icon{width:1.25rem;height:1.25rem}
 .account-button>.count{position:absolute;top:0;right:-.1rem;min-width:1.05rem;padding:0 .25rem;border-radius:1rem;background:var(--fill);color:#fff;font-size:.65rem;font-weight:600;line-height:1.05rem;text-align:center}
-#account-menu{position:fixed;inset:calc(var(--top) + .25rem) .5rem auto auto;margin:0;min-width:14rem;max-width:calc(100vw - 1rem);max-height:calc(100dvh - var(--top) - 1rem);overflow-y:auto}
+#account-menu{position:fixed;inset:3.5rem .5rem auto auto;margin:0;min-width:14rem;max-width:calc(100vw - 1rem);max-height:calc(100dvh - 4rem);overflow-y:auto}
 .menu-part+.menu-part{margin-top:.3rem;padding-top:.3rem;border-top:1px solid var(--line)}
 .popup a{display:flex;align-items:center;gap:.6rem;padding:.4rem .6rem;border-radius:.35rem;color:var(--text);text-decoration:none}
 .popup a:hover{background:var(--hover)}
@@ -110,9 +107,9 @@ header.top .account{display:flex;align-items:center;gap:.5rem;margin-left:auto}
 @media (max-width:47.99rem){
 .tabbar{gap:0}.tabbar>button,.tabbar>a{padding-inline:.5rem}
 body{font-size:15px}
-header.top .tools{order:1;flex-basis:100%;margin-left:0;padding-bottom:.6rem}
+.tools{max-width:none}
 .popup a{min-height:2.75rem}
-main{padding:1rem .85rem 2rem}main.narrow{margin-top:1rem}.card{padding:.95rem 1rem}
+main{--pad-top:1rem;--pad-side:.85rem;padding-bottom:2rem}main.narrow{margin-top:1rem}.card{padding:.95rem 1rem}
 input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],input[type=search],input[type=datetime-local],select{max-width:none;height:2.75rem;font-size:16px}
 textarea{font-size:16px}
 button:not(.link,.account-button),.button{min-height:2.6rem}
@@ -129,7 +126,7 @@ table.stack,.stack tbody,.stack tr,.stack td{display:block}
 .tip:hover .tip-text{display:none}.tip.open .tip-text{display:block}
 }
 @media (max-width:63.99rem) and (min-width:48rem){
-main{padding:1.25rem 1.25rem 3rem}
+main{--pad-top:1.25rem;--pad-side:1.25rem;padding-bottom:3rem}
 }
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
-@media print{header.top{display:none}}
+@media print{.corner{display:none}}

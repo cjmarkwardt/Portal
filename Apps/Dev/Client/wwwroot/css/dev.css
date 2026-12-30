@@ -348,7 +348,7 @@ img.diagram{display:block;background:#fff;border-radius:.4rem;padding:.5rem;marg
 button.chip,button.chip:hover:not(:disabled){min-height:0;margin:0;background:none;color:var(--muted);font-weight:400}
 button.chip:hover:not(:disabled){border-color:var(--line-strong);background:var(--card);color:var(--text)}
 
-.shell>main:has(.workspace){box-sizing:border-box;display:flex;flex-direction:column;max-width:none;height:calc(100vh - var(--top));height:calc(100dvh - var(--top));overflow-y:auto;padding:.55rem 1rem 1rem}
+.shell>main:has(.workspace){--pad-top:.55rem;--pad-side:1rem;box-sizing:border-box;display:flex;flex-direction:column;max-width:none;height:100vh;height:100dvh;overflow-y:auto;padding:var(--pad-top) var(--pad-side) 1rem}
 main:has(.workspace)>*{flex:none}
 main:has(.workspace) .page-head{margin-bottom:.55rem}
 main:has(.workspace) .card.notice{margin:0 0 .6rem}
@@ -617,6 +617,26 @@ main:has(.sections){max-width:none}
 .card.runner{margin-bottom:1rem}
 .card.runner .card-head h3{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
 .card.runner .inset{margin:.5rem 1rem}
+/* The account button ends a page's first row, which leaves it the room. Placed outright, as a row that is a grid or a
+   column would otherwise give up the whole of its width, or height, to it. */
+main:has(.page-head,.sections){--corner:3.25rem;position:relative}
+main:has(.page-head,.sections):has(>.corner .help-button){--corner:8.5rem}
+main:has(.page-head,.sections)>.corner{position:absolute;top:var(--pad-top);right:var(--pad-side);margin:-.2rem 0 0}
+main:has(.page-head,.sections)>.assumed{margin-right:var(--corner)}
+.page-head .page-title,.page-tabs{padding-right:var(--corner,0)}
+.sections:not(.pair,.trio)>section>.section-head{padding-right:var(--corner,0)}
+@media (min-width:48rem){
+.sections.pair>section:last-child>.section-head{padding-right:var(--corner,0)}
+}
+@media (min-width:64rem){
+.sections.trio>section:last-child>.section-head{padding-right:var(--corner,0)}
+}
+@media (max-width:47.99rem){
+main:has(.page-head,.sections):has(>.corner .help-button){--corner:5.75rem}
+/* The buttons have a row of their own here, so only the name's row makes way. */
+.page-head .page-title{padding-right:0}
+.page-name{flex-basis:100%;min-height:2.3rem;padding-right:var(--corner,0)}
+}
 /* Sections side by side, filling the width, where there is room for them; before that, one at a time, chosen by tabs. */
 @media (min-width:48rem){
 .pair-tabs{display:none}
@@ -715,12 +735,6 @@ fieldset.level-card{min-width:0;margin:0;padding:.75rem;border:1px solid var(--l
 .card-head+.engine-head,.card-head~.inset+.engine-head{border-top:0}
 .engine-head h4{margin:0;font-size:.86rem;color:var(--muted);font-weight:500}
 .engine-head button.small{margin:0}
-.setup h2{margin-bottom:.4rem}
-.setup li{display:flex;align-items:center;gap:.6rem}
-.setup-mark{display:inline-flex;flex:none;align-items:center;justify-content:center;width:1.15rem;height:1.15rem;border:1px solid var(--line-strong);border-radius:50%}
-.setup li.done .setup-mark{border-color:var(--good);color:var(--good)}
-.setup li.done>:last-child{color:var(--muted)}
-.setup .setup-mark .icon{width:.75rem;height:.75rem}
 .alterations{margin-top:.6rem}
 .alterations>summary{cursor:pointer;color:var(--muted);margin-bottom:.4rem}
 .tiles.wide{align-items:start}

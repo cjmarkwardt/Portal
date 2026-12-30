@@ -30,6 +30,56 @@ public sealed class EngineTests
         Assert.Equal(rig.Agent, (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASuiteStartsWithTheAgentsItIsCreatedWith(bool isShared)
+    {
+        await using Rig rig = await Rig.Create();
+
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId], ShareAgents = isShared })).Id;
+
+        SuiteAgentsView agents = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
+        Assert.Equal(rig.Agent.AgentId, Assert.Single(agents.Agents).Agent.Id);
+        Assert.Equal(isShared ? rig.Agent : null, agents.Default);
+    }
+
+    [Fact]
+    public async Task ASuiteStartsWithTheReleaseAgentItIsGiven()
+    {
+        await using Rig rig = await Rig.Create();
+
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId], ReleaseAgent = rig.Agent })).Id;
+
+        SuiteJob release = (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Jobs.Single(job => job.Kind == SuiteJobKind.Release);
+        Assert.Equal(rig.Agent, Assert.Single(Assert.Single(release.Groups)));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ASuiteIsNotCreatedWithAReleaseAgentItWouldNotHaveForAll(bool isAdded, bool isShared)
+    {
+        await using Rig rig = await Rig.Create();
+        string location = Path.Combine(rig.Folder, "next");
+        CreateSuite request = new() { Name = "Next", Location = location, AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, ReleaseAgent = rig.Agent };
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", request));
+
+        Assert.False(Directory.Exists(location));
+    }
+
+    [Fact]
+    public async Task ASuiteIsNotCreatedWithSomeoneElsesAgent()
+    {
+        await using Rig rig = await Rig.Create();
+        string location = Path.Combine(rig.Folder, "next");
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new CreateSuite { Name = "Next", Location = location, AgentIds = [rig.Agent.AgentId] }));
+
+        Assert.False(Directory.Exists(location));
+    }
+
     [Fact]
     public async Task NoAiWorkStartsWithoutAnAgent()
     {

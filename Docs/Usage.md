@@ -156,8 +156,8 @@ product and needs no virtual machine.
 
 The server runs no AI: it runs on engines that people define on their own computers. A developer registers a runner,
 adds an engine on it (signed in to a subscription, given an API key, or pointed at a local model server) and makes an
-agent from it on **Agents**; a Host of a suite then adds that agent there and shares it. A suite's page lists what is
-still missing to its Hosts.
+agent from it on **Agents**. A new suite can be given some of one's own agents, and the one that does its releases; later a Host adds them on the suite's
+page and shares them.
 
 Developers and up can dictate instead of typing; the server turns speech into text itself.
 
@@ -166,8 +166,8 @@ in a dialog. Dev uses them as the portal's account, which is normally kept out o
 for a folder it may not use, the page shows commands to run on the server, which let the account in with access
 lists (package `acl`, on a drive that supports them).
 
-The account icon at the top right of every page leads to the portal, the modules and, in Dev, **Suites** and
-**Agents**.
+The account icon in the top right corner of every page leads to the portal, the other modules and, in Dev,
+**Suites** and **Agents**.
 
 **Help**, beside that icon on any page inside a suite with an agent to answer, answers the questions of developers and up
 about Dev.

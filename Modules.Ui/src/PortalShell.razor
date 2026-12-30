@@ -1,23 +1,13 @@
-@* The frame of a page of the portal or a module: a bar with the site's name and, at its right end, the account menu to get about. Each page has navigation of its own. *@
+@* The frame of a page of the portal or a module: the account menu to get about, in the page's top right corner. There is no bar: each page has navigation of its own, and the corner sits at the end of its first row. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
-<div class="shell@(Bare ? " bare" : null)">
-    @if (!Bare)
-    {
-        <header class="top">
-            @if (HomeUrl.Length > 0)
-            {
-                <a class="brand" href="@HomeUrl" title="@Title"><Icon Name="@Icon" /><span class="text">@Title</span></a>
-            }
-            else
-            {
-                <span class="brand"><Icon Name="@Icon" /><span class="text">@Title</span></span>
-            }
-            @if (Tools is not null)
-            {
-                <div class="tools">@Tools</div>
-            }
-            <div class="account">
+@inject NavigationManager Navigation
+<div class="shell">
+    <main class="@(Narrow ? "narrow" : null)">
+        @* Signing in has nothing to get about to, so there is nothing in its corner. *@
+        @if (HasMenu || Extra is not null)
+        {
+            <div class="corner">
                 @Extra
                 @if (HasMenu)
                 {
@@ -37,14 +27,14 @@
                         }
                     </button>
                     <nav id="account-menu" class="popup" popover="auto" aria-label="Account Menu">
-                        @if (PortalUrl is not null || Apps.Count > 0)
+                        @if (PortalUrl is not null || Others.Count > 0)
                         {
                             <div class="menu-part">
                                 @if (PortalUrl is not null)
                                 {
                                     <a href="@PortalUrl" target="@(PortalUrl == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
                                 }
-                                @foreach (HeaderLink app in Apps)
+                                @foreach (HeaderLink app in Others)
                                 {
                                     <a href="@app.Url" target="_top" @key="app.Url"><Icon Name="@(app.Icon ?? "product")" />@app.Text</a>
                                 }
@@ -102,9 +92,11 @@
                     </nav>
                 }
             </div>
-        </header>
-    }
-    <main class="@(Narrow ? "narrow" : null)">
+        }
+        @if (Tools is not null)
+        {
+            <div class="tools">@Tools</div>
+        }
         @ChildContent
     </main>
 </div>
@@ -112,23 +104,23 @@
 @code {
     private IJSObjectReference? script;
 
-    // Signing in has nothing to get about to, so a bar would only be empty.
-    private bool Bare => Narrow && Extra is null && Tools is null && !HasMenu;
-
     private bool HasMenu => UserName is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
+
+    // The module one is in is left out where its own places already lead into it; without any, it is the way home.
+    private IReadOnlyList<HeaderLink> Others => Menu.Count == 0 ? Apps : [.. Apps.Where(app => !IsHere(app.Url))];
 
     // The levels above that the menu does not already lead to.
     private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => link.Url != PortalUrl && Menu.All(entry => entry.Url != link.Url))];
 
-    /// <summary>Gets or sets the name shown at the top.</summary>
+    /// <summary>Gets or sets the site's name. Not shown, as there is no bar: kept so that modules built against it still work.</summary>
     [Parameter]
     public string Title { get; set; } = "Portal";
 
-    /// <summary>Gets or sets the name of the icon beside the name.</summary>
+    /// <summary>Gets or sets the site's icon. Not shown, like <see cref="Title" />.</summary>
     [Parameter]
     public string? Icon { get; set; }
 
-    /// <summary>Gets or sets where the name leads, or an empty string where the site has no page that stands for it.</summary>
+    /// <summary>Gets or sets where the site's home is, which tells whether the portal's link is one this site serves itself.</summary>
     [Parameter]
     public string HomeUrl { get; set; } = "./";
 
@@ -136,7 +128,7 @@
     [Parameter]
     public IReadOnlyList<HeaderLink> Trail { get; set; } = [];
 
-    /// <summary>Gets or sets what goes between the name and the account, such as a search box.</summary>
+    /// <summary>Gets or sets what is shown above the page, beside the account button, such as a search box.</summary>
     [Parameter]
     public RenderFragment? Tools { get; set; }
 
@@ -144,7 +136,7 @@
     [Parameter]
     public string? PortalUrl { get; set; }
 
-    /// <summary>Gets or sets the modules the viewer may open.</summary>
+    /// <summary>Gets or sets the modules the viewer may open. The one shown is left out of the menu where <see cref="Menu" /> has places.</summary>
     [Parameter]
     public IReadOnlyList<HeaderLink> Apps { get; set; } = [];
 
@@ -203,6 +195,10 @@
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
-        // Loaded for what it does by itself: it closes the menu once something in it is followed.
+        // Loaded for what it does by itself: it places the menu by its button, and closes it once something in it is followed.
         => script = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+
+    // Every module has an address of its own.
+    private bool IsHere(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out Uri? address) && address.Authority == new Uri(Navigation.BaseUri).Authority;
 }

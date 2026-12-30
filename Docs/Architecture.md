@@ -74,11 +74,15 @@ HTML built by an interpolated-string handler that encodes every value.
 
 Desktop and phone get the same markup, laid out by style alone: below 48rem tables marked `stack` become labelled
 rows, so each of their cells carries a `data-label`, and cards that sat in two columns are one. There is no sidebar
-and no tab bar at the foot of a screen: the frame is a bar with the site's name and, at its right end, an account
-icon whose menu is the way about (the portal, the modules, the site's main places, the account), and each page has
-navigation of its own. A menu that is opened takes no room from what is worked on, and leaves a page to show the
-links that fit it. The frame is the module library's, so it changes for every module at once, and what a module
-gives it (its sections, the levels above) appears in that menu.
+no tab bar at the foot of a screen, and no bar at the top: the frame is an account icon in the page's top right
+corner, at the end of its first row, whose menu is the way about (the portal, the modules, the site's main places, the
+account), and each page has navigation of its own. A menu that is opened takes no room from what is worked on, and
+leaves a page to show the links that fit it. The module one is in is left out of the menu where its own places lead
+into it. The frame is the module library's, so it changes for every module at once, and what a module gives it (its
+sections, the levels above) appears in that menu; its title and icon are no longer shown.
+
+The corner is floated, so that a page's first row, whatever it is, ends before it. A page whose first row is a grid or
+a column, which a float would narrow as a whole, places the corner outright and pads that row instead, as Dev does.
 
 ## Updates by replacing one file
 

@@ -22,19 +22,13 @@ internal interface IAgentViews
     /// <returns>Suite agents, then the shared ones.</returns>
     IReadOnlyList<AgentData> Open(SuiteState suite);
 
-    /// <summary>What is still missing for AI work, for those who can do something about it.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="userId">Who looks.</param>
-    /// <returns>The steps, none for others and when nothing is missing.</returns>
-    IReadOnlyList<SetupItem> Setup(SuiteState suite, string? userId);
 }
 
 /// <inheritdoc />
 /// <param name="store">The state.</param>
-/// <param name="access">The permissions.</param>
 /// <param name="people">The users.</param>
 /// <param name="agents">The agents.</param>
-internal sealed class AgentViews(IStore store, IAccess access, IPeople people, IAgents agents) : IAgentViews
+internal sealed class AgentViews(IStore store, IPeople people, IAgents agents) : IAgentViews
 {
     /// <inheritdoc />
     public IReadOnlyList<AgentChoice> Choices(SuiteState suite, AgentUse use, string? also = null)
@@ -65,34 +59,4 @@ internal sealed class AgentViews(IStore store, IAccess access, IPeople people, I
             .. suite.Data.Added.Where(item => item.Value.IsShared).Select(item => store.Global.Agents.Find(item.Key)).OfType<AgentData>().OrderBy(agent => agent.Name),
         ];
 
-    /// <inheritdoc />
-    public IReadOnlyList<SetupItem> Setup(SuiteState suite, string? userId)
-    {
-        if (userId is null || suite.Data.State == LifeState.Retired || !access.Has(suite.Data, userId, PermissionKeys.ManageAgents))
-        {
-            return [];
-        }
-
-        string page = $"suites/{suite.Data.UrlId}?tab=agents";
-        if (Open(suite).Count == 0)
-        {
-            return
-            [
-                new() { Text = "Register a runner", Address = "agents?tab=computer", IsDone = store.Global.Runners.Any(runner => runner.UserId == userId && !runner.IsRemoved) },
-                new() { Text = "Add an engine to it", Address = "agents?tab=runners", IsDone = store.Global.Engines.Any(engine => engine.OwnerId == userId) },
-                new() { Text = "Make an agent from it", Address = "agents", IsDone = store.Global.Agents.Any(agent => agent.OwnerId == userId) },
-                new() { Text = "Add it to the suite and share it", Address = page },
-            ];
-        }
-
-        (SuiteJobKind Kind, string Name)[] kinds =
-        [
-            (SuiteJobKind.Merge, "merges"),
-            (SuiteJobKind.Release, "releases"),
-            (SuiteJobKind.Titles, "titles and labels"),
-            (SuiteJobKind.LabelSuggestions, "label suggestions"),
-            (SuiteJobKind.Help, "help"),
-        ];
-        return [.. kinds.Where(kind => agents.Job(suite, kind.Kind, null).Count == 0).Select(kind => new SetupItem { Text = $"Choose who does {kind.Name}", Address = page })];
-    }
 }

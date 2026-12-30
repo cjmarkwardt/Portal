@@ -150,7 +150,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             })],
             Agents = Has(PermissionKeys.RunAi) ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
             DefaultAgent = product.DefaultAgent,
-            Setup = suite.Data.IsSingle ? agentViews.Setup(suite, caller.Id) : [],
             HasNoAgent = suite.Data.IsSingle && Has(PermissionKeys.RunAi) && !access.Has(suite.Data, caller.Id, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
             Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, IsMissing = secret.Value.Length == 0 })],

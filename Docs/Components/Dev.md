@@ -412,11 +412,12 @@ personal agents, the registered runners with their engines, and This Computer. N
 a wide window each of the two fills the width with its sections side by side, and on a narrow one the sections are
 tabs (`?tab=`), laid out by style alone. The addresses of the pages they replaced lead there (`Moved`). A change's
 agent and level are on one button in its head, which switches them and shows their usage; prompts have no choice of
-their own. While something is missing for AI work, a suite's page lists it for its Hosts.
+their own. A new suite can start with agents of its creator's, one of them for its releases; without any that may be used, its page says so to those
+who cannot add one.
 
 The account menu of the frame has Suites and Agents wherever one is, and the unread notice count shows on its icon,
-on Suites and on the Notices tab. Dev is no level of its own: nothing stands for it, its name at the top leads
-nowhere, and the way up from a suite is Suites. Each page's own navigation is what fits it. Where the viewer is (suite,
+on Suites and on the Notices tab. Dev is no level of its own: nothing stands for it, not in that menu
+either, and the way up from a suite is Suites. Each page's own navigation is what fits it. Where the viewer is (suite,
 unless a single product suite, product, line of a maintained product, change, each inside the one before) and what the
 page's menu offers are worked out from the address alone (`Places`), apart from the page. Releases and runs are shown
 inside the level they belong to.

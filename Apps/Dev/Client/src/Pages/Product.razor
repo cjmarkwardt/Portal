@@ -20,7 +20,7 @@
                 }
             </Badges>
             <Actions>
-                @if (Sole && Desktop)
+                @if (Sole)
                 {
                     <SuiteFind Url="@product.Address" />
                 }
@@ -35,7 +35,7 @@
         {
             <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
         }
-        <SetupList Items="product.Setup" HasNoAgent="product.HasNoAgent" />
+        <NoAgent Shown="product.HasNoAgent" />
 
         @if (!Desktop && product.Can.May(PermissionKeys.SeeChanges))
         {

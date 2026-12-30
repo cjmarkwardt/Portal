@@ -22,5 +22,18 @@ document.addEventListener("keydown", event => {
     }
 });
 
+// The account menu opens under the button that asked for it, which sits wherever the page's first row does.
+document.addEventListener("click", event => {
+    const button = event.target.closest?.("button.me[popovertarget]");
+    const menu = button && document.getElementById(button.getAttribute("popovertarget"));
+    if (menu) {
+        const at = button.getBoundingClientRect();
+        const top = Math.max(at.bottom + 4, 0);
+        menu.style.top = `${top}px`;
+        menu.style.right = `${Math.max(document.documentElement.clientWidth - at.right, 8)}px`;
+        menu.style.maxHeight = `calc(100dvh - ${top + 8}px)`;
+    }
+});
+
 // A menu that opened over the page closes once something in it is followed.
 document.addEventListener("click", event => event.target.closest?.("[popover] a")?.closest("[popover]").hidePopover());

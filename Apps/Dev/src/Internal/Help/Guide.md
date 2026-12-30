@@ -12,7 +12,7 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 
 ## Getting around
 
-- The account icon at the top right opens a menu: the portal, the modules, **Suites**, **Agents**, your account and
+- The account icon at the top right opens a menu: the portal, the other modules, **Suites**, **Agents**, your account and
   **Sign Out** (or **Sign In**). The number on the icon, on **Suites** and on **Notices** counts unread notices.
 - The title of a suite, product or line page is its path, each part a link; a change, release or run has an arrow up.
 - On a wide screen a suite, product or line page shows its main things side by side. On a phone they are tabs under
@@ -46,8 +46,8 @@ a suite, product or line page's `...` menu, tries out a lower role for yourself 
 
 ## Creating things
 
-- **New** on the Suites page makes a suite: name, optional URL ID, **Single Product**, folder and optional backup
-  folder. It needs the portal permission to create suites.
+- **New** on the Suites page makes a suite: name, optional URL ID, **Single Product**, folder, optional backup
+  folder and optionally some of your own agents to start with, the first of them its default, and a **Release Agent** among them. It needs the portal permission to create suites.
 - **New** beside Products makes a product: name, optional URL ID, kind, starting version for maintained ones, and
   optionally **Import From Git** (repository URL, branch, user name and access token for private repositories). Only
   the files are imported, not the history. A failed import can be retried with other settings or deleted.
@@ -147,7 +147,7 @@ every change to it.
 ## Setting up AI work
 
 All AI work, merges included, runs on **runners**: people's own computers with their own subscriptions or models. The
-server runs no AI. Until a suite has an agent that others may use, its page lists the steps for Hosts:
+server runs no AI. To get a suite its first agent:
 
 1. **Agents**, then **This Computer**: install the runner program on the computer with the command shown (a
    terminal on Linux, PowerShell on Windows), then **Register** it to your account. Engines need Linux.

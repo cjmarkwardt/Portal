@@ -14,7 +14,7 @@
                 }
             </Badges>
             <Actions>
-                @if (Desktop && !suite.IsSingle)
+                @if (!suite.IsSingle)
                 {
                     <SuiteFind Url="@suite.Address" />
                 }
@@ -30,7 +30,7 @@
             </Actions>
         </PageHead>
         <BackupWarning Text="@suite.BackupWarning" Url="@suite.Address" />
-        <SetupList Items="suite.Setup" HasNoAgent="suite.HasNoAgent" />
+        <NoAgent Shown="suite.HasNoAgent" />
 
         @if (!Desktop && !suite.IsSingle)
         {

@@ -8,7 +8,7 @@
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
 @* Dev is no level of its own, so its name leads nowhere: the account menu has its two places. *@
 <PortalShell Title="Dev" Icon="terminal" HomeUrl="" PortalUrl="@(session?.PortalUrl is { Length: > 0 } portal ? portal : null)" Apps="@Modules" Menu="@Sections" Current="@Current"
-             Unread="@session?.Unread" Tools="@(place?.SuiteId is null || desktop ? null : Search)"
+             Unread="@session?.Unread"
              Extra="@(place?.HelpSuiteId is { } helped && helped == helpSuite && session?.User is not null ? Help : null)"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
     @if (problem is not null)
@@ -85,8 +85,6 @@
 
     // By way of the module's own address, so that signing in comes back to this page.
     private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
-
-    private RenderFragment Search => @<SuiteFind Url="@place!.Url" />;
 
     private RenderFragment Help
         => @<button type="button" class="account-button help-button" title="Help" aria-expanded="@(helping ? "true" : "false")" @onclick="() => helping = !helping">

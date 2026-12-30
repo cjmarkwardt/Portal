@@ -88,9 +88,6 @@ public sealed record ProductView
     /// <summary>What a cycle without agents of its own uses.</summary>
     public AgentPick? DefaultAgent { get; init; }
 
-    /// <summary>For Hosts of a single product suite, what is still missing for AI work.</summary>
-    public IReadOnlyList<SetupItem> Setup { get; init; } = [];
-
     /// <summary>For others, that no agent is set up.</summary>
     public bool HasNoAgent { get; init; } = false;
 }

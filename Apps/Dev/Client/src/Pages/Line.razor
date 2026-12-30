@@ -22,7 +22,7 @@
                 }
             </Badges>
             <Actions>
-                @if (Sole && Desktop)
+                @if (Sole)
                 {
                     <SuiteFind Url="@product.Address" />
                 }
@@ -47,7 +47,7 @@
         }
         @if (line.Kind == ProductKind.Rolling)
         {
-            <SetupList Items="product.Setup" HasNoAgent="product.HasNoAgent" />
+            <NoAgent Shown="product.HasNoAgent" />
         }
 
         @if (product.Can.May(PermissionKeys.SeeFiles) && (Desktop || Tab is null || Section == "changes"))

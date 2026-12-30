@@ -50,9 +50,6 @@ public sealed record SuiteView
     /// <summary>Gets the roles the user may take on for a while, highest first.</summary>
     public IReadOnlyList<Role> Assumable { get; init; } = [];
 
-    /// <summary>For Hosts, what is still missing for AI work.</summary>
-    public IReadOnlyList<SetupItem> Setup { get; init; } = [];
-
     /// <summary>For others, that no agent is set up.</summary>
     public bool HasNoAgent { get; init; } = false;
 }

@@ -191,7 +191,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             IsMember = isMember,
             CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer) && access.Assumed(data, viewer) is null,
             Assumable = access.Lower(data, viewer),
-            Setup = data.IsSingle ? [] : agentViews.Setup(suite, viewer),
             HasNoAgent = !data.IsSingle && access.Has(data, viewer, PermissionKeys.RunAi) && !access.Has(data, viewer, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
         };
     }
@@ -231,6 +230,13 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             () =>
             {
                 string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value));
+                List<AgentData> added = [.. request.AgentIds.Distinct().Select(agentId => store.Global.Agents.Find(agentId) is { } own && own.OwnerId == user.Id ? own : throw DevException.Missing("The agent"))];
+                AgentPick? releaser = request.ReleaseAgent;
+                if (releaser is not null && !(request.ShareAgents && added.Any(agent => agent.Id == releaser.AgentId && agent.Levels.Any(level => level.Id == releaser.LevelId))))
+                {
+                    throw new DevException("Choose an agent that everyone who runs AI work may use.");
+                }
+
                 string location = folders.Prepare(request.Location, name);
                 SuiteState suite = store.Create(Ids.New(), location);
                 SuiteData data = suite.Data;
@@ -242,6 +248,20 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 data.BackupLocation = folders.Backup(request.BackupLocation, location);
                 data.AccessVersion = 1;
                 data.Members[user.Id] = new() { Role = Role.Owner };
+                foreach (AgentData agent in added)
+                {
+                    data.Added[agent.Id] = new() { IsShared = request.ShareAgents, OthersCanUse = true };
+                    if (request.ShareAgents)
+                    {
+                        data.DefaultAgent ??= new() { AgentId = agent.Id, LevelId = agent.DefaultLevelId };
+                    }
+                }
+
+                if (releaser is not null)
+                {
+                    data.JobPicks[SuiteJobKind.Release] = [[releaser]];
+                }
+
                 if (data.IsSingle)
                 {
                     unfinished.Begin(suite.Id);

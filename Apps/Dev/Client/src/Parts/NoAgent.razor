@@ -1,0 +1,11 @@
+@* Tells those who cannot add one that there is no agent for AI work. *@
+@if (Shown)
+{
+    <div class="card notice waiting"><Icon Name="spark" /><span class="grow">No agent is set up.</span></div>
+}
+
+@code {
+    /// <summary>Gets or sets a value indicating whether there is something to say.</summary>
+    [Parameter, EditorRequired]
+    public bool Shown { get; set; }
+}
