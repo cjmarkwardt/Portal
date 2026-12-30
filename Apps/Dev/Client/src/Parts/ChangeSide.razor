@@ -38,55 +38,6 @@
             <span class="muted">None</span>
         }
     </dd>
-    @if (View.EngineId is not null)
-    {
-        <dt>Engine</dt>
-        <dd>
-            <span class="engine-name">
-                <span>@(EngineName ?? "Not one of yours")</span>
-                @if (new[] { View.Model, View.Effort }.Any(part => part is { Length: > 0 }))
-                {
-                    <span class="muted small">@string.Join(" · ", new[] { View.Model, View.Effort }.Where(part => part is { Length: > 0 }).Select(part => part!.Capitalized))</span>
-                }
-            </span>
-            @if (View.IsMoving)
-            {
-                <span class="badge warn">Moving</span>
-                @if (Can(PermissionKeys.RunAi))
-                {
-                    <Act Text="Cancel Move" Class="quiet small" Run="@(() => Page.Do(new CancelMove { ChangeId = View.Summary.Id }))" />
-                }
-            }
-            else if (Can(PermissionKeys.RunAi) && Active && !Finished && (CanSwitch || CanMove))
-            {
-                <More Label="Engine" Small="true">
-                    @if (CanSwitch)
-                    {
-                        <button type="button" @onclick="Switching"><Icon Name="settings" />Change Model</button>
-                    }
-                    @if (CanMove)
-                    {
-                        <button type="button" @onclick="Moving"><Icon Name="engine" />Move</button>
-                    }
-                </More>
-            }
-        </dd>
-    }
-    @if (View.Usage is { } usage && (usage.Windows.Count > 0 || usage.LimitPercent is not null || usage.LimitTokens is not null))
-    {
-        <dt>Usage</dt>
-        <dd class="usage">
-            <UsageMeters Windows="usage.Windows" />
-            @if (usage.LimitPercent is { } share)
-            {
-                <span class="muted small">Up to @share% of usage</span>
-            }
-            @if (usage.LimitTokens is { } tokens)
-            {
-                <span class="muted small">@tokens.ToString("N0", CultureInfo.InvariantCulture) tokens per @usage.LimitPeriodHours h</span>
-            }
-        </dd>
-    }
     <dt>Reporter</dt>
     <dd><Who Person="Summary.Reporter" Pictured="true" /></dd>
     @if (View.Credits.Any(person => person.Id != Summary.Reporter.Id))
@@ -203,36 +154,11 @@
         }
     </FormDialog>
 }
-@if (switching)
-{
-    <FormDialog Title="Model" SubmitText="@(Summary.State == ChangeState.Working && !Summary.IsUpdating ? "Pause And Switch" : "Switch")" OnSubmit="Switch" OnClose="() => switching = false">
-        <ModelPicker Prefix="switch" Models="@(SwitchEngine?.Models ?? [])" Engine="SwitchEngine" @bind-Model="model" @bind-Effort="effort" />
-    </FormDialog>
-}
-@if (moving)
-{
-    <FormDialog Title="Move Engine" SubmitText="Move" OnSubmit="Move" OnClose="() => moving = false">
-        <label for="move-engine">To</label>
-        <select id="move-engine" @bind="engineId">
-            @foreach (EngineChoice engine in View.Engines.Where(engine => engine.Id != View.EngineId))
-            {
-                <option value="@engine.Id">@engine.Name</option>
-            }
-        </select>
-        <p class="muted">The files and a summary of the conversation go along.</p>
-    </FormDialog>
-}
 @code {
     private readonly HashSet<string> chosen = [];
     private bool labelling;
-    private bool switching;
-    private bool moving;
-    private string model = string.Empty;
-    private string effort = string.Empty;
-    private string engineId = string.Empty;
     private string? refusal;
     private string? dependRefusal;
-    private bool refreshed;
     private IReadOnlyList<ChangeSummary> candidates = [];
     private ChangeView? listed;
 
@@ -266,26 +192,7 @@
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
-    {
-        await ListCandidates();
-        if (!Shown)
-        {
-            refreshed = false;
-        }
-        else if (!refreshed && View.Usage is not null)
-        {
-            // Once each time the details are opened; the server holds back what would be too often.
-            refreshed = true;
-            try
-            {
-                await Api.Send(new ReadEngineUsage { ChangeId = Summary.Id });
-            }
-            catch (DevError)
-            {
-                // What was read before stays shown.
-            }
-        }
-    }
+        => await ListCandidates();
 
     private ChangeSummary Summary => View.Summary;
 
@@ -298,16 +205,10 @@
     private bool Finished => Summary.State.IsOver;
 
     private bool CanSetLine
-        => Active && Summary.State == ChangeState.Open && View.EngineId is null
+        => Active && Summary.State == ChangeState.Open
             && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
 
     private IReadOnlyList<Label> Offered => [.. Labels.Where(label => label.ProductId is null || label.ProductId == Summary.ProductId)];
-
-    private string? EngineName => View.Engines.FirstOrDefault(engine => engine.Id == View.EngineId)?.Name;
-
-    private bool CanSwitch => View.Engines.Any(engine => engine.Id == View.EngineId);
-
-    private bool CanMove => View.Engines.Any(engine => engine.Id != View.EngineId) && Summary.State != ChangeState.Working;
 
     private bool Can(string key) => View.Can.May(key);
 
@@ -388,24 +289,4 @@
     }
 
     private async Task SaveLabels() => await Page.Do(new SetLabels { ChangeId = Summary.Id, LabelIds = [.. chosen] });
-
-    private EngineChoice? SwitchEngine => View.Engines.FirstOrDefault(engine => engine.Id == (View.EngineId ?? View.DefaultEngineId));
-
-    private void Switching()
-    {
-        model = View.Model ?? string.Empty;
-        effort = View.Effort ?? string.Empty;
-        switching = true;
-    }
-
-    private async Task Switch()
-        => await Page.Do(new SwitchSettings { ChangeId = Summary.Id, Model = model.Length > 0 ? model : null, Effort = effort.Length > 0 ? effort : null });
-
-    private void Moving()
-    {
-        engineId = View.Engines.First(engine => engine.Id != View.EngineId).Id;
-        moving = true;
-    }
-
-    private async Task Move() => await Page.Do(new MoveEngine { ChangeId = Summary.Id, EngineId = engineId });
 }

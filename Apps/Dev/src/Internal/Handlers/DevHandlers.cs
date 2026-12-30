@@ -22,8 +22,7 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         rpc.Run<GetDevSettings, DevSettings>((_, caller) =>
         {
             RequireSettings(caller);
-            DevSettings settings = store.Global.Meta.Settings;
-            return settings with { HasImageKey = !string.IsNullOrEmpty(settings.ImageKey), ImageKey = null };
+            return store.Global.Meta.Settings;
         });
         rpc.Do<SaveDevSettings>(Save);
         rpc.Add<GetIsolation, IsolationSetup>(async (_, caller, cancellation) =>
@@ -40,15 +39,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         {
             RequireSettings(caller);
             return await worker.Send(new SetUpIsolation(), cancellation);
-        });
-        rpc.Add<ManageProviders, ProviderList>(async (request, caller, cancellation) =>
-        {
-            RequireSettings(caller);
-
-            // Subscriptions are signed in where their engines are edited.
-            return request.Action is ProviderAction.Check or ProviderAction.Install
-                ? await worker.Send(new RunProviderAction { Action = request.Action, Provider = request.Provider }, cancellation)
-                : throw new DevException("Sign in where the engine is edited.");
         });
         rpc.Run<ListFolders, FolderListing>((request, caller) =>
         {
@@ -138,18 +128,12 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         RequireSettings(caller);
         DevSettings next = request.Settings;
         // Nothing set follows the computer.
-        if (next.VmCpus is < 0 or > 256 || next.VmMemoryGb is < 0 or > 4096 || next.VmDiskGb is < 0 or (> 0 and < 10) or > 10_000 || next.SuiteDiskGb is < 0 or > 100_000
-            || next.ImageService is not ("none" or "openai" or "local"))
+        if (next.VmCpus is < 0 or > 256 || next.VmMemoryGb is < 0 or > 4096 || next.VmDiskGb is < 0 or (> 0 and < 10) or > 10_000 || next.SuiteDiskGb is < 0 or > 100_000)
         {
             throw new DevException("A value is out of range.");
         }
 
-        DevSettings saved = store.Global.Meta.Settings;
-        store.Global.Meta.Settings = next with
-        {
-            ImageKey = next.ImageKey is null ? saved.ImageKey : next.ImageKey.Length == 0 ? null : next.ImageKey.Trim(),
-            HasImageKey = false,
-        };
+        store.Global.Meta.Settings = next;
         outbox.Add(store.Global.Meta.Settings.ToWorker());
     }
 

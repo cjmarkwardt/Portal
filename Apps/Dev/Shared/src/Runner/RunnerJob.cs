@@ -82,4 +82,28 @@ public sealed record RunnerJob
 
     /// <summary>For what is dropped: whether the AI's conversation is kept, since the change may be taken up again.</summary>
     public bool IsKeptForLater { get; init; } = false;
+
+    /// <summary>What was said since the engine's conversation last saw the change.</summary>
+    public string? Missed { get; init; }
+
+    /// <summary>The whole history of the change, given as a file.</summary>
+    public string? Record { get; init; }
+
+    /// <summary>The line of the change.</summary>
+    public string? LineId { get; init; }
+
+    /// <summary>For a drop, that the change was merged, so it is what the next of its line is cloned from.</summary>
+    public bool IsMerged { get; init; } = false;
+
+    /// <summary>For a prompt sent to work under way, the files attached to it.</summary>
+    public IReadOnlyList<RunnerAttachment> Attachments { get; init; } = [];
+
+    /// <summary>Whether the work goes on where interrupted work of the same conversation was.</summary>
+    public bool Continue { get; init; } = false;
+
+    /// <summary>Whether the work may make images.</summary>
+    public bool MakesImages { get; init; } = false;
+
+    /// <summary>For a question, whether it may use the web.</summary>
+    public bool AllowsWeb { get; init; } = false;
 }

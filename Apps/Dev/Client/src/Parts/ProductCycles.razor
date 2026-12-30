@@ -34,10 +34,7 @@
                 @(Product.Kind == ProductKind.Maintained ? $"{Product.Lines.FirstOrDefault(line => line.Id == cycle.LineId)?.Name} · " : null)every @Every(cycle.IntervalMinutes) ·
                 @cycle.Runs@(cycle.MaxRuns is { } most ? $" of {most}" : null) made
                 @(cycle.AutoMerge ? " · auto merge" : cycle.AutoComplete ? " · auto complete" : null)
-                @if (Named(cycle) is { Length: > 0 } engines)
-                {
-                    <span> · @engines</span>
-                }
+                <span> · @(Product.Agents.Named(cycle.Picks) is { Length: > 0 } named ? named : "Default")</span>
             </p>
             <div class="quote">@cycle.Text</div>
             @if (cycle.Problem is not null)
@@ -50,7 +47,7 @@
 
 @if (editing is not null)
 {
-    <FormDialog Title="Cycle" OnSubmit="Save" OnClose="() => editing = null">
+    <FormDialog Title="Cycle" Wide="true" OnSubmit="Save" OnClose="() => editing = null">
         <label for="cycle-name">Name</label>
         <input id="cycle-name" type="text" @bind="name" required />
         @if (Product.Kind == ProductKind.Maintained)
@@ -65,24 +62,11 @@
         }
         <label for="cycle-text">Prompt</label>
         <textarea id="cycle-text" rows="5" @bind="text" required></textarea>
-        <fieldset>
-            <legend>Engines</legend>
-            @foreach (EngineChoice engine in Product.Engines)
-            {
-                <label class="check" @key="engine.Id">
-                    <input type="checkbox" checked="@chosen.Contains(engine.Id)" @onchange="args => Choose(engine.Id, args.Value is true)" />
-                    @engine.Name
-                </label>
-            }
-            @if (Product.Engines.Count == 0)
-            {
-                <p class="muted small">No engine you may use.</p>
-            }
-            else if (chosen.Count > 1)
-            {
-                <p class="muted small">New changes go to them in turn.</p>
-            }
-        </fieldset>
+        <label>Agents</label>
+        <p class="muted small">
+            With none, it uses the default@(Product.Agents.Named(Product.DefaultAgent) is { } usual ? $", {usual}" : null).
+        </p>
+        <PickGroups Groups="groups" Agents="Product.Agents" SuiteId="@Product.SuiteId" />
         <label for="cycle-every">Every</label>
         <div class="row nowrap">
             <input id="cycle-every" type="number" min="1" class="grow" @bind="every" />
@@ -103,7 +87,7 @@
 }
 
 @code {
-    private readonly List<string> chosen = [];
+    private List<List<TargetDraft>> groups = [];
     private CycleInfo? editing;
     private string name = string.Empty;
     private string text = string.Empty;
@@ -146,36 +130,20 @@
         most = editing.MaxRuns;
         autoComplete = editing.AutoComplete;
         autoMerge = editing.AutoMerge;
-        chosen.Clear();
-        chosen.AddRange(editing.EngineIds.Where(id => Product.Engines.Any(engine => engine.Id == id)));
-        if (chosen.Count == 0 && Product.UsualEngineId is { } usual)
-        {
-            chosen.Add(usual);
-        }
+        groups = editing.Picks.Drafts();
     }
-
-    private void Choose(string engineId, bool on)
-    {
-        chosen.Remove(engineId);
-        if (on)
-        {
-            chosen.Add(engineId);
-        }
-    }
-
-    private string Named(CycleInfo cycle)
-        => string.Join(", ", cycle.EngineIds.Select(id => Product.Engines.FirstOrDefault(engine => engine.Id == id)?.Name).OfType<string>());
 
     private async Task Save()
     {
-        if (chosen.Count == 0)
+        IReadOnlyList<IReadOnlyList<AgentPick>> picks = groups.Picks();
+        if (picks.Count == 0 && Product.DefaultAgent is null)
         {
-            throw new DevError("Choose an engine.");
+            throw new DevError("Choose an agent.");
         }
 
         await SaveOne(new SaveCycle
         {
-            Cycle = editing! with { Name = name, Text = text, LineId = lineId, IntervalMinutes = every * unit, MaxRuns = most, AutoComplete = autoComplete, AutoMerge = autoMerge, EngineIds = [.. chosen] },
+            Cycle = editing! with { Name = name, Text = text, LineId = lineId, IntervalMinutes = every * unit, MaxRuns = most, AutoComplete = autoComplete, AutoMerge = autoMerge, Picks = picks },
         });
     }
 }

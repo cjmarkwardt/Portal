@@ -1,0 +1,36 @@
+@* Groups of agents and levels, as a cycle and a suite job name them. *@
+<GroupEditor TItem="TargetDraft" Groups="Groups" New="New" CanAdd="@(Agents.Any(agent => agent.DefaultPick is not null))">
+    <ItemTemplate Context="item">
+        <AgentLevelPicker Agents="Agents" Value="@Pick(item)" ValueChanged="pick => Chosen(item, pick)" SuiteId="@SuiteId" />
+    </ItemTemplate>
+</GroupEditor>
+
+@code {
+    /// <summary>Gets or sets the groups, which are changed here.</summary>
+    [Parameter, EditorRequired]
+    public List<List<TargetDraft>> Groups { get; set; } = [];
+
+    /// <summary>Gets or sets the agents that can be named.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentChoice> Agents { get; set; } = [];
+
+    /// <summary>Gets or sets the suite it is looked at in.</summary>
+    [Parameter]
+    public string? SuiteId { get; set; }
+
+    private AgentPick? Pick(TargetDraft item)
+        => item.AgentId.Length > 0 ? new() { AgentId = item.AgentId, LevelId = item.LevelId } : null;
+
+    private TargetDraft? New()
+        => Agents.Select(agent => agent.DefaultPick).FirstOrDefault(pick => pick is not null) is { } pick
+            ? new() { AgentId = pick.AgentId, LevelId = pick.LevelId }
+            : null;
+
+    private void Chosen(TargetDraft item, AgentPick? pick)
+    {
+        if (pick is not null)
+        {
+            (item.AgentId, item.LevelId) = (pick.AgentId, pick.LevelId);
+        }
+    }
+}

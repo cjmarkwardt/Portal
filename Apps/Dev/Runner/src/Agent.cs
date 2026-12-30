@@ -19,13 +19,15 @@ internal interface IAgent : ILocalDesk
 /// <param name="copies">The copies jobs run in.</param>
 /// <param name="actions">Runs actions.</param>
 /// <param name="work">Runs AI work.</param>
+/// <param name="asks">Has engines write what alters no file.</param>
 /// <param name="engines">Answers about engines.</param>
 /// <param name="isolation">Says whether engines can run.</param>
 /// <param name="worker">The local worker.</param>
 /// <param name="updater">Replaces the runner.</param>
+/// <param name="autostart">Has the runner start with the computer.</param>
 /// <param name="server">Listens for Dev's pages.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, ILocalServer server, TextWriter log) : IAgent
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, TextWriter log) : IAgent
 {
     private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
 
@@ -44,12 +46,20 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private readonly CancellationTokenSource stopping = new();
 
-    // How many local engines Dev last said each registration has.
+    // The engines and image engines Dev last said each registration has.
+    private readonly ConcurrentDictionary<string, IReadOnlyList<RunnerAccount>> accounts = new();
+
+    // How many engines Dev last said each registration has.
     private readonly ConcurrentDictionary<string, int> engineCounts = new();
 
     private readonly SemaphoreSlim isolating = new(1, 1);
 
     private bool? isIsolationKept;
+
+    private bool isLingerTried;
+
+    // What an administrator of this computer is to run for the runner to go on while its user is signed out.
+    private string? startup;
 
     // Replaced whenever what a poll says has changed, so that the waiting ones say it anew.
     private CancellationTokenSource changed = new();
@@ -86,8 +96,14 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             Track(UpdateFromPage(config, request.Version));
         }
 
+        if (startup is not null)
+        {
+            startup = await autostart.Linger(cancellation);
+        }
+
         return new()
         {
+            StartupCommand = startup,
             Version = updater.Version,
             MachineId = config.MachineId,
             Name = Environment.MachineName,
@@ -245,14 +261,20 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                 return;
             }
 
-            // A cancelled change may be taken up again, so its conversation stays.
-            if (job.IsKeptForLater)
+            // A merge has a copy of its own beside the change's.
+            foreach (string key in (string[])[change, $"{change}-merge"])
             {
-                await worker.Send(new FreeCopy { Suite = suite, ChangeId = change }, cancellation);
-            }
-            else
-            {
-                await worker.Send(new DeleteCopy { Suite = suite, ChangeId = change, LineId = $"line-{change}" }, cancellation);
+                // A cancelled change may be taken up again, so its conversation stays.
+                if (job.IsKeptForLater)
+                {
+                    await worker.Send(new FreeCopy { Suite = suite, ChangeId = key }, cancellation);
+                }
+                else
+                {
+                    // What the last merged change of a line built is where the next one starts.
+                    string? kept = key == change && job.IsMerged ? job.LineId : null;
+                    await worker.Send(new DeleteCopy { Suite = suite, ChangeId = key, LineId = $"line-{key}", KeepAs = kept }, cancellation);
+                }
             }
 
             await worker.Send(new TidySuite { Suite = suite, Keep = new Dictionary<string, IReadOnlyList<string>>() }, cancellation);
@@ -260,6 +282,45 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OperationCanceledException)
         {
             log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for a change could be removed. {exception.Message}");
+        }
+    }
+
+    private async Task Forget(RunnerJob job, CancellationToken cancellation = default)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows() && job.SessionKey is { } change && Directory.Exists(paths.Worker))
+            {
+                await worker.Send(new ForgetConversations { ChangeId = change }, cancellation);
+                await worker.Send(new ForgetConversations { ChangeId = $"{change}-merge" }, cancellation);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} A conversation could not be removed. {exception.Message}");
+        }
+    }
+
+    private async Task Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default)
+    {
+        await engines.Answer(registrationId, client, query, cancellation);
+
+        // Dev hears at once that an engine became ready.
+        if (query.Kind is RunnerQueryKind.Account or RunnerQueryKind.Key)
+        {
+            await TellAnew();
+        }
+    }
+
+    private async Task KeepRunning(CancellationToken cancellation = default)
+    {
+        try
+        {
+            startup = await autostart.Linger(cancellation);
+        }
+        catch (Exception exception) when (exception is IOException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
         }
     }
 
@@ -313,6 +374,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                         Version = updater.Version,
                         ActiveJobIds = [.. active.Keys],
                         Engines = engineCounts.GetValueOrDefault(registration.Id, -1),
+                        Unready = accounts.TryGetValue(registration.Id, out IReadOnlyList<RunnerAccount>? had) ? await engines.Unready(registration.Id, had, cancellation) : null,
                     },
                     poll.Token);
                 wait = firstRetry;
@@ -324,7 +386,13 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                 }
 
                 engineCounts[registration.Id] = answer.Engines;
+                accounts[registration.Id] = answer.Accounts;
                 Track(Isolate(stopping.Token));
+                if (answer.Accounts.Count > 0 && !isLingerTried)
+                {
+                    isLingerTried = true;
+                    Track(KeepRunning(stopping.Token));
+                }
 
                 foreach (RunnerJob job in answer.Jobs)
                 {
@@ -333,7 +401,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
                 foreach (RunnerQuery query in answer.Queries)
                 {
-                    Track(Task.Run(() => engines.Answer(registration.Id, client, query, stopping.Token), CancellationToken.None));
+                    Track(Task.Run(() => Answer(registration.Id, client, query, stopping.Token), CancellationToken.None));
                 }
 
                 if (active.IsEmpty && await updater.Update(answer.Version, answer.DownloadUrl, cancellation))
@@ -372,6 +440,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         }
 
         engineCounts.TryRemove(registration.Id, out _);
+        accounts.TryRemove(registration.Id, out _);
         loops.TryRemove(registration.Id, out _);
     }
 
@@ -382,7 +451,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             switch (job.Kind)
             {
                 case RunnerJobKind.Pause or RunnerJobKind.Stop or RunnerJobKind.Send:
-                    await work.Control(job, cancellation);
+                    await work.Control(client, job, cancellation);
                     break;
                 case RunnerJobKind.Cancel:
                     if (job.TargetJobId is { } target && active.TryGetValue(target, out (CancellationTokenSource Cancel, Task Work) running))
@@ -399,6 +468,9 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                     break;
                 case RunnerJobKind.Install:
                     await engines.Install(job, cancellation);
+                    break;
+                case RunnerJobKind.ForgetConversations:
+                    Track(Task.Run(() => Forget(job, stopping.Token), CancellationToken.None));
                     break;
                 default:
                     Start(registrationId, client, job);
@@ -428,6 +500,8 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private async Task Carry(string? registrationId, IDevClient client, RunnerJob job, CancellationTokenSource cancel)
     {
+        // Until the work has it, a failure leaves the prompt to be run again.
+        bool isHandedOver = false;
         try
         {
             // On Dev's own computer files come straight from it, not by way of its public address.
@@ -440,6 +514,10 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             {
                 await actions.Run(client, job, cancel.Token);
             }
+            else if (job.Kind == RunnerJobKind.Ask)
+            {
+                await asks.Run(registrationId ?? throw new InvalidDataException("Only a registration has AI work."), client, job, cancel.Token);
+            }
             else
             {
                 string registration = registrationId ?? throw new InvalidDataException("Only a registration has AI work.");
@@ -447,6 +525,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
                 // A change's copy belongs to the account that works on it.
                 using ICopy copy = await copies.Prepare(client, job with { CopyKey = $"{registration}-{job.CopyKey}" }, manifest, cancellation: cancel.Token);
+                isHandedOver = true;
                 await work.Run(registration, client, job, manifest, copy, cancel.Token);
             }
         }
@@ -459,7 +538,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             log.WriteLine($"{DateTimeOffset.Now:u} Job {job.Id} failed. {exception}");
             try
             {
-                await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = exception.Message }, CancellationToken.None);
+                await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = exception.Message, IsUnprompted = !isHandedOver }, CancellationToken.None);
             }
             catch (HttpRequestException)
             {

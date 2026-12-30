@@ -44,6 +44,10 @@ internal interface IJobQueue
     /// <returns>A task that completes once it is joined.</returns>
     Task Send(SendToJob prompt, CancellationToken cancellation = default);
 
+    /// <summary>Gives running work the images it asked for.</summary>
+    /// <param name="answer">The images.</param>
+    void Answer(AnswerImage answer);
+
     /// <summary>Counts the jobs of a suite.</summary>
     /// <param name="suiteId">The suite.</param>
     /// <returns>Those running and those waiting.</returns>
@@ -251,6 +255,18 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecor
         else
         {
             throw new WorkerException("The work has ended.");
+        }
+    }
+
+    /// <inheritdoc />
+    public void Answer(AnswerImage answer)
+    {
+        lock (gate)
+        {
+            if (running.TryGetValue(answer.JobId, out (IJobContext Context, Task Done) active))
+            {
+                active.Context.Answer(answer.RequestId, new() { IsDone = true, Images = answer.Images, Problem = answer.Problem });
+            }
         }
     }
 

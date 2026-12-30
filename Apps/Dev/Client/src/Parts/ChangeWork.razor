@@ -32,12 +32,26 @@
                         }
                         else
                         {
-                            <span class="who-name">@(entry.Kind == ThreadEntryKind.Summary ? entry.EngineName ?? "AI" : entry.Kind.ToString())</span>
+                            <span class="who-name">@(entry.AgentName ?? (entry.Kind == ThreadEntryKind.Summary ? "AI" : entry.Kind.ToString()))</span>
+                            @if (entry.EngineOwner is { } owner)
+                            {
+                                <span class="muted">@owner.Name's engine</span>
+                            }
                         }
                         <span class="muted"><When Time="entry.Time" /></span>
                     </div>
                     <Markdown Text="@entry.Text" />
                     <Attached Files="entry.Attachments" />
+                    @if (entry.Alterations.Count > 0)
+                    {
+                        <details class="alterations">
+                            <summary>Altered By The Merge</summary>
+                            @foreach (ChangedFile file in entry.Alterations)
+                            {
+                                <Diff @key="file.Path" File="file" Comments="[]" SuiteId="@View.Summary.SuiteId" OnComment="NoComment" />
+                            }
+                        </details>
+                    }
                 </div>
             </article>
         }
@@ -82,41 +96,23 @@
     <div class="card notice waiting"><Icon Name="line" /><span class="grow">Choose a line in the details to start work.</span></div>
 }
 
-@if (NoEngine && !Finished && View.Can.May(PermissionKeys.RunAi))
+@if (NoAgent && !Finished && View.Can.May(PermissionKeys.RunAi))
 {
-    <div class="card notice waiting"><Icon Name="engine" /><span class="grow">No engine to run AI work.</span><a href="@($"suites/{View.Summary.SuiteId}?tab=engines")">Engines</a></div>
+    @if (View.Agents.Count == 0)
+    {
+        <div class="card notice waiting"><Icon Name="spark" /><span class="grow">No agent to run AI work.</span><a href="@($"suites/{View.Summary.SuiteId}?tab=agents")">Agents</a></div>
+    }
+    else
+    {
+        <div class="card notice waiting"><Icon Name="spark" /><span class="grow">Choose an agent to start work.</span></div>
+    }
 }
 
 @if (CanSend || CanSave)
 {
     <div class="dock">
-        @if (choosing && CanSend)
-        {
-            <div class="card options">
-                @if (View.EngineId is null)
-                {
-                    <div>
-                        <label for="send-engine">Engine</label>
-                        <select id="send-engine" @bind="engineId" @bind:after="Moved">
-                            <option value="">@(View.Engines.FirstOrDefault(engine => engine.Id == View.DefaultEngineId) is { } usual ? $"Default ({usual.Name})" : "Default")</option>
-                            @foreach (EngineChoice engine in View.Engines)
-                            {
-                                <option value="@engine.Id">@engine.Name</option>
-                            }
-                        </select>
-                    </div>
-                }
-                <ModelPicker Prefix="send" Models="Models" Engine="ChosenEngine" KeptModel="@View.Model" KeptEffort="@View.Effort" @bind-Model="model" @bind-Effort="effort" />
-            </div>
-        }
         <Composer SuiteId="@View.Summary.SuiteId" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
                   OnEnter="@(CanSend ? () => Send(Paused || Later) : CanSave ? SaveForLater : null)">
-            <Options>
-                @if (CanSend)
-                {
-                    <button type="button" class="ghost chosen-engine" title="Engine, Model And Effort" aria-expanded="@(choosing ? "true" : "false")" @onclick="() => choosing = !choosing"><span>@Chosen</span><Icon Name="down" /></button>
-                }
-            </Options>
             <ChildContent>
                 @if (CanSend && View.Loop is null)
                 {
@@ -159,12 +155,8 @@
 @code {
     private readonly List<Attachment> files = [];
     private string text = string.Empty;
-    private string engineId = string.Empty;
-    private string model = string.Empty;
-    private string effort = string.Empty;
     private string loopText = string.Empty;
     private bool looping;
-    private bool choosing;
     private int interval;
     private int? most = 5;
     private DateTime? until;
@@ -181,13 +173,12 @@
 
     private bool NoLine => View.Summary.LineId is null;
 
-    // None in the suite, or none of them the viewer's to use.
-    private bool NoEngine => View.Engines.Count == 0;
+    private bool NoAgent => View.Agent is null or { IsGone: true };
 
     private bool Working => View.Summary.State == ChangeState.Working;
 
     // Whether it can be brought up to date before anything was done with it.
-    private bool Unstarted => View.Summary.State == ChangeState.Open && View.Summary.Behind > 0 && !View.IsMoving && View.Can.May(PermissionKeys.RunAi);
+    private bool Unstarted => View.Summary.State == ChangeState.Open && View.Summary.Behind > 0 && View.Can.May(PermissionKeys.RunAi);
 
     private bool Paused => View.Summary.State == ChangeState.Paused;
 
@@ -200,41 +191,20 @@
             : Working ? "Tell the AI something while it works"
             : "Tell the AI what to do";
 
-    private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine && !NoEngine;
+    private bool CanSend => View.Can.May(PermissionKeys.RunAi) && !Finished && !NoLine && !NoAgent;
 
     private bool CanSave => View.Can.May(PermissionKeys.EditPrompts) && !Finished;
 
     private bool Empty => text.Trim().Length == 0;
 
-    // The engine a prompt sent now would go to.
-    private string? ChosenEngineId => View.EngineId ?? (engineId.Length > 0 ? engineId : View.DefaultEngineId);
-
-    private EngineChoice? ChosenEngine => View.Engines.FirstOrDefault(engine => engine.Id == ChosenEngineId);
-
-    private IReadOnlyList<ModelOption> Models
-        => ChosenEngineId is null ? [.. View.Engines.SelectMany(engine => engine.Models).DistinctBy(option => option.Name)] : ChosenEngine?.Models ?? [];
-
-    private string Chosen
-    {
-        get
-        {
-            string engine = ChosenEngineId is null ? "Default Engine" : ChosenEngine?.Name ?? "Engine";
-            string? shownModel = model.Length > 0 ? model : View.Model;
-            string? shownEffort = effort.Length > 0 ? effort : View.Effort;
-            return string.Join(" · ", new[] { engine, shownModel?.Capitalized, shownEffort?.Capitalized }.Where(part => part is { Length: > 0 }));
-        }
-    }
-
     // What the AI does is often what it said last, which needs no repeating.
     private string? LastStatus => View.Thread.LastOrDefault() is { Kind: ThreadEntryKind.Status } entry ? entry.Text : null;
 
-    private string Style(ThreadEntryKind kind) => kind switch { ThreadEntryKind.Prompt => "entry prompted boxed", ThreadEntryKind.Summary => "entry summary", _ => "entry note" };
+    // What a merge altered is only shown: it needs no approval, and is not commented on.
+    private Task NoComment(string path, int line, string comment, IReadOnlyList<string> attachments)
+        => Task.CompletedTask;
 
-    private void Moved()
-    {
-        model = string.Empty;
-        effort = string.Empty;
-    }
+    private string Style(ThreadEntryKind kind) => kind switch { ThreadEntryKind.Prompt => "entry prompted boxed", ThreadEntryKind.Summary => "entry summary", _ => "entry note" };
 
     private async Task Send(bool queue)
     {
@@ -244,9 +214,6 @@
             Text = text,
             AttachmentIds = [.. files.Select(file => file.Id)],
             Queue = queue,
-            EngineId = View.EngineId is null && engineId.Length > 0 ? engineId : null,
-            Model = model.Length > 0 ? model : null,
-            Effort = effort.Length > 0 ? effort : null,
         });
         Clear();
     }
@@ -261,9 +228,6 @@
     {
         text = string.Empty;
         files.Clear();
-        model = string.Empty;
-        effort = string.Empty;
-        choosing = false;
         StateHasChanged();
     }
 
@@ -282,7 +246,6 @@
             IntervalMinutes = interval,
             MaxRuns = most,
             Until = until is { } end ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Local)) : null,
-            EngineId = View.EngineId is null && engineId.Length > 0 ? engineId : null,
         });
         Clear();
     }

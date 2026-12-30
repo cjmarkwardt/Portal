@@ -46,24 +46,13 @@
                         }
                     </select>
                 }
-                @if (HasEngines)
+                @if (HasAgents)
                 {
-                    <label for="report-engine">Engine</label>
-                    <select id="report-engine" @bind="engineId" @bind:after="Moved">
-                        @if (options.DefaultEngineId is not null)
-                        {
-                            <option value="">Default (@options.Engines.First(engine => engine.Id == options.DefaultEngineId).Name)</option>
-                        }
-                        @foreach (EngineChoice engine in options.Engines)
-                        {
-                            <option value="@engine.Id">@engine.Name</option>
-                        }
-                    </select>
-                    <div class="report-model">
-                        <ModelPicker Prefix="report" Models="Models" Engine="ChosenEngine" @bind-Model="model" @bind-Effort="effort" />
-                    </div>
+                    <label>Agent</label>
+                    <AgentLevelPicker @key="productId" Agents="options.Agents" @bind-Value="pick" SuiteId="@SuiteId" Fallback="options.Default"
+                                      EmptyText="@(options.Default is null ? null : options.Agents.Named(options.Default) is { } usual ? $"Default ({usual})" : "Default")" />
                     <label class="check">
-                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable)" @onchange="args => start = args.Value is true" />
+                        <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (pick ?? options.Default) is null)" @onchange="args => start = args.Value is true" />
                         Start Now
                     </label>
                     @if (!Lined)
@@ -125,9 +114,7 @@
     private string discussion = string.Empty;
     private string prompt = string.Empty;
     private string version = string.Empty;
-    private string engineId = string.Empty;
-    private string model = string.Empty;
-    private string effort = string.Empty;
+    private AgentPick? pick;
     private bool start;
     private bool autoComplete;
     private bool autoMerge;
@@ -158,7 +145,7 @@
 
     private ProductSummary? Product => Products.FirstOrDefault(product => product.Id == productId);
 
-    private bool HasEngines => options.CanRun && options.Engines.Count > 0;
+    private bool HasAgents => options.CanRun && (options.Agents.Count > 0 || options.Default is not null);
 
     private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || options.CanDepend || depends.Count > 0 || options.Labels.Count > 0;
 
@@ -176,11 +163,7 @@
 
     private bool Startable => Lined && Prompted;
 
-    private bool Starting => start && HasEngines && Startable;
-
-    private EngineChoice? ChosenEngine => options.Engines.FirstOrDefault(engine => engine.Id == (engineId.Length > 0 ? engineId : options.DefaultEngineId));
-
-    private IReadOnlyList<ModelOption> Models => ChosenEngine?.Models ?? [];
+    private bool Starting => start && HasAgents && Startable && (pick ?? options.Default) is not null;
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
@@ -241,8 +224,7 @@
     {
         options = new();
         labelIds.Clear();
-        engineId = string.Empty;
-        Moved();
+        pick = null;
         string asked = productId;
         ReportOptions answer;
         try
@@ -259,15 +241,9 @@
         {
             options = answer;
 
-            // Without a default the reporter may use, one of those they may is chosen.
-            engineId = answer.DefaultEngineId is null && answer.Engines.Count > 0 ? answer.Engines[0].Id : string.Empty;
+            // Without a default, one of those the reporter may use is chosen.
+            pick = answer.Default is null ? answer.Agents.Select(agent => agent.DefaultPick).FirstOrDefault(item => item is not null) : null;
         }
-    }
-
-    private void Moved()
-    {
-        model = string.Empty;
-        effort = string.Empty;
     }
 
     private void Toggle(string id, bool on)
@@ -306,9 +282,8 @@
             Prompt = prompt,
             PromptAttachmentIds = [.. promptFiles.Select(file => file.Id)],
             SeenInVersion = version.Trim().Length == 0 ? null : version.Trim(),
-            EngineId = HasEngines && engineId.Length > 0 ? engineId : null,
-            Model = HasEngines && model.Length > 0 ? model : null,
-            Effort = HasEngines && effort.Length > 0 ? effort : null,
+            AgentId = HasAgents ? pick?.AgentId : null,
+            LevelId = HasAgents ? pick?.LevelId : null,
             Start = Starting,
             AutoComplete = options.CanRun && autoComplete,
             AutoMerge = options.CanMerge && autoMerge,

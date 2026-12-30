@@ -24,8 +24,6 @@ public sealed class AccessUpgradeTests
                 ["outsider"] = new() { RoleId = "signed-in" },
             };
             data.Invites.Add(new() { Id = "link", RoleId = "d", MakerId = "owner" });
-            data.Engines.Add(new() { Id = "shared", IsLocal = true, OwnerId = "developer" });
-            data.Engines.Add(new() { Id = "own", IsLocal = true, OwnerId = "developer" });
             suite.Products.Find(rig.ProductId)!.Cells = new() { ["r|see-files"] = "Enabled", ["anyone|download"] = "Enabled" };
             suite.Products.Find(other)!.Cells = new() { ["d|see-files"] = "Disabled" };
         });
@@ -37,7 +35,6 @@ public sealed class AccessUpgradeTests
         Assert.Equal([Role.Owner, Role.Reporter, Role.Reporter, Role.Manager, Role.None],
             ((string[])["owner", "reporter", "developer", "manager", "outsider"]).Select(id => loaded.Data.Members[id].Role));
         Assert.Equal(Role.Developer, Assert.Single(loaded.Data.Invites).Role);
-        Assert.DoesNotContain(loaded.Data.Engines, engine => engine.IsLocal);
         Assert.Equal((Role.Developer, false), (loaded.Data.SourceRole, loaded.Data.IsPublic));
         ProductData app = loaded.Products.Find(rig.ProductId)!;
         Assert.Equal((Role.Reporter, true), (app.SourceRole, app.IsPublic));

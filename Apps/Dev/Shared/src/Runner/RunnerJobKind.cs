@@ -30,5 +30,11 @@ public enum RunnerJobKind
     Install,
 
     /// <summary>Remove what is kept of a change that was merged, cancelled or deleted.</summary>
-    Drop
+    Drop,
+
+    /// <summary>Answer a question without files, such as a title.</summary>
+    Ask,
+
+    /// <summary>Forget the conversations of a change.</summary>
+    ForgetConversations
 }

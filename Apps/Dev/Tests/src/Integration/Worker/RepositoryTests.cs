@@ -53,8 +53,7 @@ public sealed class RepositoryTests
         await worker.Send(new CreateRepository { Suite = worker.Suite, ProductId = "lib", LineId = "l1" });
         ProductSource library = new() { ProductId = "lib", Name = "Lib", LineId = "l1" };
         await worker.Do("libchange", "write api.txt one", product: library);
-        await worker.Send(worker.Work("libchange", "Merge", JobKind.Merge, library) with { JobId = "merge1" });
-        Assert.Equal(WorkerEventKind.Completed, (await worker.End("merge1")).Kind);
+        Assert.Null((await worker.Merge("libchange", product: library)).Problem);
 
         StartJob job = worker.Work("c1", "run cat ../Lib/api.txt > copied.txt") with { Uses = [library] };
         await worker.Send(job);
@@ -116,8 +115,7 @@ public sealed class RepositoryTests
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c1", "write a.txt kept\nwrite .gitattributes *.bin filter=lfs diff=lfs merge=lfs -text\nrun head -c 6000000 /dev/urandom > big.bin");
         await worker.Do("c2", "write unmerged.txt pending");
-        await worker.Send(worker.Work("c1", "Merge", JobKind.Merge) with { JobId = "merge1" });
-        await worker.End("merge1");
+        Assert.Null((await worker.Merge("c1")).Problem);
         string backup = worker.Folder("backup");
 
         await worker.Send(new BackUpSuite { Suite = worker.Suite, Destination = backup });

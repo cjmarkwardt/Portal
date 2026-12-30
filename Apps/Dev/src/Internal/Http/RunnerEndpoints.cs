@@ -75,6 +75,9 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 await runners.Report(computerId, await Read<ReportJob>(context), cancellation);
                 response = new Done();
                 break;
+            case nameof(MakeImage):
+                response = await runners.Image(computerId, await Read<MakeImage>(context), cancellation);
+                break;
             case nameof(ReportAnswer):
                 asks.Answer(computerId, await Read<ReportAnswer>(context));
                 response = new Done();

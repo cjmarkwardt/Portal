@@ -6,10 +6,10 @@ namespace Markwardt.Portal.Dev.Worker;
 /// </summary>
 /// <param name="session">The session.</param>
 /// <param name="sink">Is told what happens.</param>
-/// <param name="history">A summary of the earlier conversation, to give with the first prompt.</param>
+/// <param name="preamble">What the conversation does not hold and needs, to give with the first prompt.</param>
 /// <param name="isAside">Whether to ask in a copy of the conversation, leaving the conversation as it is.</param>
 /// <param name="closed">Is called when the session is disposed.</param>
-internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, string? history, bool isAside, Func<Task> closed) : IEngineSession, IObserver<PromptEvent>
+internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, string? preamble, bool isAside, Func<Task> closed) : IEngineSession, IObserver<PromptEvent>
 {
     private readonly string pause = "Pause now: stop at the next safe point, start nothing new, say briefly where you are and end your reply. If anything of the work is still to be done, end the reply with a line that says only PAUSED.";
 
@@ -40,12 +40,12 @@ internal sealed class LiveAiSession(IPromptSession session, IEngineSink sink, st
 
     private IReadOnlyList<UsageWindow> windows = [];
 
-    private string? earlier = history;
+    private string? earlier = preamble;
 
     /// <inheritdoc />
     public async Task<EngineOutcome> Run(string prompt, IReadOnlyList<JobAttachment> attachments, CancellationToken cancellation = default)
     {
-        string text = earlier is { Length: > 0 } ? $"What was said before, summarized:\n{earlier}\n\n{prompt}" : prompt;
+        string text = earlier is { Length: > 0 } ? $"{earlier}\n\n{prompt}" : prompt;
         earlier = null;
         PromptSendOptions options = new() { Attachments = await Images(attachments, cancellation) };
 

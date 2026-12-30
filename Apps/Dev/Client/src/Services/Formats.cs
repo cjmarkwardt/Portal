@@ -45,6 +45,65 @@ internal static class Formats
             => window is { Resets: { } resets, Length: { Ticks: > 0 } length }
                 ? (int)Math.Clamp(100 * (1 - ((resets - now) / length)), 0, 100)
                 : null;
+
+        /// <summary>Says when the window resets and how far through it is at a time.</summary>
+        /// <param name="now">The time.</param>
+        /// <returns>The words, or null when its end is unknown.</returns>
+        public string? Note(DateTimeOffset now)
+            => window.Resets is not { } resets ? null
+                : window.Passed(now) is { } passed ? $"Resets {resets.Shown} · {passed}% of time passed"
+                : $"Resets {resets.Shown}";
+    }
+
+    extension(EngineInfo engine)
+    {
+        /// <summary>Gets a value indicating whether it is limited in tokens rather than in shares of a subscription's windows.</summary>
+        public bool CountsTokens => engine.UsesApiKey || engine.Provider == ProviderKind.Local;
+
+        /// <summary>Gets its limits in words, or null when it has none.</summary>
+        public string? Limits
+        {
+            get
+            {
+                List<string> parts = [];
+                if (engine.CountsTokens)
+                {
+                    if (engine.LimitTokens is { } tokens)
+                    {
+                        parts.Add($"Limit {tokens.ToString("N0", CultureInfo.InvariantCulture)}");
+                    }
+
+                    if (engine.SharedTokens is { } shared)
+                    {
+                        parts.Add($"Shared {shared.ToString("N0", CultureInfo.InvariantCulture)}");
+                    }
+
+                    if (parts.Count > 0)
+                    {
+                        parts = [$"{string.Join(" · ", parts)} tokens per {engine.LimitPeriodHours} h"];
+                    }
+                }
+                else
+                {
+                    if (engine.LimitPercent is { } percent)
+                    {
+                        parts.Add(string.Create(CultureInfo.InvariantCulture, $"Limit {percent:0.#}%"));
+                    }
+
+                    if (engine.SharedPercent is { } share)
+                    {
+                        parts.Add(string.Create(CultureInfo.InvariantCulture, $"Shared {share:0.#}%"));
+                    }
+                }
+
+                if (engine.MaxSessions is { } most)
+                {
+                    parts.Add(string.Create(CultureInfo.InvariantCulture, $"{most} at once"));
+                }
+
+                return parts.Count > 0 ? string.Join(" · ", parts) : null;
+            }
+        }
     }
 
     extension(long bytes)

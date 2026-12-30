@@ -10,6 +10,11 @@ internal interface IRunnerLink
     /// <returns>Whether it is.</returns>
     bool IsOnline(string runnerId);
 
+    /// <summary>When a runner was last there, which is no earlier than when this began to listen.</summary>
+    /// <param name="runnerId">The registration.</param>
+    /// <returns>The time.</returns>
+    DateTimeOffset LastHeard(string runnerId);
+
     /// <summary>Notes that a runner waits, until what is returned is disposed.</summary>
     /// <param name="runnerId">The registration.</param>
     /// <returns>The end of the wait.</returns>
@@ -43,6 +48,8 @@ internal sealed class RunnerLink(IStore store, TimeProvider time) : IRunnerLink
 
     private readonly Lock gate = new();
 
+    private readonly DateTimeOffset started = time.GetUtcNow();
+
     private readonly Dictionary<string, Presence> runners = [];
 
     /// <inheritdoc />
@@ -51,6 +58,17 @@ internal sealed class RunnerLink(IStore store, TimeProvider time) : IRunnerLink
         lock (gate)
         {
             return runners.TryGetValue(runnerId, out Presence? runner) && (runner.Waits > 0 || runner.Heard > time.GetUtcNow() - lingering);
+        }
+    }
+
+    /// <inheritdoc />
+    public DateTimeOffset LastHeard(string runnerId)
+    {
+        lock (gate)
+        {
+            return !runners.TryGetValue(runnerId, out Presence? runner) ? started
+                : runner.Waits > 0 ? time.GetUtcNow()
+                : runner.Heard > started ? runner.Heard : started;
         }
     }
 

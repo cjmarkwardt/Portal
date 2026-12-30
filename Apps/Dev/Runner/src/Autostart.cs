@@ -16,6 +16,11 @@ internal interface IAutostart
     /// <param name="cancellation">Cancels the work.</param>
     /// <returns>A task that completes once done.</returns>
     Task Remove(CancellationToken cancellation = default);
+
+    /// <summary>Has the runner start with the computer and go on while its user is signed out.</summary>
+    /// <param name="cancellation">Cancels it.</param>
+    /// <returns>Null, or the command an administrator of the computer runs for it.</returns>
+    Task<string?> Linger(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -69,6 +74,31 @@ internal sealed class Autostart(ICommands commands, RunnerPaths paths) : IAutost
         }
 
         return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> Linger(CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        string user = Environment.UserName;
+        (int shown, string state) = await commands.Run("loginctl", ["show-user", user, "--property=Linger"], cancellation);
+        if (shown == 0 && state.Contains("Linger=yes", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        (int allowed, _) = await commands.Run("loginctl", ["--no-ask-password", "enable-linger", user], cancellation);
+        if (allowed == 0)
+        {
+            return null;
+        }
+
+        (int raised, _) = await commands.Run("sudo", ["-n", "loginctl", "enable-linger", user], cancellation);
+        return raised == 0 ? null : $"sudo loginctl enable-linger {user}";
     }
 
     /// <inheritdoc />

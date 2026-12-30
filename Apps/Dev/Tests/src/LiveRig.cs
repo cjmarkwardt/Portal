@@ -1,10 +1,14 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>The Dev module against a real worker, without isolation and with the stand-in engine, using real git.</summary>
+/// <summary>
+/// The Dev module against a real worker and a real runner of the owner's, without isolation and with the stand-in
+/// engine, using real git. The suite's default is an agent of an engine on that runner.
+/// </summary>
 internal sealed class LiveRig : IAsyncDisposable
 {
     private readonly string root;
     private readonly WebApplication worker;
+    private LiveRunner? runner;
 
     private LiveRig(string root, WebApplication worker, Rig rig)
     {
@@ -12,6 +16,12 @@ internal sealed class LiveRig : IAsyncDisposable
         this.worker = worker;
         Rig = rig;
     }
+
+    /// <summary>The owner's engine on the real runner.</summary>
+    public string EngineId { get; private set; } = "";
+
+    /// <summary>The owner's agent of it, which is the suite's default.</summary>
+    public AgentPick Agent { get; private set; } = null!;
 
     /// <summary>The module.</summary>
     public Rig Rig { get; }
@@ -31,20 +41,43 @@ internal sealed class LiveRig : IAsyncDisposable
         string socket = Path.Combine(root, "w.sock");
         WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "data"), IsDirect = true, IsStandIn = true });
         await worker.StartAsync();
+        LiveRig? live = null;
         try
         {
-            return new(root, worker, await Rig.Create(kind, listen: true, socket: socket));
+            live = new(root, worker, await Rig.Create(kind, listen: true, socket: socket));
+            live.runner = await LiveRunner.Start(live.Rig, root, "owner");
+            live.EngineId = await live.AddEngine("Live");
+            live.Agent = await live.Rig.AddAgent("Live", "owner", [[live.EngineId]]);
+            await live.Rig.Send("owner", new SaveDefaultAgent { SuiteId = live.Rig.SuiteId, Pick = live.Agent });
+            return live;
         }
         catch
         {
-            await Stop(worker, root);
+            if (live is null)
+            {
+                await Stop(worker, root);
+            }
+            else
+            {
+                await live.DisposeAsync();
+            }
+
             throw;
         }
     }
 
+    /// <summary>Adds an engine of the owner on the real runner.</summary>
+    public async Task<string> AddEngine(string name)
+        => (await Rig.Send("owner", new SaveEngine { RunnerId = runner!.Id, Engine = new() { Id = "", Name = name, Provider = ProviderKind.Claude, ApiKey = "key" } })).Id;
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        if (runner is not null)
+        {
+            await runner.DisposeAsync();
+        }
+
         await Rig.DisposeAsync();
         await Stop(worker, root);
     }

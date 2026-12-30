@@ -19,4 +19,7 @@ public sealed record ProductSource
 
     /// <summary>A folder on the server with a release's files, to use instead of the source.</summary>
     public string? ReleaseFolder { get; init; }
+
+    /// <summary>The name files were kept under that a new copy starts from, rather than those of its line.</summary>
+    public string? CarriedFrom { get; init; }
 }

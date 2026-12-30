@@ -1,0 +1,42 @@
+@* What is still missing for AI work: the steps for Hosts, and for others only that there is no agent. *@
+@if (Items.Count > 0)
+{
+    <div class="card setup">
+        <h2>Set Up AI Work</h2>
+        <ul class="plain">
+            @foreach (SetupItem item in Items)
+            {
+                <li class="@(item.IsDone ? "done" : null)">
+                    <span class="setup-mark" role="img" aria-label="@(item.IsDone ? "Done" : "To Do")">
+                        @if (item.IsDone)
+                        {
+                            <Icon Name="check" />
+                        }
+                    </span>
+                    @if (item.Address is null)
+                    {
+                        <span>@item.Text</span>
+                    }
+                    else
+                    {
+                        <a href="@item.Address">@item.Text</a>
+                    }
+                </li>
+            }
+        </ul>
+    </div>
+}
+else if (HasNoAgent)
+{
+    <div class="card notice waiting"><Icon Name="spark" /><span class="grow">No agent is set up.</span></div>
+}
+
+@code {
+    /// <summary>Gets or sets the steps.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SetupItem> Items { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether there is no agent, which those without steps are told.</summary>
+    [Parameter]
+    public bool HasNoAgent { get; set; }
+}

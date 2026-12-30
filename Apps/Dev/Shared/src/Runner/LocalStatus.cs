@@ -43,4 +43,7 @@ public sealed record LocalStatus
 
     /// <summary>Whether it has local engines, which is when isolation is needed.</summary>
     public bool IsIsolationNeeded { get; init; } = false;
+
+    /// <summary>The command to run once so that the runner starts with the computer and runs while signed out.</summary>
+    public string? StartupCommand { get; init; }
 }

@@ -1,68 +1,64 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>An engine.</summary>
+/// <summary>A provider of AI and the way to it, on a runner of the person it belongs to.</summary>
 internal sealed record EngineData
 {
-    /// <summary>The identifier.</summary>
+    /// <summary>Gets or sets its identifier.</summary>
     public required string Id { get; set; }
 
-    /// <summary>The name.</summary>
+    /// <summary>Gets or sets its name.</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>The provider.</summary>
+    /// <summary>Gets or sets who provides the AI.</summary>
     public ProviderKind Provider { get; set; }
 
-    /// <summary>Whether on a user's computer.</summary>
-    public bool IsLocal { get; set; }
-
-    /// <summary>Whose local engine it is.</summary>
+    /// <summary>Gets or sets whose it is.</summary>
     public string? OwnerId { get; set; }
 
-    /// <summary>The registered runner it is on.</summary>
+    /// <summary>Gets or sets the registered runner it is on.</summary>
     public string? ComputerId { get; set; }
 
-    /// <summary>Whether its runner keeps an API key for a local engine, which the server does not.</summary>
+    /// <summary>Gets or sets a value indicating whether its runner keeps an API key for it.</summary>
     public bool HasKey { get; set; }
 
-    /// <summary>The models last read from a local engine's provider, to choose from while its runner is away.</summary>
+    /// <summary>Gets or sets a value indicating whether its runner says it is signed out or lacks its key.</summary>
+    public bool IsUnready { get; set; }
+
+    /// <summary>Gets or sets what the provider listed when its runner last read it.</summary>
     public List<ModelOption> Offered { get; set; } = [];
 
-    /// <summary>The API key of a server engine.</summary>
-    public string? ApiKey { get; set; }
-
-    /// <summary>Whether it ran on an API key that a backup left out, to be given again before it works.</summary>
-    public bool NeedsKey { get; set; }
-
-    /// <summary>The sign-in of its subscription, or null for the server's own.</summary>
+    /// <summary>Gets or sets the sign-in it uses, which the runner keeps.</summary>
     public string? SignInId { get; set; }
 
-    /// <summary>The model server.</summary>
+    /// <summary>Gets or sets the address of the local model server.</summary>
     public string? Server { get; set; }
 
-    /// <summary>Allowed models.</summary>
-    public List<ModelOption> Models { get; set; } = [];
+    public int? MaxSessions { get; set; }
 
-    /// <summary>The model it runs when none is named.</summary>
-    public string? DefaultModel { get; set; }
-
-    /// <summary>The effort it runs at when none is named.</summary>
-    public string? DefaultEffort { get; set; }
-
-    /// <summary>Share of subscription windows.</summary>
+    /// <summary>Gets or sets the share of the usage windows its owner's work stops at.</summary>
     public double? LimitPercent { get; set; }
 
-    /// <summary>Tokens per period.</summary>
+    /// <summary>Gets or sets the share work for others stops at, or null for the same.</summary>
+    public double? SharedPercent { get; set; }
+
+    /// <summary>Gets or sets the tokens per period its owner's work stops at.</summary>
     public long? LimitTokens { get; set; }
 
-    /// <summary>The period.</summary>
-    public int LimitPeriodHours { get; set; }
+    /// <summary>Gets or sets the tokens per period work for others stops at, or null for the same.</summary>
+    public long? SharedTokens { get; set; }
 
-    /// <summary>Recent token use.</summary>
+    /// <summary>Gets or sets the period of the token limits.</summary>
+    public int LimitPeriodHours { get; set; } = 24;
+
+    /// <summary>Gets or sets the tokens recently taken.</summary>
     public List<TokenUse> Uses { get; set; } = [];
 
-    /// <summary>Provider usage windows.</summary>
+    /// <summary>Gets or sets the provider's usage windows as last read.</summary>
     public List<UsageWindow> Windows { get; set; } = [];
 
-    /// <summary>When a reached provider limit resets.</summary>
+    /// <summary>Gets or sets until when the provider refuses work.</summary>
     public DateTimeOffset? BlockedUntil { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether its owner has been told that it is signed out or lacks its key.</summary>
+    public bool IsOwnerTold { get; set; }
 }

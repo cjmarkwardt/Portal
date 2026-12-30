@@ -9,9 +9,10 @@ internal interface IRunnerAsks
     /// <summary>Asks a runner and waits for its answer.</summary>
     /// <param name="runnerId">The registration.</param>
     /// <param name="query">The question.</param>
+    /// <param name="wait">How long to wait, or null for as long as a simple question takes.</param>
     /// <param name="cancellation">Stops waiting.</param>
     /// <returns>The answer, or one saying why there is none.</returns>
-    Task<ReportAnswer> Ask(string runnerId, RunnerQuery query, CancellationToken cancellation = default);
+    Task<ReportAnswer> Ask(string runnerId, RunnerQuery query, TimeSpan? wait = null, CancellationToken cancellation = default);
 
     /// <summary>Takes the questions a runner has not been given yet.</summary>
     /// <param name="runnerId">The registration.</param>
@@ -34,7 +35,7 @@ internal sealed class RunnerAsks(IRunnerLink link, TimeProvider time) : IRunnerA
     private readonly ConcurrentDictionary<string, Question> questions = new();
 
     /// <inheritdoc />
-    public async Task<ReportAnswer> Ask(string runnerId, RunnerQuery query, CancellationToken cancellation = default)
+    public async Task<ReportAnswer> Ask(string runnerId, RunnerQuery query, TimeSpan? wait = null, CancellationToken cancellation = default)
     {
         if (!link.IsOnline(runnerId))
         {
@@ -46,7 +47,7 @@ internal sealed class RunnerAsks(IRunnerLink link, TimeProvider time) : IRunnerA
         link.Signal(runnerId);
         try
         {
-            return await question.Answer.Task.WaitAsync(answerWait, time, cancellation);
+            return await question.Answer.Task.WaitAsync(wait ?? answerWait, time, cancellation);
         }
         catch (TimeoutException)
         {

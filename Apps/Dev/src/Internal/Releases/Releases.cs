@@ -63,6 +63,45 @@ internal interface IReleases
     /// <param name="item">What the worker reported.</param>
     void Handle(SuiteState suite, ReleaseData release, WorkerEvent item);
 
+    /// <summary>Whether a release is being made or made again, also while it waits.</summary>
+    /// <param name="release">The release.</param>
+    /// <returns>Whether so.</returns>
+    bool IsUnderway(ReleaseData release);
+
+    /// <summary>Whether nothing has begun on a release, which waits and can be given up.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="release">The release.</param>
+    /// <returns>Whether so.</returns>
+    bool IsWaiting(SuiteState suite, ReleaseData release);
+
+    /// <summary>Gives up a release that waits for an agent: none is made.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="release">The release.</param>
+    void Withdraw(SuiteState suite, ReleaseData release);
+
+    /// <summary>Takes a release that waits for something on, once that is there.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="release">The release.</param>
+    void Proceed(SuiteState suite, ReleaseData release);
+
+    /// <summary>Takes in AI work for a release that ended well.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="job">The job.</param>
+    /// <param name="text">What the AI said.</param>
+    /// <param name="commit">The checkpoint of what it fixed.</param>
+    void Completed(SuiteState suite, JobData job, string text, string? commit);
+
+    /// <summary>Takes in AI work for a release that failed.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="job">The job.</param>
+    /// <param name="error">What went wrong.</param>
+    void Failed(SuiteState suite, JobData job, string error);
+
+    /// <summary>Cuts off AI work for a release, which waits for what can take it up.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="job">The job.</param>
+    void CutOff(SuiteState suite, JobData job);
+
     /// <summary>Ends a build that failed.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="release">The release.</param>
@@ -76,7 +115,8 @@ internal interface IReleases
 /// <param name="briefs">What the AI is given.</param>
 /// <param name="lines">The line rules.</param>
 /// <param name="machine">The changes.</param>
-/// <param name="limits">The engine limits.</param>
+/// <param name="jobs">The AI work.</param>
+/// <param name="agents">Who does it.</param>
 /// <param name="people">The users.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="access">The permissions.</param>
@@ -84,9 +124,10 @@ internal interface IReleases
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="behind">Keeps what changes lack of their lines.</param>
 /// <param name="dependencies">What changes wait on.</param>
-internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IEngineLimits limits, IPeople people, INotifier notifier, IAccess access, TimeProvider time, IAddresses addresses, IBehind behind, IDependencies dependencies) : IReleases
+internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IChangeMachine machine, IJobs jobs, IAgents agents, IPeople people, INotifier notifier, IAccess access, TimeProvider time, IAddresses addresses, IBehind behind, IDependencies dependencies) : IReleases
 {
     private readonly int outputLimit = 200_000;
+    private readonly int fixes = 3;
 
     /// <inheritdoc />
     public string Folder(SuiteState suite, string releaseId)
@@ -155,7 +196,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         }
 
         string? blocked = product.State == LifeState.Retired || suite.Data.State == LifeState.Retired || line.State == LifeState.Retired ? "It is retired."
-            : suite.Releases.Any(release => release.LineId == line.Id && release.JobId is not null) ? "A release is already being made."
+            : suite.Releases.Any(release => release.LineId == line.Id && IsUnderway(release)) ? "A release is already being made."
             : suite.Changes.Any(change => change.LineId == line.Id && change.State == ChangeState.Merging && change.JobId is not null) ? "A merge is under way."
             : releaseFirst.Count > 0 ? $"Release {string.Join(" and ", releaseFirst.Select(used => used.LineName == used.ProductName ? used.ProductName : $"{used.ProductName} {used.LineName}"))} first."
             : null;
@@ -197,6 +238,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
             Third = third,
             Time = time.GetUtcNow(),
             State = RunState.Waiting,
+            Stage = preview.Changes.Count > 0 ? ReleaseStage.Summarizing : ReleaseStage.Building,
             Notes = notes,
             UserId = userId,
             ChangeIds = [.. preview.Changes.Select(change => change.ChangeId)],
@@ -204,7 +246,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         };
         release.BuiltAgainst = [.. BuiltAgainst(suite, line, preview.Links)];
         suite.Releases.Add(release);
-        Build(suite, release, userId, null);
+        Proceed(suite, release);
         return release;
     }
 
@@ -217,12 +259,12 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
     /// <inheritdoc />
     public void Retire(SuiteState suite, ReleaseData release)
     {
-        if (!release.IsPublished || release.IsRetired || release.JobId is not null)
+        if (!release.IsPublished || release.IsRetired || IsUnderway(release))
         {
             throw new DevException("Only a published release can be retired.");
         }
 
-        if (suite.Releases.FirstOrDefault(other => other.BuiltAgainst.Contains(release.Id) && !other.IsRetired && (other.IsPublished || other.JobId is not null)) is { } user)
+        if (suite.Releases.FirstOrDefault(other => other.BuiltAgainst.Contains(release.Id) && !other.IsRetired && (other.IsPublished || IsUnderway(other))) is { } user)
         {
             throw new DevException($"{suite.Products.Find(user.ProductId)!.Name} {user.Version} was built against it, so that has to be retired first.");
         }
@@ -241,7 +283,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
     public void Restore(SuiteState suite, ReleaseData release, string userId)
     {
         ProductData product = suite.Products.Find(release.ProductId)!;
-        if (!release.IsRetired || release.JobId is not null)
+        if (!release.IsRetired || IsUnderway(release))
         {
             throw new DevException("Only a retired release can be restored.");
         }
@@ -259,6 +301,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         release.State = RunState.Waiting;
         release.Failure = null;
         release.IsRebuilding = true;
+        release.Stage = ReleaseStage.Building;
         Build(suite, release, userId, release.Commit);
     }
 
@@ -279,32 +322,169 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
             case WorkerEventKind.Fixed:
                 Fixed(suite, release, item);
                 break;
-            case WorkerEventKind.Highlights:
-                release.Highlights = item.Text;
-                break;
-            case WorkerEventKind.Usage when suite.Data.Engines.FirstOrDefault(engine => engine.Id == release.EngineId) is { } engine:
-                limits.Record(engine, item.Tokens, item.Windows);
-                break;
-            case WorkerEventKind.LimitReached:
-                if (suite.Data.Engines.FirstOrDefault(used => used.Id == release.EngineId) is { } limited)
-                {
-                    limited.BlockedUntil = item.ResetsAt ?? time.GetUtcNow().AddHours(1);
-                }
-
-                outbox.Add(new CancelJob { JobId = release.JobId! });
-                Fail(suite, release, "The engine reached its usage limit.");
-                break;
             case WorkerEventKind.Failed:
                 Fail(suite, release, item.Text);
                 break;
             case WorkerEventKind.Finished when item.Success:
                 Publish(suite, release, item);
                 break;
+            case WorkerEventKind.Finished when item.IsFixable && !release.IsRebuilding && release.Fixes < fixes:
+                release.JobId = null;
+                release.State = RunState.Waiting;
+                release.Stage = ReleaseStage.Fixing;
+                release.FixHead ??= item.Commit;
+                release.Problem = item.Text;
+                Print(release, "The check failed; the AI is to fix it.\n");
+                Proceed(suite, release);
+                break;
             case WorkerEventKind.Finished:
-                Fail(suite, release, item.Text.Length > 0 ? item.Text : "The build failed.");
+                string what = item.IsFixable ? $"The check failed.\n{item.Text}" : item.Text;
+                Fail(suite, release, what.Length > 0 ? what : "The build failed.");
                 break;
             default:
                 break;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsUnderway(ReleaseData release)
+        => release.State is RunState.Waiting or RunState.Running;
+
+    /// <inheritdoc />
+    public bool IsWaiting(SuiteState suite, ReleaseData release)
+        => IsUnderway(release) && !release.IsRebuilding && (release.JobId is null || suite.Jobs.Find(release.JobId) is { Delivered: null });
+
+    /// <inheritdoc />
+    public void Withdraw(SuiteState suite, ReleaseData release)
+    {
+        if (!IsWaiting(suite, release))
+        {
+            throw new DevException("Only a release that waits for an agent can be withdrawn.");
+        }
+
+        if (suite.Jobs.Find(release.JobId) is { } job)
+        {
+            jobs.Cancel(suite, job);
+        }
+
+        DropFix(suite, release);
+        suite.Releases.Remove(release.Id);
+        string folder = Folder(suite, release.Id);
+        store.Defer(_ =>
+        {
+            Paths.Delete(folder);
+            return Task.CompletedTask;
+        });
+        machine.PumpMerges(suite);
+    }
+
+    /// <inheritdoc />
+    public void Proceed(SuiteState suite, ReleaseData release)
+    {
+        if (!IsUnderway(release) || release.JobId is not null)
+        {
+            return;
+        }
+
+        if (release.Stage == ReleaseStage.Building)
+        {
+            Build(suite, release, release.UserId, release.IsRebuilding ? release.Commit : null);
+            return;
+        }
+
+        ProductData product = suite.Products.Find(release.ProductId)!;
+        LineData line = suite.Lines.Find(release.LineId)!;
+        AgentUse use = new() { Product = product, Line = line, IsAside = release.Stage != ReleaseStage.Fixing };
+        if (agents.Choose(suite, agents.Job(suite, SuiteJobKind.Release, product), use, $"job/{SuiteJobKind.Release}") is not { } choice)
+        {
+            return;
+        }
+
+        bool isFix = release.Stage == ReleaseStage.Fixing;
+        JobData job = jobs.Create(isFix ? JobKind.Fix : JobKind.Highlights, choice);
+        job.ReleaseId = release.Id;
+        job.UserId = release.UserId;
+        string guide = briefs.Guide(suite, product, InstructionKind.Release);
+        if (isFix)
+        {
+            job.Instructions = guide.Length > 0 ? $"{briefs.Instructions(suite, line)}\n\n## Instructions for releasing\n{guide}" : briefs.Instructions(suite, line);
+            job.Prompt = $"Before version {release.Version} of {product.Name} is released, its Check action (see actions.json) must pass, and it failed. Find out why and fix it in {product.FolderName}/. Do not weaken the check unless the check itself is wrong. The end of its output:\n\n{release.Problem}";
+        }
+        else
+        {
+            string titles = string.Join('\n', Titles(suite, release).Select(title => $"- {title}"));
+            job.Instructions = guide;
+            job.Prompt = $"Write a short high-level bulleted summary, for its users, of what is new in this release of {product.Name}, from the titles of its changes. Reply with the bullets only, each line starting with \"- \".\n\n{titles}";
+        }
+
+        release.JobId = job.Id;
+        release.State = RunState.Running;
+        jobs.Submit(suite, job);
+    }
+
+    /// <inheritdoc />
+    public void Completed(SuiteState suite, JobData job, string text, string? commit)
+    {
+        suite.Jobs.Remove(job.Id);
+        if (Of(suite, job) is not { } release)
+        {
+            return;
+        }
+
+        release.JobId = null;
+        release.State = RunState.Waiting;
+        if (job.Kind == JobKind.Highlights)
+        {
+            release.Highlights = text.Length > 0 ? text : string.Join('\n', Titles(suite, release).Select(title => $"- {title}"));
+        }
+        else if (commit is null || commit == (release.FixCommit ?? release.FixHead))
+        {
+            Fail(suite, release, $"The check failed and the AI altered nothing.\n{release.Problem}");
+            return;
+        }
+        else
+        {
+            release.FixCommit = commit;
+            release.Fixes++;
+            release.Said.Add(text);
+        }
+
+        release.Stage = ReleaseStage.Building;
+        Proceed(suite, release);
+    }
+
+    /// <inheritdoc />
+    public void Failed(SuiteState suite, JobData job, string error)
+    {
+        suite.Jobs.Remove(job.Id);
+        if (Of(suite, job) is not { } release)
+        {
+            return;
+        }
+
+        release.JobId = null;
+        if (job.Kind == JobKind.Highlights)
+        {
+            // A release is not lost for want of a summary.
+            Print(release, $"The summary could not be written: {error}\n");
+            release.Highlights = string.Join('\n', Titles(suite, release).Select(title => $"- {title}"));
+            release.State = RunState.Waiting;
+            release.Stage = ReleaseStage.Building;
+            Proceed(suite, release);
+            return;
+        }
+
+        Fail(suite, release, $"The check failed and the AI could not fix it. {error}\n{release.Problem}");
+    }
+
+    /// <inheritdoc />
+    public void CutOff(SuiteState suite, JobData job)
+    {
+        jobs.Cancel(suite, job);
+        if (Of(suite, job) is { } release)
+        {
+            release.JobId = null;
+            release.State = RunState.Waiting;
         }
     }
 
@@ -317,6 +497,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         // A rebuild that fails leaves the release as retired as it was.
         release.State = release.IsRebuilding ? RunState.Succeeded : RunState.Failed;
         release.IsRebuilding = false;
+        DropFix(suite, release);
         string folder = Folder(suite, release.Id);
         store.Defer(_ =>
         {
@@ -359,6 +540,8 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         release.State = RunState.Succeeded;
         release.JobId = null;
         release.Failure = null;
+        release.Problem = null;
+        DropFix(suite, release);
         Share(suite, release);
         if (release.IsRebuilding)
         {
@@ -455,7 +638,7 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
 
     private (int First, int Second, int Third) Next(SuiteState suite, ProductData product, LineData line)
     {
-        IEnumerable<ReleaseData> taken = suite.Releases.Where(release => release.ProductId == product.Id && (release.IsPublished || release.JobId is not null));
+        IEnumerable<ReleaseData> taken = suite.Releases.Where(release => release.ProductId == product.Id && (release.IsPublished || IsUnderway(release)));
         if (product.Kind == ProductKind.Rolling)
         {
             DateTimeOffset now = time.GetUtcNow();
@@ -465,18 +648,30 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
         return (line.Major ?? 0, line.Minor ?? 0, taken.Where(release => release.LineId == line.Id).Select(release => release.Third).DefaultIfEmpty(-1).Max() + 1);
     }
 
+    private ReleaseData? Of(SuiteState suite, JobData job)
+        => suite.Releases.Find(job.ReleaseId) is { } release && release.JobId == job.Id ? release : null;
+
+    private IEnumerable<string> Titles(SuiteState suite, ReleaseData release)
+        => release.ChangeIds.Select(suite.Changes.Find).OfType<ChangeData>().Select(change => change.Title);
+
+    // What the AI fixed is kept until the release is made or given up.
+    private void DropFix(SuiteState suite, ReleaseData release)
+    {
+        if (release.FixHead is null && release.RunnerIds.Count == 0)
+        {
+            return;
+        }
+
+        outbox.Add(new DeleteCopy { Suite = suite.Ref, ChangeId = $"fix-{release.Id}" });
+        jobs.Drop(suite, release);
+        release.RunnerIds.Clear();
+        release.FixHead = release.FixCommit = null;
+    }
+
     private void Build(SuiteState suite, ReleaseData release, string userId, string? commit)
     {
         ProductData product = suite.Products.Find(release.ProductId)!;
         LineData line = suite.Lines.Find(release.LineId)!;
-        EngineData? engine = briefs.DefaultEngine(suite, product);
-        if (engine is not null && (engine.NeedsKey || limits.IsOver(engine)))
-        {
-            engine = null;
-        }
-
-        (string? model, string? effort) = engine is null ? (null, null) : briefs.Settings(engine, null, null);
-        release.EngineId = engine?.Id;
         release.JobId = Ids.New();
         string[] releasing = [nameof(ActionKind.Check), nameof(ActionKind.Publish)];
         Dictionary<string, string> secrets = product.Secrets
@@ -504,12 +699,10 @@ internal sealed class Releases(IStore store, IOutbox outbox, IBriefs briefs, ILi
                 Commit = commit,
                 Uses = uses,
                 Secrets = secrets,
-                Engine = engine is null ? null : new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = model, Effort = effort },
-                Instructions = briefs.Guide(suite, product, InstructionKind.Release) is { Length: > 0 } guide
-                    ? $"{briefs.Instructions(suite, line)}\n\n## Instructions for releasing\n{guide}"
-                    : briefs.Instructions(suite, line),
-                SummaryInstructions = briefs.Guide(suite, product, InstructionKind.Release),
-                ChangeTitles = [.. release.ChangeIds.Select(suite.Changes.Find).OfType<ChangeData>().Select(change => change.Title)],
+                Fixed = commit is null ? release.FixCommit : null,
+                Head = commit is null ? release.FixHead : null,
+                FixChangeId = commit is null && release.FixCommit is not null ? $"fix-{release.Id}" : null,
+                Said = string.Join("\n\n", release.Said),
                 OutputFolder = Folder(suite, release.Id),
                 Credits = people.Contributors([userId]),
             },

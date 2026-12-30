@@ -34,4 +34,22 @@ public sealed record RunnerQuery
 
     /// <summary>The code of a sign-in.</summary>
     public string? Code { get; init; }
+
+    /// <summary>What to ask, or the image to make.</summary>
+    public string? Prompt { get; init; }
+
+    /// <summary>The instructions of a question.</summary>
+    public string? Instructions { get; init; }
+
+    /// <summary>Whether a question may use the web.</summary>
+    public bool AllowsWeb { get; init; } = false;
+
+    /// <summary>The model to use.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>The effort to use.</summary>
+    public string? Effort { get; init; }
+
+    /// <summary>The image to make.</summary>
+    public ImageRequest? Image { get; init; }
 }

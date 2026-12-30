@@ -5,13 +5,13 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="machine">The change states.</param>
-/// <param name="briefs">The engines of changes.</param>
 /// <param name="attachments">The attached files.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
-/// <param name="engines">The suites' engines.</param>
-internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IBriefs briefs, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IEngines engines) : IHandlers
+/// <param name="agents">The agents.</param>
+/// <param name="agentViews">What is shown of agents.</param>
+internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IAgents agents, IAgentViews agentViews) : IHandlers
 {
     private readonly TimeSpan lockTime = TimeSpan.FromMinutes(1);
 
@@ -41,7 +41,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         {
             ChangeRef item = Runnable(request.ChangeId, caller);
             guard.Active(item);
-            RequireEngine(item, caller);
+            RequireAgent(item, caller);
             machine.Resume(item.Suite, item.Change, caller.Require().Id);
         });
         rpc.Do<DropWork>((request, caller) =>
@@ -52,33 +52,6 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             machine.Touch(item.Change, caller.Id);
         });
         rpc.Do<SetAutoResume>(AutoResume);
-        rpc.Do<SwitchSettings>((request, caller) =>
-        {
-            ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item);
-            EngineData engine = RequireEngine(item, caller);
-            briefs.RequireAllowed(engine, request.Model, request.Effort);
-            machine.Switch(item.Suite, item.Change, request.Model, request.Effort);
-            machine.Touch(item.Change, caller.Id);
-        });
-        rpc.Do<MoveEngine>((request, caller) =>
-        {
-            ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item);
-            EngineData target = engines.Find(item.Suite, request.EngineId) ?? throw DevException.Missing("The engine");
-            if (!access.MayUse(item.Suite.Data, caller.Id, target, item.Product))
-            {
-                throw DevException.Forbidden("You may not use that engine.");
-            }
-
-            machine.Move(item.Suite, item.Change, target, caller.Require().Id);
-        });
-        rpc.Do<CancelMove>((request, caller) =>
-        {
-            ChangeRef item = Runnable(request.ChangeId, caller);
-            guard.Active(item);
-            machine.CancelMove(item.Suite, item.Change, caller.Require().Id);
-        });
         rpc.Add<UpdateCheckpoint, Done>(Checkpoint);
         rpc.Do<UpdateChange>((request, caller) =>
         {
@@ -103,10 +76,20 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         return item;
     }
 
-    private EngineData RequireEngine(ChangeRef item, Caller caller)
+    // The change's agent, or the default, must be there and open to whoever asks.
+    private void RequireAgent(ChangeRef item, Caller caller)
     {
-        EngineData engine = briefs.EngineOf(item.Suite, item.Change) ?? throw new DevException("Its engine is gone. Move it to another.");
-        return access.MayGoOn(item.Suite.Data, caller.Id, engine, item.Product) ? engine : throw DevException.Forbidden($"You may not use {engine.Name}.");
+        AgentPick pick = agents.Of(item.Suite, item.Change)
+            ?? throw new DevException(agentViews.Open(item.Suite).Count == 0 ? "Add an agent to the suite to start AI work." : "Choose an agent.");
+        if (agents.Level(item.Suite, pick) is null)
+        {
+            throw new DevException("Its agent is gone. Choose another.");
+        }
+
+        if (!machine.MayRun(item.Suite, item.Change, caller.Require().Id))
+        {
+            throw DevException.Forbidden($"You may not use {agents.Name(item.Suite, pick)}.");
+        }
     }
 
     private PromptData Find(ChangeData change, string promptId)
@@ -248,7 +231,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     private void Send(SendPrompt request, Caller caller)
     {
         ChangeRef item = Runnable(request.ChangeId, caller);
-        (SuiteState suite, ProductData product, ChangeData change) = item;
+        (SuiteState suite, ProductData _, ChangeData change) = item;
         PortalUser user = caller.Require();
         guard.Active(item);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
@@ -261,30 +244,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw new DevException("Choose a line first.");
         }
 
-        EngineData engine;
-        if (change.EngineId is null)
-        {
-            engine = (request.EngineId is null
-                    ? briefs.DefaultEngine(suite, product)
-                    : engines.Find(suite, request.EngineId))
-                ?? throw new DevException(engines.Of(suite).Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
-        }
-        else
-        {
-            engine = briefs.EngineOf(suite, change) ?? throw new DevException("Its engine is gone. Move it to another.");
-            if (request.EngineId is not null && request.EngineId != engine.Id)
-            {
-                throw new DevException("The change is locked to its engine. Move it first.");
-            }
-        }
-
-        // Who may prompt a change already on an engine need not be who may put one on it.
-        if (!(change.EngineId == engine.Id ? access.MayGoOn(suite.Data, user.Id, engine, product) : access.MayUse(suite.Data, user.Id, engine, product)))
-        {
-            throw DevException.Forbidden($"You may not use {engine.Name}.");
-        }
-
-        briefs.RequireAllowed(engine, request.Model, request.Effort);
+        RequireAgent(item, caller);
         PromptData? prepared = null;
         if (request.PromptId is not null)
         {
@@ -303,7 +263,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
 
         string[] files = [.. (prepared?.AttachmentIds ?? []).Union(request.AttachmentIds)];
         attachments.Check(suite, user.Id, [.. request.AttachmentIds.Except(prepared?.AttachmentIds ?? [])]);
-        PromptData next = new() { Id = Ids.New(), Text = text, AuthorId = user.Id, UserId = user.Id, AttachmentIds = [.. files], Model = request.Model, Effort = request.Effort };
+        PromptData next = new() { Id = Ids.New(), Text = text, AuthorId = user.Id, UserId = user.Id, AttachmentIds = [.. files] };
         if (prepared is not null)
         {
             change.Prepared.Remove(prepared);
@@ -316,7 +276,6 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             change.FailureReason = null;
         }
 
-        change.EngineId ??= engine.Id;
         DisarmMerge(item, user.Id);
         machine.Prompt(suite, change, next, request.Queue);
     }
@@ -332,7 +291,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         DateTimeOffset? at = request.At ?? (request.AfterMinutes is { } minutes ? time.GetUtcNow().AddMinutes(Math.Max(0, minutes)) : null);
         if (at is not null || request.BelowUsage is not null)
         {
-            RequireEngine(item, caller);
+            RequireAgent(item, caller);
         }
 
         pause.ResumeAt = at;
@@ -379,7 +338,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     private void Loop(StartLoop request, Caller caller)
     {
         ChangeRef item = Runnable(request.ChangeId, caller);
-        (SuiteState suite, ProductData product, ChangeData change) = item;
+        (SuiteState suite, ProductData _, ChangeData change) = item;
         PortalUser user = caller.Require();
         guard.Active(item);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled || change.LineId is null)
@@ -398,12 +357,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw new DevException("Give a loop without a wait a count or an end.");
         }
 
-        if (change.EngineId is null)
-        {
-            change.EngineId = request.EngineId ?? briefs.DefaultEngine(suite, product)?.Id;
-        }
-
-        RequireEngine(item, caller);
+        RequireAgent(item, caller);
         if (change.State is ChangeState.Complete or ChangeState.Failed)
         {
             change.State = ChangeState.Ready;

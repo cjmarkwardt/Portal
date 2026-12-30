@@ -57,7 +57,7 @@ public sealed class PermissionTests
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new SendPrompt { ChangeId = change, Text = "Do it." }));
 
-        Assert.DoesNotContain(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class PermissionTests
 
         await rig.Send("outsider", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
-        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 
     [Theory]
@@ -146,7 +146,7 @@ public sealed class PermissionTests
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "reporter", Role = Role.Developer }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new RemoveMember { SuiteId = rig.SuiteId, UserId = "reporter" }));
         MembersView members = await rig.Send("developer", new GetMembers { SuiteId = rig.SuiteId, ProductId = rig.ProductId });
-        Assert.Equal([Role.None, Role.Reporter, Role.Developer], members.Members.Single(item => item.User.Id == "reporter").Roles);
+        Assert.Equal([Role.None, Role.Reporter, Role.Developer, Role.Host], members.Members.Single(item => item.User.Id == "reporter").Roles);
         Assert.Empty(members.Members.Single(item => item.User.Id == "manager").Roles);
     }
 
@@ -237,11 +237,11 @@ public sealed class PermissionTests
     public async Task EngineKeysAreNeverGivenOut()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Keyed", Provider = ProviderKind.Claude, ApiKey = "secret-key" } });
+        await rig.Send("owner", new SaveEngine { RunnerId = rig.Runner.Id, Engine = new() { Id = "", Name = "Keyed", Provider = ProviderKind.Claude, ApiKey = "secret-key" } });
 
-        EnginesView engines = await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId });
+        RunnersView runners = await rig.Send("owner", new GetRunners());
 
-        Assert.All(engines.Engines, engine => Assert.Null(engine.ApiKey));
-        Assert.Contains(engines.Engines, engine => engine.UsesApiKey);
+        Assert.All(runners.Runners[0].Engines, engine => Assert.Null(engine.Engine.ApiKey));
+        Assert.Contains(runners.Runners[0].Engines, engine => engine.Engine.UsesApiKey);
     }
 }

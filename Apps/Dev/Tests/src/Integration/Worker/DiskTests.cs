@@ -136,7 +136,7 @@ public sealed class DiskTests
         => new() { JobId = jobId, Suite = worker.Suite, Product = worker.App, Tree = worker.Change("c1"), Script = "hello.cs", OutputFolder = worker.Folder(jobId) };
 
     private static async Task Merge(WorkerFixture worker, string changeId)
-        => Assert.Equal(WorkerEventKind.Completed, (await worker.Do(changeId, "Merge", JobKind.Merge)).Kind);
+        => Assert.Null((await worker.Merge(changeId)).Problem);
 
     private static string Large(string backup)
         => Directory.GetFiles(Path.Combine(backup, "repos", "p1.git", "lfs", "objects"), "*", SearchOption.AllDirectories).Single();

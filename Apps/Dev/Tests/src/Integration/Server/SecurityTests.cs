@@ -172,9 +172,11 @@ public sealed class SecurityTests
         (HttpClient client, string id) = await Paired(rig, "developer");
         using HttpClient runner = client;
         string engine = await new RunnerRig(rig, id).Engine("developer");
-        await rig.Send("developer", new AddLocalEngine { SuiteId = rig.SuiteId, EngineId = engine });
+        await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
+        AgentPick agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
         string change = await rig.Report();
-        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it.", EngineId = engine });
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
         RunnerJob job = Assert.Single((await Runner(runner, new PollJobs { Version = "1.0.0", IsIsolationReady = true })).Jobs, item => item.Kind == RunnerJobKind.Work);
         using HttpResponseMessage escaping = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=..%2Fevil", new ByteArrayContent([1]));

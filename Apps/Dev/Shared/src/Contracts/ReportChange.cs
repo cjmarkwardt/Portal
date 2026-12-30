@@ -27,15 +27,6 @@ public sealed record ReportChange : IRequest<IdResult>
     /// <summary>The version the problem was seen in.</summary>
     public string? SeenInVersion { get; init; }
 
-    /// <summary>The engine to lock the change to, or null for the default.</summary>
-    public string? EngineId { get; init; }
-
-    /// <summary>The model of the change's work, or null for the engine's default.</summary>
-    public string? Model { get; init; }
-
-    /// <summary>The effort of the change's work, or null for the engine's default.</summary>
-    public string? Effort { get; init; }
-
     /// <summary>Whether the AI starts on the prompt at once.</summary>
     public bool Start { get; init; } = false;
 
@@ -50,4 +41,10 @@ public sealed record ReportChange : IRequest<IdResult>
 
     /// <summary>Its labels.</summary>
     public IReadOnlyList<string> LabelIds { get; init; } = [];
+
+    /// <summary>The agent chosen, or null for the default.</summary>
+    public string? AgentId { get; init; }
+
+    /// <summary>The level chosen.</summary>
+    public string? LevelId { get; init; }
 }

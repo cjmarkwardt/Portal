@@ -4,11 +4,11 @@ namespace Markwardt.Portal.Dev;
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
-/// <param name="briefs">The default engines.</param>
+/// <param name="agents">The agents.</param>
 /// <param name="limits">The engine limits.</param>
 /// <param name="adviser">Words the question for suggestions and reads the answer.</param>
-/// <param name="worker">The worker.</param>
-internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, IBriefs briefs, IEngineLimits limits, ILabelAdviser adviser, IWorkerClient worker) : IHandlers
+/// <param name="asks">Asks the engine's runner.</param>
+internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, IAgents agents, IEngineLimits limits, ILabelAdviser adviser, IRunnerAsks asks) : IHandlers
 {
     // Whoever asked waits on the page, and what is in front of the portal gives up not long after.
     private readonly TimeSpan patience = TimeSpan.FromSeconds(90);
@@ -86,32 +86,20 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
 
     private async Task<LabelSuggestions> Suggest(SuggestLabels request, Caller caller, CancellationToken cancellation = default)
     {
-        AskEngine question = await store.Run(() => Question(request, caller), cancellation);
-        EngineAnswer answer;
-        using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
-        {
-            limit.CancelAfter(patience);
-            try
-            {
-                answer = await worker.Send(question, limit.Token);
-            }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-            {
-                throw new DevException("The AI took too long to answer. Try again.");
-            }
-        }
+        (string runnerId, RunnerQuery question) = await store.Run(() => Question(request, caller), cancellation);
+        ReportAnswer answer = await asks.Ask(runnerId, question, patience, cancellation);
 
         LabelSuggestions suggestions = await store.Run(
             () =>
             {
                 SuiteState suite = guard.Suite(request.SuiteId, caller);
                 Require(suite, caller, Level(suite, request.ProductId));
-                if (suite.Data.Engines.FirstOrDefault(engine => engine.Id == question.Engine.EngineId) is { } engine)
+                if (store.Global.Engines.Find(question.EngineId) is { } engine)
                 {
-                    limits.Record(engine, answer.Tokens, answer.Windows);
+                    limits.Record(engine, answer.Tokens, answer.Usage);
                 }
 
-                return new LabelSuggestions { Items = adviser.Read(suite, Level(suite, request.ProductId), answer.Text) };
+                return new LabelSuggestions { Items = adviser.Read(suite, Level(suite, request.ProductId), answer.Text ?? "") };
             },
             cancellation);
 
@@ -119,28 +107,38 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
         return answer.Problem is { } problem ? throw new DevException(problem) : suggestions;
     }
 
-    // The module's own work, so it runs on the default engine and needs no permission to use one.
-    private AskEngine Question(SuggestLabels request, Caller caller)
+    // The suite's own job, so it needs no permission to use an agent.
+    private (string RunnerId, RunnerQuery Question) Question(SuggestLabels request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
         ProductData? product = Require(suite, caller, Level(suite, request.ProductId));
         guard.Active(suite);
-        EngineData engine = (product is null ? suite.Data.Engines.FirstOrDefault(item => item.Id == suite.Data.DefaultEngineId) : briefs.DefaultEngine(suite, product))
-            ?? throw new DevException("Add an engine to the suite to have labels suggested.");
-        if (limits.IsOver(engine))
+        AgentUse use = new() { Product = product, IsAside = true };
+        IReadOnlyList<IReadOnlyList<AgentPick>> picks = agents.Job(suite, SuiteJobKind.LabelSuggestions, product);
+        if (picks.Count == 0)
         {
-            throw new DevException("The default engine is at its usage limit.");
+            throw new DevException("Set up an agent to have labels suggested.");
         }
 
-        (string? model, string? effort) = briefs.Settings(engine, null, null);
+        Assignment choice = agents.Choose(suite, picks, use, nameof(SuiteJobKind.LabelSuggestions))
+            ?? throw new DevException(agents.Why(suite, picks.SelectMany(group => group).First(), use));
+        EngineData engine = choice.Leaf.Engine;
         IEnumerable<ChangeData> changes = suite.Changes
             .Where(change => (product is null || change.ProductId == product.Id) && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId)))
             .OrderByDescending(change => change.Updated);
-        return new()
+        return (engine.ComputerId!, new()
         {
-            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = model, Effort = effort },
+            Id = Ids.New(),
+            Kind = RunnerQueryKind.Ask,
+            Place = store.Global.Runners.Find(engine.ComputerId!)?.Name ?? "The runner",
+            Provider = engine.Provider,
+            EngineId = engine.Id,
+            SignInId = engine.SignInId,
+            Server = engine.Server,
+            Model = choice.Leaf.Model,
+            Effort = choice.Leaf.Effort,
             Prompt = adviser.Ask(suite, product, changes),
             Instructions = adviser.Instructions,
-        };
+        });
     }
 }

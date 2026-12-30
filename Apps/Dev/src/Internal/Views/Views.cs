@@ -22,13 +22,6 @@ internal interface IViews
     /// <returns>The result.</returns>
     ChangeSummary Change(SuiteState suite, ChangeData change, Caller caller);
 
-    /// <summary>The engines a user may use on a product.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="product">The product.</param>
-    /// <param name="userId">The user.</param>
-    /// <returns>The engines.</returns>
-    IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId);
-
     /// <summary>The labels of a suite and of some of its products.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="productIds">The products.</param>
@@ -40,12 +33,6 @@ internal interface IViews
     /// <param name="caller">Who asks.</param>
     /// <returns>The result.</returns>
     ChangeView ChangePage(ChangeRef item, Caller caller);
-
-    /// <summary>The usage of the engine a change is locked to.</summary>
-    /// <param name="item">The change.</param>
-    /// <param name="userId">Who looks.</param>
-    /// <returns>The usage, or null when it has no engine or they may not see its usage.</returns>
-    EngineUse? Usage(ChangeRef item, string? userId);
 
     /// <summary>A release in a list.</summary>
     /// <param name="suite">The suite.</param>
@@ -64,14 +51,14 @@ internal interface IViews
 /// <inheritdoc />
 /// <param name="access">The permissions.</param>
 /// <param name="people">The users.</param>
-/// <param name="briefs">The engines of changes.</param>
-/// <param name="limits">The engine limits.</param>
+/// <param name="briefs">What the AI is given.</param>
+/// <param name="agents">The agents.</param>
+/// <param name="agentViews">What is shown of agents.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="time">The clock.</param>
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="dependencies">What changes wait on.</param>
-/// <param name="engines">The suites' engines.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEngineLimits limits, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies, IEngines engines) : IViews
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAgents agents, IAgentViews agentViews, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -132,45 +119,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<EngineChoice> Engines(SuiteState suite, ProductData product, string? userId)
-        => [.. engines.Of(suite).Where(engine => access.MayUse(suite.Data, userId, engine, product)).Select(Choice)];
-
-    private EngineChoice Choice(EngineData engine)
-        => new() { Id = engine.Id, Name = engine.Name, Provider = engine.Provider, IsLocal = engine.IsLocal, Models = engine.Models, DefaultModel = engine.DefaultModel, DefaultEffort = engine.DefaultEffort };
-
-    // The engine a change is on is offered to whoever may go on with it, though they could not put a change on it.
-    private IReadOnlyList<EngineChoice> Choices(SuiteState suite, ProductData product, string? userId, ChangeData change)
-    {
-        IReadOnlyList<EngineChoice> choices = Engines(suite, product, userId);
-        return engines.Find(suite, change.EngineId) is { } held && choices.All(choice => choice.Id != held.Id) && access.MayGoOn(suite.Data, userId, held, product)
-            ? [.. choices, Choice(held)]
-            : choices;
-    }
-
-    /// <inheritdoc />
     public IReadOnlyList<Label> Labels(SuiteState suite, IReadOnlyList<string> productIds)
         => [.. suite.Data.Labels.Where(label => label.ProductId is null || productIds.Contains(label.ProductId))
             .Select(label => new Label { Id = label.Id, Name = label.Name, Color = label.Color, ProductId = label.ProductId })];
-
-    /// <inheritdoc />
-    public EngineUse? Usage(ChangeRef item, string? userId)
-    {
-        (SuiteState suite, ProductData product, ChangeData change) = item;
-        if (change.EngineId is null || briefs.EngineOf(suite, change) is not { } engine)
-        {
-            return null;
-        }
-
-        // Those who manage an engine or may use it see its usage.
-        bool manages = engine.IsLocal ? engine.OwnerId == userId : access.Has(suite.Data, userId, PermissionKeys.ManageEngines);
-        return !manages && !access.MayUse(suite.Data, userId, engine, product) ? null : new()
-        {
-            Windows = limits.Windows(engine),
-            LimitPercent = engine.LimitPercent,
-            LimitTokens = engine.LimitTokens,
-            LimitPeriodHours = engine.LimitPeriodHours,
-        };
-    }
 
     /// <inheritdoc />
     public ChangeView ChangePage(ChangeRef item, Caller caller)
@@ -180,7 +131,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
         bool Has(string key)
             => access.Has(suite.Data, viewer, key, product);
         JobData? job = suite.Jobs.Find(change.JobId);
-        EngineData? engine = briefs.EngineOf(suite, change);
+        AgentPick? pick = agents.Of(suite, change);
+        AgentUse use = new() { UserId = viewer, Product = product, Line = change.LineId is null ? null : briefs.LineOf(suite, change) };
+        bool runs = Has(PermissionKeys.RunAi);
         DateTimeOffset now = time.GetUtcNow();
         bool mayPrompt = Has(PermissionKeys.EditPrompts);
         Prompt View(PromptData prompt, bool canEdit)
@@ -199,7 +152,8 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
                 && ((prompt.IsFirst && change.ReporterId == viewer) || prompt.EditorIds.Contains(viewer) || change.EditorIds.Contains(viewer)));
 
         List<ChangeData> merging = [.. suite.Changes.Where(other => other.State == ChangeState.Merging && other.LineId == change.LineId).OrderBy(other => other.MergeRequested)];
-        int position = change.State == ChangeState.Merging && job is null ? merging.IndexOf(change) + 1 : job?.Position ?? 0;
+        bool isQueued = change.State == ChangeState.Merging && job?.Delivered is null;
+        int position = isQueued ? merging.IndexOf(change) + 1 : 0;
         string family = change.OriginalId ?? change.Id;
         return new()
         {
@@ -225,7 +179,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
                 Text = entry.Text,
                 Time = entry.Time,
                 Attachments = Attachments(suite, entry.AttachmentIds, caller),
-                EngineName = entry.EngineName,
+                AgentName = entry.AgentName,
+                EngineOwner = entry.EngineOwnerId is null ? null : people.Person(entry.EngineOwnerId),
+                Alterations = Has(PermissionKeys.SeeFiles) ? entry.Alterations : [],
             })],
             Prepared = [.. change.Prepared.Select(prompt => View(prompt, MayEdit(prompt)))],
             Queued = [.. change.Queued.Select(prompt => View(prompt, Has(PermissionKeys.RunAi)))],
@@ -233,20 +189,16 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             {
                 Reason = pause.Reason,
                 IsFailure = pause.IsFailure,
-                ResumeAt = pause.ResumeAt ?? (pause.IsLimit && engine is not null ? limits.RoomAt(engine) : null),
+                ResumeAt = pause.ResumeAt ?? (pause.IsLimit && pick is not null ? agents.Usage(suite, pick, use with { UserId = pause.UserId }).Resets : null),
                 ResumeBelowUsage = pause.BelowUsage,
                 AutoResumes = AutoResumes(pause),
             },
             Loop = change.Loop is not { } loop ? null : new() { Text = loop.Text, IntervalMinutes = loop.IntervalMinutes, MaxRuns = loop.MaxRuns, Until = loop.Until, Runs = loop.Runs },
-            EngineId = change.EngineId,
-            Model = change.Model ?? job?.Model,
-            Effort = change.Effort ?? job?.Effort,
-            Usage = Usage(item, viewer),
-            Engines = !Has(PermissionKeys.RunAi) ? [] : Choices(suite, product, viewer, change),
-            DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && Has(PermissionKeys.RunAi) && access.MayUse(suite.Data, viewer, usual, product) ? usual.Id : null,
+            Agent = !runs || pick is null ? null : Agent(suite, change, pick, use, job),
+            Agents = !runs ? [] : agentViews.Choices(suite, use, change.Agent?.AgentId),
+            CanWithdraw = isQueued && Has(PermissionKeys.Merge),
             CheckpointTime = change.CheckpointTime,
             CheckpointBehind = change.CheckpointBehind,
-            IsMoving = change.MoveEngineId is not null,
             AutoComplete = change.AutoComplete,
             AutoMerge = change.AutoMerge,
             DiscussionLocked = change.DiscussionLocked,
@@ -257,8 +209,10 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             UpdateFailure = change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : change.UpdateFailure,
             QueuePosition = position,
             Activity = job?.Activity is { Length: > 0 } activity ? activity
-                : job is not null ? job.ComputerId is not null && job.Delivered is null ? "Waiting for the computer" : "Starting"
-                : change.State == ChangeState.Merging ? change.MergeRetryAt > now ? "Waiting for the engine's usage limit" : "Waiting in the merge queue"
+                : job is not null ? job.Delivered is null ? "Waiting for the runner" : "Starting"
+                : change.State == ChangeState.Merging ? change.MergeRetryAt > now ? "Waiting for a usage limit"
+                    : position == 1 && !agents.Job(suite, SuiteJobKind.Merge, product).SelectMany(group => group).Any(item => agents.IsAvailable(suite, item, use with { UserId = null })) ? "Waiting for an agent"
+                    : "Waiting in the merge queue"
                 : null,
             Dependencies = Dependencies(suite, change, caller),
             FollowUps = FollowUps(suite, change, caller),
@@ -281,6 +235,25 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IEng
             CompatibilityWarning = change.CompatibilityWarning,
             ConflictWarning = Has(PermissionKeys.SeeFiles) ? Conflicts(suite, change) : null,
             HasFiles = change.HasFiles && Has(PermissionKeys.SeeFiles),
+        };
+    }
+
+    private ChangeAgent Agent(SuiteState suite, ChangeData change, AgentPick pick, AgentUse use, JobData? job)
+    {
+        (AgentData Agent, AgentLevel Level)? found = agents.Level(suite, pick);
+        AddedData? added = suite.Data.Added.GetValueOrDefault(pick.AgentId);
+        return new()
+        {
+            Pick = pick,
+            AgentName = found?.Agent.Name ?? "A removed agent",
+            LevelName = found?.Level.Name ?? "",
+            Usage = agents.Usage(suite, pick, use, job?.EngineId ?? change.Target?.EngineId),
+            IsDefault = change.Agent is null,
+            IsWaiting = change.State == ChangeState.Paused && change.Pause is { IsLimit: true },
+            IsGone = found is null,
+
+            // Only the owner of an agent that is not shared says whether others may go on with the change.
+            OthersCanUse = added is { IsShared: false } && found?.Agent.OwnerId == use.UserId ? change.OthersCanUse ?? added.OthersCanUse : null,
         };
     }
 

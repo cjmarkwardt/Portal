@@ -96,8 +96,8 @@ public sealed class ProductNameTests
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Do it." });
 
-        StartJob job = rig.Job(change);
-        Assert.Equal("App", job.Product.Name);
+        RigJob job = rig.Job(change);
+        Assert.Equal("App", job.Handed.ProductFolder);
         Assert.Contains("the product Editor, in the folder `App`", job.Instructions);
         Assert.Contains("DEV_OUTPUT", job.Instructions);
         Assert.Contains("DEV_VERSION", job.Instructions);

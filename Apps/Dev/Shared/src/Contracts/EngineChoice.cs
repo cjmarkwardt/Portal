@@ -1,28 +1,23 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>
-/// An engine a change can be prompted with.
-/// </summary>
+/// <summary>An engine a personal agent's level can point at.</summary>
 public sealed record EngineChoice
 {
-    /// <summary>The identifier.</summary>
+    /// <summary>Its identifier.</summary>
     public required string Id { get; init; }
 
-    /// <summary>The name.</summary>
+    /// <summary>Its name.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The provider.</summary>
+    /// <summary>Its provider.</summary>
     public required ProviderKind Provider { get; init; }
 
-    /// <summary>Whether it runs on a user's computer.</summary>
-    public bool IsLocal { get; init; } = false;
+    /// <summary>The runner it is on.</summary>
+    public required string RunnerName { get; init; }
 
-    /// <summary>What is allowed.</summary>
+    /// <summary>Whether the runner is there.</summary>
+    public bool IsOnline { get; init; } = false;
+
+    /// <summary>What the provider lists, as the runner last read it.</summary>
     public IReadOnlyList<ModelOption> Models { get; init; } = [];
-
-    /// <summary>The model it runs when none is chosen, or null for its first.</summary>
-    public string? DefaultModel { get; init; }
-
-    /// <summary>The effort it runs at when none is chosen, or null for medium.</summary>
-    public string? DefaultEffort { get; init; }
 }

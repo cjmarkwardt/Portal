@@ -1,13 +1,11 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>
-/// Adds or changes an engine.
-/// </summary>
+/// <summary>Adds or changes an engine on a registered runner.</summary>
 public sealed record SaveEngine : IRequest<IdResult>
 {
-    /// <summary>The suite.</summary>
-    public required string SuiteId { get; init; }
+    /// <summary>The runner.</summary>
+    public required string RunnerId { get; init; }
 
-    /// <summary>The engine; an empty identifier adds one.</summary>
+    /// <summary>The engine.</summary>
     public required EngineInfo Engine { get; init; }
 }

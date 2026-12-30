@@ -32,9 +32,18 @@ public sealed class PlacesTests
         Assert.Equal("Dev", place.Title);
         Assert.Equal([new("Portal", "https://portal.test/") { Icon = "module" }], place.Trail);
         Assert.Equal(place.Trail[0], place.Up);
-        Assert.Equal(["Suites", "Notices", "Runner", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Suites", "Notices", "Agents", "Runner", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal(2, place.Menu[1].Count);
         Assert.Equal("runner", place.Current);
+    }
+
+    [Fact]
+    public async Task TheAgentsPageIsOneOfTheModules()
+    {
+        Place place = await Find("agents", signedIn);
+
+        Assert.Equal("agents", place.Current);
+        Assert.Contains(place.Menu, link => link.Url == place.Current);
     }
 
     [Fact]
@@ -115,11 +124,27 @@ public sealed class PlacesTests
     [Fact]
     public async Task ASuitePageKeepsItsOverviewAndChangesOutOfItsMenu()
     {
-        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.SuiteSettings));
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.RunAi, PermissionKeys.SuiteSettings));
 
         Place place = await Find(suiteUrl, signedIn);
 
-        Assert.Equal(["Members", "Engines", "Instructions", "Labels", "Settings"], place.Corner?.Select(link => link.Text));
+        Assert.Equal(["Members", "Agents", "Instructions", "Labels", "Settings"], place.Corner?.Select(link => link.Text));
+        Assert.Equal($"{suiteUrl}?tab=agents", place.Corner?.Single(link => link.Text == "Agents").Url);
+    }
+
+    [Theory]
+    [InlineData("run-ai", true)]
+    [InlineData("develop", true)]
+    [InlineData("add-agents", true)]
+    [InlineData("manage-agents", true)]
+    [InlineData("report", false)]
+    public async Task ASuitesAgentsAreForWhoMayUseOrManageThem(string permission, bool offered)
+    {
+        Answer<GetSuite, SuiteView>(Suite(true, permission));
+
+        Place place = await Find(suiteUrl, signedIn);
+
+        Assert.Equal(offered, place.Menu.Any(link => link.Text == "Agents"));
     }
 
     [Fact]
@@ -233,13 +258,13 @@ public sealed class PlacesTests
     {
         Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", Address = suiteUrl, State = LifeState.Active, IsSingle = true }] });
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges) with { IsSingle = true });
-        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.Resources, PermissionKeys.SuiteSettings) with { IsSingle = true });
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.RunAi, PermissionKeys.Resources, PermissionKeys.SuiteSettings) with { IsSingle = true });
 
         Place place = await Find(productUrl, signedIn);
 
         Assert.Equal(["Portal", "Dev"], place.Trail.Select(link => link.Text));
-        Assert.Equal(["Board", "Releases", "Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
-        Assert.Equal(["Cycles", "Members", "Engines", "Instructions", "Labels", "Resources", "Settings"], place.Corner?.Select(link => link.Text));
+        Assert.Equal(["Board", "Releases", "Cycles", "Members", "Agents", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Cycles", "Members", "Agents", "Instructions", "Labels", "Resources", "Settings"], place.Corner?.Select(link => link.Text));
         Assert.Equal("s", place.SuiteId);
         Assert.Equal("s", place.HelpSuiteId);
     }

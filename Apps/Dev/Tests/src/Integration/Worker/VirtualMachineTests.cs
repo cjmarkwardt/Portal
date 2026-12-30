@@ -91,7 +91,7 @@ public sealed class VirtualMachineTests
         Assert.False(File.Exists(escaped), "A link must not lead to this computer.");
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Change("c1") });
         Assert.Equal(6000000, files.Files.Single(file => file.Name == "big.bin").Size);
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c1", "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge("c1")).Problem);
     }
 
     private async Task Network(WorkerFixture worker, int port)
@@ -178,7 +178,7 @@ public sealed class VirtualMachineTests
         await worker.Do("c6", "write add.cs File.WriteAllText(\"/cache/merged.txt\", \"merged\");\n"
             + "write change.cs File.AppendAllText(\"/cache/merged.txt\", \" changed\"); File.WriteAllText(\"/cache/change.txt\", \"x\"); Console.WriteLine(File.ReadAllText(\"/cache/merged.txt\"));\n"
             + "write check.cs Console.WriteLine($\"{File.ReadAllText(\"/cache/merged.txt\")}|{File.Exists(\"/cache/change.txt\")}|{File.Exists(\"/cache/ai.txt\")}|\");");
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c6", "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge("c6")).Problem);
 
         await Script(worker, "cache1", worker.Line(), "add.cs");
         Assert.Contains("merged changed", await Script(worker, "cache2", worker.Change("c6"), "change.cs"));

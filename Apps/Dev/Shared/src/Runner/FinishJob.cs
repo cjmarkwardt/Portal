@@ -29,6 +29,15 @@ public sealed record FinishJob : IRequest<Done>
     /// <summary>Names of files an action handed back.</summary>
     public IReadOnlyList<string> OutputFiles { get; init; } = [];
 
+    /// <summary>When the provider says there is room again, after a usage limit.</summary>
+    public DateTimeOffset? ResetsAt { get; init; }
+
+    /// <summary>
+    /// The prompts sent to the work that it took, by the jobs that brought them; the others are queued again. Null from
+    /// a runner that does not say.
+    /// </summary>
+    public IReadOnlyList<string>? Joined { get; init; }
+
     /// <summary>Whether it ended before the AI had the prompt, which then has to be given again.</summary>
     public bool IsUnprompted { get; init; } = false;
 

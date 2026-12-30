@@ -17,10 +17,4 @@ internal sealed record OutboxData
 
     /// <summary>The job it starts.</summary>
     public string? JobId { get; set; }
-
-    /// <summary>The change of a prompt sent to running work.</summary>
-    public string? ChangeId { get; set; }
-
-    /// <summary>That prompt, which goes back to the change when the work no longer takes it.</summary>
-    public PromptData? Joined { get; set; }
 }

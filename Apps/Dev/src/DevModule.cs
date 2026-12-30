@@ -15,6 +15,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IPeople, People>();
         services.AddSingleton<IAccess, Access>();
         services.AddSingleton<IAccessUpgrade, AccessUpgrade>();
+        services.AddSingleton<IAgentUpgrade, AgentUpgrade>();
         services.AddSingleton<ILineRules, LineRules>();
         services.AddSingleton<IRoleLimits, RoleLimits>();
         services.AddSingleton<IUrlIds, UrlIds>();
@@ -40,7 +41,9 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IBehind, Behind>();
         services.AddSingleton<IDependencies, Dependencies>();
         services.AddSingleton<IChangeMachine, ChangeMachine>();
-        services.AddSingleton<ILocalEngines, LocalEngines>();
+        services.AddSingleton<IAgents, Agents>();
+        services.AddSingleton<IRemovals, Removals>();
+        services.AddSingleton<IAgentViews, AgentViews>();
         services.AddSingleton<IChangeFactory, ChangeFactory>();
         services.AddSingleton<IPins, Pins>();
         services.AddSingleton<IFreeUpdates, FreeUpdates>();
@@ -70,6 +73,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IHandlers, SingleHandlers>();
         services.AddSingleton<IHandlers, MemberHandlers>();
         services.AddSingleton<IHandlers, EngineHandlers>();
+        services.AddSingleton<IHandlers, AgentHandlers>();
         services.AddSingleton<IHandlers, InstructionHandlers>();
         services.AddSingleton<IHandlers, LabelHandlers>();
         services.AddSingleton<IHandlers, ProductHandlers>();

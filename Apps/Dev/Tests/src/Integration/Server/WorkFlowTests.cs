@@ -53,20 +53,23 @@ public sealed class WorkFlowTests
     }
 
     [Fact]
-    public async Task SwitchingTheEffortWhileWorkingRestartsTheWorkWhichGoesOn()
+    public async Task SwitchingTheLevelWhileWorkingRestartsTheWorkWhichGoesOn()
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
         string change = await rig.Report();
 
+        AgentPick agent = await rig.AddAgent("Two", "owner", [rig.Level([[live.EngineId]]), rig.Level([[live.EngineId]], "Deep", "high")]);
+        string deep = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent.AgentId).Agent.Levels.Single(level => level.Name == "Deep").Id;
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "status started\nsleep 2\nwrite a.txt 1" });
         await live.Status(change, "started");
         ChangeView before = await rig.Change(change);
-        await rig.Send("developer", new SwitchSettings { ChangeId = change, Model = "stand-in", Effort = "high" });
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent with { LevelId = deep } });
         ChangeView after = await live.Until(change, ChangeState.Ready);
 
-        Assert.NotEqual("high", before.Effort);
-        Assert.Equal("high", after.Effort);
+        Assert.Equal(("Standard", "Deep"), (before.Agent!.LevelName, after.Agent!.LevelName));
         Assert.Equal("1", await live.Read("a.txt", change));
     }
 
@@ -92,22 +95,20 @@ public sealed class WorkFlowTests
     }
 
     [Fact]
-    public async Task AChangeMovesToAnotherEngineAndGoesOnThere()
+    public async Task AChangeGivenToAnotherAgentGoesOnWithItFromDevsRecord()
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        string other = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        AgentPick other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
         string change = await rig.Report();
         await live.Work(change, "write a.txt 1");
 
-        await rig.Send("developer", new MoveEngine { ChangeId = change, EngineId = other });
-        await live.Until(async () => (await rig.Change(change)).EngineId == other, "the move");
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = other });
         ChangeView moved = await live.Work(change, "write b.txt 2");
 
         Assert.Equal("1", await live.Read("a.txt", change));
         Assert.Equal("2", await live.Read("b.txt", change));
-        Assert.Contains(moved.Thread, entry => entry.Text.Contains("Moved to Other", StringComparison.Ordinal));
-        Assert.Contains("write a.txt 1", await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!.History!), StringComparison.Ordinal);
+        Assert.Equal("Other", moved.Agent!.AgentName);
     }
 
     [Fact]
@@ -188,32 +189,37 @@ public sealed class WorkFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        EngineInfo engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0];
-        await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = engine with { LimitTokens = 50 } });
+        RunnerEngine engine = (await rig.Send("owner", new GetRunners())).Runners.SelectMany(runner => runner.Engines).Single(item => item.Engine.Id == live.EngineId);
+        await rig.Send("owner", new SaveEngine { RunnerId = (await rig.Store.Run(() => rig.Store.Global.Engines.Find(live.EngineId)!.ComputerId))!, Engine = engine.Engine with { LimitTokens = 50 } });
         string change = await rig.Report();
 
-        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "tokens 100\nsleep 2\nwrite a.txt 1" });
+        // A runner says what was used when its work ends, so the next prompt is the one that waits.
+        await live.Work(change, "tokens 100\nwrite a.txt 1");
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "write c.txt 3" });
         ChangeView paused = await live.Until(change, ChangeState.Paused);
         Assert.True(paused.Pause!.AutoResumes);
         rig.Time.Pass(TimeSpan.FromHours(25));
         await rig.Tick();
         await live.Until(change, ChangeState.Ready);
-        Assert.Equal("1", await live.Read("a.txt", change));
+        Assert.Equal("3", await live.Read("c.txt", change));
 
-        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "limit 1\nwrite b.txt 2" });
+        // The stand-in names the reset by the real clock, so it is put past the test's.
+        double seconds = Math.Max(0, (rig.Time.GetUtcNow() - DateTimeOffset.UtcNow).TotalSeconds) + 3600;
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = FormattableString.Invariant($"limit {seconds:F0}\nwrite b.txt 2") });
         await live.Until(change, ChangeState.Paused);
-        rig.Time.Pass(TimeSpan.FromHours(2));
+        TimeSpan behind = DateTimeOffset.UtcNow - rig.Time.GetUtcNow();
+        rig.Time.Pass((behind > TimeSpan.Zero ? behind : TimeSpan.Zero) + TimeSpan.FromHours(2));
         await rig.Tick();
         await live.Until(change, ChangeState.Ready);
         Assert.Equal("2", await live.Read("b.txt", change));
     }
 
     [Fact]
-    public async Task ASentPromptJoinsTheWorkAQueuedOneFollowsAndAPausedChangeMoves()
+    public async Task ASentPromptJoinsTheWorkAQueuedOneFollowsAndAPausedChangeChangesAgent()
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        string other = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Other", Provider = ProviderKind.Claude } })).Id;
+        AgentPick other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
         string change = await rig.Report();
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "status started\nsleep 2\nappend order.txt a" });
@@ -228,8 +234,7 @@ public sealed class WorkFlowTests
         await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Hard });
         await live.Until(change, ChangeState.Paused);
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "append order.txt d" });
-        await rig.Send("developer", new MoveEngine { ChangeId = change, EngineId = other });
-        await live.Until(async () => (await rig.Change(change)).EngineId == other, "the move");
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = other });
         Assert.Equal(ChangeState.Paused, (await rig.Change(change)).Summary.State);
         await rig.Send("developer", new ResumeWork { ChangeId = change });
         await live.Until(change, ChangeState.Ready);

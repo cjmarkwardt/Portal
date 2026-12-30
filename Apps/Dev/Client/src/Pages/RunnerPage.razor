@@ -41,7 +41,7 @@
                             {
                                 @if (status.IsIsolationReady)
                                 {
-                                    <p class="muted">Ready for local actions and engines.</p>
+                                    <p class="muted">Ready for actions and engines.</p>
                                 }
                                 else if (status.IsPreparing)
                                 {
@@ -49,7 +49,7 @@
                                 }
                                 else
                                 {
-                                    <p class="@(status.IsIsolationNeeded ? "warn" : "muted")">@(status.IsolationProblem ?? "Not ready for local engines.")</p>
+                                    <p class="@(status.IsIsolationNeeded ? "warn" : "muted")">@(status.IsolationProblem ?? "Not ready for engines.")</p>
                                     @if (status.ManualCommand is { } manual)
                                     {
                                         <label>Run Once In A Terminal</label>
@@ -72,9 +72,14 @@
                                 }
                                 @if (Registered is null && view.CanRegister)
                                 {
-                                    <p class="muted small">Register it to define local engines on it and manage them from anywhere.</p>
+                                    <p class="muted small">Register it to add engines and manage them from anywhere.</p>
                                     <div class="row foot"><Act Text="Register" Run="Register" /></div>
                                 }
+                            }
+                            @if (status.StartupCommand is { } startup)
+                            {
+                                <label>Run Once So It Starts With The Computer</label>
+                                <CopyText Text="@startup" />
                             }
                         </div>
                     }
@@ -117,15 +122,9 @@
                                 }
                                 <span class="badge @(runner.IsOnline ? "good" : null)">@(runner.IsOnline ? "Online" : "Offline")</span>
                             </h3>
-                            <div class="row">
-                                @if (runner.IsIsolationReady)
-                                {
-                                    <button type="button" class="small" @onclick="() => Edit(runner, null)"><Icon Name="plus" />Add Engine</button>
-                                }
-                                <More Small="true" Label="@runner.Name">
-                                    <Act Text="Unregister" Icon="close" Class="danger" Confirm="@($"Unregister {runner.Name}? Its engines are removed from every suite.")" Run="@(() => Do(new RemoveRunner { RunnerId = runner.Id }))" />
-                                </More>
-                            </div>
+                            <More Small="true" Label="@runner.Name">
+                                <Act Text="Unregister" Icon="close" Class="danger" Confirm="@($"Unregister {runner.Name}? Its engines and image engines are removed from every agent.")" Run="@(() => Do(new RemoveRunner { RunnerId = runner.Id }))" />
+                            </More>
                         </div>
                         @if (!runner.IsOnline && runner.LastSeen is { } seen)
                         {
@@ -133,28 +132,90 @@
                         }
                         @if (!runner.IsIsolationReady)
                         {
-                            <p class="warn small inset">@(runner.IsolationProblem ?? "Not ready for local engines.")</p>
+                            <p class="warn small inset">@(runner.IsolationProblem ?? "Not ready for engines.")</p>
                         }
+                        <div class="engine-head">
+                            <h4>Engines</h4>
+                            @if (runner.IsIsolationReady)
+                            {
+                                <button type="button" class="quiet small" @onclick="() => Edit(runner, null)"><Icon Name="plus" />Add</button>
+                            }
+                        </div>
                         @if (runner.Engines.Count > 0)
                         {
                             <ul class="list">
-                                @foreach (LocalEngine engine in runner.Engines)
+                                @foreach (RunnerEngine held in runner.Engines)
                                 {
-                                    <li class="with-links" @key="engine.Engine.Id">
+                                    EngineInfo engine = held.Engine;
+                                    <li class="with-links" @key="engine.Id">
                                         <div class="item">
                                             <span class="mark"><Icon Name="engine" /></span>
                                             <span class="item-text">
-                                                <span class="item-title">@engine.Engine.Name</span>
-                                                <span class="item-meta">
-                                                    <span>@engine.Engine.Provider · @(engine.Engine.UsesApiKey ? "API Key" : engine.Engine.Provider == ProviderKind.Local ? "Local Models" : "Subscription")</span>
-                                                    <span>@(engine.Suites.Count == 0 ? "In no suite" : string.Join(", ", engine.Suites))</span>
+                                                <span class="item-title">
+                                                    @engine.Name
+                                                    @if (engine.NeedsSignIn)
+                                                    {
+                                                        <span class="badge warn">@(engine.UsesApiKey ? "Key Missing" : "Signed Out")</span>
+                                                    }
                                                 </span>
-                                                <UsageMeters Windows="engine.Engine.Usage" />
+                                                <span class="item-meta">
+                                                    <span>@(engine.Provider == ProviderKind.Local ? $"Local Models{(engine.Server is null ? null : $" · {engine.Server}")}" : $"{engine.Provider} · {(engine.UsesApiKey ? "API Key" : "Subscription")}")</span>
+                                                    @if (engine.Limits is { } limits)
+                                                    {
+                                                        <span>@limits</span>
+                                                    }
+                                                    <span>@Used(held.Agents)</span>
+                                                </span>
+                                                <UsageMeters Windows="engine.Usage" />
+                                                @if (reading.Contains(engine.Id))
+                                                {
+                                                    <span class="activity"><span class="spinner" aria-hidden="true"></span>Reading usage</span>
+                                                }
+                                                else if (unread.Contains(engine.Id))
+                                                {
+                                                    <span class="muted small">The usage could not be read.</span>
+                                                }
                                             </span>
                                         </div>
                                         <span class="links">
-                                            <button type="button" class="quiet small" @onclick="() => Edit(runner, engine.Engine)">Edit</button>
-                                            <Act Text="Remove" Class="quiet danger small" Confirm="@($"Remove the engine {engine.Engine.Name}? It leaves every suite.")" Run="@(() => Do(new RemoveLocalEngine { EngineId = engine.Engine.Id }))" />
+                                            <button type="button" class="quiet small" @onclick="() => Edit(runner, engine)">Edit</button>
+                                            <Act Text="Remove" Class="quiet danger small" Confirm="@($"Remove the engine {engine.Name}? It leaves every agent.")" Run="@(() => Do(new RemoveEngine { EngineId = engine.Id }))" />
+                                        </span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        <div class="engine-head">
+                            <h4>Image Engines</h4>
+                            <button type="button" class="quiet small" @onclick="() => EditImages(runner, null)"><Icon Name="plus" />Add</button>
+                        </div>
+                        @if (runner.ImageEngines.Count > 0)
+                        {
+                            <ul class="list">
+                                @foreach (RunnerImageEngine held in runner.ImageEngines)
+                                {
+                                    ImageEngineInfo engine = held.Engine;
+                                    <li class="with-links" @key="engine.Id">
+                                        <div class="item">
+                                            <span class="mark"><Icon Name="engine" /></span>
+                                            <span class="item-text">
+                                                <span class="item-title">
+                                                    @engine.Name
+                                                    @if (!engine.IsLocal && !engine.HasKey)
+                                                    {
+                                                        <span class="badge warn">Key Missing</span>
+                                                    }
+                                                </span>
+                                                <span class="item-meta">
+                                                    <span>@(engine.IsLocal ? $"Local Server · {engine.Server}" : "Hosted Service")</span>
+                                                    <span>@Images(engine)</span>
+                                                    <span>@Used(held.Agents)</span>
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <span class="links">
+                                            <button type="button" class="quiet small" @onclick="() => EditImages(runner, engine)">Edit</button>
+                                            <Act Text="Remove" Class="quiet danger small" Confirm="@($"Remove the image engine {engine.Name}? It leaves every agent.")" Run="@(() => Do(new RemoveImageEngine { ImageEngineId = engine.Id }))" />
                                         </span>
                                     </li>
                                 }
@@ -171,11 +232,19 @@
 {
     <EngineEditor Engine="open.Engine" RunnerId="@open.RunnerId" Siblings="@(view!.Runners.FirstOrDefault(runner => runner.Id == open.RunnerId)?.Engines.Select(engine => engine.Engine).ToList() ?? [])" Saved="Reload" OnClose="() => editing = null" />
 }
+@if (imaging is { } images)
+{
+    <ImageEngineEditor Engine="images.Engine" RunnerId="@images.RunnerId" Saved="Reload" OnClose="() => imaging = null" />
+}
 
 @code {
     private RunnersView? view;
     private LocalRunnerState? here;
+    private readonly HashSet<string> requested = [];
+    private readonly HashSet<string> reading = [];
+    private readonly HashSet<string> unread = [];
     private (string RunnerId, EngineInfo? Engine)? editing;
+    private (string RunnerId, ImageEngineInfo? Engine)? imaging;
     private string? error;
     private bool isLooking;
     private bool isFollowing;
@@ -197,6 +266,42 @@
         {
             _ = Look();
         }
+
+        // Once a visit: what is read is saved, which loads this again.
+        foreach (EngineInfo engine in view.Runners.SelectMany(runner => runner.Engines).Select(held => held.Engine).Where(engine => engine.ReadsUsage && requested.Add(engine.Id)))
+        {
+            _ = ReadUsage(engine.Id);
+        }
+    }
+
+    private async Task ReadUsage(string engineId)
+    {
+        reading.Add(engineId);
+        try
+        {
+            await Do(new ReadEngineUsage { EngineId = engineId });
+        }
+        catch (DevError)
+        {
+            unread.Add(engineId);
+        }
+
+        reading.Remove(engineId);
+        StateHasChanged();
+    }
+
+    private string Used(IReadOnlyList<string> agents)
+        => agents.Count == 0 ? "In no agent" : string.Join(", ", agents);
+
+    private string Images(ImageEngineInfo engine)
+    {
+        if (engine.LimitImages is not { } limit)
+        {
+            return engine.SharedImages is { } only ? $"{engine.Used} images used · Shared {only} per {engine.LimitPeriodHours} h" : $"{engine.Used} images used";
+        }
+
+        string shared = engine.SharedImages is { } share ? $" · Shared {share}" : string.Empty;
+        return $"{engine.Used} of {limit} images{shared} per {engine.LimitPeriodHours} h";
     }
 
     // Asking this computer can wait on the browser asking the person, which the page does not wait for.
@@ -235,6 +340,9 @@
 
     private void Edit(Runner runner, EngineInfo? engine)
         => editing = (runner.Id, engine);
+
+    private void EditImages(Runner runner, ImageEngineInfo? engine)
+        => imaging = (runner.Id, engine);
 
     private async Task SaveLimits()
     {

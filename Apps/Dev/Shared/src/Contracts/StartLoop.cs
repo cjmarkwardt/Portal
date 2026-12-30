@@ -19,7 +19,4 @@ public sealed record StartLoop : IRequest<Done>
 
     /// <summary>When it ends.</summary>
     public DateTimeOffset? Until { get; init; }
-
-    /// <summary>The engine, for a change not yet locked to one.</summary>
-    public string? EngineId { get; init; }
 }

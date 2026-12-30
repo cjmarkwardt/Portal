@@ -17,8 +17,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="dependencies">What changes wait on.</param>
 /// <param name="pins">Records where a change starts.</param>
-/// <param name="engines">The suites' engines.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins, IEngines engines) : IHandlers
+/// <param name="agents">The agents.</param>
+/// <param name="agentViews">What is shown of agents.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, IPeople people, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins, IAgents agents, IAgentViews agentViews) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -109,7 +110,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         attachments.Check(suite, user.Id, [.. request.DiscussionAttachmentIds, .. request.PromptAttachmentIds]);
 
         // Everything asked is checked before the change is made, so that a refusal leaves nothing behind.
-        EngineData? engine = Settled(request, suite, product, caller);
+        AgentPick? pick = Settled(request, suite, product, caller);
         List<DependencyData> waits = Waits(request, suite, product, caller);
         // Whoever reads either of the two, the AI included, is told the version.
         string Seen(string text)
@@ -118,9 +119,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         ChangeData change = factory.Create(suite, product, request.LineId, user.Id, Seen(discussion), request.DiscussionAttachmentIds, prompt, request.PromptAttachmentIds);
         change.LabelIds = Applicable(suite, product, request.LabelIds);
         change.OwnLabels = change.LabelIds.Count > 0 ? true : null;
-        change.EngineId = engine?.Id;
-        change.Model = request.Model;
-        change.Effort = request.Effort;
+        change.Agent = pick;
         change.AutoComplete = request.AutoComplete;
         change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
         change.AutoMerge = request.AutoMerge;
@@ -222,8 +221,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         machine.Unblock(suite);
     }
 
-    // The engine a new change is locked to, if anything about its work was asked.
-    private EngineData? Settled(ReportChange request, SuiteState suite, ProductData product, Caller caller)
+    // The agent a new change is put on, if one was chosen for it.
+    private AgentPick? Settled(ReportChange request, SuiteState suite, ProductData product, Caller caller)
     {
         if (request.LabelIds.Count > 0)
         {
@@ -235,8 +234,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             guard.Require(suite, caller, PermissionKeys.Merge, product);
         }
 
-        bool choosesEngine = request.Start || request.EngineId is not null || request.Model is not null || request.Effort is not null;
-        if (choosesEngine || request.AutoComplete)
+        if (request.Start || request.AgentId is not null || request.AutoComplete)
         {
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
         }
@@ -251,20 +249,17 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw new DevException("Choose a line to start work.");
         }
 
-        if (!choosesEngine)
+        if (request.AgentId is null)
         {
-            return null;
+            return !request.Start || agents.Default(suite, product) is not null
+                ? null
+                : throw new DevException(agentViews.Open(suite).Count == 0 ? "Add an agent to the suite to start AI work." : "Choose an agent.");
         }
 
-        EngineData engine = (request.EngineId is null ? briefs.DefaultEngine(suite, product) : engines.Find(suite, request.EngineId))
-            ?? throw new DevException(engines.Of(suite).Count == 0 ? "Add an engine to the suite to start AI work." : "Choose an engine.");
-        if (!access.MayUse(suite.Data, caller.Id, engine, product))
-        {
-            throw DevException.Forbidden($"You may not use {engine.Name}.");
-        }
-
-        briefs.RequireAllowed(engine, request.Model, request.Effort);
-        return engine;
+        AgentPick pick = new() { AgentId = request.AgentId, LevelId = request.LevelId ?? agents.Find(suite, request.AgentId)?.DefaultLevelId ?? "" };
+        return agents.Level(suite, pick) is not null && agents.MayPut(suite, caller.Require().Id, pick.AgentId)
+            ? pick
+            : throw DevException.Forbidden("That agent is not one you may choose.");
     }
 
     private ReportOptions Options(GetReportOptions request, Caller caller)
@@ -273,14 +268,13 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         caller.Require();
         guard.Require(suite, caller, PermissionKeys.Report, product);
         bool canRun = access.Has(suite.Data, caller.Id, PermissionKeys.RunAi, product);
-        IReadOnlyList<EngineChoice> engines = canRun ? views.Engines(suite, product, caller.Id) : [];
         return new()
         {
             CanRun = canRun,
             CanMerge = access.Has(suite.Data, caller.Id, PermissionKeys.Merge, product),
             CanDepend = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product),
-            Engines = engines,
-            DefaultEngineId = briefs.DefaultEngine(suite, product) is { } usual && engines.Any(engine => engine.Id == usual.Id) ? usual.Id : null,
+            Agents = canRun ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
+            Default = canRun ? agents.Default(suite, product) : null,
             Labels = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product) ? views.Labels(suite, [product.Id]) : [],
         };
     }

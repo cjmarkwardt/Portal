@@ -19,16 +19,4 @@ public sealed record WorkerSettings
 
     /// <summary>Whether text is dictated.</summary>
     public bool DictationEnabled { get; init; } = false;
-
-    /// <summary>none, openai or local.</summary>
-    public string ImageService { get; init; } = "none";
-
-    /// <summary>The OpenAI key.</summary>
-    public string? ImageKey { get; init; }
-
-    /// <summary>The local image server.</summary>
-    public string? ImageServer { get; init; }
-
-    /// <summary>Its checkpoint.</summary>
-    public string? ImageModel { get; init; }
 }

@@ -69,14 +69,15 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         {
             HeaderLink suites = new("Suites", "./") { Icon = "suite" };
             HeaderLink notices = new("Notices", "notifications") { Icon = "bell", Count = session.Unread };
+            HeaderLink agents = new("Agents", "agents") { Icon = "spark" };
             HeaderLink runner = new("Runner", "runner") { Icon = "computer" };
-            menu = [suites, notices, runner];
+            menu = [suites, notices, agents, runner];
             if (session.CanManageDev)
             {
                 menu.Add(new("Settings", "settings") { Icon = "settings" });
             }
 
-            current = section switch { null => suites.Url, "runner" or "computers" => runner.Url, "notifications" => notices.Url, "settings" => "settings", _ => null };
+            current = section switch { null => suites.Url, "agents" => agents.Url, "runner" or "computers" => runner.Url, "notifications" => notices.Url, "settings" => "settings", _ => null };
         }
 
         return new()
@@ -107,9 +108,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
                 menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
             }
 
-            if (member || can.Contains(PermissionKeys.ManageEngines) || can.Contains(PermissionKeys.UseEngines))
+            if (MayUseAgents(can))
             {
-                menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
+                menu.Add(new("Agents", $"{url}?tab=agents") { Icon = "spark" });
             }
 
             if (member)
@@ -215,9 +216,9 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (sole is not null)
         {
-            if (sole.IsMember || sole.Can.Contains(PermissionKeys.ManageEngines) || sole.Can.Contains(PermissionKeys.UseEngines))
+            if (MayUseAgents(sole.Can))
             {
-                menu.Add(new("Engines", $"{url}?tab=engines") { Icon = "engine" });
+                menu.Add(new("Agents", $"{url}?tab=agents") { Icon = "spark" });
             }
 
             if (sole.IsMember)
@@ -414,6 +415,10 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         SuiteSummary? found = suites.Suites.FirstOrDefault(suite => suite.Id == id);
         return found is { IsSingle: true } ? [] : [new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" }];
     }
+
+    // Whether the suite's agents are for the viewer: to run AI work with, to add to or to manage.
+    private bool MayUseAgents(IReadOnlyList<string> can)
+        => can.Contains(PermissionKeys.RunAi) || can.Contains(PermissionKeys.Develop) || can.Contains(PermissionKeys.AddAgents) || can.Contains(PermissionKeys.ManageAgents);
 
     // Whether the suite's settings have anything for the viewer.
     private bool MaySettle(IReadOnlyList<string> can)

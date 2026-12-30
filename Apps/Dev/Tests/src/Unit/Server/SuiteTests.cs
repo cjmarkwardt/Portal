@@ -94,10 +94,9 @@ public sealed class SuiteTests
     }
 
     [Fact]
-    public async Task ABackupLeavesOutKeysAndSecretsWhichARestoreInPlaceKeeps()
+    public async Task ABackupLeavesOutSecretsWhichARestoreInPlaceKeepsAsItDoesAgents()
     {
         await using Rig rig = await Rig.Create();
-        string keyed = (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = "Keyed", Provider = ProviderKind.Claude, ApiKey = "key-to-keep-out" } })).Id;
         await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "TOKEN", Value = "secret-to-keep-out", Actions = ["Publish"] });
         string location = Path.Combine(rig.Folder, "backups");
         await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Developer, IsPublic = false, StatusMinutes = 5, BackupHours = 24, BackupLocation = location });
@@ -106,7 +105,6 @@ public sealed class SuiteTests
 
         string records = Directory.GetFiles(Path.Combine(location, rig.SuiteId), "suite.db", SearchOption.AllDirectories).Single();
         string content = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(records));
-        Assert.DoesNotContain("key-to-keep-out", content, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-to-keep-out", content, StringComparison.Ordinal);
         Assert.Contains("TOKEN", content, StringComparison.Ordinal);
 
@@ -114,8 +112,8 @@ public sealed class SuiteTests
         await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
 
         SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
-        EngineData engine = suite.Data.Engines.Single(item => item.Id == keyed);
-        Assert.Equal(("key-to-keep-out", false), (engine.ApiKey, engine.NeedsKey));
+        Assert.Equal(rig.Agent, suite.Data.DefaultAgent);
+        Assert.NotNull(rig.Store.Global.Engines.Find(rig.EngineId));
         Assert.Equal("secret-to-keep-out", suite.Products.Find(rig.ProductId)!.Secrets.Single().Value);
     }
 
@@ -177,7 +175,7 @@ public sealed class SuiteTests
         await rig.Complete(change);
         await rig.Tick();
 
-        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
         Assert.Equal(ChangeState.Ready, (await rig.Change(change)).Summary.State);
         Assert.Null((await rig.Change(change)).Loop);
     }

@@ -115,10 +115,12 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             copies,
             new ActionRunner(paths, dotnet, copies, new Desktop(commands, Environment.GetEnvironmentVariable), new Network("api.nuget.org", 443, TimeSpan.FromSeconds(3))),
             new WorkRunner(paths, worker, accounts),
+            new AskRunner(worker, accounts),
             new EngineDesk(worker, accounts, output),
             new IsolationState(worker),
             worker,
             new Updater(paths, Client(string.Empty), dotnet, autostart),
+            autostart,
             new LocalServer(config.Url, new LocalCallers(), DevRoutes.LocalPorts, output),
             output);
         await agent.Run(cancellation);

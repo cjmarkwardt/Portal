@@ -61,16 +61,6 @@
         </div>
     </div>
 
-    <div class="setting" id="providers">
-        <div>
-            <h2>AI Tools</h2>
-            <p class="muted">What the server's engines run. Subscriptions are signed in on each engine.</p>
-        </div>
-        <div class="card">
-            <ProviderAccounts />
-        </div>
-    </div>
-
     @if (settings is not null)
     {
         <form @onsubmit="Save">
@@ -91,24 +81,6 @@
                 </div>
                 <div class="card">
                     <label class="check"><input type="checkbox" class="switch" @bind="dictation" @bind:after="Edited" /> Dictation</label>
-                    <label for="images">Images</label>
-                    <select id="images" @bind="images" @bind:after="Edited">
-                        <option value="none">None</option>
-                        <option value="openai">OpenAI</option>
-                        <option value="local">Local Server</option>
-                    </select>
-                    @if (images == "openai")
-                    {
-                        <label for="image-key">API Key</label>
-                        <input id="image-key" type="password" autocomplete="off" @bind="imageKey" @bind:after="Edited" placeholder="@(settings.HasImageKey ? "Saved" : string.Empty)" />
-                    }
-                    else if (images == "local")
-                    {
-                        <label for="image-server">Server Address</label>
-                        <input id="image-server" type="url" @bind="imageServer" @bind:after="Edited" />
-                        <label for="image-model">Checkpoint</label>
-                        <input id="image-model" type="text" @bind="imageModel" @bind:after="Edited" />
-                    }
                 </div>
             </div>
             <div class="save-bar@(dirty ? " dirty" : string.Empty)">
@@ -136,10 +108,6 @@
     private int disk;
     private int suiteDisk;
     private MachineInfo? machine;
-    private string images = "none";
-    private string imageKey = string.Empty;
-    private string imageServer = string.Empty;
-    private string imageModel = string.Empty;
     private string? isolationError;
     private string? saveError;
 
@@ -160,9 +128,6 @@
             disk = settings.VmDiskGb;
             suiteDisk = settings.SuiteDiskGb;
             dictation = settings.DictationEnabled;
-            images = settings.ImageService;
-            imageServer = settings.ImageServer ?? string.Empty;
-            imageModel = settings.ImageModel ?? string.Empty;
         }
 
         if (!asked)
@@ -258,14 +223,9 @@
                     VmDiskGb = disk,
                     SuiteDiskGb = suiteDisk,
                     DictationEnabled = dictation,
-                    ImageService = images,
-                    ImageServer = imageServer.Length > 0 ? imageServer : null,
-                    ImageModel = imageModel.Length > 0 ? imageModel : null,
-                    ImageKey = imageKey.Length > 0 ? imageKey : null,
                 },
             });
             dirty = false;
-            imageKey = string.Empty;
             await State.Refresh();
             await Reload();
         }

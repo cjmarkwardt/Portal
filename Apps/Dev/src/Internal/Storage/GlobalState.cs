@@ -5,7 +5,7 @@ internal sealed class GlobalState
 {
     /// <summary>Creates an empty state.</summary>
     public GlobalState()
-        => All = [MetaDocuments, Suites, Runners, Engines, Notifications, Subscriptions, Outbox, Controls];
+        => All = [MetaDocuments, Suites, Runners, Engines, ImageEngines, Agents, Notifications, Subscriptions, Outbox, Controls];
 
     /// <summary>Every kind of document.</summary>
     public IReadOnlyList<IDocuments> All { get; }
@@ -16,8 +16,14 @@ internal sealed class GlobalState
     /// <summary>Registered runners.</summary>
     public Documents<RunnerData> Runners { get; } = new("computer", item => item.Id);
 
-    /// <summary>Local engines, which belong to a person rather than a suite.</summary>
+    /// <summary>Engines, which belong to a person and are on a runner of theirs.</summary>
     public Documents<EngineData> Engines { get; } = new("engine", item => item.Id);
+
+    /// <summary>Image engines.</summary>
+    public Documents<ImageEngineData> ImageEngines { get; } = new("image-engine", item => item.Id);
+
+    /// <summary>Personal agents.</summary>
+    public Documents<AgentData> Agents { get; } = new("agent", item => item.Id);
 
     /// <summary>Notifications.</summary>
     public Documents<NotificationData> Notifications { get; } = new("notification", item => item.Id);

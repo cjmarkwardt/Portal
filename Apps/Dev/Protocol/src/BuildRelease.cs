@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Checks a line, lets the AI fix what fails, publishes, and summarizes; reported as events.
+/// Checks a line, or what the AI has fixed of it, and publishes; reported as events. A failed check is said to be one the AI can fix.
 /// </summary>
 public sealed record BuildRelease : IRequest<Done>
 {
@@ -35,17 +35,17 @@ public sealed record BuildRelease : IRequest<Done>
     /// <summary>Variables for Check and Publish.</summary>
     public IReadOnlyDictionary<string, string>? Secrets { get; init; }
 
-    /// <summary>The engine that fixes and summarizes.</summary>
-    public EngineSpec? Engine { get; init; }
+    /// <summary>The commit of what the AI has fixed, to check in place of the line, which moves to it once it passes.</summary>
+    public string? Fixed { get; init; }
 
-    /// <summary>The instructions for the AI.</summary>
-    public string Instructions { get; init; } = "";
+    /// <summary>The change the fixes were made in.</summary>
+    public string? FixChangeId { get; init; }
 
-    /// <summary>What to tell the AI that summarizes the release.</summary>
-    public string SummaryInstructions { get; init; } = "";
+    /// <summary>The commit of the line the fixes started from.</summary>
+    public string? Head { get; init; }
 
-    /// <summary>The changes being released, to summarize.</summary>
-    public IReadOnlyList<string> ChangeTitles { get; init; } = [];
+    /// <summary>What the AI said of its fixes.</summary>
+    public string Said { get; init; } = "";
 
     /// <summary>The folder on the server to put the release's files in.</summary>
     public required string OutputFolder { get; init; }

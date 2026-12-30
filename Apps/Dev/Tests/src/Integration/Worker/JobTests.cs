@@ -82,8 +82,7 @@ public sealed class JobTests
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c0", "write slow.cs System.Threading.Thread.Sleep(60000);");
-        await worker.Send(worker.Work("c0", "Merge", JobKind.Merge) with { JobId = "merge1" });
-        await worker.End("merge1");
+        await worker.Merge("c0");
         StartJob work = worker.Work("c1", "write one.txt 1\nstatus going\nsleep 3\nwrite two.txt 2");
         await worker.Send(work);
         await worker.Until(item => item.Text == "going");

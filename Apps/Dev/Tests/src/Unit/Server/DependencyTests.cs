@@ -43,7 +43,7 @@ public sealed class DependencyTests
     }
 
     private static bool Started(Rig rig, string change, JobKind kind = JobKind.Work)
-        => rig.Worker.Of<StartJob>().Any(job => job.ChangeId == change && job.Kind == kind);
+        => rig.Runner.Jobs.Any(job => job.ChangeId == change && job.Kind == kind);
 
     [Fact]
     public async Task AStrictDependencyHoldsBackWorkUntilItIsMerged()
@@ -178,7 +178,7 @@ public sealed class DependencyTests
         await rig.Tick();
         await rig.Tick();
 
-        Assert.Single(rig.Worker.Of<StartJob>(), job => job.ChangeId == second && job.Kind == JobKind.Update);
+        Assert.Single(rig.Runner.Jobs, job => job.ChangeId == second && job.Kind == JobKind.Update);
         ChangeView view = await rig.Change(second);
         Assert.Equal("No.", view.UpdateFailure);
         Assert.False(Assert.Single(view.Dependencies).IsMet);

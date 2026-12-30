@@ -1,0 +1,110 @@
+@* The options of one image engine on a registered runner. *@
+@inject IDevApi Api
+<FormDialog Title="@(Engine is null ? "Add Image Engine" : "Image Engine")" OnSubmit="Save" OnClose="OnClose">
+    <label for="image-name">Name</label>
+    <input id="image-name" type="text" @bind="name" maxlength="40" required />
+    <label for="image-kind">Kind</label>
+    <select id="image-kind" value="@(isLocal ? "local" : "hosted")" @onchange="args => isLocal = (string)args.Value! == localKind" disabled="@(Engine is not null)">
+        <option value="hosted">Hosted Service</option>
+        <option value="local">Local Server</option>
+    </select>
+    @if (isLocal)
+    {
+        <label for="image-server">Server Address</label>
+        <input id="image-server" type="url" @bind="server" required />
+    }
+    else
+    {
+        <label for="image-key">API Key</label>
+        <input id="image-key" type="password" autocomplete="off" @bind="apiKey" placeholder="@(Engine?.HasKey == true ? "Saved" : string.Empty)" />
+    }
+    <div class="limit-fields">
+        <div>
+            <label for="image-limit">Image Limit</label>
+            <input id="image-limit" type="number" min="1" @bind="limit" placeholder="None" />
+        </div>
+        <div>
+            <label for="image-shared">Shared Limit</label>
+            <input id="image-shared" type="number" min="1" max="@limit" @bind="shared" placeholder="Same" />
+        </div>
+        <div>
+            <label for="image-period">Period (Hours)</label>
+            <input id="image-period" type="number" min="1" max="744" @bind="period" />
+        </div>
+    </div>
+    <p class="muted small">Work for others stops at the shared limit.</p>
+</FormDialog>
+
+@code {
+    private readonly string localKind = "local";
+
+    private string name = string.Empty;
+    private string server = string.Empty;
+    private string apiKey = string.Empty;
+    private bool isLocal;
+    private int? limit;
+    private int? shared;
+    private int period = 24;
+
+    /// <summary>Gets or sets the image engine, or nothing for a new one.</summary>
+    [Parameter]
+    public ImageEngineInfo? Engine { get; set; }
+
+    /// <summary>Gets or sets the registered runner it is on.</summary>
+    [Parameter, EditorRequired]
+    public string RunnerId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what happens once it is saved.</summary>
+    [Parameter]
+    public EventCallback Saved { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        if (Engine is null)
+        {
+            return;
+        }
+
+        name = Engine.Name;
+        isLocal = Engine.IsLocal;
+        server = Engine.Server ?? string.Empty;
+        limit = Engine.LimitImages;
+        shared = Engine.SharedImages;
+        period = Engine.LimitPeriodHours;
+    }
+
+    private async Task Save()
+    {
+        if (!isLocal && apiKey.Length == 0 && Engine?.HasKey != true)
+        {
+            throw new DevError("Enter the API key.");
+        }
+
+        if (shared > limit)
+        {
+            throw new DevError("The shared limit cannot be higher than the limit.");
+        }
+
+        await Api.Send(new SaveImageEngine
+        {
+            RunnerId = RunnerId,
+            Engine = new()
+            {
+                Id = Engine?.Id ?? string.Empty,
+                Name = name,
+                IsLocal = isLocal,
+                Server = isLocal ? server : null,
+                ApiKey = !isLocal && apiKey.Length > 0 ? apiKey : null,
+                LimitImages = limit,
+                SharedImages = shared,
+                LimitPeriodHours = period,
+            },
+        });
+        await Saved.InvokeAsync();
+    }
+}

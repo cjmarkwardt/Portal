@@ -29,35 +29,14 @@ public sealed record ChangeView
     /// <summary>A running loop.</summary>
     public LoopInfo? Loop { get; init; }
 
-    /// <summary>The engine it is locked to.</summary>
-    public string? EngineId { get; init; }
-
-    /// <summary>The model in use or chosen.</summary>
-    public string? Model { get; init; }
-
-    /// <summary>The effort in use or chosen.</summary>
-    public string? Effort { get; init; }
-
-    /// <summary>The engines the viewer may use for it.</summary>
-    public IReadOnlyList<EngineChoice> Engines { get; init; } = [];
-
-    /// <summary>The usage of the change's engine, if it has one and the viewer may see it.</summary>
-    public EngineUse? Usage { get; init; }
-
     /// <summary>When the runnable checkpoint was made.</summary>
     public DateTimeOffset? CheckpointTime { get; init; }
 
     /// <summary>Whether there is work after the checkpoint.</summary>
     public bool CheckpointBehind { get; init; } = false;
 
-    /// <summary>Whether it is being moved to another engine.</summary>
-    public bool IsMoving { get; init; } = false;
-
     /// <summary>Whether it completes by itself.</summary>
     public bool AutoComplete { get; init; } = false;
-
-    /// <summary>The engine used when none is chosen, if the viewer may use it.</summary>
-    public string? DefaultEngineId { get; init; }
 
     /// <summary>Whether it merges by itself.</summary>
     public bool AutoMerge { get; init; } = false;
@@ -117,4 +96,13 @@ public sealed record ChangeView
 
     /// <summary>Gets the files attached to what was reported.</summary>
     public IReadOnlyList<Attachment> ReportAttachments { get; init; } = [];
+
+    /// <summary>The agent and level of its work, or what would be used.</summary>
+    public ChangeAgent? Agent { get; init; }
+
+    /// <summary>The agents the viewer may switch it to.</summary>
+    public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
+
+    /// <summary>Whether a waiting merge can be taken out by the viewer.</summary>
+    public bool CanWithdraw { get; init; } = false;
 }

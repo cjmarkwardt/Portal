@@ -45,9 +45,6 @@ internal sealed record CycleData
     /// <summary>The last change made.</summary>
     public string? LastChangeId { get; set; }
 
-    /// <summary>The engines its changes go to in turn, else the default engine.</summary>
-    public List<string> EngineIds { get; set; } = [];
-
-    /// <summary>Whose turn it is among them.</summary>
-    public int Turn { get; set; }
+    /// <summary>Gets or sets the agents and levels that take turns and fall back.</summary>
+    public List<List<AgentPick>> Picks { get; set; } = [];
 }

@@ -18,19 +18,19 @@ internal sealed class Scheduler : IScheduler
 {
     private readonly TimeSpan inviteEvery = TimeSpan.FromMinutes(1);
     private readonly TimeSpan usageEvery = TimeSpan.FromMinutes(5);
+    private readonly TimeSpan untaken = TimeSpan.FromMinutes(5);
+    private readonly TimeSpan silent = TimeSpan.FromMinutes(2);
+    private readonly TimeSpan tidyEvery = TimeSpan.FromHours(1);
+    private readonly TimeSpan idleAfter = TimeSpan.FromDays(14);
     private readonly IStore store;
     private readonly IEngines engines;
+    private readonly IAgents agents;
+    private readonly IRemovals removals;
     private readonly IChangeMachine machine;
     private readonly IChangeFactory changes;
     private readonly IDependencies dependencies;
     private readonly IPins pins;
-    private readonly IBriefs briefs;
-
-    private readonly ILocalEngines local;
-
-    private readonly TimeSpan untaken = TimeSpan.FromMinutes(5);
-
-    private readonly TimeSpan silent = TimeSpan.FromMinutes(2);
+    private readonly IReleases releases;
     private readonly IAccess access;
     private readonly IEngineLimits limits;
     private readonly IInvites invites;
@@ -38,27 +38,24 @@ internal sealed class Scheduler : IScheduler
     private readonly IPeople people;
     private readonly IWorkerClient worker;
     private readonly IActions actions;
+    private readonly IRunnerService runners;
+    private readonly IRunnerAsks asks;
+    private readonly IRunnerLink link;
+    private readonly INotifier notifier;
     private readonly TimeProvider time;
     private readonly ILogger<Scheduler> logger;
     private DateTimeOffset invitesAt;
     private DateTimeOffset usageAt;
-    private readonly TimeSpan tidyEvery = TimeSpan.FromHours(1);
-
-    private readonly TimeSpan idleAfter = TimeSpan.FromDays(14);
-
-    private readonly IRunnerService runners;
-
     private DateTimeOffset tidyAt;
-
     private Task tidying = Task.CompletedTask;
-
     private Task backing = Task.CompletedTask;
+    private Task reading = Task.CompletedTask;
 
     /// <summary>Creates it.</summary>
     /// <param name="store">The state.</param>
     /// <param name="machine">The change states.</param>
     /// <param name="changes">The changes.</param>
-    /// <param name="briefs">What the AI is given.</param>
+    /// <param name="releases">The releases.</param>
     /// <param name="access">The permissions.</param>
     /// <param name="limits">The engine limits.</param>
     /// <param name="invites">The invites.</param>
@@ -70,18 +67,19 @@ internal sealed class Scheduler : IScheduler
     /// <param name="logger">Reports failures.</param>
     /// <param name="dependencies">What changes wait on.</param>
     /// <param name="pins">Records where changes start.</param>
-    /// <param name="engines">The suite's engines.</param>
-    /// <param name="local">The local engines.</param>
+    /// <param name="engines">The engines.</param>
+    /// <param name="agents">The agents.</param>
+    /// <param name="removals">Takes out agents that may no longer be in a suite.</param>
     /// <param name="runners">The runners.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IBriefs briefs, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, ILocalEngines local, IRunnerService runners)
+    /// <param name="asks">What runners are asked.</param>
+    /// <param name="link">Which runners are connected.</param>
+    /// <param name="notifier">The notifications.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IReleases releases, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, IAgents agents, IRemovals removals, IRunnerService runners, IRunnerAsks asks, IRunnerLink link, INotifier notifier)
     {
-        this.engines = engines;
-        this.local = local;
         this.store = store;
         this.machine = machine;
         this.changes = changes;
-        this.dependencies = dependencies;
-        this.briefs = briefs;
+        this.releases = releases;
         this.access = access;
         this.limits = limits;
         this.invites = invites;
@@ -91,8 +89,15 @@ internal sealed class Scheduler : IScheduler
         this.actions = actions;
         this.time = time;
         this.logger = logger;
+        this.dependencies = dependencies;
         this.pins = pins;
+        this.engines = engines;
+        this.agents = agents;
+        this.removals = removals;
         this.runners = runners;
+        this.asks = asks;
+        this.link = link;
+        this.notifier = notifier;
     }
 
     /// <inheritdoc />
@@ -106,10 +111,11 @@ internal sealed class Scheduler : IScheduler
             await invites.Sync(cancellation);
         }
 
-        if (now >= usageAt)
+        // A runner may be slow to answer, which holds up nothing else.
+        if (now >= usageAt && reading.IsCompleted)
         {
             usageAt = now + usageEvery;
-            await ReadUsage(cancellation);
+            reading = ReadUsage(cancellation);
         }
 
         List<string> due = await store.Run(
@@ -118,9 +124,10 @@ internal sealed class Scheduler : IScheduler
                 foreach (SuiteState suite in store.Suites.ToList())
                 {
                     ExpireLocks(suite);
-                    Try(() => local.Prune(suite));
+                    Try(() => removals.Prune(suite));
                     Try(() => Lost(suite));
                     Try(() => actions.Sweep(suite));
+                    Try(() => runners.Lose(suite));
                     Try(() => runners.Sweep(suite));
                     if (suite.Data.State == LifeState.Active)
                     {
@@ -129,6 +136,12 @@ internal sealed class Scheduler : IScheduler
                         {
                             Try(() => Resume(suite, change));
                             Try(() => machine.Loop(suite, change));
+                            Try(() => Retitle(suite, change));
+                        }
+
+                        foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) && release.JobId is null).ToList())
+                        {
+                            Try(() => releases.Proceed(suite, release));
                         }
 
                         foreach (ProductData product in suite.Products.Where(product => product.State == LifeState.Active).ToList())
@@ -143,7 +156,10 @@ internal sealed class Scheduler : IScheduler
                     Try(() => pins.Fill(suite));
                     Try(() => machine.Unblock(suite));
                     Try(() => machine.PumpMerges(suite));
+                    Try(() => TellWaits(suite));
                 }
+
+                Try(TellOwners);
 
                 return store.Suites.Where(suite => IsBackupDue(suite.Data)).Select(suite => suite.Id).ToList();
             },
@@ -163,7 +179,7 @@ internal sealed class Scheduler : IScheduler
 
     /// <inheritdoc />
     public Task Settle()
-        => Task.WhenAll(backing, tidying);
+        => Task.WhenAll(backing, tidying, reading);
 
     private async Task BackUp(IReadOnlyList<string> suiteIds, CancellationToken cancellation = default)
     {
@@ -280,18 +296,17 @@ internal sealed class Scheduler : IScheduler
 
     private void Resume(SuiteState suite, ChangeData change)
     {
-        if (change.State != ChangeState.Paused || change.Pause is not { } pause || change.MoveEngineId is not null
-            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit) || dependencies.IsHeld(suite, change))
+        if (change.State != ChangeState.Paused || change.Pause is not { } pause
+            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit) || dependencies.IsHeld(suite, change)
+            || agents.Of(suite, change) is not { } pick)
         {
             return;
         }
 
-        if (briefs.EngineOf(suite, change) is not { } engine || engine.NeedsKey || limits.IsOver(engine))
-        {
-            return;
-        }
-
-        if ((pause.ResumeAt is { } at && at > time.GetUtcNow()) || (pause.BelowUsage is { } share && limits.Share(engine) >= share))
+        AgentUse use = machine.Use(suite, change, pause.UserId);
+        if (!agents.HasRoom(suite, pick, use)
+            || (pause.ResumeAt is { } at && at > time.GetUtcNow())
+            || (pause.BelowUsage is { } share && !IsBelow(agents.Usage(suite, pick, use), share)))
         {
             return;
         }
@@ -308,6 +323,19 @@ internal sealed class Scheduler : IScheduler
         machine.Resume(suite, change, pause.UserId);
     }
 
+    // Usage is shown as a share of the limit that holds, so this is what the page shows.
+    private bool IsBelow(LevelUsage usage, double share)
+        => usage.Groups.SelectMany(group => group.Engines)
+            .Any(engine => engine.IsAvailable && engine.Windows.All(window => window.Percent < share));
+
+    private void Retitle(SuiteState suite, ChangeData change)
+    {
+        if (change.NeedsTitle && change.TitleJobId is null && change.State is not (ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))
+        {
+            machine.Title(suite, change);
+        }
+    }
+
     private void Run(SuiteState suite, ProductData product, CycleData cycle)
     {
         DateTimeOffset now = time.GetUtcNow();
@@ -318,36 +346,27 @@ internal sealed class Scheduler : IScheduler
         }
 
         LineData? line = suite.Lines.Find(cycle.LineId);
-        List<string> named = cycle.EngineIds.Count > 0 ? cycle.EngineIds : briefs.DefaultEngine(suite, product) is { } usual ? [usual.Id] : [];
-        bool MayPut(EngineData engine) => access.MayUse(suite.Data, cycle.UserId, engine, product);
-
-        // In turn from whose it is, so that one that cannot work now is skipped and the turns go on from the next.
-        List<(int Index, EngineData Engine)> turns = [.. Enumerable.Range(0, named.Count)
-            .Select(step => (cycle.Turn + step) % named.Count)
-            .Select(index => (Index: index, Engine: engines.Find(suite, named[index])))
-            .Where(item => item.Engine is not null)
-            .Select(item => (item.Index, item.Engine!))];
+        List<List<AgentPick>> named = cycle.Picks.Count > 0 ? cycle.Picks : agents.Default(suite, product) is { } usual ? [[usual]] : [];
+        List<IReadOnlyList<AgentPick>> mine = [.. named
+            .Select(group => (IReadOnlyList<AgentPick>)[.. group.Where(pick => agents.Level(suite, pick) is not null && agents.MayPut(suite, cycle.UserId, pick.AgentId))])
+            .Where(group => group.Count > 0)];
         cycle.Problem = line is null ? "Its line is gone."
             : line.State == LifeState.Retired ? "Its line is retired."
-            : turns.Count == 0 ? cycle.EngineIds.Count > 0 ? "Its engines are gone." : "There is no default engine."
-            : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || !turns.Any(item => MayPut(item.Engine))
+            : named.Count == 0 ? "No agent is set."
+            : !named.SelectMany(group => group).Any(pick => agents.Level(suite, pick) is not null) ? "Its agents are gone."
+            : people.Find(cycle.UserId) is null || !access.Has(suite.Data, cycle.UserId, PermissionKeys.RunAi, product) || mine.Count == 0
                 ? "Whoever set it up may no longer run it."
             : cycle.AutoMerge && !access.Has(suite.Data, cycle.UserId, PermissionKeys.Merge, product) ? "Whoever set it up may no longer merge."
             : null;
-        if (cycle.Problem is not null)
-        {
-            return;
-        }
-
-        (int turn, EngineData? chosen) = turns.FirstOrDefault(item => MayPut(item.Engine) && engines.IsReady(item.Engine) && !limits.IsOver(item.Engine));
-        if (chosen is null)
+        if (cycle.Problem is not null
+            || agents.Choose(suite, mine, new() { UserId = cycle.UserId, Product = product, Line = line }, $"cycle/{cycle.Id}") is not { } choice)
         {
             return;
         }
 
         ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, [], "", []);
-        change.EngineId = chosen.Id;
-        cycle.Turn = (turn + 1) % named.Count;
+        change.Agent = choice.Pick;
+        change.Target = new() { EngineId = choice.Leaf.Engine.Id, Model = choice.Leaf.Model, Effort = choice.Leaf.Effort };
         cycle.Runs++;
         cycle.LastStart = now;
         cycle.LastChangeId = change.Id;
@@ -362,38 +381,125 @@ internal sealed class Scheduler : IScheduler
         machine.Title(suite, change);
     }
 
-    // What a paused change waits on is asked of the provider, since nothing else runs to report it.
+    // Hosts are told once when work waits for want of an agent that can take it, until it no longer does.
+    private void TellWaits(SuiteState suite)
+    {
+        if (suite.Data.State != LifeState.Active)
+        {
+            return;
+        }
+
+        HashSet<string> waiting = [];
+        foreach (ChangeData change in suite.Changes.Where(change => change.State == ChangeState.Merging && change.JobId is null).ToList())
+        {
+            Waits(suite, SuiteJobKind.Merge, suite.Products.Find(change.ProductId), waiting);
+        }
+
+        foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) && release.JobId is null && release.Stage != ReleaseStage.Building).ToList())
+        {
+            Waits(suite, SuiteJobKind.Release, suite.Products.Find(release.ProductId), waiting);
+        }
+
+        foreach (ChangeData change in suite.Changes.Where(change => change.NeedsTitle && change.TitleJobId is null && change.State == ChangeState.Open).ToList())
+        {
+            Waits(suite, SuiteJobKind.Titles, suite.Products.Find(change.ProductId), waiting);
+        }
+
+        foreach (ChangeData change in suite.Changes.Where(change => change.State == ChangeState.Paused && change.Pause is { IsLimit: true } && IsActive(suite, change)).ToList())
+        {
+            ProductData product = suite.Products.Find(change.ProductId)!;
+            AgentPick? usual = agents.Default(suite, product);
+            if ((change.Agent is null || change.Agent == usual) && (usual is null || !agents.IsAvailable(suite, usual, new() { Product = product })))
+            {
+                waiting.Add("default");
+            }
+        }
+
+        suite.Data.Notified.IntersectWith(waiting);
+        foreach (string key in waiting.Where(key => !suite.Data.Notified.Contains(key)))
+        {
+            List<string> hosts = [.. suite.Data.Members.Keys.Where(userId => access.Actual(() => access.Has(suite.Data, userId, PermissionKeys.ManageAgents)))];
+            string what = key switch
+            {
+                nameof(SuiteJobKind.Merge) => "A merge waits for an agent",
+                nameof(SuiteJobKind.Release) => "A release waits for an agent",
+                nameof(SuiteJobKind.Titles) => "Titles and labels wait for an agent",
+                _ => "Work waits for the default agent",
+            };
+            notifier.Notify(hosts, suite.Data.Name, what, $"suites/{suite.Data.UrlId}?tab=agents");
+            suite.Data.Notified.Add(key);
+        }
+    }
+
+    private void Waits(SuiteState suite, SuiteJobKind kind, ProductData? product, HashSet<string> waiting)
+    {
+        AgentUse use = new() { Product = product };
+        if (!agents.Job(suite, kind, product).SelectMany(group => group).Any(pick => agents.IsAvailable(suite, pick, use)))
+        {
+            waiting.Add(kind.ToString());
+        }
+    }
+
+    // An owner is told once of an engine that is signed out or lacks its key.
+    private void TellOwners()
+    {
+        foreach (EngineData engine in store.Global.Engines.ToList())
+        {
+            if (engine.IsUnready && !engine.IsOwnerTold)
+            {
+                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The engine lacks its API key" : "The engine is signed out", "runner");
+            }
+
+            engine.IsOwnerTold = engine.IsUnready;
+        }
+
+        foreach (ImageEngineData engine in store.Global.ImageEngines.ToList())
+        {
+            if (engine.IsUnready && !engine.IsOwnerTold)
+            {
+                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "runner");
+            }
+
+            engine.IsOwnerTold = engine.IsUnready;
+        }
+    }
+
+    // What a paused change waits on is asked of its runner, since nothing else runs to report it.
     private async Task ReadUsage(CancellationToken cancellation = default)
     {
-        List<(string SuiteId, string EngineId, GetUsage Request)> ask = await store.Run(
+        List<(string EngineId, string RunnerId, RunnerQuery Query)> ask = await store.Run(
             () => store.Suites.SelectMany(suite => suite.Changes
                     .Where(change => change.State == ChangeState.Paused && change.Pause is { } pause && (pause.IsLimit || pause.BelowUsage is not null))
-                    .Select(change => briefs.EngineOf(suite, change))
-                    .OfType<EngineData>()
-                    .Where(engine => !engine.IsLocal && !engine.NeedsKey && engine.ApiKey is null && engine.Provider is ProviderKind.Claude or ProviderKind.Codex)
-                    .Distinct()
-                    .Select(engine => (suite.Id, engine.Id, new GetUsage { Engine = new() { EngineId = engine.Id, Provider = engine.Provider, SignIn = engine.SignInId } })))
+                    .SelectMany(change => agents.Of(suite, change) is { } pick ? agents.Leaves(suite, pick).SelectMany(group => group) : []))
+                .Select(leaf => leaf.Engine)
+                .Where(engine => !engine.HasKey && !engine.IsUnready && engine.Provider is ProviderKind.Claude or ProviderKind.Codex && link.IsOnline(engine.ComputerId!))
+                .DistinctBy(engine => engine.Id)
+                .Select(engine => (engine.Id, engine.ComputerId!, new RunnerQuery
+                {
+                    Id = Ids.New(),
+                    Kind = RunnerQueryKind.Usage,
+                    Place = store.Global.Runners.Find(engine.ComputerId)?.Name ?? "The runner",
+                    Provider = engine.Provider,
+                    EngineId = engine.Id,
+                    SignInId = engine.SignInId,
+                }))
                 .ToList(),
             cancellation);
-        foreach ((string suiteId, string engineId, GetUsage request) in ask)
+        await Task.WhenAll(ask.Select(async item =>
         {
-            try
+            ReportAnswer answer = await asks.Ask(item.RunnerId, item.Query, cancellation: cancellation);
+            if (answer.Usage.Count > 0)
             {
-                EngineUsage usage = await worker.Send(request, cancellation);
                 await store.Run(
                     () =>
                     {
-                        if (store.Suite(suiteId)?.Data.Engines.FirstOrDefault(engine => engine.Id == engineId) is { } engine)
+                        if (engines.Find(item.EngineId) is { } engine)
                         {
-                            limits.Record(engine, 0, usage.Windows);
+                            limits.Record(engine, 0, answer.Usage);
                         }
                     },
                     cancellation);
             }
-            catch (DevException exception)
-            {
-                logger.LogDebug("Usage could not be read: {Message}", exception.Message);
-            }
-        }
+        }));
     }
 }

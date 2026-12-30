@@ -3,7 +3,7 @@ namespace Markwardt.Portal.Dev.Worker.Tests;
 public sealed class LiveAiEngineTests
 {
     [Fact]
-    public async Task AChangeKeepsOnlyTheConversationItsWorkGoesOnIn()
+    public async Task AChangeKeepsTheConversationOfEachEngineItGoesTo()
     {
         string folder = Directory.CreateTempSubdirectory("devw-").FullName;
 
@@ -24,7 +24,8 @@ public sealed class LiveAiEngineTests
 
             await Open(engine, "second");
 
-            Assert.Equal(["sessions/c1/second.json"], files.List("sessions/c1"));
+            // A level's engines take turns, so each keeps what it said.
+            Assert.Equal(["sessions/c1/first.json", "sessions/c1/second.json"], files.List("sessions/c1").Order());
             await engine.Forget("c1");
             Assert.Empty(files.List("sessions/c1"));
         }

@@ -13,4 +13,10 @@ public sealed record DeleteCopy : IRequest<Done>
 
     /// <summary>A line made for this change alone, whose branch goes too.</summary>
     public string? LineId { get; init; }
+
+    /// <summary>
+    /// Keeps the copy's files, ignored ones included, under this name for a later change to start from, as for a merged
+    /// change of a line on a runner.
+    /// </summary>
+    public string? KeepAs { get; init; }
 }

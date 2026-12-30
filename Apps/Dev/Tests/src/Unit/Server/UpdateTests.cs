@@ -83,7 +83,7 @@ public sealed class UpdateTests
         ChangeView view = await rig.Change(change);
         Assert.Equal((ChangeState.Open, 0), (view.Summary.State, view.Summary.Behind));
         Assert.Null(view.UpdateFailure);
-        Assert.DoesNotContain(rig.Worker.Of<StartJob>(), job => job.ChangeId == change && job.Kind != JobKind.Title);
+        Assert.DoesNotContain(rig.Runner.Jobs, job => job.ChangeId == change && job.Kind != JobKind.Title);
     }
 
     [Fact]
@@ -136,8 +136,8 @@ public sealed class UpdateTests
         ChangeView updating = await rig.Change(change);
         Assert.Equal(ChangeState.Working, updating.Summary.State);
         Assert.True(updating.Summary.IsUpdating);
-        StartJob job = rig.Job(change, JobKind.Update);
-        Assert.False(job.IsAside);
+        RigJob job = rig.Job(change, JobKind.Update);
+        Assert.Equal(change, job.Handed.SessionKey);
         Assert.Equal(rig.Job(change).Engine.EngineId, job.Engine.EngineId);
 
         await rig.Complete(change, JobKind.Update, "Resolved.");
@@ -191,7 +191,7 @@ public sealed class UpdateTests
         rig.Worker.Emit(job, WorkerEventKind.Started);
         await rig.Pump();
         await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Soft });
-        Assert.True(Assert.Single(rig.Worker.Of<PauseJob>(), item => item.JobId == job).Hard);
+        Assert.True(Assert.Single(rig.Runner.Pauses, item => item.JobId == job).Hard);
         rig.Worker.Emit(job, WorkerEventKind.Paused);
         await rig.Pump();
 

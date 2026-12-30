@@ -29,33 +29,34 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
         switch (task.Kind)
         {
             case EngineTaskKind.Question:
-                return Completed("NEW-LABEL: Chore | #64748b | The stand-in always suggests this.");
+                // A runner is asked all of these the same way, so only what is asked tells them apart.
+                return Completed(prompt.StartsWith("Describe this report", StringComparison.Ordinal) ? Title(prompt)
+                    : prompt.StartsWith("Write a short high-level bulleted summary", StringComparison.Ordinal) ? Highlights(prompt)
+                    : "NEW-LABEL: Chore | #64748b | The stand-in always suggests this.");
             case EngineTaskKind.Help:
                 return Completed($"The stand-in's answer to: {prompt.Split('\n').Last(line => line.Trim().Length > 0)}");
             case EngineTaskKind.Title:
-                // What asks for the title comes first, then a blank line, then the report.
-                string report = prompt.Split("\n\n", 2) is [_, string rest] && rest.Trim().Length > 0 ? rest : prompt;
-                string first = report.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? "";
-                return Completed(first.Length > 60 ? first[..60] : first);
+                return Completed(Title(prompt));
             case EngineTaskKind.Summary:
                 IEnumerable<string> earlier = Conversation().Select(item => item.Split('\n')[0]);
                 return Completed($"Summary of the conversation: {string.Join("; ", earlier)}");
             case EngineTaskKind.Highlights:
-                return Completed(string.Join('\n', prompt.Split('\n').Where(line => line.StartsWith("- ", StringComparison.Ordinal))));
-            case EngineTaskKind.Merge:
-                return await Merge(cancellation);
-            case EngineTaskKind.Fix:
-                string fix = Path.Combine(Folder(), ".standin-fix");
-
-                if (!File.Exists(fix))
+                return Completed(Highlights(prompt));
+            default:
+                // A runner sends merges, updates and fixes as work like any other, so only what is asked tells them apart.
+                if (prompt.Contains("This change is being merged into its line.", StringComparison.Ordinal)
+                    || prompt.Contains("This change is being brought up to date:", StringComparison.Ordinal))
                 {
-                    return new EngineOutcome { Kind = EngineOutcomeKind.Failed, Text = "The stand-in cannot fix this." };
+                    sink.Accepted();
+                    return await Merge(prompt, cancellation);
                 }
 
-                state = new StandInState { Prompts = state.Prompts, Pending = Parse(await File.ReadAllTextAsync(fix, cancellation)) };
-                File.Delete(fix);
-                return await Carry(cancellation);
-            default:
+                if (prompt.StartsWith("Before version ", StringComparison.Ordinal))
+                {
+                    sink.Accepted();
+                    return await Fix(cancellation);
+                }
+
                 await gate.WaitAsync(cancellation);
 
                 try
@@ -117,14 +118,26 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
     public ValueTask DisposeAsync()
         => ValueTask.CompletedTask;
 
+    // What asks for the title comes first, then a blank line, then the report.
+    private string Title(string prompt)
+    {
+        string report = prompt.Split("\n\n", 2) is [_, string rest] && rest.Trim().Length > 0 ? rest : prompt;
+        string first = report.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? "";
+        return first.Length > 60 ? first[..60] : first;
+    }
+
+    private string Highlights(string prompt)
+        => string.Join('\n', prompt.Split('\n').Where(line => line.StartsWith("- ", StringComparison.Ordinal)));
+
     private EngineOutcome Completed(string text)
         => new() { Kind = EngineOutcomeKind.Completed, Text = text };
 
     private List<string> Parse(string prompt)
         => [.. prompt.Split('\n').Select(line => line.Trim()).Where(line => directives.Contains(line.Split(' ')[0]))];
 
+    // A merge has a conversation of its own, apart from the change's, which is what is judged.
     private IEnumerable<string> Conversation()
-        => files.List($"standin/{task.ChangeId}").SelectMany(file => files.Read<StandInState>(file)?.Prompts ?? []);
+        => files.List($"standin/{(task.ChangeId.EndsWith("-merge", StringComparison.Ordinal) ? task.ChangeId[..^"-merge".Length] : task.ChangeId)}").SelectMany(file => files.Read<StandInState>(file)?.Prompts ?? []);
 
     private string Folder()
         => Path.Combine(task.Environment!.Folder, task.Product);
@@ -132,7 +145,27 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
     private Task Save(CancellationToken cancellation)
         => files.Write(path, state, cancellation);
 
-    private async Task<EngineOutcome> Merge(CancellationToken cancellation)
+    // The conflicted files are named at the end of the line that says they have markers.
+    private IReadOnlyList<string> Conflicts(string prompt)
+        => prompt.Split('\n').FirstOrDefault(line => line.StartsWith("Both sides altered these files", StringComparison.Ordinal)) is { } line
+            ? line[(line.LastIndexOf(": ", StringComparison.Ordinal) + 2)..].Trim().Split(", ")
+            : [];
+
+    private async Task<EngineOutcome> Fix(CancellationToken cancellation)
+    {
+        string fix = Path.Combine(Folder(), ".standin-fix");
+
+        if (!File.Exists(fix))
+        {
+            return new EngineOutcome { Kind = EngineOutcomeKind.Failed, Text = "The stand-in cannot fix this." };
+        }
+
+        state = new StandInState { Prompts = state.Prompts, Pending = Parse(await File.ReadAllTextAsync(fix, cancellation)) };
+        File.Delete(fix);
+        return await Carry(cancellation);
+    }
+
+    private async Task<EngineOutcome> Merge(string prompt, CancellationToken cancellation)
     {
         if (Conversation().SelectMany(prompt => prompt.Split('\n')).Any(line => line.Trim() == "unresolvable"))
         {
@@ -146,7 +179,7 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
             return Completed($"REJECT: It has the line \"{found}\".");
         }
 
-        foreach (string conflict in task.Conflicts)
+        foreach (string conflict in Conflicts(prompt))
         {
             string file = Path.Combine(Folder(), conflict);
 

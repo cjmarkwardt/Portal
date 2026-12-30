@@ -37,4 +37,10 @@ public sealed record ReleaseView
 
     /// <summary>Whether the links can still be edited.</summary>
     public bool CanEditLinks { get; init; } = false;
+
+    /// <summary>Whether it waits for an agent.</summary>
+    public bool IsWaiting { get; init; } = false;
+
+    /// <summary>Whether the viewer may give it up while it waits.</summary>
+    public bool CanWithdraw { get; init; } = false;
 }

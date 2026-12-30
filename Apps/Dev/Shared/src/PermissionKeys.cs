@@ -41,12 +41,6 @@ public static class PermissionKeys
     /// <summary>The key moderate.</summary>
     public static readonly string Moderate = "moderate";
 
-    /// <summary>The key use-engines.</summary>
-    public static readonly string UseEngines = "use-engines";
-
-    /// <summary>The key add-engines.</summary>
-    public static readonly string AddEngines = "add-engines";
-
     /// <summary>The key manage-releases.</summary>
     public static readonly string ManageReleases = "manage-releases";
 
@@ -86,9 +80,6 @@ public static class PermissionKeys
     /// <summary>The key delete-products.</summary>
     public static readonly string DeleteProducts = "delete-products";
 
-    /// <summary>The key manage-engines.</summary>
-    public static readonly string ManageEngines = "manage-engines";
-
     /// <summary>The key suite-settings.</summary>
     public static readonly string SuiteSettings = "suite-settings";
 
@@ -103,4 +94,13 @@ public static class PermissionKeys
 
     /// <summary>The key run-on-server.</summary>
     public static readonly string RunOnServer = "run-on-server";
+
+    /// <summary>Registering a runner and asking for help: developing anywhere in the suite.</summary>
+    public static readonly string Develop = "develop";
+
+    /// <summary>Adding own agents to the suite.</summary>
+    public static readonly string AddAgents = "add-agents";
+
+    /// <summary>Making suite agents, setting defaults, assigning suite jobs and removing agents.</summary>
+    public static readonly string ManageAgents = "manage-agents";
 }

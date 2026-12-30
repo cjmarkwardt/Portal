@@ -23,6 +23,12 @@ public sealed record ThreadEntry
     /// <summary>Attached files.</summary>
     public IReadOnlyList<Attachment> Attachments { get; init; } = [];
 
-    /// <summary>The engine that ran it.</summary>
-    public string? EngineName { get; init; }
+    /// <summary>The agent and level that did it, such as "Daily · Standard".</summary>
+    public string? AgentName { get; init; }
+
+    /// <summary>Whose engine did it.</summary>
+    public Person? EngineOwner { get; init; }
+
+    /// <summary>What a merge's AI altered itself, for those who see the files.</summary>
+    public IReadOnlyList<ChangedFile> Alterations { get; init; } = [];
 }

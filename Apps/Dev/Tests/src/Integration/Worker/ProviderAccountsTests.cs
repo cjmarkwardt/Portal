@@ -95,7 +95,8 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
 
         await File.WriteAllTextAsync(Path.Combine(folder, "codex.approved"), string.Empty);
         ProviderState state = waiting;
-        for (int attempt = 0; attempt < 100 && !state.IsSignedIn; attempt++)
+        // The tool can say it is signed in a moment before the sign-in that shows the page has exited.
+        for (int attempt = 0; attempt < 100 && (!state.IsSignedIn || state.SignInUrl is not null); attempt++)
         {
             await Task.Delay(100);
             state = await Take(ProviderAction.Check, ProviderKind.Codex);

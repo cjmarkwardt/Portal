@@ -1,10 +1,11 @@
 # Dev's isolation
 
-What the AI and remote actions run is code nobody has read, so on the server it all runs inside one virtual
-machine, managed through Incus, with a rootless container for each change and for each run. A flaw in a container
-then still leaves a machine boundary before the server and the portal.
+What the AI and remote actions run is code nobody has read, so it all runs inside a virtual machine, managed through
+Incus, with a rootless container for each change and for each run: AI work in one on the runner of its engine, since
+that is a person's own computer and others may prompt it, and remote actions and release builds in one on the server. A
+flaw in a container then still leaves a machine boundary before the computer and, on the server, the portal.
 
-- The machine's network reaches the internet but nothing of the server or its local networks.
+- The machine's network reaches the internet but nothing of its computer or local networks.
 - A change's container holds its copy, and the products it uses read-only.
 - The AI's file tools work on the computer, so the copy is mounted there with `sshfs`, served from a container
   that holds only that folder and has no network. A link the AI makes can lead nowhere else.
@@ -17,8 +18,6 @@ then still leaves a machine boundary before the server and the portal.
   and keeps what it adds to itself, so no unmerged change alters what a merged build or a release uses.
 - Each suite has a disk image in its folder, attached to the machine and formatted btrfs, so that copies share
   what they have not altered whatever the drive's own file system. Space freed inside it is given back to the drive.
-
-The same applies to the local engines of a runner, in a virtual machine of its own.
 
 When the machine's or a suite's disk is nearly full, idle caches and copies are removed first, the longest unused
 first; a copy with edits not yet in a checkpoint stays.

@@ -16,7 +16,6 @@ public sealed class ReleaseTests
         Directory.CreateDirectory(build.OutputFolder);
         File.WriteAllText(Path.Combine(build.OutputFolder, file), "built");
         rig.Worker.Emit(build.JobId, WorkerEventKind.Started);
-        rig.Worker.Emit(build.JobId, WorkerEventKind.Highlights, item => item with { Text = "Better." });
         rig.Worker.Emit(build.JobId, WorkerEventKind.Finished, item => item with
         {
             Success = true,

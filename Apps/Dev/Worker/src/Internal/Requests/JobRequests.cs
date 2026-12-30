@@ -17,6 +17,11 @@ internal sealed class JobRequests(IJobQueue queue, IEventLog events, ISandbox sa
         routes.Add<CancelJob>((request, cancellation) => queue.Cancel(request.JobId, cancellation));
         routes.Add<PauseJob>((request, cancellation) => queue.Pause(request.JobId, request.Hard, cancellation));
         routes.Add<SendToJob>((request, cancellation) => queue.Send(request, cancellation));
+        routes.Add<AnswerImage>((request, _) =>
+        {
+            queue.Answer(request);
+            return Task.CompletedTask;
+        });
         routes.Add<GetEvents, WorkerEvents>((request, cancellation) => events.After(request.After, cancellation));
         routes.Add<GetStatus, WorkerStatus>((_, _) => Task.FromResult(new WorkerStatus { JobIds = queue.Ids, IsIsolated = sandbox.IsIsolated }));
     }

@@ -38,6 +38,15 @@ public sealed record StartJob : IRequest<Done>
     /// <summary>A summary of the earlier conversation, when the engine has none.</summary>
     public string? History { get; init; }
 
+    /// <summary>What went on elsewhere since the change's conversation with this engine was last used.</summary>
+    public string? Missed { get; init; }
+
+    /// <summary>Everything said and done on the change, kept as a file the AI may read.</summary>
+    public string? Record { get; init; }
+
+    /// <summary>Whether the AI may make images, which are asked for with <see cref="WorkerEventKind.Image" />.</summary>
+    public bool MakesImages { get; init; } = false;
+
     /// <summary>The change's title, for commit messages.</summary>
     public string Title { get; init; } = "";
 
@@ -49,9 +58,6 @@ public sealed record StartJob : IRequest<Done>
 
     /// <summary>Whether the change's own conversation is left alone, the job's being thrown away with it.</summary>
     public bool IsAside { get; init; } = false;
-
-    /// <summary>Whether a merge may end with the AI rejecting the change, as the instructions for merging say.</summary>
-    public bool MayReject { get; init; } = false;
 
     /// <summary>What goes first when work waits: the lower.</summary>
     public int Priority { get; init; }

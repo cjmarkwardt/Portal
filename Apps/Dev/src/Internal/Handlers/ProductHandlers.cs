@@ -5,7 +5,6 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="lines">The line rules.</param>
-/// <param name="briefs">The engines.</param>
 /// <param name="views">The views.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="actions">The actions.</param>
@@ -17,8 +16,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="maker">Adds products.</param>
 /// <param name="names">The names and folders.</param>
 /// <param name="imports">Imports products.</param>
-/// <param name="engines">The suite's engines.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IBriefs briefs, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IEngines engines) : IHandlers
+/// <param name="agents">The agents.</param>
+/// <param name="agentViews">What is shown of agents.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IActions actions, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -31,7 +31,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
         rpc.Do<SetProductName>(Rename);
         rpc.Do<DeleteProduct>(Delete);
-        rpc.Do<SaveProductDefaults>(Defaults);
         rpc.Do<SetProductAccess>(SetAccess);
         rpc.Add<CreateLine, IdResult>(CreateLine);
         rpc.Run<GetLine, LineView>(Line);
@@ -143,12 +142,13 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 AutoComplete = cycle.AutoComplete,
                 AutoMerge = cycle.AutoMerge,
                 IsPaused = cycle.IsPaused,
-                EngineIds = cycle.EngineIds,
+                Picks = [.. cycle.Picks.Select(group => group.ToList())],
                 Problem = cycle.Problem,
             })],
-            DefaultEngineId = product.DefaultEngineId,
-            Engines = Has(PermissionKeys.RunAi) ? views.Engines(suite, product, caller.Id) : [],
-            UsualEngineId = briefs.DefaultEngine(suite, product)?.Id,
+            Agents = Has(PermissionKeys.RunAi) ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
+            DefaultAgent = product.DefaultAgent,
+            Setup = suite.Data.IsSingle ? agentViews.Setup(suite, caller.Id) : [],
+            HasNoAgent = suite.Data.IsSingle && Has(PermissionKeys.RunAi) && !access.Has(suite.Data, caller.Id, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
             Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, Actions = [.. secret.Actions], IsMissing = secret.Value.Length == 0 })],
             ApiUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Releases}{suite.Id}/{product.Id}",
@@ -221,7 +221,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         }
 
         if (suite.Changes.Any(change => change.LineId == line.Id && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
-            || suite.Releases.Any(release => release.LineId == line.Id && release.JobId is not null)
+            || suite.Releases.Any(release => release.LineId == line.Id && releases.IsUnderway(release))
             || suite.Runs.Any(run => run.LineId == line.Id && run.State is RunState.Waiting or RunState.Running && run.IsRemote))
         {
             throw new DevException("Wait until no AI work, merge or release of it is under way.");
@@ -233,7 +233,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     private bool IsBusy(SuiteState suite, ProductData product)
         => suite.Changes.Any(change => change.ProductId == product.Id
                 && (change.State == ChangeState.Merging || suite.Jobs.Find(change.JobId) is not null))
-            || suite.Releases.Any(release => release.ProductId == product.Id && release.JobId is not null)
+            || suite.Releases.Any(release => release.ProductId == product.Id && releases.IsUnderway(release))
             || suite.Runs.Any(run => run.ProductId == product.Id && run.State is RunState.Waiting or RunState.Running && run.IsRemote);
 
     private void SetState(SetProductState request, Caller caller)
@@ -368,19 +368,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         product.SourceRole = request.SourceRole;
         product.IsPublic = request.IsPublic;
         lines.Check(suite);
-    }
-
-    private void Defaults(SaveProductDefaults request, Caller caller)
-    {
-        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
-        guard.Require(suite, caller, PermissionKeys.ManageEngines, product);
-        RequireOwn(suite, product);
-        if (request.EngineId is { } id && !suite.Data.Engines.Any(engine => engine.Id == id))
-        {
-            throw new DevException("A default engine is one of the server's.");
-        }
-
-        product.DefaultEngineId = request.EngineId;
     }
 
     private (SuiteState Suite, ProductData Product, LineData From, int Major, int Minor) Branching(CreateLine request, Caller caller)
@@ -547,17 +534,14 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             throw new DevException("A cycle needs a name, a prompt and at least a minute between changes.");
         }
 
-        IReadOnlyList<string> named = info.EngineIds.Count > 0 ? [.. info.EngineIds.Distinct()]
-            : briefs.DefaultEngine(suite, product) is { } usual ? [usual.Id]
-            : throw new DevException("Choose an engine for the cycle.");
-        foreach (string engineId in named)
+        // With none of its own, a cycle goes by the default at the time.
+        List<List<AgentPick>> named = [.. info.Picks.Select(group => group.Distinct().ToList()).Where(group => group.Count > 0)];
+        if (named.Count == 0 && agents.Default(suite, product) is null)
         {
-            EngineData engine = engines.Find(suite, engineId) ?? throw DevException.Missing("The engine");
-            if (!access.MayUse(suite.Data, user.Id, engine, product))
-            {
-                throw DevException.Forbidden($"You may not put a change on {engine.Name}.");
-            }
+            throw new DevException("Choose an agent for the cycle.");
         }
+
+        RequireUsable(suite, named.SelectMany(group => group), user.Id);
 
         CycleData? cycle = product.Cycles.FirstOrDefault(item => item.Id == info.Id);
 
@@ -578,12 +562,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             product.Cycles.Add(cycle);
         }
 
-        if (!cycle.EngineIds.SequenceEqual(named))
-        {
-            cycle.EngineIds = [.. named];
-            cycle.Turn = 0;
-        }
-
+        cycle.Picks = named;
         cycle.LineId = info.LineId;
         cycle.Name = info.Name.Trim();
         cycle.Text = info.Text;
@@ -607,21 +586,18 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         if (!request.IsPaused)
         {
             guard.Active(suite, product, suite.Lines.Find(cycle.LineId));
-            List<EngineData> named = [.. cycle.EngineIds.Select(id => engines.Find(suite, id)).OfType<EngineData>()];
-            if (cycle.EngineIds.Count == 0 && briefs.DefaultEngine(suite, product) is { } usual)
+            List<AgentPick> named = [.. cycle.Picks.SelectMany(group => group).Where(pick => agents.Level(suite, pick) is not null)];
+            if (cycle.Picks.Count == 0 && agents.Default(suite, product) is { } usual)
             {
                 named = [usual];
             }
 
             if (named.Count == 0)
             {
-                throw new DevException("Its engines are gone. Edit it and choose another.");
+                throw new DevException("Its agents are gone. Edit it and choose another.");
             }
 
-            if (named.FirstOrDefault(engine => !access.MayUse(suite.Data, caller.Require().Id, engine, product)) is { } closed)
-            {
-                throw DevException.Forbidden($"You may not put a change on {closed.Name}.");
-            }
+            RequireUsable(suite, named, caller.Require().Id);
 
             if (cycle.AutoMerge)
             {
@@ -630,5 +606,16 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         }
 
         cycle.IsPaused = request.IsPaused;
+    }
+
+    private void RequireUsable(SuiteState suite, IEnumerable<AgentPick> picks, string userId)
+    {
+        foreach (AgentPick pick in picks)
+        {
+            if (agents.Level(suite, pick) is null || !agents.MayPut(suite, userId, pick.AgentId))
+            {
+                throw DevException.Forbidden($"You may not put a change on {agents.Name(suite, pick)}.");
+            }
+        }
     }
 }

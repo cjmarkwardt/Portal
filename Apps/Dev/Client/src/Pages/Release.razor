@@ -5,7 +5,11 @@
         ReleaseSummary release = view.Summary;
         <PageHead Title="@($"{view.ProductName} {release.Version}")">
             <Badges>
-                @if (release.State != RunState.Succeeded)
+                @if (view.IsWaiting)
+                {
+                    <span class="badge warn">Waiting</span>
+                }
+                else if (release.State != RunState.Succeeded)
                 {
                     <span class="badge @release.State.Style">@(release.State == RunState.Running ? "Building" : release.State.ToString())</span>
                 }
@@ -15,6 +19,10 @@
                 }
             </Badges>
             <Actions>
+                @if (view.CanWithdraw)
+                {
+                    <Act Text="Withdraw Release" Class="quiet" Confirm="@($"Give up {release.Version}? No release is made.")" DismissText="Keep Waiting" Run="Withdraw" />
+                }
                 @if (view.CanEditLinks)
                 {
                     <button type="button" class="quiet" @onclick="Edit"><Icon Name="edit" />Edit Notes</button>
@@ -46,6 +54,10 @@
             </About>
         </PageHead>
 
+        @if (view.IsWaiting)
+        {
+            <div class="card notice waiting"><Icon Name="clock" /><span class="grow">This release waits for an agent.</span></div>
+        }
         @if (view.Failure is not null)
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow">@view.Failure</span></div>
@@ -176,6 +188,14 @@
 
         notes = view.Notes;
         editing = true;
+    }
+
+    // The release is gone with it, so the page goes back to where it was made.
+    private async Task Withdraw()
+    {
+        string back = product!.Lines.FirstOrDefault(line => line.Id == view!.Summary.LineId)?.Address ?? product.Address;
+        await Api.Send(new WithdrawRelease { ReleaseId = Id });
+        Navigation.NavigateTo(back);
     }
 
     private async Task Save() => await Do(new EditRelease { ReleaseId = Id, Notes = notes, Links = [.. links.Values] });

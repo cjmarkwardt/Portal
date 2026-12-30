@@ -185,7 +185,7 @@ public sealed class SingleProductTests
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductName { ProductId = product, Name = "Other" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductUrlId { ProductId = product, UrlId = "other" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = product, IsPublic = true }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SaveProductDefaults { ProductId = product }));
+        await rig.Send("owner", new SaveDefaultAgent { SuiteId = rig.SuiteId, ProductId = product, Pick = rig.Agent });
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductState { ProductId = product, State = LifeState.Retired }));
 
         // Naming the product names the suite.
@@ -194,6 +194,7 @@ public sealed class SingleProductTests
 
         Assert.Equal(Role.Developer, (await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "reporter").Role);
         Assert.Null(Assert.Single((await Suite(rig, rig.SuiteId)).Labels, item => item.Id == label).ProductId);
+        Assert.Empty((await rig.Send("owner", new GetSuiteAgents { SuiteId = rig.SuiteId })).Products);
     }
 
     [Fact]

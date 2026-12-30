@@ -17,10 +17,6 @@ internal static class WorkerForm
                     VmDiskGb = settings.VmDiskGb,
                     SuiteDiskGb = settings.SuiteDiskGb,
                     DictationEnabled = settings.DictationEnabled,
-                    ImageService = settings.ImageService,
-                    ImageKey = settings.ImageKey,
-                    ImageServer = settings.ImageServer,
-                    ImageModel = settings.ImageModel,
                 },
             };
     }

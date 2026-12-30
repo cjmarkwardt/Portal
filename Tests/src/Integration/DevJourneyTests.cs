@@ -1,8 +1,8 @@
 namespace Markwardt.Portal.Tests.Integration;
 
 /// <summary>
-/// The core journeys of the Dev module, through a real portal. Running an action on the user's own computer, the other
-/// half of one of them, is in the module's own tests.
+/// The core journeys of the Dev module, through a real portal, with the runner its module offers. Running an action on
+/// the user's own computer, the other half of one of them, is in the module's own tests.
 /// </summary>
 public sealed class DevJourneyTests
 {
@@ -235,8 +235,13 @@ public sealed class DevJourneyTests
         {
             DevUser admin = dev.Admin;
             string suite = (await admin.Send(new CreateSuite { Name = "Suite", Location = dev.Folder("suite"), BackupLocation = dev.Folder("backup") })).Id;
-            // A suite starts with no engine, without which no AI work can be started.
-            await admin.Send(new SaveEngine { SuiteId = suite, Engine = new() { Id = string.Empty, Name = "Claude", Provider = ProviderKind.Claude } });
+            // The server runs no AI: an agent of an engine on a runner is added to the suite, which makes it the default.
+            DevRunner runner = await dev.Runner(admin);
+            string engine = (await admin.Send(new SaveEngine { RunnerId = runner.Id, Engine = new() { Id = string.Empty, Name = "Claude", Provider = ProviderKind.Claude, ApiKey = "key" } })).Id;
+            string level = Guid.NewGuid().ToString("n");
+            AgentInfo coder = new() { Id = string.Empty, Name = "Coder", DefaultLevelId = level, Levels = [new() { Id = level, Name = "Standard", Groups = [[new AgentTarget { EngineId = engine }]] }] };
+            string agent = (await admin.Send(new SaveAgent { Agent = coder })).Id;
+            await admin.Send(new AddSuiteAgent { SuiteId = suite, AgentId = agent, IsShared = true });
             string library = (await admin.Send(new CreateProduct { SuiteId = suite, Name = "Library", Kind = ProductKind.Maintained })).Id;
             string app = (await admin.Send(new CreateProduct { SuiteId = suite, Name = "App", Kind = ProductKind.Rolling })).Id;
             string libraryLine = (await admin.Send(new GetProduct { ProductId = library })).Lines[0].Id;

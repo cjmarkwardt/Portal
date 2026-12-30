@@ -1,0 +1,64 @@
+@* Groups in order, each of items that take turns, a later group being the fallback for those before it. *@
+@typeparam TItem where TItem : class
+
+<div class="group-editor">
+    @for (int at = 0; at < Groups.Count; at++)
+    {
+        int group = at;
+        <div class="pick-group" @key="Groups[group]">
+            @if (Groups.Count > 1)
+            {
+                <span class="muted small">@(group == 0 ? "Group 1" : $"Group {group + 1}, Fallback")</span>
+            }
+            @for (int place = 0; place < Groups[group].Count; place++)
+            {
+                int index = place;
+                TItem item = Groups[group][index];
+                <div class="pick-item" @key="item">
+                    <div class="pick-fields">@ItemTemplate(item)</div>
+                    <span class="pick-tools">
+                        <button type="button" class="ghost small" aria-label="Move Up" title="Move Up" disabled="@(group == 0 && index == 0)" @onclick="() => Groups.Move(group, index, -1)"><Icon Name="up" /></button>
+                        <button type="button" class="ghost small" aria-label="Move Down" title="Move Down" disabled="@(group == Groups.Count - 1 && index == Groups[group].Count - 1)" @onclick="() => Groups.Move(group, index, 1)"><Icon Name="down" /></button>
+                        <button type="button" class="ghost small" aria-label="Remove" title="Remove" @onclick="() => Groups.Drop(group, index)"><Icon Name="close" /></button>
+                    </span>
+                </div>
+            }
+            <button type="button" class="ghost small" @onclick="() => Add(Groups[group])" disabled="@(!CanAdd)"><Icon Name="plus" />Add</button>
+        </div>
+    }
+    <button type="button" class="quiet small" @onclick="AddGroup" disabled="@(!CanAdd)"><Icon Name="plus" />@(Groups.Count == 0 ? "Add" : "Add Group")</button>
+</div>
+
+@code {
+    /// <summary>Gets or sets the groups, which are changed here.</summary>
+    [Parameter, EditorRequired]
+    public List<List<TItem>> Groups { get; set; } = [];
+
+    /// <summary>Gets or sets what shows the fields of an item.</summary>
+    [Parameter, EditorRequired]
+    public RenderFragment<TItem> ItemTemplate { get; set; } = default!;
+
+    /// <summary>Gets or sets what makes a new item.</summary>
+    [Parameter, EditorRequired]
+    public Func<TItem?> New { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether there is anything to add.</summary>
+    [Parameter]
+    public bool CanAdd { get; set; } = true;
+
+    private void Add(List<TItem> group)
+    {
+        if (New() is { } item)
+        {
+            group.Add(item);
+        }
+    }
+
+    private void AddGroup()
+    {
+        if (New() is { } item)
+        {
+            Groups.Add([item]);
+        }
+    }
+}

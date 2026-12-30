@@ -1,4 +1,5 @@
 global using System.Diagnostics;
+global using System.IO.Compression;
 global using System.Net.Http.Json;
 global using System.Net.Sockets;
 global using System.Net.WebSockets;

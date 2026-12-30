@@ -39,15 +39,7 @@ internal sealed class RunnerRig(Rig rig, string id)
     public Task<RunnerQuery> Offer()
         => Answer(query => new() { QueryId = query.Id, Models = new() { Models = [new() { Name = "sonnet", Efforts = ["low", "high"] }] } });
 
-    /// <summary>Adds a local engine of the user on this runner.</summary>
+    /// <summary>Adds an engine of the user on this runner.</summary>
     public async Task<string> Engine(string user, string name = "Mine")
-    {
-        Task<IdResult> saving = rig.Send(user, new SaveLocalEngine
-        {
-            RunnerId = id,
-            Engine = new() { Id = "", Name = name, Provider = ProviderKind.Claude, IsLocal = true, Models = [new() { Name = "sonnet", Efforts = ["low"] }] },
-        });
-        await Offer();
-        return (await saving).Id;
-    }
+        => (await rig.Send(user, new SaveEngine { RunnerId = id, Engine = new() { Id = "", Name = name, Provider = ProviderKind.Claude } })).Id;
 }

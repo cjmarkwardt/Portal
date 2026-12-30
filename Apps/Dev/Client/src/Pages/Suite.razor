@@ -40,6 +40,7 @@
             </Actions>
         </PageHead>
         <BackupWarning Text="@suite.BackupWarning" Url="@suite.Address" />
+        <SetupList Items="suite.Setup" HasNoAgent="suite.HasNoAgent" />
 
         @if (suite.IsSingle)
         {
@@ -92,8 +93,8 @@
                     case "members":
                         <SuiteMembers @key="Id" SuiteId="@Id" />
                         break;
-                    case "engines":
-                        <SuiteEngines @key="Id" SuiteId="@Id" />
+                    case "agents":
+                        <SuiteAgents @key="Id" SuiteId="@Id" />
                         break;
                     case "instructions":
                         <Instructions @key="Id" SuiteId="@Id" />
@@ -169,7 +170,7 @@
     protected override string Key => Id;
 
     // What a panel shows over the page.
-    private string? Sheet => suite is { IsSingle: false } && Tab is "search" or "members" or "engines" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
+    private string? Sheet => suite is { IsSingle: false } && Tab is "search" or "members" or "agents" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
 
     private string SheetTitle => Sheet switch { "search" => $"Results For \"{Q}\"", { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}", _ => string.Empty };
 

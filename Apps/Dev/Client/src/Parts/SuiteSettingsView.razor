@@ -46,8 +46,6 @@
                             <option value="@bool.TrueString">Public</option>
                         </select>
                         <p class="muted small">Public releases need no account.</p>
-                        <label class="check"><input type="checkbox" @bind="isLocalOn" @bind:after="Edited" /> Local Engines</label>
-                        <p class="muted small">Developers run AI work on their own computers. Turning it off removes them.</p>
                     </div>
                 </div>
                 <div class="setting">
@@ -175,7 +173,6 @@
     private string? saveError;
     private Role source;
     private bool isPublic;
-    private bool isLocalOn;
 
     /// <summary>Gets or sets the panel whose button saves the settings.</summary>
     [CascadingParameter]
@@ -220,7 +217,6 @@
             status = settings.StatusMinutes;
             source = settings.SourceRole;
             isPublic = settings.IsPublic;
-            isLocalOn = settings.IsLocalOn;
             hours = settings.BackupHours;
             backupLocation = settings.BackupLocation;
         }
@@ -252,7 +248,7 @@
         saveError = null;
         try
         {
-            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours, IsLocalOn = isLocalOn });
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
             dirty = false;
             await Reload();
         }

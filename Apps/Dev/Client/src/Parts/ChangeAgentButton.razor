@@ -1,0 +1,164 @@
+@* The agent and level of a change, on a button that opens their usage and, for who may, the switches. *@
+@if (View.Agent is not null || CanSwitch)
+{
+    <div class="agent-switch" @onkeydown="Key">
+        <button type="button" class="agent-button@(Style)" title="@Hint" aria-haspopup="true" aria-expanded="@(open ? "true" : "false")" @onclick="Toggle">
+            <Icon Name="spark" /><span>@Text</span><Icon Name="down" />
+        </button>
+        @if (open)
+        {
+            <div class="more-back" @onclick="() => open = false"></div>
+            <div class="agent-menu" role="dialog" aria-label="Agent">
+                @if (refusal is not null)
+                {
+                    <p class="bad" role="alert">@refusal</p>
+                }
+                @if (Current is { IsGone: false } agent)
+                {
+                    <section>
+                        <h3>Level</h3>
+                        @if (CanSwitch && Choice is { } choice)
+                        {
+                            @foreach (LevelChoice level in choice.Levels)
+                            {
+                                <div class="level-row" @key="level.Id">
+                                    <button type="button" class="pick" aria-pressed="@(level.Id == agent.Pick.LevelId ? "true" : "false")" disabled="@busy"
+                                            @onclick="() => Ask(new AgentPick { AgentId = choice.Id, LevelId = level.Id })">@level.Name</button>
+                                    <LevelUsageView Usage="level.Usage" AgentId="@choice.Id" SuiteId="@View.Summary.SuiteId" />
+                                </div>
+                            }
+                        }
+                        else
+                        {
+                            <div class="level-row">
+                                <strong>@agent.LevelName</strong>
+                                <LevelUsageView Usage="agent.Usage" AgentId="@agent.Pick.AgentId" SuiteId="@View.Summary.SuiteId" />
+                            </div>
+                        }
+                    </section>
+                }
+                @if (CanSwitch && Others.Any())
+                {
+                    <section>
+                        <h3>Agent</h3>
+                        @foreach (AgentChoice other in Others)
+                        {
+                            <div class="agent-row" @key="other.Id">
+                                <button type="button" class="pick" disabled="@(busy || other.DefaultPick is null)" @onclick="() => Ask(other.DefaultPick!)">@other.Titled</button>
+                                @foreach (LevelChoice level in other.Levels)
+                                {
+                                    <div class="level-row" @key="level.Id">
+                                        <span class="muted small">@level.Name</span>
+                                        <LevelUsageView Usage="level.Usage" AgentId="@other.Id" SuiteId="@View.Summary.SuiteId" />
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+                @if (CanSwitch && Current?.OthersCanUse is { } others)
+                {
+                    <label class="check">
+                        <input type="checkbox" class="switch" checked="@others" disabled="@busy" @onchange="args => Allow(args.Value is true)" />
+                        Others Can Use My Changes
+                    </label>
+                }
+            </div>
+        }
+    </div>
+}
+@if (asked is not null)
+{
+    <Dialog Title="Switch" OnClose="() => asked = null">
+        <p>Switching pauses the work and resumes it.</p>
+        <div class="row end">
+            <button type="button" class="quiet" @onclick="() => asked = null">Cancel</button>
+            <button type="button" @onclick="() => Switch(asked)">Switch</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    private bool open;
+    private bool busy;
+    private string? refusal;
+    private AgentPick? asked;
+
+    /// <summary>Gets or sets the change.</summary>
+    [Parameter, EditorRequired]
+    public ChangeView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    private ChangeAgent? Current => View.Agent;
+
+    private bool CanSwitch => View.Can.May(PermissionKeys.RunAi) && !View.Summary.State.IsOver;
+
+    private AgentChoice? Choice => View.Agents.FirstOrDefault(agent => agent.Id == Current?.Pick.AgentId);
+
+    // The current agent is switched by its levels, unless it is gone.
+    private IEnumerable<AgentChoice> Others => View.Agents.Where(agent => Current is null or { IsGone: true } || agent.Id != Current.Pick.AgentId);
+
+    private string Text => Current is { IsGone: false } agent ? $"{agent.AgentName} · {agent.LevelName}" : "No Agent";
+
+    private string Style => Current is null or { IsGone: true } ? " unset" : Current.IsWaiting ? " waiting" : Current.IsDefault ? " unset" : string.Empty;
+
+    private string? Hint => Current is null or { IsGone: true } ? null : Current.IsWaiting ? "Waiting On The Agent" : Current.IsDefault ? "Default" : "Agent And Level";
+
+    private void Toggle()
+    {
+        open = !open;
+        refusal = null;
+    }
+
+    private void Key(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            open = false;
+        }
+    }
+
+    private async Task Ask(AgentPick pick)
+    {
+        if (Current is { IsDefault: false } agent && agent.Pick == pick)
+        {
+            return;
+        }
+
+        if (View.Summary.State == ChangeState.Working)
+        {
+            asked = pick;
+            return;
+        }
+
+        await Switch(pick);
+    }
+
+    private async Task Switch(AgentPick pick)
+    {
+        asked = null;
+        await Carry(new SetAgent { ChangeId = View.Summary.Id, Pick = pick });
+    }
+
+    private async Task Allow(bool allowed)
+        => await Carry(new SetOthersCanUse { ChangeId = View.Summary.Id, Allowed = allowed });
+
+    private async Task Carry(IRequest<Done> request)
+    {
+        busy = true;
+        refusal = null;
+        try
+        {
+            await Page.Do(request);
+        }
+        catch (DevError error)
+        {
+            refusal = error.Message;
+        }
+
+        busy = false;
+    }
+}

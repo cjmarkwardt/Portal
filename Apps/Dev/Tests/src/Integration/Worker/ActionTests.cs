@@ -30,11 +30,10 @@ public sealed class ActionTests
     }
 
     [Fact]
-    public async Task AReleaseFixesAFailingCheckPublishesAndCanBeRebuilt()
+    public async Task AFixedReleaseIsCheckedBeforeTheLineMovesPublishesAndCanBeRebuilt()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await Land(worker, "check.cs", "if (!File.Exists(\"ok\")) { Console.WriteLine(\"ok is missing\"); Environment.Exit(1); }");
-        await Land(worker, ".standin-fix", "write ok yes\nsay Added the missing file.");
         await Land(worker, "publish.cs", report);
         await Land(worker, "actions.json", """{"check":{"script":"check.cs"},"publish":{"script":"publish.cs"}}""");
         ActionsFile defined = await worker.Send(new ReadActions { Suite = worker.Suite, Tree = worker.Line() });
@@ -47,52 +46,59 @@ public sealed class ActionTests
             ProductName = "app",
             LineId = "l1",
             Version = "2.0.0",
-            Engine = worker.Engine,
-            ChangeTitles = ["Sorting works"],
             OutputFolder = worker.Folder("release"),
             Secrets = new Dictionary<string, string> { ["TOKEN"] = "hunter2hunter2" }
         };
 
         await worker.Send(build);
-        WorkerEvent end = await worker.End("build1");
+        WorkerEvent failed = await worker.End("build1");
+
+        Assert.Equal((false, true), (failed.Success, failed.IsFixable));
+        Assert.Contains("ok is missing", failed.Text, StringComparison.Ordinal);
+
+        // What a runner's AI altered is applied as work of its own, then checked.
+        string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
+        CheckpointResult fix = await Apply(worker, "fix-r1", "ok", "yes");
+        await worker.Send(build with { JobId = "build2", Fixed = fix.Commit, FixChangeId = "fix-r1", Head = head, Said = "Added the missing file." });
+        WorkerEvent end = await worker.End("build2");
 
         Assert.True(end.Success, end.Text + string.Concat(worker.Events.Select(item => item.Text)));
         Assert.Contains(worker.Events, item => item is { Kind: WorkerEventKind.Fixed, Text: "Added the missing file." });
-        Assert.Contains(worker.Events, item => item.Kind == WorkerEventKind.Highlights && item.Text.Contains("Sorting works"));
         Assert.Equal((await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text, end.Commit);
         Assert.Equal("yes", await worker.Text(worker.Line(), "ok"));
         WorkerFile file = Assert.Single(end.Files);
         Assert.Equal(64, file.Sha256.Length);
 
-        await worker.Send(build with { JobId = "build2", Commit = end.Commit, OutputFolder = worker.Folder("again") });
-        WorkerEvent again = await worker.End("build2");
+        await worker.Send(build with { JobId = "build3", Commit = end.Commit, OutputFolder = worker.Folder("again") });
+        WorkerEvent again = await worker.End("build3");
 
         Assert.True(again.Success, again.Text);
-        string printed = string.Concat(worker.Events.Where(item => item.JobId == "build2" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
+        string printed = string.Concat(worker.Events.Where(item => item.JobId == "build3" && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
         Assert.Contains("rebuild=1", printed);
         Assert.DoesNotContain("Checking", printed);
-        Assert.DoesNotContain(worker.Events, item => item.JobId == "build2" && item.Kind == WorkerEventKind.Highlights);
     }
 
     [Fact]
-    public async Task AReleaseThatCannotBeFixedFailsAndTheLineStays()
+    public async Task AFailingCheckLeavesTheLineAlsoWithAFixThatDoesNotHelp()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await Land(worker, "check.cs", "Environment.Exit(1);");
         await Land(worker, "actions.json", """{"check":{"script":"check.cs"}}""");
         string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
+        BuildRelease build = new() { JobId = "build1", Suite = worker.Suite, ProductId = "p1", ProductName = "app", LineId = "l1", Version = "1000.0.0", OutputFolder = worker.Folder("release") };
 
-        await worker.Send(new BuildRelease { JobId = "build1", Suite = worker.Suite, ProductId = "p1", ProductName = "app", LineId = "l1", Version = "1000.0.0", Engine = worker.Engine, OutputFolder = worker.Folder("release") });
+        await worker.Send(build);
         WorkerEvent end = await worker.End("build1");
+        CheckpointResult fix = await Apply(worker, "fix-r2", "ok", "yes");
+        await worker.Send(build with { JobId = "build2", Fixed = fix.Commit, FixChangeId = "fix-r2", Head = head });
+        WorkerEvent fixedEnd = await worker.End("build2");
 
-        Assert.False(end.Success);
+        Assert.Equal((false, false), (end.Success, fixedEnd.Success));
         Assert.Equal(head, (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text);
     }
 
-    private static async Task Land(WorkerFixture worker, string path, string content)
-    {
-        string change = $"land{Interlocked.Increment(ref landed)}";
-        CheckpointResult applied = await worker.Send(new ApplyWork
+    private static async Task<CheckpointResult> Apply(WorkerFixture worker, string change, string path, string content)
+        => await worker.Send(new ApplyWork
         {
             Suite = worker.Suite,
             ChangeId = change,
@@ -101,8 +107,13 @@ public sealed class ActionTests
             Changed = [new SourceFile { Product = "app", Path = path, Sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content))), Size = Encoding.UTF8.GetByteCount(content) }],
             Title = path
         });
+
+    private static async Task Land(WorkerFixture worker, string path, string content)
+    {
+        string change = $"land{Interlocked.Increment(ref landed)}";
+        CheckpointResult applied = await Apply(worker, change, path, content);
         Assert.True(applied.HasChanges);
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do(change, "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge(change)).Problem);
     }
 
     private static async Task<string> Place(WorkerFixture worker, string change, string path, string content)

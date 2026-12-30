@@ -1,10 +1,8 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>
-/// Reads anew how much of the subscription of a change's engine is used, unless that was just done.
-/// </summary>
+/// <summary>Has an engine's runner read its usage afresh.</summary>
 public sealed record ReadEngineUsage : IRequest<Done>
 {
-    /// <summary>The change.</summary>
-    public required string ChangeId { get; init; }
+    /// <summary>The engine.</summary>
+    public required string EngineId { get; init; }
 }

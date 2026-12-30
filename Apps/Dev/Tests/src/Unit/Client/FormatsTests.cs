@@ -48,6 +48,17 @@ public sealed class FormatsTests
     }
 
     [Fact]
+    public void AnEnginesLimitsAreSaidInWhatItCounts()
+    {
+        EngineInfo engine = new() { Id = "e", Name = "Mine", Provider = ProviderKind.Claude, LimitTokens = 5 };
+
+        Assert.Null(engine.Limits);
+        Assert.Equal("Limit 90% · Shared 60%", (engine with { LimitPercent = 90, SharedPercent = 60 }).Limits);
+        Assert.Equal("Limit 5 tokens per 24 h", (engine with { UsesApiKey = true }).Limits);
+        Assert.Equal("Shared 2,000 tokens per 24 h", (engine with { Provider = ProviderKind.Local, LimitTokens = null, SharedTokens = 2000 }).Limits);
+    }
+
+    [Fact]
     public void WhatNeedsSomeoneComesBeforeWhatIsOver()
     {
         ChangeState[] states = [.. Enum.GetValues<ChangeState>().OrderBy(state => state.Rank)];

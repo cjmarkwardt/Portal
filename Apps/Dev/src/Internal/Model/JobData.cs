@@ -30,9 +30,6 @@ internal sealed record JobData
     /// <summary>The computer of a local job.</summary>
     public string? ComputerId { get; set; }
 
-    /// <summary>Whether handed to whoever runs it.</summary>
-    public bool IsSent { get; set; }
-
     /// <summary>When a runner took it.</summary>
     public DateTimeOffset? Delivered { get; set; }
 
@@ -50,9 +47,6 @@ internal sealed record JobData
 
     /// <summary>What happens now.</summary>
     public string Activity { get; set; } = "";
-
-    /// <summary>Place in the queue.</summary>
-    public int Position { get; set; }
 
     /// <summary>The prompt.</summary>
     public string? Prompt { get; set; }
@@ -72,20 +66,8 @@ internal sealed record JobData
     /// <summary>Files.</summary>
     public List<string> AttachmentIds { get; set; } = [];
 
-    /// <summary>A summary for an engine move.</summary>
-    public bool IsMove { get; set; }
-
-    /// <summary>The summary is by the new engine.</summary>
-    public bool ByNewEngine { get; set; }
-
     /// <summary>Whether whoever runs it has begun.</summary>
     public bool IsStarted { get; set; }
-
-    /// <summary>The model the prompt itself asks for.</summary>
-    public string? AskedModel { get; set; }
-
-    /// <summary>The effort the prompt itself asks for.</summary>
-    public string? AskedEffort { get; set; }
 
     /// <summary>The merged changes an update was started to bring in.</summary>
     public List<string> Includes { get; set; } = [];
@@ -94,11 +76,41 @@ internal sealed record JobData
     public ChangeState? Before { get; set; }
 
     /// <summary>Whether the change's own conversation is left alone.</summary>
-    public bool IsAside { get; set; }
-
     /// <summary>Prompts sent to the work after it started.</summary>
     public List<PromptData> Joined { get; set; } = [];
 
     /// <summary>What goes first when work waits: the lower.</summary>
     public int Priority { get; set; }
+
+    /// <summary>Gets or sets the release it is for, rather than a change.</summary>
+    public string? ReleaseId { get; set; }
+
+    /// <summary>Gets or sets the agent and level it works for.</summary>
+    public AgentPick? Agent { get; set; }
+
+    /// <summary>Gets or sets the agent and level as shown.</summary>
+    public string? AgentName { get; set; }
+
+    /// <summary>Gets or sets whose engine does it.</summary>
+    public string? OwnerId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether it is its engine owner's own work, up to their own limit.</summary>
+    public bool IsOwn { get; set; }
+
+    /// <summary>Gets or sets what its engine's conversation has not seen.</summary>
+    public string? Missed { get; set; }
+
+    /// <summary>Gets or sets the whole history of the change.</summary>
+    public string? Record { get; set; }
+
+    /// <summary>Gets or sets how it makes images.</summary>
+    public ImageUse? Image { get; set; }
+
+    public List<string> LevelIds { get; set; } = [];
+
+    /// <summary>Gets or sets what was sent back during its turn.</summary>
+    public UnappliedData? Partial { get; set; }
+
+    /// <summary>Gets or sets how many times it was tried before.</summary>
+    public int Attempt { get; set; }
 }

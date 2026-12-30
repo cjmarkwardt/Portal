@@ -3,19 +3,15 @@ namespace Markwardt.Portal.Dev.Tests;
 public sealed class SignInTests
 {
     private static async Task<string> Added(Rig rig, string name, string? signInOf = null, string? key = null)
-        => (await rig.Send("owner", new SaveEngine { SuiteId = rig.SuiteId, Engine = new() { Id = "", Name = name, Provider = ProviderKind.Claude, SignInOf = signInOf, ApiKey = key } })).Id;
+        => (await rig.Send("owner", new SaveEngine { RunnerId = rig.Runner.Id, Engine = new() { Id = "", Name = name, Provider = ProviderKind.Claude, SignInOf = signInOf, ApiKey = key } })).Id;
 
     private static EngineData Engine(Rig rig, string id)
-        => rig.Get<IStore>().Suite(rig.SuiteId)!.Data.Engines.Single(engine => engine.Id == id);
-
-    private static void Answer(Rig rig)
-        => rig.Worker.Answers[typeof(RunProviderAction)] = request => new ProviderList { Providers = [new() { Provider = ((RunProviderAction)request).Provider, IsInstalled = true }] };
+        => rig.Store.Global.Engines.Find(id)!;
 
     [Fact]
     public async Task EachNewSubscriptionEngineSignsInOnItsOwnUnlessToldToShare()
     {
         await using Rig rig = await Rig.Create();
-        Answer(rig);
 
         string first = await Added(rig, "First");
         string second = await Added(rig, "Second");
@@ -27,42 +23,44 @@ public sealed class SignInTests
         Assert.Equal(Engine(rig, first).SignInId, Engine(rig, third).SignInId);
         Assert.Null(Engine(rig, keyed).SignInId);
 
-        await rig.Send("owner", new EngineAccount { SuiteId = rig.SuiteId, EngineId = first, Action = ProviderAction.SignIn });
+        await rig.Send("owner", new EngineAccount { EngineId = first, Action = ProviderAction.SignIn });
 
-        RunProviderAction asked = Assert.Single(rig.Worker.Of<RunProviderAction>());
-        Assert.Equal((ProviderAction.SignIn, Engine(rig, first).SignInId), (asked.Action, asked.SignIn));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new EngineAccount { SuiteId = rig.SuiteId, EngineId = first }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new EngineAccount { SuiteId = rig.SuiteId, EngineId = keyed }));
+        RunnerQuery asked = Assert.Single(rig.Runner.Asked, query => query.Kind == RunnerQueryKind.Account);
+        Assert.Equal((ProviderAction.SignIn, Engine(rig, first).SignInId), (asked.Action, asked.SignInId));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new EngineAccount { EngineId = first }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new EngineAccount { EngineId = keyed }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new EngineAccount { EngineId = first, Action = ProviderAction.Install }));
     }
 
     [Fact]
     public async Task ASignInIsRemovedOnceNoEngineUsesIt()
     {
         await using Rig rig = await Rig.Create();
-        Answer(rig);
         string first = await Added(rig, "First");
         string shared = await Added(rig, "Shared", signInOf: first);
         string signIn = Engine(rig, first).SignInId!;
+        IEnumerable<(string?, string?)> Forgotten() => rig.Runner.Controls.Where(control => control.Kind == RunnerJobKind.Forget).Select(control => (control.EngineId, control.SignInId));
 
-        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = first });
-        Assert.DoesNotContain(rig.Worker.Of<RunProviderAction>(), request => request.Action == ProviderAction.Forget);
+        await rig.Send("owner", new RemoveEngine { EngineId = first });
+        await rig.Send("owner", new RemoveEngine { EngineId = shared });
 
-        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = shared });
-        Assert.Equal(signIn, Assert.Single(rig.Worker.Of<RunProviderAction>(), request => request.Action == ProviderAction.Forget).SignIn);
+        Assert.Equal([(first, null), (shared, signIn)], Forgotten());
     }
 
     [Fact]
-    public async Task OnlyAnAdministratorSignsTheServersOwnInOrOut()
+    public async Task AnEngineItsRunnerSaysIsSignedOutTakesNoWorkAndItsOwnerIsAnsweredSo()
     {
         await using Rig rig = await Rig.Create();
-        Answer(rig);
-        await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = "outsider", Role = Role.Owner });
-        string engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).Engines[0].Id;
+        rig.Runner.Answers[RunnerQueryKind.Account] = query => new() { QueryId = query.Id, Account = new() { Provider = query.Provider, IsInstalled = true, IsSignedIn = false } };
+        await rig.Send("owner", new EngineAccount { EngineId = rig.EngineId, Action = ProviderAction.SignOut });
+        string change = await rig.Report();
 
-        await rig.Send("outsider", new EngineAccount { SuiteId = rig.SuiteId, EngineId = engine });
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new EngineAccount { SuiteId = rig.SuiteId, EngineId = engine, Action = ProviderAction.SignOut }));
-        await rig.Send("owner", new EngineAccount { SuiteId = rig.SuiteId, EngineId = engine, Action = ProviderAction.SignOut });
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
+        await rig.Tick();
 
-        Assert.Null(rig.Worker.Of<RunProviderAction>()[^1].SignIn);
+        ChangeView view = await rig.Change(change);
+        Assert.Equal((ChangeState.Paused, "Waiting: its agent needs signing in or a key."), (view.Summary.State, view.Pause!.Reason));
+        Assert.True(Engine(rig, rig.EngineId).IsOwnerTold);
+        Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 }

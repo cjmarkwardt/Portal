@@ -64,7 +64,6 @@ internal static class WorkerHost
         services.AddSingleton<WorkJob>();
         services.AddSingleton<IMergePrompts, MergePrompts>();
         services.AddSingleton<ILocalUpdates, LocalUpdates>();
-        services.AddSingleton<MergeJob>();
         services.AddSingleton<ScriptJob>();
         services.AddSingleton<BuildJob>();
         services.AddSingleton<IJobQueue>(provider => new JobQueue(
@@ -74,7 +73,6 @@ internal static class WorkerHost
             {
                 { Script: not null } => provider.GetRequiredService<ScriptJob>(),
                 { Build: not null } => provider.GetRequiredService<BuildJob>(),
-                { Work.Kind: JobKind.Merge or JobKind.Update } => provider.GetRequiredService<MergeJob>(),
                 _ => provider.GetRequiredService<WorkJob>()
             },
             provider.GetRequiredService<ILogger<JobQueue>>(),
@@ -83,6 +81,7 @@ internal static class WorkerHost
         services.AddSingleton<ISpeech, Speech>();
         services.AddSingleton<IRequestGroup, JobRequests>();
         services.AddSingleton<IEngineAsker, EngineAsker>();
+        services.AddSingleton<IImageMaker>(_ => new ImageMaker(new HttpClient { Timeout = TimeSpan.FromMinutes(10) }));
         services.AddSingleton<IRequestGroup, SystemRequests>();
         services.AddSingleton<IRequestGroup, StoreRequests>();
         services.AddSingleton<IRoutes, Routes>();

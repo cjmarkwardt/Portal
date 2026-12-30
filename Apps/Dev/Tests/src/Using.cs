@@ -1,6 +1,7 @@
 global using System.Collections.Concurrent;
 global using Xunit;
 global using Moq;
+global using Moq.Protected;
 global using Markwardt.Portal.Dev.Runner;
 global using Markwardt.Portal.Dev.Client;
 global using Markwardt.Portal.Dev.Shared;

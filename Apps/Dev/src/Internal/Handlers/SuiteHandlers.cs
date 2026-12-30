@@ -17,9 +17,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="names">The names of products.</param>
 /// <param name="maker">Adds products.</param>
 /// <param name="unfinished">Removes a suite left without its product.</param>
-/// <param name="engines">Removes the sign-ins of a deleted suite.</param>
-/// <param name="local">Takes local engines out of a suite that no longer allows them.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IEngines engines, ILocalEngines local) : IHandlers
+/// <param name="agentViews">Says what is missing for AI work.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -190,6 +189,8 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             IsMember = isMember,
             CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer) && access.Assumed(data, viewer) is null,
             Assumable = access.Lower(data, viewer),
+            Setup = data.IsSingle ? [] : agentViews.Setup(suite, viewer),
+            HasNoAgent = !data.IsSingle && access.Has(data, viewer, PermissionKeys.RunAi) && !access.Has(data, viewer, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
         };
     }
 
@@ -292,7 +293,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 throw new DevException("Cancel or delete the import first, which removes the suite.");
             }
 
-            if (suite.Jobs.Any(job => job.Kind != JobKind.Title) || suite.Releases.Any(release => release.JobId is not null)
+            if (suite.Jobs.Any(job => job.Kind != JobKind.Title) || suite.Releases.Any(releases.IsUnderway)
                 || suite.Changes.Any(change => change.State == ChangeState.Merging))
             {
                 throw new DevException("Wait until no AI work, merge or release is under way.");
@@ -339,9 +340,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                     store.Global.Notifications.Remove(notification.Id);
                 }
 
-                List<string?> signIns = [.. store.Suite(request.SuiteId)!.Data.Engines.Select(engine => engine.SignInId)];
                 store.Remove(request.SuiteId);
-                signIns.ForEach(engines.DropSignIn);
                 store.Defer(_ =>
                 {
                     folders.Delete(reference.Location);
@@ -361,7 +360,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Name = data.Name,
             SourceRole = data.SourceRole,
             IsPublic = data.IsPublic,
-            IsLocalOn = !data.IsLocalOff,
             StatusMinutes = data.StatusMinutes,
             Location = suite.Location,
             BackupLocation = data.BackupLocation,
@@ -408,16 +406,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         data.SourceRole = request.SourceRole;
         data.IsPublic = request.IsPublic;
         lines.Check(suite);
-        if (!request.IsLocalOn)
-        {
-            // Turning them off takes them out, and turning them on again brings none back.
-            foreach (string engineId in data.LocalEngines.Keys.ToList())
-            {
-                local.Leave(suite, engineId);
-            }
-        }
-
-        data.IsLocalOff = !request.IsLocalOn;
         data.StatusMinutes = request.StatusMinutes;
         data.BackupHours = request.BackupHours;
         string backup = folders.Backup(request.BackupLocation, suite.Location);

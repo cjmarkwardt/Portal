@@ -28,7 +28,7 @@ public sealed class AssumedRoleTests
         await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.Reporter, new SendPrompt { ChangeId = change, Text = "Do it." }));
         await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.Manager, new SetProductAccess { ProductId = rig.ProductId, IsPublic = true }));
 
-        Assert.DoesNotContain(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class AssumedRoleTests
         Assert.Contains(PermissionKeys.RunAi, product.Can);
         Assert.DoesNotContain(PermissionKeys.ManageReleases, product.Can);
         Assert.Equal("Reporter", suite.RoleName);
-        Assert.Equal([Role.Developer, Role.Reporter, Role.None], suite.Assumable);
+        Assert.Equal([Role.Host, Role.Developer, Role.Reporter, Role.None], suite.Assumable);
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class AssumedRoleTests
         Assert.Equal(rig.SuiteId, session.Assumed!.SuiteId);
         Assert.Equal("Suite", session.Assumed.SuiteName);
         Assert.Equal(Role.Developer, session.Assumed.Role);
-        Assert.Equal([Role.Manager, Role.Developer, Role.Reporter, Role.None], session.Assumed.Lower);
+        Assert.Equal([Role.Manager, Role.Host, Role.Developer, Role.Reporter, Role.None], session.Assumed.Lower);
     }
 
     [Theory]

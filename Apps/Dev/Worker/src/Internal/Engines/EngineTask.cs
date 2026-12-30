@@ -26,14 +26,17 @@ internal sealed record EngineTask
     /// <summary>A summary of the earlier conversation, for an engine that has none.</summary>
     public string? History { get; init; }
 
+    /// <summary>What went on elsewhere since the conversation was last used, for one that goes on.</summary>
+    public string? Missed { get; init; }
+
+    /// <summary>Whether images can be made for it.</summary>
+    public bool MakesImages { get; init; } = false;
+
     /// <summary>Whether interrupted work goes on.</summary>
     public bool Continue { get; init; } = false;
 
     /// <summary>Whether the change's own conversation is left alone.</summary>
     public bool IsAside { get; init; } = false;
-
-    /// <summary>The paths, in the product, of a merge's conflicts.</summary>
-    public IReadOnlyList<string> Conflicts { get; init; } = [];
 
     /// <summary>Whether it only writes something: it gets no tool to do anything with.</summary>
     public bool IsQuiet => Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary or EngineTaskKind.Question;
@@ -45,5 +48,5 @@ internal sealed record EngineTask
     public bool MayUseWeb => !IsQuiet;
 
     /// <summary>Whether it may make images.</summary>
-    public bool MayMakeImages => !IsQuiet && Kind != EngineTaskKind.Help;
+    public bool MayMakeImages => MakesImages && !IsQuiet && Kind != EngineTaskKind.Help;
 }

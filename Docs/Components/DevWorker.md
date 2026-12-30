@@ -1,8 +1,9 @@
 # Dev's worker
 
-`Apps/Dev/Worker/` is the program the Dev module carries and the portal runs as a service of its own. It does the
-AI work, the git and the scripts, so that none of it shares the portal's process and it carries on while the
-portal restarts. The module talks to it in HTTP over a Unix socket, with the records of `Protocol/`.
+`Apps/Dev/Worker/` is the program that does the git, the scripts and the AI work. The portal runs it as a service of
+its own for the Dev module, so that none of this shares the portal's process and it carries on while the portal
+restarts, and each runner runs one for its engines. The server's does no AI work. It is talked to in HTTP over a Unix
+socket, with the records of `Protocol/`.
 
 ## Jobs
 
@@ -25,8 +26,8 @@ commit before anything works on it. A change's copy is a folder of
 plain files whose git data is kept outside it, so nothing the AI writes there can become a git setting or hook.
 Files over 5 MB stay out of git: each content is stored once and the repository holds a small pointer.
 
-A merge brings the line into the change's copy, has the AI check and resolve, and only then moves the line, so a
-failed merge lands nothing. The change goes into the line as one commit, so the versions its earlier checkpoints held
+A merge brings the line into the change's copy on the server, has the AI on a runner check and resolve, and only then
+moves the line, so a failed merge lands nothing. The change goes into the line as one commit, so the versions its earlier checkpoints held
 are not kept. Its copy, build output included, is kept as the start of the line's next change.
 
 A change left idle gives up its copy, keeping its branch and conversation, and gets a new one when next needed.
@@ -36,26 +37,26 @@ it is fetched, so no copy of them is made on the server.
 
 ## Engines
 
-Claude Code, Codex and local models are driven through the Live AI library. Their programs and sign-ins stay on
-the worker's computer, while their file and shell tools are confined to the change's isolated environment. Every
-message of a run but the last is a status update, and the last is its summary. Which one is last is only known once
-more follows, so a message is reported when the AI calls a tool or says something else after it, not before: waiting
-for the next message would hold an update back through all the work after it. Should nothing more be said, that
-message is the summary and replaces the update in the thread. A line `CANNOT: <reason>` in the summary means the work
-failed. A conversation belongs to one change and engine; moving a change to another engine passes a summary on.
+Claude Code, Codex and local models are driven through the Live AI library, on the runner. Their programs and sign-ins
+stay on its computer, while their file and shell tools are confined to the change's isolated environment. Every message
+of a run but the last is a status update, and the last is its summary. Which one is last is only known once more
+follows, so a message is reported when the AI calls a tool or says something else after it, not before: waiting for the
+next message would hold an update back through all the work after it. Should nothing more be said, that message is the
+summary and replaces the update in the thread. A line `CANNOT: <reason>` in the summary means the work failed. A
+conversation belongs to one change and engine.
 
 A question that belongs to no change is asked in a conversation that is thrown away, with no tools, or with the web
 alone where it is a help question.
 
-The server's tools are installed from Dev's settings, so nobody needs a terminal as the portal's user. The worker
-runs the providers' own installers, which put the tools in its home folder, and their own sign-in commands, each
-engine's in a configuration folder of its own: Claude's gives a page and waits for the code that page shows, Codex's
-gives a page and a one-time code (device sign-in, which works from any machine's browser).
+Providers' tools are installed and signed in from Dev's pages, so nobody needs a terminal. The worker runs the
+providers' own installers, which put the tools in its home folder, and their own sign-in commands, each engine's in a
+configuration folder of its own: Claude's gives a page and waits for the code that page shows, Codex's gives a page and
+a one-time code (device sign-in, which works from any machine's browser).
 
-An engine of Claude or Codex has models switched on from the list its provider gives: each family at its newest
-version or kept at one, with efforts the provider names. Only the provider where the engine runs is asked, and only
-when its tool is there and signed in (or has a key), since otherwise at most a list built into it can be had; the
-dialog then says why. Models of a local server are written by hand.
+Claude and Codex are asked for their models, with efforts, only when the tool is there and signed in (or has a key),
+since otherwise at most a list built into it can be had, and the page says why. A local server is asked for its own.
+Usage comes through Live AI, which misses the reset times of some of Claude's reports, so for a window that has none the
+worker reads Claude Code's `/usage` itself.
 
 A script is restored, built and run as separate steps, restoring and building within ten minutes.
 

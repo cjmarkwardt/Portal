@@ -12,8 +12,10 @@ internal interface IHelpDesk
     /// <summary>Starts answering a question; only within <see cref="IStore.Run{T}" />, which the answer waits for.</summary>
     /// <param name="suiteId">The suite.</param>
     /// <param name="userId">The user who asks.</param>
-    /// <param name="question">What the worker is asked.</param>
-    void Answer(string suiteId, string userId, AskEngine question);
+    /// <param name="leaf">The engine and settings that answer.</param>
+    /// <param name="prompt">The question, with what came before it.</param>
+    /// <param name="instructions">What the AI is told about its task.</param>
+    void Answer(string suiteId, string userId, AgentLeaf leaf, string prompt, string instructions);
 
     /// <summary>Gives up a user's question, if one is being answered.</summary>
     /// <param name="suiteId">The suite.</param>
@@ -27,11 +29,11 @@ internal interface IHelpDesk
 
 /// <inheritdoc />
 /// <param name="store">The state.</param>
-/// <param name="worker">The worker.</param>
+/// <param name="asks">Asks the engine's runner.</param>
 /// <param name="limits">The engine limits.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class HelpDesk(IStore store, IWorkerClient worker, IEngineLimits limits, TimeProvider time, ILogger<HelpDesk> logger) : IHelpDesk, IDisposable
+internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits limits, TimeProvider time, ILogger<HelpDesk> logger) : IHelpDesk, IDisposable
 {
     private readonly TimeSpan patience = TimeSpan.FromMinutes(5);
 
@@ -47,13 +49,28 @@ internal sealed class HelpDesk(IStore store, IWorkerClient worker, IEngineLimits
         => asked.ContainsKey((suiteId, userId));
 
     /// <inheritdoc />
-    public void Answer(string suiteId, string userId, AskEngine question)
+    public void Answer(string suiteId, string userId, AgentLeaf leaf, string prompt, string instructions)
     {
         CancellationTokenSource asking = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token);
-        asking.CancelAfter(patience);
         CancellationToken cancellation = asking.Token;
         asked[(suiteId, userId)] = asking;
-        Task task = Task.Run(() => Ask((suiteId, userId), question, asking, cancellation), CancellationToken.None);
+        string runnerId = leaf.Engine.ComputerId!;
+        RunnerQuery question = new()
+        {
+            Id = Ids.New(),
+            Kind = RunnerQueryKind.Ask,
+            Place = store.Global.Runners.Find(runnerId)?.Name ?? "The runner",
+            Provider = leaf.Engine.Provider,
+            EngineId = leaf.Engine.Id,
+            SignInId = leaf.Engine.SignInId,
+            Server = leaf.Engine.Server,
+            Model = leaf.Model,
+            Effort = leaf.Effort,
+            Prompt = prompt,
+            Instructions = instructions,
+            AllowsWeb = true,
+        };
+        Task task = Task.Run(() => Ask((suiteId, userId), runnerId, question, asking, cancellation), CancellationToken.None);
         answering[task] = true;
         task.ContinueWith(done => answering.TryRemove(done, out _), TaskScheduler.Default);
     }
@@ -79,21 +96,21 @@ internal sealed class HelpDesk(IStore store, IWorkerClient worker, IEngineLimits
         stopped.Dispose();
     }
 
-    private async Task Ask((string SuiteId, string UserId) chat, AskEngine question, CancellationTokenSource asking, CancellationToken cancellation = default)
+    private async Task Ask((string SuiteId, string UserId) chat, string runnerId, RunnerQuery question, CancellationTokenSource asking, CancellationToken cancellation = default)
     {
         KeyValuePair<(string SuiteId, string UserId), CancellationTokenSource> own = new(chat, asking);
         try
         {
-            EngineAnswer? answer = null;
+            ReportAnswer? answer = null;
             string? problem;
             try
             {
-                answer = await worker.Send(question, cancellation);
+                answer = await asks.Ask(runnerId, question, patience, cancellation);
                 problem = answer.Problem;
             }
             catch (OperationCanceledException)
             {
-                problem = "The AI took too long to answer. Ask again.";
+                problem = "Stopped. Ask again.";
             }
             catch (DevException refused)
             {
@@ -114,9 +131,9 @@ internal sealed class HelpDesk(IStore store, IWorkerClient worker, IEngineLimits
                         return;
                     }
 
-                    if (answer is not null && suite.Data.Engines.FirstOrDefault(engine => engine.Id == question.Engine.EngineId) is { } used)
+                    if (answer is not null && store.Global.Engines.Find(question.EngineId) is { } used)
                     {
-                        limits.Record(used, answer.Tokens, answer.Windows);
+                        limits.Record(used, answer.Tokens, answer.Usage);
                     }
 
                     // A cleared chat no longer has the question this answers.
@@ -134,7 +151,7 @@ internal sealed class HelpDesk(IStore store, IWorkerClient worker, IEngineLimits
                     kept.Problem = problem;
                     if (problem is null)
                     {
-                        kept.Messages.Add(new() { IsAnswer = true, Text = answer!.Text, Time = time.GetUtcNow() });
+                        kept.Messages.Add(new() { IsAnswer = true, Text = answer!.Text ?? "", Time = time.GetUtcNow() });
                     }
                 },
                 CancellationToken.None);

@@ -10,6 +10,8 @@ internal sealed class DevPortal : IAsyncDisposable
 
     private readonly TempFolder folder = new();
 
+    private readonly List<DevRunner> runners = [];
+
     static DevPortal()
     {
         // The portal starts the worker with its own environment.
@@ -42,6 +44,14 @@ internal sealed class DevPortal : IAsyncDisposable
     public string Folder(string name)
         => folder.File(name);
 
+    /// <summary>Starts a runner of someone's, on which their engines run.</summary>
+    public async Task<DevRunner> Runner(DevUser user)
+    {
+        DevRunner runner = await DevRunner.Start(this, user);
+        runners.Add(runner);
+        return runner;
+    }
+
     /// <summary>Has a browser signed in to the portal visit Dev, which signs it in there too.</summary>
     public async Task<DevUser> Enter(Browser browser)
     {
@@ -71,6 +81,11 @@ internal sealed class DevPortal : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        foreach (DevRunner runner in runners)
+        {
+            await runner.DisposeAsync();
+        }
+
         foreach (Browser browser in browsers)
         {
             browser.Dispose();

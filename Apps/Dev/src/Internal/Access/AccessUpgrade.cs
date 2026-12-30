@@ -43,7 +43,7 @@ internal sealed class AccessUpgrade : IAccessUpgrade
         }
 
         // Local engines are now their person's, who adds them to a suite.
-        data.Engines.RemoveAll(engine => engine.IsLocal);
+        data.Engines.RemoveAll(engine => engine.ComputerId is not null);
 
         string[] ladder = ["anyone", "signed-in", .. roles.Select(role => role.Id)];
         bool Granted(ProductData? product, int rank, string key)

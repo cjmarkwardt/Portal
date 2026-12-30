@@ -52,6 +52,10 @@
         {
             <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
         }
+        @if (line.Kind == ProductKind.Rolling)
+        {
+            <SetupList Items="product.Setup" HasNoAgent="product.HasNoAgent" />
+        }
 
         @if (product.Can.May(PermissionKeys.SeeFiles) && (Desktop || Tab is null || Section == "changes"))
         {

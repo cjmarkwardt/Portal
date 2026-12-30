@@ -8,12 +8,6 @@ internal enum EngineTaskKind
     /// <summary>Work on a change.</summary>
     Work,
 
-    /// <summary>Check a merge and resolve what it finds.</summary>
-    Merge,
-
-    /// <summary>Fix what the check before a release found.</summary>
-    Fix,
-
     /// <summary>Summarize the conversation.</summary>
     Summary,
 

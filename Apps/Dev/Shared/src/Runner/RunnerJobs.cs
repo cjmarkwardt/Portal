@@ -22,4 +22,7 @@ public sealed record RunnerJobs
 
     /// <summary>How many local engines the registration has, which is whether it needs a virtual machine.</summary>
     public int Engines { get; init; } = 0;
+
+    /// <summary>The engines and image engines the account has on the runner.</summary>
+    public IReadOnlyList<RunnerAccount> Accounts { get; init; } = [];
 }

@@ -40,9 +40,6 @@ internal sealed record ProductData
     /// <summary>The product's table from before roles were fixed, only read to carry the suite over.</summary>
     public Dictionary<string, string> Cells { get; set; } = new();
 
-    /// <summary>Default engine.</summary>
-    public string? DefaultEngineId { get; set; }
-
     /// <summary>What the product adds to the suite's instructions of each kind of work.</summary>
     public Dictionary<InstructionKind, string> Guides { get; set; } = new();
 
@@ -54,4 +51,7 @@ internal sealed record ProductData
 
     /// <summary>Change cycles.</summary>
     public List<CycleData> Cycles { get; set; } = [];
+
+    /// <summary>Gets or sets its own default agent and level.</summary>
+    public AgentPick? DefaultAgent { get; set; }
 }

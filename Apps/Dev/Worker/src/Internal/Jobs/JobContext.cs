@@ -47,6 +47,11 @@ internal interface IJobContext : IEngineSink
     /// <summary>Says that the AI's run is over, after which no prompt can join it.</summary>
     void Detach();
 
+    /// <summary>Gives the work the images it asked for.</summary>
+    /// <param name="requestId">The request.</param>
+    /// <param name="answer">The images, or why there are none.</param>
+    void Answer(string requestId, ImageAnswer answer);
+
     /// <summary>Asks the job to pause.</summary>
     /// <param name="hard">Whether to cut it off at once.</param>
     /// <param name="cancellation">Cancels the request.</param>
@@ -73,6 +78,8 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
     private readonly StringBuilder buffered = new();
 
     private readonly List<SendToJob> waiting = [];
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<ImageAnswer>> images = new();
 
     private IEngineSession? session;
 
@@ -124,6 +131,37 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
         if (!IsCancelled && (tokens > 0 || windows.Count > 0))
         {
             _ = events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Usage, Tokens = tokens, Windows = windows });
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ImageAnswer> Image(ImageRequest request, CancellationToken cancellation = default)
+    {
+        if (IsCancelled)
+        {
+            return new() { IsDone = true, Problem = "The work has ended." };
+        }
+
+        TaskCompletionSource<ImageAnswer> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        images[request.Id] = asked;
+        try
+        {
+            await events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Image, Image = request });
+            using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stop.Token);
+            return await asked.Task.WaitAsync(ending.Token);
+        }
+        finally
+        {
+            images.TryRemove(request.Id, out _);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Answer(string requestId, ImageAnswer answer)
+    {
+        if (images.TryGetValue(requestId, out TaskCompletionSource<ImageAnswer>? asked))
+        {
+            asked.TrySetResult(answer);
         }
     }
 

@@ -19,19 +19,4 @@ public sealed record DevSettings
 
     /// <summary>Whether text can be dictated.</summary>
     public bool DictationEnabled { get; init; } = false;
-
-    /// <summary>none, openai or local.</summary>
-    public string ImageService { get; init; } = "none";
-
-    /// <summary>The address of a local image server.</summary>
-    public string? ImageServer { get; init; }
-
-    /// <summary>The checkpoint of a local image server.</summary>
-    public string? ImageModel { get; init; }
-
-    /// <summary>Whether an OpenAI key is saved.</summary>
-    public bool HasImageKey { get; init; } = false;
-
-    /// <summary>A new OpenAI key; null keeps the saved one.</summary>
-    public string? ImageKey { get; init; }
 }

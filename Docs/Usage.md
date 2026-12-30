@@ -152,14 +152,19 @@ that does not start goes back too, and module updates that need it are dropped.
 
 **Dev** is a module released with the portal: install it under **Modules**. It needs a computer with hardware
 virtualization, and Incus, `sshfs` and `git`, which it sets up itself under its **Settings** with passwordless
-`sudo`, or shows the command for. Each AI engine is signed in, or given an API key, where it is added.
+`sudo`, or shows the command for.
+
+The server runs no AI: it runs on engines that people define on their own computers. A developer registers a runner,
+adds an engine on it (signed in to a subscription, given an API key, or pointed at a local model server) and makes an
+agent from it on **Agents**; a Host of a suite then adds that agent there and shares it. A suite's page lists what is
+still missing to its Hosts.
 
 A suite is stored in a folder you choose, and a backup folder is optional. Both are folders of the server, chosen
 in a dialog. Dev uses them as the portal's account, which is normally kept out of other accounts' home folders:
 for a folder it may not use, the page shows commands to run on the server, which let the account in with access
 lists (package `acl`, on a drive that supports them).
 
-**Help**, in the sidebar of any page inside a suite that has an engine, answers the questions of developers and up
+**Help**, in the sidebar of any page inside a suite with an agent to answer, answers the questions of developers and up
 about Dev.
 
 A suite or product is found at the **URL ID** you give it, or a generated one, such as
@@ -168,8 +173,8 @@ product's **Settings**; links using the old one then stop working.
 
 People install its runner from **Runner**, which shows the command for Linux and for Windows, on their own
 computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. The browser may ask
-to let Dev reach programs on the local network, which that page needs. Adding its first engine prepares a virtual
-machine for engines, or shows the command to run once; it is removed once there are none.
+to let Dev reach programs on the local network, which that page needs. **Set Up Isolation** prepares a computer for
+engines, or shows the command to run once; its virtual machine is there only while it has an engine.
 `dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner and that machine.
 
 Uninstalling Dev leaves its virtual machine, network and firewall rules. Remove them by hand: `incus list` names

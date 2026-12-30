@@ -35,7 +35,7 @@
         <Act Text="Update Checkpoint" Class="quiet" Run="@(() => Page.Do(new UpdateCheckpoint { ChangeId = Id }))" />
     }
     // One not started yet has Update beside what starts it.
-    if (View.Summary.Behind > 0 && !View.IsMoving && (State is ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed
+    if (View.Summary.Behind > 0 && (State is ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed
         || (State == ChangeState.Open && View.Prepared.Count == 0)))
     {
         <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="@(() => Page.Do(new UpdateChange { ChangeId = Id }))" />
@@ -51,6 +51,10 @@
     {
         <Act Text="Merge Despite Rejection" Class="danger" Confirm="@($"The AI rejected this change: {View.RejectionReason} Merge it anyway?")" Run="@(() => Page.Do(new MergeChange { ChangeId = Id, Despite = true }))" />
     }
+}
+@if (View.CanWithdraw)
+{
+    <Act Text="Withdraw Merge" Class="quiet" Run="@(() => Page.Do(new WithdrawMerge { ChangeId = Id }))" />
 }
 @if (Can(PermissionKeys.RunAi) && State is ChangeState.Complete or ChangeState.Failed)
 {
@@ -92,7 +96,7 @@
         }
         else
         {
-            <label for="resume-usage">Engine Usage %</label>
+            <label for="resume-usage">Usage %</label>
             <input id="resume-usage" type="number" min="1" max="100" @bind="usage" required />
         }
     </FormDialog>

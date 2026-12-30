@@ -46,10 +46,12 @@ public sealed class RunnerFlowTests
                 copies,
                 new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
                 new WorkRunner(paths, localWorker, accounts),
+                new AskRunner(localWorker, accounts),
                 new EngineDesk(localWorker, accounts, TextWriter.Null),
                 new IsolationState(localWorker),
                 localWorker,
                 updater.Object,
+                Mock.Of<IAutostart>(),
                 new LocalServer(url, new LocalCallers(), [port], TextWriter.Null),
                 TextWriter.Null);
             Task running = agent.Run(stop.Token);
@@ -63,18 +65,17 @@ public sealed class RunnerFlowTests
             Assert.Empty(before.Registrations);
             Assert.Equal([runner], (await page.Ask(new GetLocalStatus(), stop.Token)).Registrations);
 
-            string engine = (await rig.Send("developer", new SaveLocalEngine
-            {
-                RunnerId = runner,
-                Engine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, IsLocal = true },
-            })).Id;
-            await rig.Send("developer", new AddLocalEngine { SuiteId = rig.SuiteId, EngineId = engine });
+            string engine = (await rig.Send("developer", new SaveEngine { RunnerId = runner, Engine = new() { Id = "", Name = "Mine", Provider = ProviderKind.Claude, ApiKey = "key" } })).Id;
+
+            // The developer's agent is made the suite's, so that all its work goes to this runner.
+            await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
+            AgentPick mine = await rig.AddAgent("Mine", "developer", [[engine]]);
+            await rig.Send("developer", new SaveDefaultAgent { SuiteId = rig.SuiteId, Pick = mine });
 
             string change = await rig.Report(text: "Add a script");
             await rig.Send("developer", new SendPrompt
             {
                 ChangeId = change,
-                EngineId = engine,
                 Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");\n"
                     + "write Slow.cs Console.WriteLine(\"started\"); Thread.Sleep(TimeSpan.FromMinutes(5));\n"
                     + "write actions.json {\"actions\":[{\"name\":\"Play\",\"script\":\"Play.cs\",\"server\":false},{\"name\":\"Slow\",\"script\":\"Slow.cs\",\"server\":false}]}",
@@ -103,7 +104,7 @@ public sealed class RunnerFlowTests
             await Until(async () => !(await page.Ask(new GetLocalStatus(), stop.Token)).IsBusy, stop.Token);
             Assert.Equal(RunState.Failed, (await rig.Send("developer", new GetRun { RunId = slow.Id })).State);
 
-            // The line gains another change, and the local engine's own update brings it in.
+            // The line gains another change, and the change's own update brings it in.
             await Land(rig, "write other.txt more", stop.Token);
             Assert.Equal(1, (await rig.Change(change)).Summary.Behind);
             await rig.Send("developer", new UpdateChange { ChangeId = change });
@@ -112,23 +113,26 @@ public sealed class RunnerFlowTests
             Assert.True(updated.Summary.Behind == 0, string.Join('\n', updated.Thread.Select(entry => entry.Text)));
             Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "Play.cs");
 
-            // The stand-in engine resolves nothing, so a conflicting update fails and leaves the change as it was.
+            // The stand-in gives up on a change that was told to be unresolvable, so the update fails and leaves it as it was.
+            await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "unresolvable" });
+            await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready, stop.Token);
+            updated = await rig.Change(change);
             await Land(rig, "write Play.cs // theirs", stop.Token);
             await rig.Send("developer", new UpdateChange { ChangeId = change });
             await Until(async () => (await rig.Change(change)).Summary is { IsUpdating: false, State: not ChangeState.Working }, stop.Token);
             ChangeView conflicted = await rig.Change(change);
             Assert.Equal((updated.Summary.State, 1), (conflicted.Summary.State, conflicted.Summary.Behind));
-            Assert.Contains(conflicted.Thread, entry => entry.Text.Contains("unresolved", StringComparison.Ordinal));
+            Assert.Contains(conflicted.Thread, entry => entry.Text.Contains("cannot be resolved", StringComparison.Ordinal));
             Assert.DoesNotContain("<<<<<<<", (await rig.Send("developer", new ReadFile { Target = new() { ProductId = rig.ProductId, ChangeId = change }, Path = "Play.cs" })).Text ?? "", StringComparison.Ordinal);
 
             // A cancelled change leaves no copy on the runner.
-            string kept = Path.Combine(paths.Suites, runner, rig.SuiteId, "data", "copies", $"{change}-{engine}");
+            string kept = Path.Combine(paths.Suites, runner, rig.SuiteId, "data", "copies", change);
             Assert.True(Directory.Exists(kept), kept);
             await rig.Send("developer", new CancelChange { ChangeId = change });
             await Until(() => Task.FromResult(!Directory.Exists(kept)), stop.Token);
 
-            await rig.Send("developer", new RemoveLocalEngine { EngineId = engine });
-            Assert.DoesNotContain((await rig.Send("developer", new GetEngines { SuiteId = rig.SuiteId })).Engines, item => item.Id == engine);
+            await rig.Send("developer", new RemoveEngine { EngineId = engine });
+            Assert.DoesNotContain((await rig.Send("developer", new GetAgents())).Engines, item => item.Id == engine);
             await rig.Send("developer", new RemoveRunner { RunnerId = runner });
             await Until(async () => (await configs.Read(stop.Token))!.Registrations.Count == 0, stop.Token);
 
@@ -145,7 +149,7 @@ public sealed class RunnerFlowTests
         }
     }
 
-    // Takes a change of the server's engine all the way into the line.
+    // Takes another change all the way into the line.
     private static async Task Land(Rig rig, string prompt, CancellationToken cancellation)
     {
         string other = await rig.Report(text: prompt);

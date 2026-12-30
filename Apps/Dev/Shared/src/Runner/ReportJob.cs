@@ -19,4 +19,16 @@ public sealed record ReportJob : IRequest<Done>
 
     /// <summary>How far that is, in percent, when it can be told.</summary>
     public int? Progress { get; init; }
+
+    /// <summary>The files altered so far in the turn, uploaded, or null when none are sent.</summary>
+    public IReadOnlyList<SourceFile>? Changed { get; init; }
+
+    /// <summary>The files deleted so far in the turn.</summary>
+    public IReadOnlyList<string>? Deleted { get; init; }
+
+    /// <summary>Gets the tokens the work used since it last said, which count against its engine's limit at once.</summary>
+    public long Tokens { get; init; }
+
+    /// <summary>Gets the provider's usage windows as last read, or none when nothing new is known.</summary>
+    public IReadOnlyList<UsageWindow> Windows { get; init; } = [];
 }

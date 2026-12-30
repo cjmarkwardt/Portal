@@ -45,12 +45,19 @@ the download is. Dev takes a run whose runner has asked for and reported nothing
 arrived stays, so running again continues from there. Actions run with the user's rights, with the desktop session's
 display even when the runner started before anyone signed in.
 
-## Local engines
+## Engines
 
-For a local engine it runs the same worker the server does, isolated the same way, brings the change's files to it and
-sends what the AI altered back to Dev. The folder it prepared is given up once the worker has the files. When a change
-is merged or deleted Dev tells it to remove its copy and environment, and a cancelled one's too, though its
-conversation stays. It installs the tool an engine's provider needs, and keeps each engine's sign-in or API key on the
-computer. CPU, memory and disk limits are the computer's, set on it and shared by every registration. The virtual
-machine is made when the first engine is added and removed once no registration has one. Local engines need Linux; on
-Windows the runner only runs actions.
+For AI work it runs the same worker the server does, isolated the same way, brings the change's files to it and sends
+what the AI altered back to Dev, also with each status update. Each account's work is kept apart from the others'. It
+also answers what only it can: a provider's models, sign-in and usage, one-off questions to an engine, and images. It
+installs the tool an engine's provider needs, and keeps each sign-in and API key on the computer.
+
+The folder it prepared is given up once the worker has the files. When a change is merged or cancelled Dev tells it to
+remove its copy and environment (a cancelled one's conversation stays), except that the copy of the change last merged
+into each line is what the next one there starts from, so build output is not built again.
+
+A computer has to be ready for isolation before an engine can be added. The virtual machine is there only while some
+registration has an engine; image engines need none. CPU, memory and disk limits are the computer's, set on it and
+shared by every registration. A runner with an engine or image engine has its user's services linger, so it starts with
+the computer and keeps running signed out, or shows the command that makes it. Engines need Linux; on Windows the runner
+only runs actions and is not registered.

@@ -61,15 +61,6 @@ public sealed record ProductView
     /// <summary>Its change cycles.</summary>
     public IReadOnlyList<CycleInfo> Cycles { get; init; } = [];
 
-    /// <summary>The engine it uses when none is named, or null for the suite's.</summary>
-    public string? DefaultEngineId { get; init; }
-
-    /// <summary>The engines the viewer may put a change of it on, for those who run AI work.</summary>
-    public IReadOnlyList<EngineChoice> Engines { get; init; } = [];
-
-    /// <summary>The engine a change of it goes to when none is named, or null when there is none the viewer may use.</summary>
-    public string? UsualEngineId { get; init; }
-
     /// <summary>Download tokens, for those who manage releases.</summary>
     public IReadOnlyList<DownloadToken> Tokens { get; init; } = [];
 
@@ -81,4 +72,16 @@ public sealed record ProductView
 
     /// <summary>The major number a new major line would get.</summary>
     public int NextMajor { get; init; } = 0;
+
+    /// <summary>The agents the viewer may give a cycle.</summary>
+    public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
+
+    /// <summary>What a cycle without agents of its own uses.</summary>
+    public AgentPick? DefaultAgent { get; init; }
+
+    /// <summary>For Hosts of a single product suite, what is still missing for AI work.</summary>
+    public IReadOnlyList<SetupItem> Setup { get; init; } = [];
+
+    /// <summary>For others, that no agent is set up.</summary>
+    public bool HasNoAgent { get; init; } = false;
 }

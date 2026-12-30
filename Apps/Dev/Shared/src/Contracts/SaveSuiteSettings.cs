@@ -25,7 +25,4 @@ public sealed record SaveSuiteSettings : IRequest<Done>
 
     /// <summary>Hours between backups.</summary>
     public required int BackupHours { get; init; }
-
-    /// <summary>Whether developers can add local engines; turning it off takes all of them out of the suite.</summary>
-    public bool IsLocalOn { get; init; } = true;
 }

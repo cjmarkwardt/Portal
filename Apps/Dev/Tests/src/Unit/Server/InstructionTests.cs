@@ -16,7 +16,7 @@ public sealed class InstructionTests
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
-        StartJob work = rig.Job(change);
+        RigJob work = rig.Job(change);
         Assert.Contains("Use tabs.", work.Instructions, StringComparison.Ordinal);
         Assert.Contains("Only here.", work.Instructions, StringComparison.Ordinal);
         Assert.DoesNotContain("Be careful.", work.Instructions, StringComparison.Ordinal);
@@ -28,7 +28,7 @@ public sealed class InstructionTests
         await rig.Send("developer", new SetComplete { ChangeId = change, Complete = true });
         await rig.Send("developer", new MergeChange { ChangeId = change });
 
-        StartJob merge = rig.Job(change, JobKind.Merge);
+        RigJob merge = rig.Job(change, JobKind.Merge);
         Assert.Contains("Use tabs.", merge.Instructions, StringComparison.Ordinal);
         Assert.Contains("Be careful.", merge.Instructions, StringComparison.Ordinal);
         Assert.True(merge.MayReject);

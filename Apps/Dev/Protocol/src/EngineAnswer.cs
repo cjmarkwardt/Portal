@@ -14,4 +14,7 @@ public sealed record EngineAnswer
 
     /// <summary>The usage the provider reported with it.</summary>
     public IReadOnlyList<UsageWindow> Windows { get; init; } = [];
+
+    /// <summary>Whether there is no answer because the engine is at its usage limit.</summary>
+    public bool IsLimit { get; init; }
 }

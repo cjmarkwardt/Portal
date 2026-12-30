@@ -58,9 +58,11 @@ public sealed class StopAndDiskTests
         await using Rig rig = await Create();
         RunnerRig runner = await RunnerRig.Register(rig, "developer");
         string engine = await runner.Engine("developer");
-        await rig.Send("developer", new AddLocalEngine { SuiteId = rig.SuiteId, EngineId = engine });
+        await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
+        AgentPick agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
         string change = await rig.Report();
-        await rig.Send("developer", new SendPrompt { ChangeId = change, EngineId = engine, Text = "Fix it." });
+        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         await runner.Poll();
         RunnerJob work = runner.Taken.Single(job => job.Kind == RunnerJobKind.Work);
         await rig.Get<IRunnerService>().Finish(runner.Id, new() { JobId = work.Id, Success = true });

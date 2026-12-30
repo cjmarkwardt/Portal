@@ -21,6 +21,12 @@ public sealed record PrepareUpdate : IRequest<PreparedUpdate>
     /// <summary>The change's title.</summary>
     public required string Title { get; init; }
 
+    /// <summary>Whether it is for a merge of the change into its line rather than an update of the change.</summary>
+    public bool IsMerge { get; init; }
+
+    /// <summary>Whether the merge may end with the AI rejecting the change.</summary>
+    public bool MayReject { get; init; }
+
     /// <summary>Who has a part in it.</summary>
     public IReadOnlyList<Contributor> Credits { get; init; } = [];
 }

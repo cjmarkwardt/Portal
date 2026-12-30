@@ -1,0 +1,54 @@
+@page "/agents"
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <PageHead Title="Agents">
+            <Actions>
+                <button type="button" @onclick="() => Edit(null)"><Icon Name="plus" />New</button>
+            </Actions>
+        </PageHead>
+        @if (view.Agents.Count == 0)
+        {
+            <div class="card"><Blank Icon="spark" Text="No agents" /></div>
+        }
+        <div class="tiles wide">
+            @foreach (AgentView agent in view.Agents)
+            {
+                <div class="card" @key="agent.Agent.Id">
+                    <div class="section-head">
+                        <h3><Icon Name="spark" />@agent.Agent.Name</h3>
+                        <More Small="true" Label="@agent.Agent.Name">
+                            <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Delete" Icon="close" Class="danger" Confirm="@($"Delete the agent {agent.Agent.Name}?")"
+                                 Run="@(() => Do(new RemoveAgent { AgentId = agent.Agent.Id }))" />
+                        </More>
+                    </div>
+                    <AgentLevels View="agent" />
+                </div>
+            }
+        </div>
+    }
+</Loading>
+
+@if (editing && view is not null)
+{
+    <AgentEditor Agent="edited" Engines="view.Engines" ImageEngines="view.ImageEngines" Agents="@([.. view.Agents.Select(agent => agent.Choice())])"
+                 Saved="Reload" OnClose="() => editing = false" />
+}
+
+@code {
+    private AgentsView? view;
+    private AgentInfo? edited;
+    private bool editing;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => view = await Api.Send(new GetAgents());
+
+    private void Edit(AgentInfo? agent)
+    {
+        edited = agent;
+        editing = true;
+    }
+}

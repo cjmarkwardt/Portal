@@ -52,7 +52,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
 
     private sealed record Named(string Suite, Dictionary<string, (string UrlId, int NextNumber)> Products);
 
-    private sealed record Kept(Dictionary<string, string> Keys, Dictionary<string, string> Secrets);
+    private sealed record Kept(Dictionary<string, string> Secrets);
 
     /// <inheritdoc />
     public IReadOnlyList<string> List(string backupLocation, string suiteId)
@@ -175,7 +175,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                 () =>
                 {
                     SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
-                    if (suite.Jobs.Count > 0 || suite.Imports.Any(import => import.Problem is null) || suite.Releases.Any(release => release.JobId is not null))
+                    if (suite.Jobs.Count > 0 || suite.Imports.Any(import => import.Problem is null) || suite.Releases.Any(releases.IsUnderway))
                     {
                         throw new DevException("Wait until no work runs in the suite.");
                     }
@@ -187,9 +187,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
 
                     return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours,
                         new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))),
-                        new Kept(
-                            suite.Data.Engines.Where(engine => engine.ApiKey is not null).ToDictionary(engine => engine.Id, engine => engine.ApiKey!),
-                            suite.Products.SelectMany(product => product.Secrets).ToDictionary(secret => secret.Id, secret => secret.Value)));
+                        new Kept(suite.Products.SelectMany(product => product.Secrets).ToDictionary(secret => secret.Id, secret => secret.Value)));
                 },
                 cancellation);
             await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
@@ -278,12 +276,6 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     {
         SuiteState copy = new(suiteId, folder);
         await database.Load(copy.File, copy.All, cancellation);
-        foreach (EngineData engine in copy.Data.Engines.Where(engine => engine.ApiKey is not null))
-        {
-            engine.ApiKey = null;
-            engine.NeedsKey = true;
-        }
-
         foreach (ProductData product in copy.Products)
         {
             foreach (SecretData secret in product.Secrets)
@@ -304,15 +296,6 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     // What a suite still has when it is restored in place is not asked for again.
     private void Keep(SuiteState suite, Kept kept)
     {
-        foreach (EngineData engine in suite.Data.Engines.Where(engine => engine.NeedsKey))
-        {
-            if (kept.Keys.TryGetValue(engine.Id, out string? key))
-            {
-                engine.ApiKey = key;
-                engine.NeedsKey = false;
-            }
-        }
-
         foreach (SecretData secret in suite.Products.SelectMany(product => product.Secrets).Where(secret => secret.Value.Length == 0))
         {
             secret.Value = kept.Secrets.GetValueOrDefault(secret.Id, "");
@@ -372,8 +355,11 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         foreach (ChangeData change in suite.Changes)
         {
             change.JobId = null;
+            change.NeedsTitle = change.NeedsTitle || change.TitleJobId is not null;
             change.TitleJobId = null;
-            change.MoveEngineId = null;
+
+            // What a runner had sent and was not yet taken in is not in a backup.
+            change.Unapplied = null;
             if (change.State == ChangeState.Working)
             {
                 change.State = ChangeState.Paused;
@@ -382,7 +368,7 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
             }
         }
 
-        foreach (ReleaseData release in suite.Releases.Where(release => release.JobId is not null).ToList())
+        foreach (ReleaseData release in suite.Releases.Where(releases.IsUnderway).ToList())
         {
             releases.Fail(suite, release, "Restored from a backup.");
         }

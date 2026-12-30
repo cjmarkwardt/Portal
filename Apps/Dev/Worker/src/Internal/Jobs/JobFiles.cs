@@ -22,6 +22,15 @@ internal interface IJobFiles
     /// <returns>The prompt naming them.</returns>
     Task<string> Attach(SuiteSpace space, ChangeCopy copy, IReadOnlyList<JobAttachment> attachments, string prompt, CancellationToken cancellation = default);
 
+    /// <summary>Puts everything said and done on a change beside its attached files, and tells the AI of it.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="copy">The change's copy.</param>
+    /// <param name="record">What was said and done.</param>
+    /// <param name="prompt">The prompt.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The prompt, naming the file.</returns>
+    Task<string> History(SuiteSpace space, ChangeCopy copy, string record, string prompt, CancellationToken cancellation = default);
+
     /// <summary>Adds to the instructions what the AI must know about where it works.</summary>
     /// <param name="instructions">The instructions of the module.</param>
     /// <param name="product">The product edited.</param>
@@ -100,6 +109,14 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
         }
 
         return names.Count == 0 ? prompt : $"{prompt}\n\nAttached files, which you can read:\n{string.Join('\n', names.Select(name => $"- {name}"))}";
+    }
+
+    /// <inheritdoc />
+    public async Task<string> History(SuiteSpace space, ChangeCopy copy, string record, string prompt, CancellationToken cancellation = default)
+    {
+        await using MemoryStream content = new(Encoding.UTF8.GetBytes(record));
+        await space.Machine.Must(new MachineCommand { Arguments = ["sh", "-c", "[ -L \"$1\" ] && rm -f \"$1\"; mkdir -p \"$1\" && rm -f \"$1/history.md\" && cat > \"$1/history.md\"", "sh", $"{copy.Root}/.attachments"], Input = content }, cancellation);
+        return $"{prompt}\n\nEverything said and done on this change so far is in `.attachments/history.md`, for when you need more than you were told.";
     }
 
     /// <inheritdoc />

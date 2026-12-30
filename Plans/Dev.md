@@ -18,16 +18,16 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Every change goes through the AI. Nobody edits files by hand.
 - It eventually replaces Auto Remote's managed mode. Nothing is imported from it. A new product can start with the files of an existing git repository.
 - Dev sets up what it needs on the computer itself.
-- Setting up isolation is built in: in Dev for the server, and in the runner for its computer once it has a local engine.
+- Setting up isolation is built in: in Dev for the server, and in the runner for its computer once it has an engine.
 - A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
 - Acceptance tests cover the core journeys, and stay quick: running them takes no longer than the user trying it and giving feedback.
 - A suite can be given a backup location, preferably on another drive, when it is created or later. Backups then run by themselves, and a failing one is clearly warned about. Without one, nothing is backed up.
-- On the server, AI work and remote actions are isolated in containers.
+- No agent runs on the server. AI work is isolated in virtual machines on runners, and remote actions in containers on the server.
 - Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
-- Dev, and a runner with a local engine, show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
+- Dev, and a runner with an engine, show what their computer lacks for isolation, and set it up themselves when they have passwordless sudo, and otherwise show the command to run once.
 - The modules library gains a way for a module to carry a program that the portal runs as a service of its own, updates with the module and removes when the module is uninstalled. Dev's worker is one.
 - A suite's folder holds its records, its release files and a disk image with its repositories, with their Git LFS content, and copies. The image grows as it is used and gives back what is freed, is attached to Dev's virtual machine and is formatted btrfs, which gives copy on write whatever the drive's own file system.
-- A backup holds everything of a suite except its engines' keys and sign-ins and its action secrets, which are given again after a restore, and the suite can be restored from it. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
+- A backup holds everything of a suite except its action secrets, which are given again after a restore, and the suite can be restored from it. Engines and personal agents belong to people, not to a suite, so it holds neither, and a restored suite agent or job shows what it lacks. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
 - The virtual machine's memory, CPU and disk are capped.
 - The build is done only once the journeys that need virtual machines have run, and one journey has run with a real engine.
 
@@ -73,8 +73,8 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - An owner turns it on for a suite with exactly one active product and no import under way. Retired products can stay, listed in Settings to be restored or deleted; restoring one turns the switch off, after a confirmation.
 - The suite's address opens the product, keeping the section asked for. Product addresses are unchanged.
 - It is one entry in the list of suites, shown as its product with no product count. Paths and the sidebar leave the suite level out, change lists name no product, and uses are hidden, there being nothing to use.
-- What the suite's page offers is on the product's: search, taking ownership, viewing as a role and the backup warning on the page; members, engines, instructions, labels and resources in its menu.
-- What both levels have is one: a role per person, source access and public releases, default engine, labels, instructions, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
+- What the suite's page offers is on the product's: search, taking ownership, viewing as a role and the backup warning on the page; members, agents, instructions, labels and resources in its menu.
+- What both levels have is one: a role per person, source access and public releases, default agent, labels, instructions, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
 - It has one name and one URL ID, which the product shares, and nothing shows the product's own. Changing either changes both. Turning the switch on gives the product the suite's, shown before confirming, and old addresses by the product's previous URL ID stop working.
 - Turning the switch off brings the suite's page back, both keeping the shared name and URL ID. A second product is added only after that.
 - Creating one asks for one name and URL ID, the product's kind, starting version and import, and the folders. A cancelled import leaves no suite; a failed one keeps it.
@@ -117,47 +117,47 @@ Library (Maintained)          App (Rolling)
 - A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
 - A change records its line's latest commit when it is created, or when its line is chosen, and again if the line changes before any work. Every checkout of it, on the server or a computer, is of that commit, started or not, and only an update moves it. What its line uses is not recorded: it stays at its latest.
 - A report has a discussion, which is for people and starts the change's discussion, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI is told the discussion only where a prompt says it, which anyone who may edit prompts can make from it. Starting work at once takes a prompt.
-- While reporting, whoever may can choose the engine, model, effort and labels, turn on auto complete and auto merge, and start the work at once.
-- A change can be replicated as a new change on another line, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
+- While reporting, whoever may can choose the agent, level and labels, turn on auto complete and auto merge, and start the work at once.
+- A change can be replicated as a new change on another line of the same product, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
 - It is Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
 - A developer can cancel a change, optionally giving the reason.
-- Each change gets its own copy: its product to edit, and what its line uses, directly or through others, to read.
+- Each change gets its own copy of its product to edit, and reads what its line uses, directly or through others, from copies it does not alter.
 - Merges queue per line. During a merge the AI checks what the change is likely to break, resolves what it finds, and may alter Check and alter or delete tests. The merge fails only if the AI cannot resolve the failures, or rejects the change under the suite's merge instructions.
+- A merge that waits, for its turn in the queue or for an agent, can be taken out by whoever may merge. The change is Complete again, or Failed if it was a merge despite a rejection, and its auto merge off, so that it does not queue straight back.
 - The AI doing a merge has a summary of the change's conversation.
 - What a merge alters needs no approval. Anything to change afterwards is a new change.
 - A change shows how many changes merged into its line it does not have, also before it is started, where Update is beside Start. While nothing of it runs, a developer can update it: the AI takes the line into the change and resolves what does not fit, without approval, leaving the line alone. It does not finish unfinished work.
-- Updating a change with no file edits is free: it only moves the recorded commit, at once and with no AI, so it needs no engine and ignores usage limits. An AI that already talked about the change is told with its next prompt that the files moved.
-- Any other update is done by the change's engine, a local one included, since it alters only the change. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
+- Updating a change with no file edits is free: it only moves the recorded commit, at once and with no AI, so it needs no agent and ignores usage limits. An AI that already talked about the change is told with its next prompt that the files moved.
+- Any other update is done by the change's agent, since it alters only the change. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
 - A change can depend on others of its suite, on the same line within a product, without cycles. It is completed and merged only once each is merged and in its files, which on the same line takes an update. A Strict dependency also holds back all work until then, its prompts staying queued; a Loose one does not. Dependencies are Strict unless chosen otherwise, and setting them takes triage.
 - Nothing updates by itself but this: an update that only a dependency stands in need of starts where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
-- A cancelled change keeps what depends on it waiting until the dependency is removed. A change that others depend on is not deleted.
+- A cancelled change keeps what depends on it waiting until the dependency is removed.
 - A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
-- A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it.
+- A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it. The lock is also released when its editor closes the page or has been disconnected for a minute, and whoever may moderate can take it over.
 - The reporter may edit the prompt they reported a change with. Developers may edit all of them.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
 - A paused change shows whether it will resume by itself. That can be cancelled, leaving it plainly paused, and a developer can set a paused change to resume by itself on a condition, such as a time or usage.
 - A prompt is either sent, joining the current work at once, or queued, starting when that work is done. Queuing lets the change be run in between. A queued prompt, like a cycle's, is changed only by those who may run AI work.
 - Users never see commits. A change has a runnable checkpoint, its latest commit, which updates by itself only when AI work completes successfully. After a pause or failure, a developer can update it by hand.
-- Users are credited on the changes they work on, backed by the crediting in git history.
-- A change's AI thread shows only what was sent to the AI, its status updates and its final summaries, as in Auto Remote.
+- Whoever reported a change, wrote its prompts or merged it is credited, backed by the crediting in git history, and history shows them.
+- History shows for each turn and merge the agent and level, and whose engine did it, naming no engine or model. For a merge it also shows, to those who see the files, what the merge AI altered itself, the conflicts it resolved included.
+- A change's AI thread shows only what was sent to the AI, its status updates and final summaries, as in Auto Remote, and short notes of what happened to the work.
 - A developer marks a change complete. Starting AI work on a complete change marks it incomplete.
-- Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes its engines, and the permission to merge if it merges by itself.
-- A cycle names one or more engines, local ones included, that whoever sets it up may put a change on. Its new changes go to them in turn, such as A, B, C and then A again. An engine that cannot work when its turn comes (its computer is off, it is at its usage limit, or it may no longer be used) is skipped for the next that can, from which the turns go on. The cycle waits only when none can.
+- A loop sends one prompt to a change again and again, with a wait between, for a number of runs or until a time. It stops when whoever started it may no longer run it.
+- Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes its agents, and the permission to merge if it merges by itself.
+- A cycle names agents and levels as a suite job does, in groups that take turns and fall back, among those whoever sets it up may use. Each new change takes the next that is available, and the cycle waits only when none is.
 - The AI titles and labels a change from its report, and revises both whenever work on it finishes. A title or labels a person set are left alone. It only picks from the labels there are, and gives none where there are none.
 - Whoever may edit a suite's or a product's labels can have the AI suggest new ones and edits of them, from the latest changes. Nothing changes until they approve a suggestion, one at a time.
-- A discussion can be locked, after which only those who may moderate comment, and a change can be deleted.
+- A discussion can be locked, after which only those who may moderate comment.
 - Files can be attached to reports, comments and prompts, with a preview of images.
 - Text can be dictated by voice.
-- A change is replicated onto a line of the same product.
-- A prompt's lock is also released when its editor closes the page or has been disconnected for a minute, and whoever may moderate can take it over.
-- Whoever reported a change, wrote its prompts or merged it is credited, and history shows them.
 - A failure leaves a change Paused, holding its queue, as a pause does, and its work can be resumed or dropped the same way.
-- A pause at a usage limit is set to resume by itself. Other pauses are not.
-- A developer can set a paused change to resume at a time, after a length of time, or once the engine's usage is below a share. Resuming by itself never starts work over the engine's limit.
+- A pause because nothing in the level is available, such as at a usage limit or with runners off, is set to resume by itself once something is. Other pauses are not.
+- A developer can set a paused change to resume at a time, after a length of time, or once the level's usage is below a share. Resuming by itself never starts work over an engine's limit.
 - A prompt for a paused change is queued, not sent.
 - While a soft pause is waiting, the change shows as pausing and can still be hard paused. Work that finishes first counts as completed, and the change pauses before any queued prompt.
 - A change is marked complete only once nothing of it runs or waits and its checkpoint is up to date.
-- A change that has merged cannot be deleted, since what it did stays in the code. Deleting one is for developers.
+- Developers can delete a change, unless it has merged, since what that did stays in the code, or another depends on it.
 - Turning on auto merge needs the permission to merge. A prompt or cycle edit from someone without it turns auto merge off, so that their work does not merge by itself.
 - A merge gives up after a few tries or when the AI says it cannot, and the change is Failed with the reason, nothing having landed. A rejection fails it the same way.
 - History lists the merged changes of each line.
@@ -171,10 +171,10 @@ Auto marks what happens by itself. The others are done by the role named.
 | New | Open | a change is reported or replicated | Reporter, Developer |
 | New | Working | a change cycle starts a change | Auto |
 | New | Merged | the AI fixes something before a release | Auto |
-| Open | Working | a first prompt, which needs a line | Developer |
+| Open | Working | a first prompt, which needs a line and an agent | Developer |
 | Working | Ready | the work and the queue are done | Auto |
 | Working | Paused | a soft or hard pause | Developer |
-| Working | Paused | a usage limit is reached, or the work fails, which includes the AI saying it cannot finish | Auto |
+| Working | Paused | nothing in the level is available, such as at a usage limit, or the work fails, which includes the AI saying it cannot finish | Auto |
 | Paused | Working | resume, or drop with prompts queued | Developer |
 | Paused | Working | its condition to resume is met | Auto |
 | Paused | Ready | drop with nothing queued | Developer |
@@ -193,6 +193,7 @@ Auto marks what happens by itself. The others are done by the role named.
 | Complete | Merging | auto merge is on | Auto |
 | Merging | Merged | the merge succeeds | Auto |
 | Merging | Failed | the AI cannot resolve the merge, or rejects it | Auto |
+| Merging | Complete, or Failed if rejected | taken out while it waits, which turns auto merge off | Developer |
 | Failed | Merging | merge again, unless it was rejected | Developer |
 | Failed | Merging | merge despite a rejection | Manager |
 | Failed | Working | a prompt | Developer |
@@ -205,20 +206,20 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - The full check, the Check action, runs before a release rather than on every merge. Problems need not be found sooner: the AI fixes whatever it finds before the release is made.
 - A release lists the changes merged since the line's last one, with a high-level bulleted summary of them written by the AI.
-- Releases are stored by the module and can be downloaded. A release can be retired, which deletes its files. They can be made again from the source.
+- Releases are stored by the module and can be downloaded. One can be retired, which deletes its files, and restored, which builds it again from the source the module keeps.
 - A release that another release in the suite was built against cannot be retired unless that one is, and is restored before it.
 - Links are filled in when releasing, from the lines the line uses, a link to a used product being a release of the line used. Links to other products can be added. They can be edited until the release is published, and software can read them.
 - The module has a simple web API, for each product, to find the latest version or the latest within a major or minor line, and to get a version's information and files.
 - The portal installs and updates what Dev releases through that API.
 - Releases can be downloaded without signing in where that is allowed.
-- A retired release's version, notes and summary stay listed, and the version is never used again. The module keeps each release's source.
+- A retired release's version, notes and summary stay listed, and the version is never used again.
 - The API leaves retired releases out of "latest", gives each file's size and checksum, and takes a token where the product's downloads are not public.
 - Release files are plain files in the suite's folder, so downloads work without the worker or its virtual machine.
 - Whoever may manage a product's releases makes and revokes its download tokens.
 - A release that needs unreleased work of a line it uses says so and offers to release that one first, to those who may manage that product's releases.
 - A line's merge queue waits while a release of the line is made, so that what is released is what was checked.
+- A release that waits for an agent can be withdrawn by whoever may manage releases: none is made, and the line's queue goes on.
 - A line's first release lists the changes since the last release of the line it was made from.
-- A retired release can be restored, which builds it again.
 - What the AI fixes before a release is recorded as a change on the line. The release only fails if the AI cannot fix it.
 - A failed Publish makes no release. Each run is recorded with who, what checkpoint and the result.
 
@@ -237,7 +238,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
 - Without a Check, a release is not checked, and the release screen says so. Without a Publish, a release has no files.
 - A custom action can hand files back, which the runner saves to the user's downloads folder.
-- Whoever sees a product's files runs any of its custom actions, from a list on the line (a Rolling product's page), release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
+- Whoever sees a product's files runs its local custom actions, and a Developer or higher who sees them its remote ones, from a list on the line (a Rolling product's page), release or change. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
 - A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
 - An unfinished run, local or remote, can be stopped by who ran it or by a manager, from any device. Stopping ends the script and everything it started, and frees its folder for the next run. A local runner hears of it at once from a page on its own computer, and otherwise from Dev in answer to its reports, which it sends every few seconds while a run goes on.
 - A run says which step it is on (getting files, restoring packages, building, running), shows what restoring and building print, and says so when nothing has been printed for 5 minutes.
@@ -250,60 +251,96 @@ Auto marks what happens by itself. The others are done by the role named.
 - The Runner page is about the computer being used: it asks the runner there, and shows its setup without one and its status with one. Having a runner is a matter of the computer, not of an account: there is no pairing, and actions need nothing registered.
 - Where the browser has blocked the page from reaching the runner, the page says so rather than showing setup. On a phone or a Mac, which cannot have a runner, it does not ask.
 - Local actions run on the current computer. Dev checks the permission and the page hands the run to the runner, which takes requests only from Dev's pages and its own computer's user. The browser asks once to allow this. The runner sends the output back to Dev, so a run goes on if the page closes.
-- An account registers a runner once, on its computer. Several accounts can register the same one, each with its own engines on it, which the others neither see nor change. Local engines are defined only on registered runners.
-- The Runner page lists the account's registered runners and their engines, this computer's first, and their options can be edited at any time from any computer, also while their runner is off, which takes the changes when it connects. The models offered are those last read from it.
-- Adding an engine, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
-- A runner installs the tool an engine's provider needs when an engine that needs it is defined, and not before, without a terminal.
-- Removing an engine, or its account unregistering the runner, both possible from any computer, removes it from every suite. A runner unregistered while off learns it when it next connects, and forgets that account's engines, keys and sign-ins.
+- An account registers a runner once, on its computer. Several accounts can register the same one, each with its own engines on it, which the others neither see nor change. Engines are defined only on registered runners.
+- The Runner page lists the account's registered runners, their engines and image engines, this computer's first.
 - A registered runner keeps one idle connection to Dev for each account, also with no engines, for managing them and their work alone. Dev never connects to it.
-- It stores and manages the local files of suites, products and changes, for actions and local engines alike. Users never pick or manage locations, and cannot open its folders.
-- It runs on Linux and Windows. On Windows it only runs actions, not local engines, and is not registered.
+- It stores and manages the local files of suites, products and changes, for actions and engines alike. Users never pick or manage locations, and cannot open its folders.
+- It runs on Linux and Windows. On Windows it only runs actions, not engines, and is not registered.
 - It runs a script without asking first, also one that changed.
-- A registration allows only managing its account's engines on that runner, fetching what their work needs and sending that work back, since the scripts the runner runs could use it.
-- A zip of a product's state at a chosen point can be downloaded.
+- A registration allows only managing its account's engines and image engines on that runner, fetching what their work needs and sending that work back, since the scripts the runner runs could use it.
+- A runner with an engine or image engine starts with the computer and keeps running with no one signed in, so that what runs on them does not stop. That is set up along with them, by passwordless sudo or a command run once. A window a run opens still goes to the desktop of whoever is signed in.
 - The runner is downloaded from Dev and updates itself from it. An unregistered runner has no connection, and learns of a new version when a page talks to it.
 - The runner gets the .NET SDK itself. It keeps a working folder for each line used, which runs of the line, its releases and its changes switch between by rewriting only the files that differ, so build output and import caches stay. While something runs from a folder, another run gets one of its own, cloned from it, so none waits; idle folders beyond two for a line are removed.
 - A run can be asked to start clean, resetting its folder, since what a run writes otherwise stays when the folder switches.
 - A file the runner replaces is given the current time, as Git does, since build tools go by times.
 - It frees space only by removing what it can fetch or build again.
-- The files handed to a local engine are not kept once the engine's side has them.
-- The files of a local run, and of a local engine's work, come from the suite's store, without a copy of them made on the server, and nothing the server stages for either outlives it or a restart.
+- The files handed to an engine are not kept once its side has them.
+- The files of a local run, and of an engine's work, come from the suite's store, without a copy of them made on the server, and nothing the server stages for either outlives it or a restart.
 
-### AI settings
+### Engines
 
-- AI settings are held by provider profiles, called engines: a provider, its API key or subscription, and the models, versions and efforts allowed. For Claude and Codex every model and version the provider lists is switched on or off, never typed or taken from a built-in list; a local engine's are listed by the provider on its computer. A remote engine runs on the server, a local engine on a user's computer, with the same settings. Editing one lists the models, each opening to its versions and each version to its efforts, all closed to begin with.
-- The server's Claude and Codex are installed from Dev's settings, without a terminal.
-- Each engine has its own sign-in or its own key, on the server as on a runner, so that work under different subscriptions runs at the same time. Signing in and out is done where the engine is edited, without a terminal, and a new engine may reuse the sign-in of another of the same suite on the server, or of the same account on that runner.
-- A developer adds a local engine of theirs from a suite's Engines page, on any computer. Its options are the same in every suite it is added to, its usage and limit counting across them, and only they change them.
-- For each suite, the person an engine belongs to chooses who can put a change on it, by starting the change on it or moving it there: only that person, which is how it begins, or any developer. A change on it is prompted like any other, by whoever may prompt the change.
-- A suite has local engines on by default. An owner turning them off deletes them from the suite, so that none is listed or usable, and turning them on brings none back. Suite owners can also remove any one, and the person it belongs to can take it out. Any of these leaves it on its runner, from which it can be added again. A person's local engines also leave a suite when they stop being a developer anywhere in it.
-- A local engine leaving a suite for any reason while work runs on it cuts the work off and leaves the change Paused, to be moved to another engine.
-- Setting up a local engine requires setting up isolation on that computer, which adding its first one starts.
-- A local engine works only on changes of products whose files the person it belongs to can see, since its work puts them on their computer.
-- A suite starts with no engine, so no AI work can be started in it until one is added. The first remote engine added becomes its default.
-- Each engine has its own default model and effort, among those it allows. A suite and each product can define a default engine, which is a remote one. A change can define a default model and effort, and each prompt that starts work can name its own; what neither does comes from the engine.
-- Whoever may prompt a change may prompt its engine, a local one included. The module has no further rule about who spends a subscription.
-- AI work the module does on its own, other than updating a change, uses the default engine, a subscription included. A merge is such work, so whoever merges needs no permission to use an engine. A local engine never merges: it is trusted less than a server one, and a merge alters the line, beyond the change's copy.
-- A change is locked to the first engine it is prompted with, and its engine only alters by moving it. It can only be moved while it is not working, and is locked until the move is done or cancelled. A move can be cancelled, and is by itself when the engine it moves to leaves the suite, the change staying on the engine it had.
-- Anyone who can prompt a change and may put it on the new engine can move it, also a paused one. The old engine writes a summary of the conversation, or the new one if the old cannot, as when its computer is off or it has left the suite. The files and the summary go to the new engine, the exact conversation does not, and queued prompts move too.
-- To switch model, version or effort while the AI works, the user picks the new settings in a panel and confirms. The work pauses and resumes under them.
-- A subscription is set up by signing in to the provider's own program, and the sign-in stays outside the isolated environment.
-- Usage is tracked, shown and limited per engine.
-- An engine can use local models, whose work is queued to run one at a time.
-- The AI can generate images.
-- A default model or effort that a change's engine does not allow gives way to one it does.
-- Every engine can be removed. A default engine cannot be removed without naming another, unless it is the last remote one, which leaves no default.
-- A Help button in the sidebar, on every page inside a suite with a default engine, opens a small chat with an AI that answers questions about Dev. It is for developers and up, runs on the suite's default engine, keeps each user's conversation, and has the web and nothing else.
-- A subscription engine is limited at a share of its provider's usage windows, and one with an API key at a number of tokens for a period. Work at the limit pauses, and resumes by itself once there is room.
-- Those who manage an engine set its limit, and those who may use it see its usage: each window with when it resets and how much of its time has passed. A change's details show the same for its engine. A suite's engines are listed at once with what was last read, and each then has its own usage read.
+- An engine is a provider and the way to it: a subscription sign-in, an API key or a local model server. It belongs to one person and lives on a runner they registered. All are on runners: the server has none, and there is no server runner.
+- Engines are made and edited on the Runner page, from any computer, also while their runner is off, which takes the changes when it connects. Adding one, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
+- Each has its own sign-in or key, so that work under different subscriptions runs at the same time, and a new one may reuse the sign-in of another of the same account on that runner. A subscription is set up by signing in to the provider's own program, and the sign-in stays outside the isolated environment. Signing in and out is done where the engine is edited, without a terminal.
+- A runner installs the tool a provider needs when an engine that needs it is defined, and not before, without a terminal. An engine requires isolation on that computer, which adding the first one sets up.
+- An engine is never used directly and holds no choice of model: agent levels point at it.
+- Its owner limits it, at a share of the provider's usage windows for a subscription and at a number of tokens for a period with an API key, counting all that is done on it. A second, shared limit, no higher and the same until set, is where work for others stops: what the owner starts or prompts runs up to the first, and all else, suite jobs included, up to the shared one.
+- Removing an engine, or unregistering its runner, both possible from any computer, takes it out of every level. A runner unregistered while off learns it when it next connects, and forgets that account's engines, keys and sign-ins.
+- Work on a local model is queued to run one at a time.
+
+### Image engines
+
+- An image engine makes images: a hosted image service with an API key, or a local image server. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Runner page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
+- A level of a personal agent may name one of its owner's image engines, with its settings, such as model and quality, and work at that level can then generate images. Without one it cannot. A level that borrows another takes that one's image engine unless it names its own. A suite agent level names none: images come from the personal level used.
+- The image engine may be on another runner than the work: requests pass through Dev, and its key never leaves its runner.
+- One that cannot be used, such as with its runner off or at its limit, holds nothing back: the work goes on, and the AI is told that it cannot make images just now.
+
+### Agents
+
+- An agent is a name and the levels it names, such as Quick and Careful, one of them its default, which is selected when the agent is picked. Anyone makes personal agents, on an Agents page, from their own engines and agents. Hosts make suite agents in a suite, from the personal agents in it.
+- A level names targets. In a personal agent each is an engine with its settings (provider model, version and effort, or a local model and its options) or a level of another of the person's agents. In a suite agent each is a level of a personal agent in the suite, or of another suite agent. Models are picked from what the provider lists, as its runner last read it, never typed.
+- Targets are in groups, in order. Dev takes turns within the first group, and goes to the next only while nothing in it is available. A target is unavailable while its runner is off, its engine is signed out, lacks its key or is at the limit that holds for the work, or it may not be used there.
+- An agent is available while any of its levels is. Dev never changes level by itself: with nothing available in one, the work waits and says why.
+- Saving a level that would come to point back to itself is refused.
+- No agent is made for anyone.
+
+### Agents in a suite
+
+- Hosts add their own personal agents to a suite, with no approval, and choose their sharing. Developers cannot add them.
+- **Share With Suite** lets others pick an agent, and suite agents and jobs use it.
+- Without it only its owner puts a change on it, but others may then prompt that change, at any level of the agent, unless the owner stops them: **Others Can Use My Changes** is set on the agent, on by default, and can be set for one change. It ends when the change takes another agent.
+- Hosts make, edit and delete suite agents, set default agents, assign the suite jobs and can remove anyone's personal agent from the suite. Only its owner edits it or sets its sharing.
+- Others use a person's agent only on products where that person is a Host and sees the files. Host can be set on one product, but suite agents and jobs take Host on the suite.
+- A person who stops being a Host has their agents leave the suite.
+- A default or job loses an agent that leaves the suite or stops being shared.
+- The suite jobs are Merge, Release, Titles and Labels, Label Suggestions and Help. Each names agents and levels in groups, as a level names targets. One with nothing assigned uses the default.
+- A suite and each product can set a default agent and level, among those open to everyone who may run AI work. The first such agent added to a suite becomes its default. Without one, a job with nothing assigned waits.
+
+### AI work
+
+- All AI work runs on runners, merges included. The server makes a merge ready and takes its result in, as it does an update.
+- A change has an agent and level, chosen when it is reported or later, or else the default when work first starts. Whoever may run AI work on it can switch either, to any open to them, also where they may not use its current agent. There is no other choice of model or effort for a prompt. The module has no further rule about who spends a subscription.
+- A switch while the AI works asks first, then pauses the work and resumes it under the new choice. Queued prompts stay.
+- A change keeps the target it was given while that is available.
+- On one engine a conversation continues, whatever the model. Each engine's conversation is kept while the change stays on one agent, and going back to it sends only what it missed. A new engine is briefed from Dev's record: recent turns word for word, the whole history as a file. Another agent drops the conversations. There is no step of moving a change, and the thread notes that the work went on elsewhere without naming an engine.
+- Work cut off because its target became unavailable takes that turn up with the next, from what was last sent back. Where there is none it pauses, and work not yet started waits. Both carry on by themselves once something is available.
+- An engine works only on changes of products whose files its owner sees, since its work puts them on their computer.
+- Files worked on at a runner could be edited by hand without Dev knowing, so the rule that all changes go through AI rests on trust in Hosts. Work and conversation are sent back with each status update and at the end of each turn, so that a runner that drops loses little. What is sent during a turn is not a checkpoint.
 - Status updates come every five minutes unless set otherwise.
-- Dictation is turned into text on the server by Whisper, and images come from an image service, both as in Auto Remote. Their settings take a portal permission.
-- A switch of model or effort leaves queued prompts as they are.
-- The files of a local engine's work could be edited by hand without the module knowing, so the rule that all changes go through AI rests partly on trust there. Its work and conversation are sent back after each turn.
+- When work waits on a job or default with nothing available, Hosts are notified, and when an engine or image engine is signed out or lacks its key, its owner is. Each once, until it clears.
+- Dictation is turned into text on the server by Whisper, as in Auto Remote. Its settings take a portal permission.
+- A Help button in the sidebar, on every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
+
+### Usage
+
+- A level shows its usage wherever it appears: for each of the provider's windows, how much is used, how far through the window it is and when it resets. The use is the provider's figure against the limit that holds for whoever looks, its own for the engine's owner and the shared one for others, rounded down: 50% used shows 55% to an owner limited to 90%, and 83% to others under a shared limit of 60%. An API key shows the share of that limit in tokens and its period, and a local model No Limit. A level whose image engine has a limit shows its use too, as Images.
+- No engine or model is named. Every engine of the first group is shown, numbered. An icon marks a level with further groups and opens them all, group by group. The one in use is marked, and the icon stands out when that is in a later group. With nothing available it says At Limit with the earliest reset, or Unavailable.
+- Only editing a level shows its details: engine, image engine, settings, the provider's figure and the limits. Editing a suite agent shows the agents and levels it names, not the engines behind them.
+- Those who may use an agent see its usage, which covers all use of the subscription, not only Dev's. A list shows what was last read at once, and then reads each.
+
+### Sessions at once
+
+- An engine, set by its owner, and an agent level can each say how many sessions may run at once, in all suites together. Left empty, any number may.
+- A session is work that alters files: a turn, a merge, an update or a release fix. Titles and labels, label suggestions, summaries and help neither take one nor wait for one.
+- A full engine or level is unavailable to new work, so work takes the next in turn or a later group, or waits and starts by itself once there is room. Nothing is refused or cut off for it.
+
+### Upgrading to agents
+
+- Server engines go, and every engine leaves its suites. Engines on runners stay. Unfinished changes keep their work and wait for an agent, cycles pause, and nobody becomes a Host. The image service in Dev's settings goes, its key with it: images then take an image engine and a level that names it.
 
 ### Suite instructions
 
-- A suite has instructions for each kind of AI work, one text each, which a product can add to. They replace named items switched per line, and what is switched on is carried into Work.
+- A suite has instructions for each kind of AI work, one text each, which a product can add to.
 - The kinds are Work (every prompt on a change), Merge, Update, Release (checking, fixing and summarizing one) and Reports (titling and labeling a change).
 - Work instructions also go to all other work that writes code, namely resolving a merge or an update and fixing before a release, with that kind's own added. The rest go to their own kind only.
 - They are not tracked, and the AI always uses the latest, so a change cannot alter them.
@@ -315,7 +352,7 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### People
 
-- There are four roles, fixed and ordered: Reporter, Developer, Manager and Owner. Each may do everything the ones before it may. Nothing else about permissions can be edited.
+- There are five roles, fixed and ordered: Reporter, Developer, Host, Manager and Owner. Each may do everything the ones before it may. Nothing else about permissions can be edited.
 - A member has a suite role, which holds in all its products, or none. A role set on a product, higher or lower, or none, replaces it there.
 - Every suite and product has a source access: the lowest role that views and downloads the source and runs actions on their own computer. It can be no role, which is anyone, signed in or not. A suite's starts as Developer, and a product takes the suite's unless it sets its own.
 - Every suite and product is public or private, a suite private to start with and a product following it unless it says. Anyone, without an account, sees and downloads the releases of a public product. A private one's take a role, or a download token.
@@ -324,18 +361,19 @@ Auto marks what happens by itself. The others are done by the role named.
 | Who | May |
 | --- | --- |
 | Reporter | See changes and releases, report, comment and attach files. |
-| Developer | Edit prompts, run AI work on any engine of the suite open to them, merge, triage, replicate, cancel, delete and moderate changes, run actions on the server and add local engines. |
+| Developer | Edit prompts, run AI work with any agent open to them, merge, triage, replicate, cancel, delete and moderate changes, and run actions on the server. |
+| Host | Add their own agents to the suite and set their sharing, make suite agents, set default agents, assign suite jobs and remove any agent. |
 | Manager | Manage releases and download tokens, lines, instructions, labels, secrets and members, and see resource use. |
-| Owner | Create, retire and delete products, say who gets source and releases, manage the server's engines and the suite's settings, remove local engines, backups, retiring and deleting. |
+| Owner | Create, retire and delete products, say who gets source and releases, manage the suite's settings, backups, retiring and deleting. |
 
 - Prompts, AI work, merging and secrets also take the product's source.
 - Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. An invite names the role its people join with. A manager of one product sets roles on that product alone.
 - Owners can set any role. A suite keeps at least one suite owner, who can always set roles, their own too, even on a product they are set lower on.
 - Whoever may edit prompts may let the reporter or someone who commented edit one or all of a change's.
 - A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
-- What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its engine included.
-- What is a person's own stays theirs: their account and local engines, and, while they may report on the product, their reports, comments and the prompt they reported a change with.
-- Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation, dictation and images, take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
+- What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its agent included.
+- What is a person's own stays theirs: their account, engines and personal agents, and, while they may report on the product, their reports, comments and the prompt they reported a change with.
+- Creating a suite, inviting people who have no account yet, and what is set for all of Dev, such as isolation and dictation, take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
 - Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
 - Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.
 - Suites from before roles were fixed are carried over when first loaded, never giving anyone more than they had.
@@ -354,6 +392,9 @@ Auto marks what happens by itself. The others are done by the role named.
 - A product or line page's title is its path from the suite, each part of which goes there.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
+- A change's page names its agent and level (`Daily · Standard`) on a violet button left of its actions, amber while it waits on them. It opens a small menu with the level's usage and the switches of level and agent, and, for the agent's owner, Others Can Use My Changes for that change. The box a prompt is written in has no such choice.
+- While something is missing for AI work, a suite's page, or the product's in a single product suite, lists it for Hosts: with no agent that others may use, the steps to one (a runner, an engine, an agent, adding and sharing it), and after that any job left with no agent, its own or the default. Each item leads to where it is done. Others are told only that no agent is set up.
+- A zip of a product's state at a chosen point can be downloaded.
 - Changes carry labels, suite-wide or of a product.
 - A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
 - A change's page has the discussion, the AI work thread and the changed files with a browser of all its files (opening on the changed ones), side by side on a wide screen and one at a time on a narrow one, where the files appear once a file is changed. A comment on a changed line of a file can become a prompt.
@@ -366,8 +407,8 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - Binary files are kept with Git LFS, in each product's own repository, so that they are recovered and deleted with it.
 - Every AI that writes files is told to track binary files in the product's `.gitattributes`, whatever their size. Nothing is tracked automatically.
-- Server storage copies on write, so a change's copy is made at once and takes space only for what it alters.
-- A new change's copy for AI work is cloned from that of the change last merged into its line and brought to the line's state, so that build output and import caches carry over until altered. Releases and script runs still start clean.
+- The worker's storage, on the server and on runners, copies on write, so a change's copy is made at once and takes space only for what it alters.
+- A new change's copy for AI work is cloned from what its runner keeps of the change last merged into its line there, and brought to the line's state, so that build output and import caches carry over until altered. Releases and script runs still start clean.
 - Products a change only reads are one shared read-only copy, not one per change.
 - The runner downloads only contents it does not have.
 - The module warns when two changes alter the same binary file, which cannot be merged, only chosen between.
@@ -376,24 +417,23 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - The AI's work is isolated per change rather than per suite, so that a change's AI cannot reach the files of another change, some of which its people may not see.
 - What runs in isolation can reach the internet but not the server, the computer it is on or their local networks.
-- All the server's containers run inside one virtual machine, so that what the AI runs is not one kernel flaw away from the server and the portal.
-- A local engine is isolated in a virtual machine, since it is a person's own computer and others may prompt it.
-- A remote action runs in a fresh container, apart from the AI's, with downloaded dependencies cached.
+- AI work is isolated in a virtual machine on the runner, since it is a person's own computer and others may prompt it.
+- A remote action runs in a fresh container on the server, with downloaded dependencies cached. The server's containers all run inside one virtual machine, so that what they run is not one kernel flaw away from the server and the portal.
 
 ### Resources
 
 - Each machine has limits on how much of its CPU, memory and disk Dev may use: the server's in Dev's settings, and a runner's on the Runner page. Each is shown against what the machine has, such as 8 GB of 32 GB, and the defaults follow the machine.
-- A runner's limits are the computer's, shared by every account registered there, and are set only on that computer. They cover local engines' work, not local actions.
-- No number limits how many pieces of work run at once, apart from work on local models.
+- A runner's limits are the computer's, shared by every account registered there, and are set only on that computer. They cover engines' work, not local actions.
+- Dev itself limits how many pieces of work run at once only for local models; engines and levels can be given limits of their own.
 - CPU is shared equally between pieces of work, with no cap on each.
 - Memory is what makes work wait. A piece starts while there is memory for it, and when memory runs short new commands and builds wait while running ones finish. Each has a high ceiling, so that one that runs away fails by itself.
-- What waits goes in this order: merges, releases and what someone just started, then queued prompts, then change cycles. Titling and labeling never wait.
+- What waits for a runner's memory goes in this order: merges, releases and what someone just started, then queued prompts, then change cycles. Titling and labeling do not wait for it.
 - Waiting work says why.
 - The AI's own processes, which run outside the virtual machine, count toward the memory limit.
 
 ### Disk space
 
-- A runner removes what it keeps for a local engine's change, its copies and environment, once the change is merged or cancelled, which Dev tells it.
+- A runner removes what it keeps for a change, its copies and environment, once the change is merged or cancelled, which Dev tells it, except those of the change last merged into each line, which the next one there is cloned from.
 - Downloaded packages are cached once for each product, for AI environments and script runs alike. Only runs of merged code add to the cache: a change reads it and keeps what it adds to itself, so that no unmerged change can alter what a merged build or a release uses.
 - A Setup image is made from the line's merged files and shared by its changes. A change that alters a script gets an image of its own, used by it alone.
 - A Setup image whose script is no longer used is removed.
@@ -406,16 +446,16 @@ Auto marks what happens by itself. The others are done by the role named.
 - Each suite shows its disk use by kind: repositories and large files, copies, releases, caches and what is being staged.
 - Large files and git data are removed once no line, release, change still there (cancelled ones can be reopened) or run or work under way uses them, such as those of deleted changes.
 - Merging puts a change into its line as one commit, crediting everyone, so that the versions its earlier checkpoints held are not kept.
-- A runner sets up isolation, and makes its virtual machine, only once a local engine is added on it, and removes the machine when it has none.
+- A runner sets up isolation, and makes its virtual machine, only once an engine is added on it, and removes the machine when it has none.
 - The server remembers each commit's list of files with their checksums, so that starting a run reads no file it has read before.
 - The runner remembers the size and time of each file it wrote, and reads again only those that differ.
 - A runner on the server's own computer fetches files from it directly rather than through its public address, once it has checked that what answers there is the same Dev.
 
 ### Architecture
 
-- The module (`Apps/Dev/`, released with the portal for now) holds suites, changes, people, releases, the API and notifications.
-- A worker, a service of its own, runs the AI and does all git. Neither can happen in the module: modules share the portal's process, so an AI with a shell, and so whoever prompts it, could reach the portal's database, keys and mail password; and module updates restart the portal, which would end work in progress.
-- The worker is built on the Live AI library, which Auto Remote uses, rather than driving an Auto Remote server, whose clients must run its exact version.
+- The module (`Apps/Dev/`, released with the portal for now) holds suites, changes, people, agents, releases, the API and notifications.
+- A worker, a service of its own, does all git and runs remote actions. Neither can happen in the module: modules share the portal's process, so what runs there could reach the portal's database, keys and mail password, and module updates restart the portal, which would end work in progress.
+- The runner runs the AI, built on the Live AI library, which Auto Remote uses, rather than driving an Auto Remote server, whose clients must run its exact version.
 
 ### Acceptance journeys
 
@@ -427,9 +467,10 @@ Auto marks what happens by itself. The others are done by the role named.
 6. Someone without access to a product gets none of its source, and a reporter cannot start AI work.
 7. Queue a second prompt on a change, and run a custom action in between, locally and remotely.
 8. Update the module while the AI works, and the work carries on.
-9. Register a runner, define an engine on it, add it to a suite, have it work on a change, run an action locally and remove the engine.
+9. Register a runner, define an engine on it, make an agent from it, add it to a suite, have it work on a change, run an action locally and remove the engine.
+10. A level falls back to its second engine when the first reaches its limit, and the change carries on.
 
-They use a stand-in engine, so no subscription, and real git, and finish within a few minutes. Those needing virtual machines run only when asked.
+They use a stand-in engine on a stand-in runner, so no subscription, and real git, and finish within a few minutes. Those needing virtual machines run only when asked.
 
 ## Open questions
 
@@ -475,7 +516,7 @@ None at present.
 - [x] Scripts told only the three variables, and the AI and the docs told of them. `DEV_PRODUCT`, `DEV_LINE`, `DEV_USES` and `DEV_USE_<NAME>` go.
 - [x] Changes recording their line's commit from the start, and free updates for those with no file edits.
 - [x] Failed imports kept, to retry or delete.
-- [x] A waiting runner woken only when something is queued for it (work, a pause or cancel, a model question, a change to its engines, a sign-in), so idle runners cost nothing. Today each one is woken every second and on every change, and all suites are searched for it under the store's lock.
+- [x] A waiting runner woken only when something is queued for it (work, a pause or cancel, a model question, a change to its engines, a sign-in), so idle runners cost nothing.
 - [x] The Runner page in place of Computers, and local actions on the current computer's runner.
 - [x] Runners registered to accounts, local engines defined on them and edited from anywhere, and added to suites from the Engines page.
 - [x] The suite setting for local engines, and their removal by suite owners and when the person they belong to stops being a developer.
@@ -514,13 +555,32 @@ None at present.
 - [x] Removing idle copies and caches at the disk limit.
 - [x] Disk use of each suite by kind.
 - [x] A help chat in every suite.
+- [x] Runners doing all AI work, merges, releases, titles and labels, label suggestions, summaries and help included, and the server none: server engines and their settings removed.
+- [x] Engines, personal and suite agents, levels, groups and suite jobs.
+- [x] The Host role.
+- [x] Carrying a change between engines, with a conversation kept for each.
+- [x] Usage on agent levels.
+- [x] The agent button on a change.
+- [x] Upgrading existing suites to agents.
+- [x] Image engines, named by agent levels.
+- [x] Withdrawing a waiting merge or release.
+- [x] Notifications of work that waits.
+- [x] Sending work back during a turn.
+- [x] Carrying build output and caches from change to change on a runner.
+- [x] Work paused for want of anything available resuming by itself.
+- [x] Runners with engines starting with the computer and running while signed out.
+- [x] A shared limit for engines and image engines.
+- [x] Who did each turn and merge, and what a merge altered.
+- [x] A suite's list of what is still missing.
+- [x] Journeys 9 and 10, and the help chat's guide and docs brought to agents.
+- [x] A limit on sessions at once, on engines and agent levels.
 
 ### Not yet tried
 
 - With a real engine: soft and hard pauses, a prompt joining running work, attachments, a merge conflict, a fix before a release and detecting a usage limit. The stand-in engine covers these.
 - Codex, local models and image generation.
 - The runner on Windows.
-- A local engine with a real subscription, API key or local model. Journey 9 was run on a real computer with the stand-in engine, and a sign-in was only started.
+- An engine on a runner with a real subscription, API key or local model. Journey 9 was run on a real computer with the stand-in engine, and a sign-in was only started.
 - A runner reached from a public address in a browser that asks for local network access.
 - Work waiting for memory, and commands held for it, under a real shortage.
 - Browser push to a real push service.

@@ -12,7 +12,7 @@ public sealed class ChangeTests
         ChangeView change = await rig.Change(id);
         Assert.Equal(ChangeState.Open, change.Summary.State);
         Assert.Equal("The button does nothing\nSince yesterday.", Assert.Single(change.Prepared).Text);
-        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Title);
+        Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Title);
     }
 
     [Fact]
@@ -22,7 +22,7 @@ public sealed class ChangeTests
         string id = await rig.Report();
 
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        StartJob work = rig.Job(id);
+        RigJob work = rig.Job(id);
         Assert.Equal(ChangeState.Working, (await rig.Change(id)).Summary.State);
         Assert.Contains("git", work.Instructions, StringComparison.OrdinalIgnoreCase);
         await rig.Complete(id, summary: "Fixed the button.");
@@ -47,12 +47,12 @@ public sealed class ChangeTests
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        StartJob first = rig.Job(id);
+        RigJob first = rig.Job(id);
         rig.Worker.Emit(first.JobId, WorkerEventKind.Started);
         await rig.Pump();
 
         await rig.Send("developer", new PauseWork { ChangeId = id, Mode = mode });
-        Assert.Equal(hard, Assert.Single(rig.Worker.Of<PauseJob>()).Hard);
+        Assert.Equal(hard, Assert.Single(rig.Runner.Pauses).Hard);
         rig.Worker.Emit(first.JobId, WorkerEventKind.Paused);
         await rig.Pump();
         Assert.Equal(ChangeState.Paused, (await rig.Change(id)).Summary.State);
@@ -86,13 +86,13 @@ public sealed class ChangeTests
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "First." });
-        StartJob first = rig.Job(id);
+        RigJob first = rig.Job(id);
         rig.Worker.Emit(first.JobId, WorkerEventKind.Started);
         await rig.Pump();
 
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Also this." });
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Then this.", Queue = true });
-        Assert.Equal("Also this.", Assert.Single(rig.Worker.Of<SendToJob>()).Text);
+        Assert.Equal("Also this.", Assert.Single(rig.Runner.Sent).Prompt);
         Assert.Equal("Then this.", Assert.Single((await rig.Change(id)).Queued).Text);
         await rig.Complete(id);
 
@@ -166,10 +166,10 @@ public sealed class ChangeTests
             rig.Time.Pass(TimeSpan.FromSeconds(1));
         }
 
-        Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Merge);
+        Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Merge);
         await rig.Complete(ids[0], JobKind.Merge);
 
-        Assert.Equal(ids[1], rig.Worker.Of<StartJob>().Last(job => job.Kind == JobKind.Merge).ChangeId);
+        Assert.Equal(ids[1], rig.Runner.Jobs.Last(job => job.Kind == JobKind.Merge).ChangeId);
     }
 
     [Fact]
@@ -183,16 +183,16 @@ public sealed class ChangeTests
 
         await rig.Tick();
         await rig.Tick();
-        StartJob first = Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        RigJob first = Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
         Assert.Equal("Tidy up.", first.Prompt);
         await rig.Complete(first.ChangeId);
         rig.Time.Pass(TimeSpan.FromMinutes(61));
         await rig.Tick();
-        await rig.Complete(rig.Worker.Of<StartJob>().Last(job => job.Kind == JobKind.Work).ChangeId);
+        await rig.Complete(rig.Runner.Jobs.Last(job => job.Kind == JobKind.Work).ChangeId);
         rig.Time.Pass(TimeSpan.FromMinutes(61));
         await rig.Tick();
 
-        Assert.Equal(2, rig.Worker.Of<StartJob>().Count(job => job.Kind == JobKind.Work));
+        Assert.Equal(2, rig.Runner.Jobs.Count(job => job.Kind == JobKind.Work));
     }
 
     [Fact]
@@ -206,11 +206,11 @@ public sealed class ChangeTests
         await rig.Send("owner", pause);
         await rig.Send("developer", new SaveCycle { Cycle = info with { Text = "Tidy more." } });
         await rig.Tick();
-        Assert.Empty(rig.Worker.Of<StartJob>());
+        Assert.Empty(rig.Runner.Jobs);
 
         await rig.Send("owner", pause with { IsPaused = false });
         await rig.Tick();
-        StartJob job = Assert.Single(rig.Worker.Of<StartJob>(), job => job.Kind == JobKind.Work);
+        RigJob job = Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
         Assert.Equal("developer", Assert.Single((await rig.Change(job.ChangeId)).Credits).Id);
     }
 
@@ -246,20 +246,23 @@ public sealed class ChangeTests
     }
 
     [Fact]
-    public async Task WorkTheWorkerLostStartsAgain()
+    public async Task WorkItsRunnerLostWaitsAndGoesOnByItself()
     {
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        StartJob first = rig.Job(id);
-        rig.Worker.Emit(first.JobId, WorkerEventKind.Started);
-        await rig.Pump();
+        RigJob first = rig.Job(id);
+        rig.Time.Pass(TimeSpan.FromMinutes(2));
 
-        await rig.Get<IEventProcessor>().Reconcile();
-        await rig.Pump();
+        // The runner comes back having forgotten what it took.
+        await rig.Get<IRunnerService>().Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true, Engines = -1 });
+        ChangeView lost = await rig.Change(id);
+        await rig.Tick();
+        await rig.Tick();
 
-        StartJob again = rig.Job(id);
-        Assert.Equal(first.JobId, again.JobId);
-        Assert.True(again.Continue);
+        RigJob again = rig.Job(id);
+        Assert.Contains(lost.Thread.Select(entry => entry.Text).Append(lost.Pause?.Reason ?? ""), text => text.Contains("The runner stopped before the work ended.", StringComparison.Ordinal));
+        Assert.NotEqual(first.JobId, again.JobId);
+        Assert.Equal(ChangeState.Working, (await rig.Change(id)).Summary.State);
     }
 }

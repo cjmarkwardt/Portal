@@ -1,6 +1,9 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>The Dev module with a fake portal, worker and clock, and a suite with one product and a user in every role.</summary>
+/// <summary>
+/// The Dev module with a fake portal, worker and clock, and a suite with one product and a user in every role. The
+/// owner has an engine on a runner of the rig's, and a shared agent of it that is the suite's default.
+/// </summary>
 internal sealed class Rig : IAsyncDisposable
 {
     public static readonly string AppUrl = "https://portal.test/dev";
@@ -8,13 +11,33 @@ internal sealed class Rig : IAsyncDisposable
     private readonly Dictionary<string, PortalUser> users = new();
 
     private Rig(string folder)
-        => Folder = folder;
+    {
+        Folder = folder;
+        Runner = new(this);
+        Worker.Elsewhere = Runner.Keep;
+
+        // What a runner sends back is taken in by the worker, which here says what the runner's event said.
+        Worker.Answers[typeof(ApplyWork)] = request => Runner.Result((ApplyWork)request) ?? new CheckpointResult { Commit = "applied", HasChanges = true };
+        Worker.Answers[typeof(ApplyUpdate)] = request => Runner.Result(((ApplyUpdate)request).Work) ?? new CheckpointResult { Commit = "applied", HasChanges = true };
+        Worker.Answers[typeof(ApplyMerge)] = request => Runner.Result(((ApplyMerge)request).Work) is { } result
+            ? new MergeOutcome { Commit = result.Commit, HasChanges = result.HasChanges }
+            : new MergeOutcome { Commit = "applied", HasChanges = true };
+        Worker.Answers[typeof(PrepareUpdate)] = request => new PreparedUpdate { Commit = "prepared", Prompt = ((PrepareUpdate)request).Prompt };
+    }
 
     public string Folder { get; }
 
     public ManualTime Time { get; } = new();
 
     public FakeWorker Worker { get; } = new();
+
+    public RigRunner Runner { get; }
+
+    /// <summary>The owner's engine on the rig's runner.</summary>
+    public string EngineId { get; private set; } = "";
+
+    /// <summary>The owner's agent, which is the suite's default.</summary>
+    public AgentPick Agent { get; private set; } = null!;
 
     public List<PortalInvite> Invites { get; } = [];
 
@@ -44,27 +67,57 @@ internal sealed class Rig : IAsyncDisposable
             await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = user, Role = role });
         }
 
-        await rig.AddEngine();
+        await rig.AddDefaultAgent();
         rig.ProductId = (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "App", Kind = kind })).Id;
         rig.LineId = (await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Lines[0].Id;
         return rig;
     }
 
-    /// <summary>Gives the suite, which starts with none, a default engine with what the worker offers.</summary>
-    public async Task AddEngine()
+    /// <summary>Registers the rig's runner and gives the suite a default agent of an engine on it.</summary>
+    public async Task AddDefaultAgent()
     {
-        ModelList offered = await Get<IWorkerClient>().Send(new ListProviderModels { Provider = ProviderKind.Claude });
-        string[] efforts = ["medium", "low", "high"];
-        IReadOnlyList<ModelOption> models = offered.Models.Count > 0
-            ? [.. offered.Models.Where(model => model.Version is null)]
-            : [.. new[] { "sonnet", "opus", "haiku" }.Select(model => new ModelOption { Name = model, Efforts = efforts })];
-        await Store.Run(() =>
+        Runner.Id = (await RunnerRig.Register(this, "owner", "Rig")).Id;
+        EngineId = await AddEngine("Claude");
+        Agent = await AddAgent("Daily", "owner", [[EngineId]]);
+    }
+
+    /// <summary>Puts an engine of a user on a runner, by default the rig's, without the requests that would.</summary>
+    public async Task<string> AddEngine(string name, string owner = "owner", string? runnerId = null, ProviderKind provider = ProviderKind.Claude)
+    {
+        string[] efforts = ["low", "medium", "high"];
+        string id = Ids.New();
+        await Store.Run(() => Store.Global.Engines.Add(new()
         {
-            SuiteData data = Store.Suite(SuiteId)!.Data;
-            EngineData engine = new() { Id = Ids.New(), Name = "Claude", Provider = ProviderKind.Claude, Models = [.. models], LimitPeriodHours = 24 };
-            data.Engines.Add(engine);
-            data.DefaultEngineId = engine.Id;
-        });
+            Id = id,
+            Name = name,
+            Provider = provider,
+            OwnerId = owner,
+            ComputerId = runnerId ?? Runner.Id,
+            SignInId = Ids.New(),
+            Offered = [.. new[] { "sonnet", "opus", "haiku" }.Select(model => new ModelOption { Name = model, Efforts = efforts })],
+        }));
+        return id;
+    }
+
+    /// <summary>A level of engines, in groups that take turns and fall back, each with the model sonnet.</summary>
+    public AgentLevel Level(IReadOnlyList<IReadOnlyList<string>> groups, string name = "Standard", string? effort = "medium")
+        => new()
+        {
+            Id = Ids.New(),
+            Name = name,
+            Groups = [.. groups.Select(group => (IReadOnlyList<AgentTarget>)[.. group.Select(engine => new AgentTarget { EngineId = engine, Model = "sonnet", Effort = effort })])],
+        };
+
+    /// <summary>A personal agent with one level, added to the suite and by default shared with it.</summary>
+    public async Task<AgentPick> AddAgent(string name, string user, IReadOnlyList<IReadOnlyList<string>> groups, bool isShared = true)
+        => await AddAgent(name, user, [Level(groups)], isShared);
+
+    /// <summary>A personal agent, its first level the default, added to the suite and by default shared with it.</summary>
+    public async Task<AgentPick> AddAgent(string name, string user, IReadOnlyList<AgentLevel> levels, bool isShared = true)
+    {
+        string id = (await Send(user, new SaveAgent { Agent = new() { Id = "", Name = name, DefaultLevelId = levels[0].Id, Levels = levels } })).Id;
+        await Send(user, new AddSuiteAgent { SuiteId = SuiteId, AgentId = id, IsShared = isShared });
+        return new() { AgentId = id, LevelId = levels[0].Id };
     }
 
     /// <summary>Starts the module again from what it saved.</summary>
@@ -84,20 +137,49 @@ internal sealed class Rig : IAsyncDisposable
         where T : notnull
         => App.Services.GetRequiredService<T>();
 
-    public Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null)
-        => Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption });
+    public async Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null)
+    {
+        await Runner.Take();
+        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption });
+        await Serve(sending);
+        return await sending;
+    }
+
+    /// <summary>Has the rig's runner answer and take what comes while something is waited for.</summary>
+    public async Task Serve(Task waited)
+    {
+        while (!waited.IsCompleted)
+        {
+            await Task.WhenAny(waited, Task.Delay(5));
+            await Runner.Take();
+        }
+
+        await Runner.Take();
+        await Runner.Summarize();
+        await waited;
+    }
+
+    /// <summary>Waits for the help chat's answers.</summary>
+    public Task Settle()
+        => Serve(Get<IHelpDesk>().Settle());
 
     /// <summary>Sends a request as someone who has taken on a lower role in the suite.</summary>
     public Task<T> As<T>(string user, Role role, IRequest<T> request)
         => Send(user, request, new() { UserId = user, SuiteId = SuiteId, Role = role });
 
+    /// <summary>Has what the runner and the worker report taken in.</summary>
     public async Task Pump()
-        => await Get<IEventProcessor>().Pump();
+    {
+        await Runner.Take();
+        await Runner.Report();
+        await Get<IEventProcessor>().Pump();
+        await Runner.Take();
+    }
 
     public async Task Tick()
     {
-        await Get<IScheduler>().Tick();
-        await Get<IScheduler>().Settle();
+        await Runner.Take();
+        await Serve(Ticked());
     }
 
     public Task<ChangeView> Change(string id, string user = "owner")
@@ -106,14 +188,14 @@ internal sealed class Rig : IAsyncDisposable
     public async Task<string> Report(string user = "reporter", string text = "Something is wrong\nWith details.")
         => (await Send(user, new ReportChange { ProductId = ProductId, LineId = LineId, Discussion = text, Prompt = text })).Id;
 
-    /// <summary>The work or merge job last started for a change.</summary>
-    public StartJob Job(string changeId, JobKind kind = JobKind.Work)
-        => Worker.Of<StartJob>().Last(job => job.ChangeId == changeId && job.Kind == kind);
+    /// <summary>The job of a kind the runner last took for a change.</summary>
+    public RigJob Job(string changeId, JobKind kind = JobKind.Work)
+        => Runner.Jobs.Last(job => job.ChangeId == changeId && job.Kind == kind);
 
-    /// <summary>Has the worker start and complete the job last started for a change.</summary>
+    /// <summary>Has the runner start and complete the job last started for a change.</summary>
     public async Task Complete(string changeId, JobKind kind = JobKind.Work, string summary = "Done.")
     {
-        StartJob job = Job(changeId, kind);
+        RigJob job = Job(changeId, kind);
         Worker.Emit(job.JobId, WorkerEventKind.Started);
         Worker.Emit(job.JobId, WorkerEventKind.Completed, item => item with { Text = summary, Commit = "commit-" + job.JobId, HasChanges = true });
         await Pump();
@@ -135,6 +217,12 @@ internal sealed class Rig : IAsyncDisposable
     {
         await App.DisposeAsync();
         Directory.Delete(Folder, true);
+    }
+
+    private async Task Ticked()
+    {
+        await Get<IScheduler>().Tick();
+        await Get<IScheduler>().Settle();
     }
 
     private void Start(bool listen, string? socket)

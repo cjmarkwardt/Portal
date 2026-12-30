@@ -81,7 +81,19 @@ internal interface IRunnerService
     /// <returns>A task.</returns>
     Task Finish(string runner, FinishJob request, CancellationToken cancellation = default);
 
-    /// <summary>Unregisters a runner: its engines leave every suite and what it was doing fails.</summary>
+    /// <summary>Has the image engine of a job make images.</summary>
+    /// <param name="runner">The runner doing the job.</param>
+    /// <param name="request">The request, asked again the same until it is done.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>The images, or that they are not made yet.</returns>
+    Task<ImageAnswer> Image(string runner, MakeImage request, CancellationToken cancellation = default);
+
+    /// <summary>Cuts off the work whose runner has gone quiet, or whose engine can no longer take it.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <remarks>Only within <see cref="IStore.Run{T}" />.</remarks>
+    void Lose(SuiteState suite);
+
+    /// <summary>Unregisters a runner: its engines leave every suite and what it was doing is cut off.</summary>
     /// <param name="runnerId">The registration.</param>
     /// <remarks>Only within <see cref="IStore.Run{T}" />.</remarks>
     void Remove(string runnerId);
@@ -92,12 +104,17 @@ internal sealed class RunnerService : IRunnerService
 {
     private readonly TimeSpan pollWait = TimeSpan.FromSeconds(50);
     private readonly TimeSpan lostAfter = TimeSpan.FromMinutes(1);
+    private readonly TimeSpan silentAfter = TimeSpan.FromMinutes(5);
     private readonly TimeSpan savedEvery = TimeSpan.FromMinutes(10);
     private readonly TimeSpan runHeardEvery = TimeSpan.FromSeconds(30);
+    private readonly TimeSpan imageWait = TimeSpan.FromSeconds(45);
+    private readonly TimeSpan imageLimit = TimeSpan.FromMinutes(15);
     private readonly string ticketStart = "run.";
     private readonly string runStart = "run:";
     private readonly ConcurrentDictionary<string, Staged> staged = new();
+    private readonly ConcurrentDictionary<string, Task<ReportAnswer>> images = new();
     private readonly IStore store;
+    private readonly IHostApplicationLifetime lifetime;
     private readonly IPairing pairing;
     private readonly IRunnerDownloads downloads;
     private readonly IPeople people;
@@ -106,9 +123,10 @@ internal sealed class RunnerService : IRunnerService
     private readonly IJobs jobs;
     private readonly IActions actions;
     private readonly IChangeMachine machine;
+    private readonly IReleases releases;
     private readonly IEngineLimits limits;
     private readonly IEngines engines;
-    private readonly ILocalEngines local;
+    private readonly IRemovals removals;
     private readonly ILineRules lines;
     private readonly IWorkerClient worker;
     private readonly IRunnerAsks asks;
@@ -126,18 +144,21 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="jobs">The jobs.</param>
     /// <param name="actions">The runs.</param>
     /// <param name="machine">The change states.</param>
+    /// <param name="releases">The releases.</param>
     /// <param name="limits">The engine limits.</param>
-    /// <param name="engines">The suites' engines.</param>
-    /// <param name="local">The local engines.</param>
+    /// <param name="engines">The engines.</param>
+    /// <param name="removals">Removes engines.</param>
     /// <param name="lines">The line rules.</param>
     /// <param name="worker">The worker.</param>
     /// <param name="asks">What runners are asked.</param>
     /// <param name="link">Which runners are connected.</param>
     /// <param name="time">The clock.</param>
     /// <param name="updates">The updates that need no AI.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IEngineLimits limits, IEngines engines, ILocalEngines local, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates)
+    /// <param name="lifetime">Says when the module stops.</param>
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime)
     {
         this.store = store;
+        this.lifetime = lifetime;
         this.pairing = pairing;
         this.downloads = downloads;
         this.people = people;
@@ -146,9 +167,10 @@ internal sealed class RunnerService : IRunnerService
         this.jobs = jobs;
         this.actions = actions;
         this.machine = machine;
+        this.releases = releases;
         this.limits = limits;
         this.engines = engines;
-        this.local = local;
+        this.removals = removals;
         this.lines = lines;
         this.worker = worker;
         this.asks = asks;
@@ -236,6 +258,7 @@ internal sealed class RunnerService : IRunnerService
     public async Task<RunnerJobs> Poll(string runnerId, string appUrl, PollJobs request, CancellationToken cancellation = default)
     {
         int engineCount = 0;
+        IReadOnlyList<RunnerAccount> accounts = [];
         RunnerJobs Answer(IReadOnlyList<RunnerJob> found, IReadOnlyList<RunnerQuery> asked, bool isUnregistered)
         {
             string latest = downloads.Version("linux");
@@ -247,6 +270,7 @@ internal sealed class RunnerService : IRunnerService
                 DownloadUrl = $"{appUrl.TrimEnd('/')}/{DevRoutes.RunnerDownload}linux",
                 IsUnregistered = isUnregistered,
                 Engines = engineCount,
+                Accounts = accounts,
             };
         }
 
@@ -266,6 +290,19 @@ internal sealed class RunnerService : IRunnerService
                 if (request.MachineId.Length is > 0 and <= 100)
                 {
                     runner.MachineId = request.MachineId;
+                }
+
+                if (request.Unready is { } unready)
+                {
+                    foreach (EngineData engine in store.Global.Engines.Where(engine => engine.ComputerId == runnerId))
+                    {
+                        engine.IsUnready = unready.Contains(engine.Id);
+                    }
+
+                    foreach (ImageEngineData engine in store.Global.ImageEngines.Where(engine => engine.ComputerId == runnerId))
+                    {
+                        engine.IsUnready = unready.Contains(engine.Id);
+                    }
                 }
 
                 if (runner.LastSeen is not { } seen || seen < time.GetUtcNow() - savedEvery)
@@ -288,10 +325,10 @@ internal sealed class RunnerService : IRunnerService
         {
             // Asked before looking, so that what is queued meanwhile wakes this.
             Task signalled = link.Signalled(runnerId);
-            (List<RunnerJob> found, bool isRemoved, engineCount) = await store.Run(
+            (List<RunnerJob> found, bool isRemoved, engineCount, accounts) = await store.Run(
                 () => store.Global.Runners.Find(runnerId) is { IsRemoved: false } runner
-                    ? (Deliver(runner), false, store.Global.Engines.Count(engine => engine.ComputerId == runnerId))
-                    : (new List<RunnerJob>(), true, 0),
+                    ? (Deliver(runner), false, store.Global.Engines.Count(engine => engine.ComputerId == runnerId), Accounts(runnerId))
+                    : (new List<RunnerJob>(), true, 0, []),
                 cancellation);
             IReadOnlyList<RunnerQuery> asked = asks.Take(runnerId);
             TimeSpan left = until - time.GetUtcNow();
@@ -302,8 +339,14 @@ internal sealed class RunnerService : IRunnerService
                 return Answer(found, asked, false);
             }
 
-            await Task.WhenAny(signalled, Task.Delay(left, time, cancellation));
+            // A held request ends when the module stops, which the portal does not wait long for.
+            using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.ApplicationStopping);
+            await Task.WhenAny(signalled, Task.Delay(left, time, ending.Token));
             cancellation.ThrowIfCancellationRequested();
+            if (lifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                return Answer(found, asked, false);
+            }
         }
     }
 
@@ -333,7 +376,7 @@ internal sealed class RunnerService : IRunnerService
     /// <inheritdoc />
     public async Task<SourceManifest> Manifest(string runner, string jobId, CancellationToken cancellation = default)
     {
-        (SuiteRef suite, List<TreeSource> sources, PinChange? pin, PrepareUpdate? update) = await store.Run(() => Sources(runner, jobId), cancellation);
+        (SuiteRef suite, List<TreeSource> sources, PinChange? pin, PrepareUpdate? update, ApplyWork? unapplied) = await store.Run(() => Sources(runner, jobId), cancellation);
 
         // The work is taken in on the commit the change starts from, so those are the files it is done on.
         if (pin is not null)
@@ -342,7 +385,13 @@ internal sealed class RunnerService : IRunnerService
             await worker.Send(pin, cancellation);
         }
 
-        // An update is worked on from the merge of the line into the change, conflicts and all.
+        // What a turn that was cut off sent back is taken in first, so that it goes on from there.
+        if (unapplied is not null)
+        {
+            await TakeIn(unapplied, cancellation);
+        }
+
+        // An update or a merge is worked on from the merge of the line into the change, conflicts and all.
         string? prompt = null;
         if (update is not null)
         {
@@ -360,7 +409,12 @@ internal sealed class RunnerService : IRunnerService
             stage.Blobs[file.File.Sha256] = file;
         }
 
-        return new() { Files = [.. listing.Files.Select(file => file.File)], Prompt = prompt };
+        return new()
+        {
+            Files = [.. listing.Files.Select(file => file.File)],
+            Attachments = await store.Run(() => Attached(runner, jobId), cancellation),
+            Prompt = prompt,
+        };
     }
 
     /// <inheritdoc />
@@ -368,7 +422,7 @@ internal sealed class RunnerService : IRunnerService
     {
         if (!staged.TryGetValue(jobId, out Staged? stage) || stage.Runner != runner || !stage.Blobs.TryGetValue(sha256, out StoredSource? file))
         {
-            return null;
+            return await Attachment(runner, jobId, sha256, cancellation);
         }
 
         Stream content = await worker.Read(new ReadSource { Suite = stage.Suite, ProductId = file.ProductId, Object = file.Object, IsLfs = file.IsLfs }, cancellation);
@@ -414,26 +468,11 @@ internal sealed class RunnerService : IRunnerService
             {
                 if (Work(runner, request.JobId) is { } work)
                 {
-                    (SuiteState suite, JobData job, ChangeData change) = work;
-                    job.IsStarted = true;
-                    if (!string.IsNullOrWhiteSpace(request.Activity) && change.JobId == job.Id)
+                    Said(work.Suite, work.Job, request);
+                    if (engines.Find(work.Job.EngineId) is { } engine && (request.Tokens > 0 || request.Windows.Count > 0))
                     {
-                        job.Activity = request.Activity;
-                        machine.Touch(change, null);
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(request.Status) && change.JobId == job.Id)
-                    {
-                        job.Activity = request.Status;
-                        change.Thread.Add(new()
-                        {
-                            Id = Ids.New(),
-                            Kind = ThreadEntryKind.Status,
-                            Text = request.Status,
-                            Time = time.GetUtcNow(),
-                            EngineName = engines.Find(suite, job.EngineId)?.Name,
-                        });
-                        machine.Touch(change, null);
+                        limits.Record(engine, Math.Max(0, request.Tokens), request.Windows);
+                        HoldToLimit(engine);
                     }
                 }
                 else if (Ticketed(runner, request.JobId) is { Run.Delivered: not null } ticketed)
@@ -463,17 +502,65 @@ internal sealed class RunnerService : IRunnerService
             cancellation);
 
     /// <inheritdoc />
+    public async Task<ImageAnswer> Image(string runner, MakeImage request, CancellationToken cancellation = default)
+    {
+        string key = $"{request.JobId}/{request.Image.Id}";
+        (string engineId, string runnerId, RunnerQuery? query, string? problem) = await store.Run(() => Ask(runner, request), cancellation);
+        if (query is null)
+        {
+            images.TryRemove(key, out _);
+            return new() { IsDone = true, Problem = problem };
+        }
+
+        Task<ReportAnswer> answered = images.GetOrAdd(key, _ => asks.Ask(runnerId, query, imageLimit, CancellationToken.None));
+        using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.ApplicationStopping);
+        await Task.WhenAny(answered, Task.Delay(imageWait, time, ending.Token));
+        cancellation.ThrowIfCancellationRequested();
+        if (!answered.IsCompleted)
+        {
+            return new();
+        }
+
+        images.TryRemove(key, out _);
+        ReportAnswer answer = await answered;
+        if (answer.Images.Count > 0)
+        {
+            await store.Run(
+                () =>
+                {
+                    if (engines.FindImages(engineId) is { } engine)
+                    {
+                        limits.Record(engine, answer.Images.Count);
+                    }
+                },
+                cancellation);
+        }
+
+        return new() { IsDone = true, Images = answer.Images, Problem = answer.Images.Count > 0 ? null : answer.Problem ?? "No image was made." };
+    }
+
+    /// <inheritdoc />
     public async Task Finish(string runner, FinishJob request, CancellationToken cancellation = default)
     {
-        (ApplyWork? apply, bool isUpdate) = await store.Run(() => Result(runner, request), cancellation);
+        Outcome outcome = await store.Run(() => Result(runner, request), cancellation);
         CheckpointResult? applied = null;
+        MergeOutcome? merged = null;
         string? problem = null;
-        if (apply is not null)
+        List<string>? binaries = null;
+        if (outcome.Apply is { } apply)
         {
             try
             {
                 Directory.CreateDirectory(apply.Folder);
-                applied = isUpdate ? await worker.Send(new ApplyUpdate { Work = apply }, cancellation) : await worker.Send(apply, cancellation);
+                if (outcome.Kind == JobKind.Merge)
+                {
+                    merged = await worker.Send(new ApplyMerge { Work = apply }, cancellation);
+                }
+                else
+                {
+                    applied = outcome.Kind == JobKind.Update ? await worker.Send(new ApplyUpdate { Work = apply }, cancellation) : await worker.Send(apply, cancellation);
+                    binaries = outcome.Kind == JobKind.Fix ? null : await Binaries(apply, cancellation);
+                }
             }
             catch (DevException exception)
             {
@@ -481,17 +568,41 @@ internal sealed class RunnerService : IRunnerService
             }
         }
 
-        await store.Run(() => Conclude(runner, request, applied, problem), cancellation);
-        if (staged.TryRemove(request.JobId, out Staged? stage))
+        bool isKept = await store.Run(() => Conclude(runner, request, applied, merged, problem, binaries), cancellation);
+        if (!isKept && staged.TryRemove(request.JobId, out Staged? stage))
         {
             Paths.Delete(stage.Folder);
         }
     }
 
     /// <inheritdoc />
+    public void Lose(SuiteState suite)
+    {
+        DateTimeOffset before = time.GetUtcNow() - silentAfter;
+        foreach (JobData job in suite.Jobs.Where(job => job.ComputerId is not null).ToList())
+        {
+            bool isQuiet = link.LastHeard(job.ComputerId!) < before;
+            if (job.Delivered is null)
+            {
+                // What has not been taken yet may as well be done by another.
+                if (engines.Find(job.EngineId) is not { } engine || engine.IsUnready || (isQuiet && job.Created < before))
+                {
+                    CutOff(suite, job, "Its runner was not there to take it.");
+                }
+            }
+            else if (isQuiet && job.Delivered < before)
+            {
+                store.Global.Runners.Find(job.ComputerId)?.Taken.RemoveAll(taken => taken.JobId == job.Id);
+                CutOff(suite, job, "Its runner went quiet.");
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public void Sweep(SuiteState suite)
     {
-        bool IsAlive(string jobId) => suite.Jobs.Find(jobId) is not null || suite.Runs.Find(jobId) is { State: RunState.Waiting or RunState.Running };
+        bool IsAlive(string jobId) => suite.Jobs.Find(jobId) is not null || suite.Runs.Find(jobId) is { State: RunState.Waiting or RunState.Running }
+            || suite.Changes.Any(change => change.Unapplied?.JobId == jobId);
 
         foreach ((string jobId, Staged stage) in staged.Where(item => item.Value.Suite.Id == suite.Id).ToList())
         {
@@ -520,11 +631,17 @@ internal sealed class RunnerService : IRunnerService
     public void Remove(string runnerId)
     {
         RunnerData runner = Registration(runnerId);
-        FailLost(runner, [], true);
         foreach (EngineData engine in store.Global.Engines.Where(engine => engine.ComputerId == runnerId).ToList())
         {
-            local.Delete(engine);
+            removals.Delete(engine);
         }
+
+        foreach (ImageEngineData engine in store.Global.ImageEngines.Where(engine => engine.ComputerId == runnerId).ToList())
+        {
+            removals.Delete(engine);
+        }
+
+        FailLost(runner, [], true);
 
         foreach (ControlData control in store.Global.Controls.Where(control => control.ComputerId == runnerId).ToList())
         {
@@ -540,16 +657,199 @@ internal sealed class RunnerService : IRunnerService
         });
     }
 
+    private IReadOnlyList<RunnerAttachment> Attached(string runner, string jobId)
+    {
+        if (Work(runner, jobId) is not { } work)
+        {
+            return [];
+        }
+
+        return [.. work.Job.AttachmentIds
+            .Concat(work.Job.Joined.SelectMany(prompt => prompt.AttachmentIds))
+            .Distinct()
+            .Select(work.Suite.Attachments.Find)
+            .OfType<AttachmentData>()
+            .Select(file => new RunnerAttachment { Id = file.Id, Name = file.Name })];
+    }
+
+    // Only the files of what was asked of a runner's own job, which it has while it does the job.
+    private async Task<(Stream Content, long Size)?> Attachment(string runner, string jobId, string attachmentId, CancellationToken cancellation)
+    {
+        string? path = await store.Run(
+            () => Attached(runner, jobId).Any(file => file.Id == attachmentId) ? Path.Combine(Work(runner, jobId)!.Value.Suite.Location, "attachments", attachmentId) : null,
+            cancellation);
+        if (path is null || !File.Exists(path))
+        {
+            return null;
+        }
+
+        FileStream content = File.OpenRead(path);
+        return (content, content.Length);
+    }
+
     private RunnerData Registration(string runnerId)
         => store.Global.Runners.Find(runnerId) ?? throw new DevException("The runner was unregistered.", 403);
 
-    private (SuiteState Suite, JobData Job, ChangeData Change)? Work(string runner, string jobId)
+    private (SuiteState Suite, JobData Job)? Work(string runner, string jobId)
         => store.Global.Runners.Find(runner)?.Taken.FirstOrDefault(taken => taken.JobId == jobId) is { } taken
             && store.Suite(taken.SuiteId) is { } suite
             && suite.Jobs.Find(jobId) is { Delivered: not null } job && job.ComputerId == runner
-            && suite.Changes.Find(job.ChangeId) is { } change
-                ? (suite, job, change)
+                ? (suite, job)
                 : null;
+
+    private IReadOnlyList<RunnerAccount> Accounts(string runnerId)
+        => [
+            .. store.Global.Engines.Where(engine => engine.ComputerId == runnerId).Select(engine => new RunnerAccount
+            {
+                Id = engine.Id,
+                Provider = engine.Provider,
+                SignInId = engine.HasKey ? null : engine.SignInId,
+                UsesKey = engine.HasKey,
+            }),
+            .. store.Global.ImageEngines.Where(engine => engine.ComputerId == runnerId).Select(engine => new RunnerAccount { Id = engine.Id, UsesKey = !engine.IsLocal }),
+        ];
+
+    // What a job says while it runs: what it is at, its statuses and what it has altered so far.
+    private void Said(SuiteState suite, JobData job, ReportJob request)
+    {
+        job.IsStarted = true;
+        ChangeData? change = suite.Changes.Find(job.ChangeId);
+        bool isMain = change?.JobId == job.Id;
+        if (!string.IsNullOrWhiteSpace(request.Activity))
+        {
+            job.Activity = request.Activity;
+            if (isMain)
+            {
+                machine.Touch(change!, null);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Status))
+        {
+            job.Activity = request.Status;
+            if (isMain)
+            {
+                change!.Thread.Add(new()
+                {
+                    Id = Ids.New(),
+                    Kind = ThreadEntryKind.Status,
+                    Text = request.Status,
+                    Time = time.GetUtcNow(),
+                    AgentName = job.AgentName,
+                    EngineOwnerId = job.OwnerId,
+                });
+                machine.Touch(change, null);
+            }
+        }
+
+        if (request.Changed is not null && job.Kind == JobKind.Work && change is not null)
+        {
+            string folder = suite.Products.Find(change.ProductId)!.FolderName;
+            List<SourceFile> changed = [.. request.Changed.Where(file => file.Product == folder)];
+            List<string> deleted = [.. request.Deleted ?? []];
+            Check(changed, deleted);
+            job.Partial = new() { JobId = job.Id, Changed = changed, Deleted = deleted };
+        }
+    }
+
+    // Which binary files a change altered, which cannot be merged with another's, only chosen between.
+    private async Task<List<string>?> Binaries(ApplyWork work, CancellationToken cancellation = default)
+    {
+        DiffChange request = new() { Suite = work.Suite, ProductId = work.Product.ProductId, ChangeId = work.ChangeId, LineId = work.Product.LineId };
+        try
+        {
+            ChangedFiles files = await worker.Send(request, cancellation);
+            return [.. files.Files.Where(file => file.IsBinary).Select(file => file.Path)];
+        }
+        catch (DevException)
+        {
+            // What was applied stands; only the warning stays as it was.
+            return null;
+        }
+    }
+
+    private void Check(IReadOnlyList<SourceFile> changed, IReadOnlyList<string> deleted)
+    {
+        if (changed.Any(file => !Paths.IsSafe(file.Path)) || deleted.Any(path => !Paths.IsSafe(path)))
+        {
+            throw new DevException("That is not a path of the product.");
+        }
+    }
+
+    private async Task TakeIn(ApplyWork unapplied, CancellationToken cancellation)
+    {
+        CheckpointResult? applied = null;
+        List<string>? binaries = null;
+        try
+        {
+            if (Directory.Exists(unapplied.Folder))
+            {
+                applied = await worker.Send(unapplied, cancellation);
+                binaries = await Binaries(unapplied, cancellation);
+            }
+        }
+        catch (DevException)
+        {
+            // What was sent does not fit any more; the work goes on from what the change has.
+        }
+
+        await store.Run(
+            () =>
+            {
+                if (store.Suite(unapplied.Suite.Id)?.Changes.Find(unapplied.ChangeId) is { Unapplied: { } sent } change)
+                {
+                    change.Unapplied = null;
+                    change.HasCopy |= applied is not null;
+                    change.HasFiles = applied?.HasChanges ?? change.HasFiles;
+                    change.BinaryPaths = binaries ?? change.BinaryPaths;
+
+                    string folder = Path.Combine(unapplied.Suite.Location, "runner", sent.JobId);
+                    staged.TryRemove(sent.JobId, out _);
+                    store.Defer(_ =>
+                    {
+                        Paths.Delete(folder);
+                        return Task.CompletedTask;
+                    });
+                }
+            },
+            cancellation);
+    }
+
+    private (string EngineId, string RunnerId, RunnerQuery? Query, string? Problem) Ask(string runner, MakeImage request)
+    {
+        if (Work(runner, request.JobId) is not { } work || work.Job.Image is not { } use)
+        {
+            return ("", "", null, "This work makes no images.");
+        }
+
+        if (engines.FindImages(use.ImageEngineId) is not { } engine || !engines.IsReady(engine))
+        {
+            return ("", "", null, "No image can be made just now: the image engine is not there.");
+        }
+
+        if (limits.IsOver(engine, engine.OwnerId == work.Job.UserId && work.Job.IsOwn))
+        {
+            return ("", "", null, "No image can be made just now: the image engine is at its limit.");
+        }
+
+        RunnerQuery query = new()
+        {
+            Id = Ids.New(),
+            Kind = RunnerQueryKind.Image,
+            Place = store.Global.Runners.Find(engine.ComputerId)?.Name ?? "The runner",
+            Provider = ProviderKind.Claude,
+            EngineId = engine.Id,
+            Image = request.Image with
+            {
+                Count = Math.Clamp(request.Image.Count, 1, 4),
+                Quality = use.Quality ?? request.Image.Quality,
+                IsLocal = engine.IsLocal,
+                Server = engine.Server,
+                Model = use.Model,
+            },
+        };
+        return (engine.Id, engine.ComputerId, query, null);
+    }
 
     // The run a ticket is for, and no other.
     private (SuiteState Suite, RunData Run)? Ticketed(string runner, string runId)
@@ -586,26 +886,47 @@ internal sealed class RunnerService : IRunnerService
                 continue;
             }
 
-            if (suite.Changes.Find(job.ChangeId) is not { } change)
+            ChangeData? change = suite.Changes.Find(job.ChangeId);
+            ReleaseData? release = change is null ? suite.Releases.Find(job.ReleaseId) : null;
+            if (change is null && release is null)
             {
                 suite.Jobs.Remove(job.Id);
                 continue;
             }
 
-            if (!SeesSources(suite, runner.UserId, briefs.LineOf(suite, change)))
+            // A title or a summary is a question, which puts no files on the computer.
+            bool isAsk = job.Kind is JobKind.Title or JobKind.Highlights;
+            if (!isAsk && !SeesSources(suite, runner.UserId, change is null ? suite.Lines.Find(release!.LineId)! : briefs.LineOf(suite, change)))
             {
-                machine.Failed(suite, job, "The engine's owner may no longer see the files.");
+                CutOff(suite, job, "The engine's owner may no longer see the files.");
                 continue;
             }
 
-            found.Add(jobs.ForRunner(suite, change, job));
+            found.Add(jobs.ForRunner(suite, job));
             job.Delivered = time.GetUtcNow();
-            job.IsSent = true;
             job.Activity = "Working";
+            if (!isAsk)
+            {
+                change?.RunnerIds.Add(runner.Id);
+                release?.RunnerIds.Add(runner.Id);
+            }
+
             runner.Taken.Add(new() { SuiteId = suite.Id, JobId = job.Id });
         }
 
         return found;
+    }
+
+    private void CutOff(SuiteState suite, JobData job, string why)
+    {
+        if (job.ReleaseId is null)
+        {
+            machine.CutOff(suite, job, why);
+        }
+        else
+        {
+            releases.CutOff(suite, job);
+        }
     }
 
     // A job this runner took and no longer speaks of will never end by itself.
@@ -623,12 +944,12 @@ internal sealed class RunnerService : IRunnerService
             else if (!active.Contains(job.Id) && (all || job.Delivered < before))
             {
                 runner.Taken.Remove(taken);
-                machine.Failed(suite!, job, all ? "The runner was unregistered." : "The runner stopped before the work ended.");
+                CutOff(suite!, job, all ? "The runner was unregistered." : "The runner stopped before the work ended.");
             }
         }
     }
 
-    private (SuiteRef Suite, List<TreeSource> Sources, PinChange? Pin, PrepareUpdate? Update) Sources(string runner, string jobId)
+    private (SuiteRef Suite, List<TreeSource> Sources, PinChange? Pin, PrepareUpdate? Update, ApplyWork? Unapplied) Sources(string runner, string jobId)
     {
         string userId;
         SuiteState suite;
@@ -638,26 +959,47 @@ internal sealed class RunnerService : IRunnerService
         IReadOnlyList<ProductSource> uses;
         PinChange? pin = null;
         PrepareUpdate? update = null;
+        ApplyWork? unapplied = null;
         if (Work(runner, jobId) is { } work)
         {
             userId = Registration(runner).UserId;
             suite = work.Suite;
-            product = suite.Products.Find(work.Change.ProductId)!;
-            line = briefs.LineOf(suite, work.Change);
-            tree = new() { ProductId = product.Id, ChangeId = work.Change.Id, LineId = line.Id };
-            uses = briefs.Uses(suite, line);
-            pin = new() { Suite = suite.Ref, ProductId = product.Id, LineId = line.Id, ChangeId = work.Change.Id };
-            if (work.Job.Kind == JobKind.Update)
+            if (suite.Changes.Find(work.Job.ChangeId) is { } change)
             {
-                update = new()
+                product = suite.Products.Find(change.ProductId)!;
+                line = briefs.LineOf(suite, change);
+                tree = new() { ProductId = product.Id, ChangeId = change.Id, LineId = line.Id };
+                uses = briefs.Uses(suite, line);
+                pin = new() { Suite = suite.Ref, ProductId = product.Id, LineId = line.Id, ChangeId = change.Id };
+                if (work.Job.Kind is JobKind.Update or JobKind.Merge)
                 {
-                    Suite = suite.Ref,
-                    ChangeId = work.Change.Id,
-                    Product = briefs.Source(suite, line),
-                    Prompt = work.Job.Prompt ?? "",
-                    Title = work.Change.Title,
-                    Credits = people.Contributors(work.Change.CreditIds.Append(work.Job.UserId)),
-                };
+                    update = new()
+                    {
+                        Suite = suite.Ref,
+                        ChangeId = change.Id,
+                        Product = briefs.Source(suite, line),
+                        Prompt = work.Job.Prompt ?? "",
+                        Title = change.Title.Length > 0 ? change.Title : "Merge a change",
+                        IsMerge = work.Job.Kind == JobKind.Merge,
+                        MayReject = work.Job.MayReject,
+                        Credits = people.Contributors(change.CreditIds.Append(work.Job.UserId)),
+                    };
+                }
+                else if (change.Unapplied is { } sent && work.Job.Kind == JobKind.Work)
+                {
+                    unapplied = Apply(suite, change.Id, line, sent.Changed, sent.Deleted, Path.Combine(suite.Location, "runner", sent.JobId, "work"), change.Title, change.CreditIds.Append(work.Job.UserId));
+                }
+            }
+            else if (suite.Releases.Find(work.Job.ReleaseId) is { } fixing)
+            {
+                product = suite.Products.Find(fixing.ProductId)!;
+                line = suite.Lines.Find(fixing.LineId)!;
+                tree = fixing.FixCommit is { } commit ? new() { ProductId = product.Id, Commit = commit } : new() { ProductId = product.Id, LineId = line.Id };
+                uses = Built(suite, fixing);
+            }
+            else
+            {
+                throw DevException.Missing("The job");
             }
         }
         else if (Ticketed(runner, jobId) is { Run.Delivered: not null } found)
@@ -671,15 +1013,7 @@ internal sealed class RunnerService : IRunnerService
             tree = release is not null ? new() { ProductId = product.Id, Commit = release.Commit }
                 : run.ChangeId is not null ? new() { ProductId = product.Id, ChangeId = run.ChangeId }
                 : new() { ProductId = product.Id, LineId = line.Id };
-            uses = release is null
-                ? briefs.Uses(suite, line)
-                : [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
-                {
-                    ProductId = used.ProductId,
-                    Name = suite.Products.Find(used.ProductId)!.FolderName,
-                    LineId = used.LineId,
-                    Commit = used.Commit,
-                })];
+            uses = release is null ? briefs.Uses(suite, line) : Built(suite, release);
         }
         else
         {
@@ -695,43 +1029,73 @@ internal sealed class RunnerService : IRunnerService
         [
             new() { Name = product.FolderName, Tree = tree },
             .. uses.Select(used => new TreeSource { Name = used.Name, Tree = new() { ProductId = used.ProductId, LineId = used.Commit is null ? used.LineId : null, Commit = used.Commit } }),
-        ], pin, update);
+        ], pin, update, unapplied);
     }
 
-    // Only work and updates commit, only in the product worked on; an update is taken whole or not at all.
-    private (ApplyWork? Apply, bool IsUpdate) Result(string runner, FinishJob request)
-    {
-        if (Work(runner, request.JobId) is not { } work || work.Change.JobId != work.Job.Id
-            || (work.Job.Kind != JobKind.Work && (work.Job.Kind != JobKind.Update || !request.Success || request.Paused)))
+    private IReadOnlyList<ProductSource> Built(SuiteState suite, ReleaseData release)
+        => [.. release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>().Select(used => new ProductSource
         {
-            return (null, false);
-        }
+            ProductId = used.ProductId,
+            Name = suite.Products.Find(used.ProductId)!.FolderName,
+            LineId = used.LineId,
+            Commit = used.Commit,
+        })];
 
-        (SuiteState suite, JobData job, ChangeData change) = work;
-        LineData line = briefs.LineOf(suite, change);
-        ProductData product = suite.Products.Find(change.ProductId)!;
-        List<SourceFile> changed = [.. request.Changed.Where(file => file.Product == product.FolderName)];
-        List<string> deleted = [.. request.Deleted];
-        if (changed.Any(file => !Paths.IsSafe(file.Path)) || deleted.Any(path => !Paths.IsSafe(path)))
-        {
-            throw new DevException("That is not a path of the product.");
-        }
-
-        ApplyWork apply = new()
+    private ApplyWork Apply(SuiteState suite, string changeId, LineData line, IReadOnlyList<SourceFile> changed, IReadOnlyList<string> deleted, string folder, string title, IEnumerable<string> credits)
+        => new()
         {
             Suite = suite.Ref,
-            ChangeId = change.Id,
+            ChangeId = changeId,
             Product = briefs.Source(suite, line),
-            Folder = Path.Combine(Stage(runner, job.Id, suite.Ref).Folder, "work"),
+            Folder = folder,
             Changed = changed,
             Deleted = deleted,
-            Title = change.Title,
-            Credits = people.Contributors(change.CreditIds.Append(job.UserId)),
+            Title = title,
+            Credits = people.Contributors(credits),
         };
-        return (apply, job.Kind == JobKind.Update);
+
+    // Only work that writes files commits, only in the product worked on; an update or a merge is taken whole or not at all.
+    private Outcome Result(string runner, FinishJob request)
+    {
+        if (Work(runner, request.JobId) is not { } work)
+        {
+            return new(null, JobKind.Work);
+        }
+
+        (SuiteState suite, JobData job) = work;
+        ChangeData? change = suite.Changes.Find(job.ChangeId);
+        ReleaseData? release = change is null ? suite.Releases.Find(job.ReleaseId) : null;
+        bool isWhole = job.Kind is JobKind.Update or JobKind.Merge or JobKind.Fix;
+        bool isWanted = job.Kind == JobKind.Work || (isWhole && request.Success && !request.Paused);
+        if (!isWanted || (change is null ? release?.JobId != job.Id : change.JobId != job.Id) || (job.Kind == JobKind.Merge && Rejection(job, request) is not null))
+        {
+            return new(null, job.Kind);
+        }
+
+        LineData line = change is null ? suite.Lines.Find(release!.LineId)! : briefs.LineOf(suite, change);
+        ProductData product = suite.Products.Find(change?.ProductId ?? release!.ProductId)!;
+        List<SourceFile> changed = [.. request.Changed.Where(file => file.Product == product.FolderName)];
+        List<string> deleted = [.. request.Deleted];
+        Check(changed, deleted);
+        ApplyWork apply = Apply(
+            suite,
+            change?.Id ?? $"fix-{release!.Id}",
+            line,
+            changed,
+            deleted,
+            Path.Combine(Stage(runner, job.Id, suite.Ref).Folder, "work"),
+            change?.Title ?? $"Fix before release {release!.Version}",
+            change is null ? [release!.UserId] : change.CreditIds.Append(job.UserId));
+        return new(apply, job.Kind);
     }
 
-    private void Conclude(string runner, FinishJob request, CheckpointResult? applied, string? problem)
+    private string? Rejection(JobData job, FinishJob request)
+        => !job.MayReject || !request.Success || request.Summary is not { } reply ? null
+            : reply.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith("REJECT:", StringComparison.Ordinal))?["REJECT:".Length..].Trim()
+                is { Length: > 0 } reason && !reason.Equals("none", StringComparison.OrdinalIgnoreCase) ? reason : null;
+
+    // Returns whether what was sent is still to be taken in, so that it must not be removed.
+    private bool Conclude(string runner, FinishJob request, CheckpointResult? applied, MergeOutcome? merged, string? problem, List<string>? binaries)
     {
         if (Ticketed(runner, request.JobId) is { Run.Delivered: not null } found)
         {
@@ -742,29 +1106,96 @@ internal sealed class RunnerService : IRunnerService
             }
 
             actions.Finish(owner, run, request.Success, request.Success ? null : request.Error ?? "The run failed.");
-            return;
+            return false;
         }
 
         if (Work(runner, request.JobId) is not { } work)
         {
-            return;
+            return store.Suites.Any(suite => suite.Changes.Any(change => change.Unapplied?.JobId == request.JobId));
         }
 
-        (SuiteState suite, JobData job, ChangeData change) = work;
+        (SuiteState suite, JobData job) = work;
         Registration(runner).Taken.RemoveAll(taken => taken.JobId == job.Id);
         job.IsStarted = !request.IsUnprompted;
-        EngineData? engine = engines.Find(suite, job.EngineId);
+        EngineData? engine = engines.Find(job.EngineId);
         if (engine is not null && (request.Tokens > 0 || request.Windows.Count > 0))
         {
             limits.Record(engine, request.Tokens, request.Windows);
         }
 
-        if (job.Kind == JobKind.Work && !request.IsUnprompted)
+        // Paused with an error is what a runner says of a usage limit.
+        bool isLimit = request.Paused && request.Error is not null;
+        if (isLimit && engine is not null)
         {
-            change.SessionEngineIds.Add(job.EngineId ?? "");
+            engine.BlockedUntil = request.ResetsAt ?? time.GetUtcNow().AddHours(1);
         }
 
+        // What was not handed out yet has nothing to join any more.
+        foreach (ControlData control in store.Global.Controls.Where(control => control.Job?.TargetJobId == job.Id).ToList())
+        {
+            store.Global.Controls.Remove(control.Id);
+        }
+
+        if (suite.Changes.Find(job.ChangeId) is { } change)
+        {
+            // A prompt sent too late for the work, or that it refused, is queued again.
+            if (request.Joined is { } joined)
+            {
+                foreach (PromptData prompt in job.Joined.Where(prompt => !joined.Contains(prompt.Id)).ToList())
+                {
+                    machine.Return(suite, change, prompt);
+                }
+            }
+
+            change.BinaryPaths = binaries ?? change.BinaryPaths;
+            Conclude(suite, change, job, request, applied, merged, problem);
+        }
+        else if (problem is not null)
+        {
+            releases.Failed(suite, job, problem);
+        }
+        else if (request.Paused)
+        {
+            releases.CutOff(suite, job);
+        }
+        else if (request.Success)
+        {
+            releases.Completed(suite, job, request.Summary ?? "", applied?.Commit);
+        }
+        else
+        {
+            releases.Failed(suite, job, request.Error ?? "The runner reports a failure.");
+        }
+
+        if (engine is not null)
+        {
+            HoldToLimit(engine);
+        }
+
+        return suite.Changes.Any(change => change.Unapplied?.JobId == request.JobId);
+    }
+
+    // An engine's usage counts over every suite it works in.
+    private void HoldToLimit(EngineData engine)
+    {
+        if (limits.IsOver(engine, true) || limits.IsOver(engine, false))
+        {
+            foreach (SuiteState other in store.Suites.ToList())
+            {
+                machine.PauseOverLimit(other, engine);
+            }
+        }
+    }
+
+    private void Conclude(SuiteState suite, ChangeData change, JobData job, FinishJob request, CheckpointResult? applied, MergeOutcome? merged, string? problem)
+    {
         change.HasCopy |= applied is not null;
+        if (applied is not null)
+        {
+            // All of it is in, so nothing sent on the way is left to take.
+            job.Partial = null;
+        }
+
         if (problem is not null)
         {
             machine.Failed(suite, job, problem);
@@ -777,29 +1208,35 @@ internal sealed class RunnerService : IRunnerService
             }
             else
             {
-                machine.LimitReached(suite, job, null);
+                machine.LimitReached(suite, job, request.ResetsAt);
             }
 
-            machine.Altered(change, applied?.Commit);
-            change.Commit = applied?.Commit ?? change.Commit;
-            change.HasFiles = applied?.HasChanges ?? change.HasFiles;
+            if (job.Kind == JobKind.Work)
+            {
+                machine.Altered(change, applied?.Commit);
+                change.Commit = applied?.Commit ?? change.Commit;
+                change.HasFiles = applied?.HasChanges ?? change.HasFiles;
+            }
         }
-        else if (request.Success)
-        {
-            machine.Completed(suite, job, request.Summary ?? "", applied?.Commit, applied?.HasChanges ?? change.HasFiles);
-        }
-        else
+        else if (!request.Success)
         {
             machine.Failed(suite, job, request.Error ?? "The runner reports a failure.");
         }
-
-        if (engine is not null && limits.IsOver(engine))
+        else if (job.Kind != JobKind.Merge)
         {
-            // A local engine's usage counts over every suite it is in.
-            foreach (SuiteState other in store.Suites.Where(other => other.Data.LocalEngines.ContainsKey(engine.Id)).ToList())
-            {
-                machine.PauseOverLimit(other, engine);
-            }
+            machine.Completed(suite, job, request.Summary ?? "", applied?.Commit, applied?.HasChanges ?? change.HasFiles);
+        }
+        else if (Rejection(job, request) is { } rejection)
+        {
+            machine.Rejected(suite, job, rejection);
+        }
+        else if (merged is not { Problem: null })
+        {
+            machine.MergeAgain(suite, job, merged?.Problem ?? "It was no longer under way.");
+        }
+        else
+        {
+            machine.Completed(suite, job, request.Summary ?? "", merged.Commit, merged.HasChanges, merged.Altered);
         }
     }
 
@@ -808,6 +1245,11 @@ internal sealed class RunnerService : IRunnerService
         Staged stage = staged.GetOrAdd(jobId, _ => new() { Runner = runner, Suite = suite, Folder = Path.Combine(suite.Location, "runner", jobId) });
         return stage.Runner == runner ? stage : throw DevException.Missing("The job");
     }
+
+    /// <summary>What a finished job has for the worker to take in.</summary>
+    /// <param name="Apply">What was altered, or null for nothing to take in.</param>
+    /// <param name="Kind">What the job was.</param>
+    private sealed record Outcome(ApplyWork? Apply, JobKind Kind);
 
     /// <summary>What one job has on the server.</summary>
     private sealed record Staged

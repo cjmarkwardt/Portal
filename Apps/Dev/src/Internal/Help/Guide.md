@@ -2,7 +2,7 @@
 
 ## What there is
 
-Dev is where software is worked on with AI. A **suite** is a group of products with its members, engines, labels and
+Dev is where software is worked on with AI. A **suite** is a group of products with its members, agents, labels and
 instructions, kept in a folder of the server. A **product** has its own code. A **change** is one bug, idea or task,
 numbered per product, with a discussion, AI work and edits to the files. Merging a change puts its edits in a **line**,
 and a **release** is made from a line.
@@ -15,7 +15,7 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 - The sidebar lists the current level and can be opened with the button at its top. The icon at its top lists the
   levels above (module, suite, product, line), and the title's path does the same on product and line pages.
 - On a wide screen a suite, product or line page shows its main things itself, and everything else is in the **Menu**
-  (`...`) in the page's corner: Members, Engines, Instructions, Labels, Resources, Settings, Cycles, Uses, Release
+  (`...`) in the page's corner: Members, Agents, Instructions, Labels, Resources, Settings, Cycles, Uses, Release
   API, Files and Download Zip, as they apply. On a phone they are tabs at the bottom.
 - **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole. A
   change's files open on what it altered, with **All** for everything it holds. On a phone, a change has **Files**
@@ -27,12 +27,14 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 Each role can do everything the ones before it can. A role can be set per product under Members.
 
 - **Reporter**: sees changes, reports, comments and downloads releases. Cannot run AI work.
-- **Developer**: runs AI work with any engine of the suite, edits prompts, merges, sets labels and lines, replicates,
-  cancels, deletes and moderates changes, runs actions on the server, and adds their own local engines.
+- **Developer**: runs AI work with any agent open to them, edits prompts, merges, sets labels and lines, replicates,
+  cancels, deletes and moderates changes, and runs actions on the server.
+- **Host**: also adds their own agents to the suite and sets their sharing, makes suite agents, sets default agents,
+  assigns the suite jobs and can remove anyone's agent from the suite.
 - **Manager**: also manages releases, lines, members, invite links, instructions, labels, secrets, download tokens,
   sees Resources, and can merge a change the AI rejected.
-- **Owner**: also creates, retires and deletes products, manages engines, source and release access, suite settings,
-  and can retire or delete the suite.
+- **Owner**: also creates, retires and deletes products, manages source and release access, suite settings, and can
+  retire or delete the suite.
 
 Who sees source files and whether releases are public is set per suite (**Settings**) and per product. **View As**, in
 a suite, product or line page's `...` menu, tries out a lower role for yourself until you press **Stop** on the banner.
@@ -50,18 +52,23 @@ a suite, product or line page's `...` menu, tries out a lower role for yourself 
 ## Reporting and working on a change
 
 **Report** asks for a **Discussion** (what people read), a **Prompt** (what the AI is told), or both. Developers can
-also choose line, engine, model, effort, labels, dependencies, **Start Now**, **Auto Complete** and **Auto Merge**.
+also choose line, agent and level, labels, dependencies, **Start Now**, **Auto Complete** and **Auto Merge**.
 The AI writes the title and picks labels, and updates them as it works, unless a person set them.
 
 A change page has **Discussion** (comments, `Ctrl+Enter` sends, **Make Prompt** turns one into a prompt), **Work** (the
-AI's side) and the files. **Details** shows line, labels, engine, usage, dependencies, follow-ups and linked changes.
+AI's side) and the files. **Details** shows line, labels, dependencies, follow-ups and linked changes.
 The `...` menu has Track, Rename, Auto Complete, Auto Merge, Download Zip, Replicate, Prompt Editors, Lock Discussion
 and cancelling or deleting.
+
+A violet button left of the change's buttons names its **agent and level**, such as `Daily · Standard`, and turns amber
+while the change waits on them. It shows the level's usage and switches the level or the agent for whoever may run AI
+work on it. A switch while the AI works pauses the work and resumes it under the new choice. A change that was given
+no agent takes the default when work first starts.
 
 In **Work**:
 
 - **Send** (`Ctrl+Enter`) starts work on the prompt. **Queue** sends it once the work before it is done. **Save** keeps
-  it as a prepared prompt. The button naming the engine chooses engine, model and effort.
+  it as a prepared prompt.
 - **Loop** sends the same prompt again and again, at an interval, up to a number of runs or a time.
 - While it works, **Pause** asks **Soft** (finishes its step) or **Hard** (cut off at once). A paused change can
   **Resume**, **Drop** the paused work, or **Resume Later** (after a delay, at a time, or once usage is below a
@@ -73,7 +80,8 @@ States: **Open** (nothing done), **Working** (working or queued), **Paused** (pa
 
 To finish a change: **Complete**, then **Merge**. **Reopen** goes back. **Auto Complete** and **Auto Merge** do these by
 themselves. Merging runs an AI check of the merge and resolves conflicts, and with merge instructions it may reject the
-change, saying why.
+change, saying why. A merge or release that still waits for an agent can be given up with **Withdraw Merge** or
+**Withdraw Release**.
 
 ## Behind and updating
 
@@ -103,8 +111,8 @@ that depends on this one.
 
 ## Cycles
 
-**Cycles** (on a product) start a new change from the same prompt every so often, on one or several engines in turn,
-optionally completing and merging by itself. They can be paused.
+**Cycles** (on a product) start a new change from the same prompt every so often, on one or several agent levels in
+turn, optionally completing and merging by itself. They can be paused.
 
 ## Actions
 
@@ -114,25 +122,47 @@ used by Dev itself, and `actions` lists the rest, each with a `name`, a `script`
 true or false. The easiest way to add one is to ask the AI in a change to add it. Secrets for scripts are set under the
 product's Settings.
 
-## Engines
+## Setting up AI work
 
-An engine is an AI the suite can use: **Claude** or **Codex** (a subscription signed in from the engine's dialog, or an
-API key), or **Local Models** (a model server). A suite starts with none, and without one no AI work and no help chat
-can run. Owners use **Engines** to **Add** one, choose which models it allows and the default model and effort, limit
-its usage, and **Make Default** in its `...` menu. The default engine does Dev's own work, including this help chat.
-A product can have a default of its own under its Settings.
+All AI work, merges included, runs on **runners**: people's own computers with their own subscriptions or models. The
+server runs no AI. Until a suite has an agent that others may use, its page lists the steps for Hosts:
 
-**Local engines** run on a developer's own computer, using their own subscription or models. Set one up on the
-**Runner** page, then **Add Local Engine** on the suite's Engines page and choose whether only you or any developer can
-use it. They never merge, and they work only while the runner is online. Owners can remove them or turn local engines
-off in the suite's Settings.
+1. **Runner** (in the sidebar of Dev's start page): install the program on the computer with the command shown (a
+   terminal on Linux, PowerShell on Windows), then **Register** it to your account. Engines need Linux.
+2. **Add** an **engine** there: **Claude** or **Codex** with your own subscription or an API key, or **Local Models** (a
+   model server). **Usage Limit %** (or a token limit and period for a key) caps your own use, **Shared Limit %** work
+   done for others. **Image Engines**, a hosted image service or a local server, make images, with limits of their own.
+3. **Agents** (same sidebar): **New** makes a personal agent. It has **levels**, such as Quick and Careful, one of them
+   **Default**. Each level names engines with their model, version and effort, or a level of another of your agents,
+   and may name an image engine so that the AI can make pictures.
+4. In the suite, **Agents**, then **Add** under Personal (Hosts only). **Share With Suite** lets others pick it and the
+   suite use it. Without that only you put a change on it, and others may still prompt that change unless you turn
+   **Others Can Use My Changes** off.
 
-## Runner
+**Max Sessions**, on an engine and on each level, caps how many pieces of work run at once there; empty means any
+number. Short questions such as titles and help do not count. Work goes to another in the level while one is full, or
+waits for room.
 
-The **Runner** page (in the sidebar of Dev's start page) sets up and shows the program on your computer that runs local
-actions and, on Linux, local engines. It shows a command to run in a terminal (Linux) or PowerShell (Windows).
-**Register** it to your account to add engines to it and manage them from anywhere. Its CPU, memory and disk limits are
-set there.
+A level's targets are in **groups**: Dev takes turns within the first, and goes to the next only while nothing in it is
+available. Dev never changes level by itself. A target is unavailable while its runner is off, its engine is signed
+out, lacks its key or is at its limit, or may not be used there. Work with nothing available waits, says why, and
+carries on by itself.
+
+**Suite agents**, made by Hosts under Suite, name levels of the agents in the suite. **Jobs** says which agents do
+**Merge**, **Release**, **Titles and Labels**, **Label Suggestions** and **Help**, and uses the default agent for any
+left empty. A suite and each product can set a **Default Agent**. An engine only works on products whose files its
+owner sees, and for others only while its owner is a Host.
+
+A level's **usage** shows how much of each provider window is used against the limit that holds for you, how far
+through the window it is and when it resets. No engine or model is named, several engines of a group are numbered, and
+an icon opens the further groups.
+
+A conversation is kept per engine while a change stays on one agent. Another engine is briefed from Dev's record of the
+change. Switching to another agent drops the conversations.
+
+A runner with an engine starts with its computer and keeps running while signed out; on Linux it may show a command to
+run once for that. What it built stays for the next change of the same line. Its CPU, memory and disk limits are set on
+its page, and it also runs local actions.
 
 ## Members, instructions and labels
 
@@ -144,14 +174,15 @@ set there.
 
 ## Settings, backups and notices
 
-- Suite **Settings** (owners): name, status interval, access, local engines, backup folder and interval, **Back Up
-  Now**, restore a backup, Single Product, URL ID, retire and delete.
-- **Notices**, in the sidebar of Dev's start page, lists what needs your attention. Track a change to hear of it.
+- Suite **Settings** (owners): name, status interval, access, backup folder and interval, **Back Up Now**, restore a
+  backup, Single Product, URL ID, retire and delete.
+- **Notices**, in the sidebar of Dev's start page, lists what needs your attention. Track a change to hear of it. Hosts
+  also hear when work waits for an agent, and an owner when their engine is signed out or lacks its key.
 - Dev's own **Settings** (in the sidebar of Dev's start page, for its administrators): isolation (the virtual machine work runs in),
-  the AI tools, resource limits, dictation and images.
+  the AI tools, resource limits and dictation.
 
 ## This help chat
 
-It answers questions about Dev. It runs on the suite's default engine and counts towards that engine's usage. It cannot
-see or change anything of the suite, and can only read the web. Developers and up have it, each their own chat in
-each suite, which **Clear** forgets.
+It answers questions about Dev. It runs on the agent of the suite's Help job, or the default agent, and counts towards
+that engine's usage. It cannot see or change anything of the suite, and can only read the web. Developers and up have
+it, each their own chat in each suite, which **Clear** forgets.

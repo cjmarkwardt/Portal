@@ -9,6 +9,17 @@ public sealed class ModelOptionTests
     ];
 
     [Theory]
+    [InlineData("opus", "opus", null)]
+    [InlineData("opus 5.6", "opus", "5.6")]
+    [InlineData("my model", "my model", null)]
+    public void AModelSaysItsFamilyAndVersion(string name, string family, string? version)
+    {
+        ModelOption model = new() { Name = name };
+
+        Assert.Equal((family, version), (model.Family, model.Version));
+    }
+
+    [Theory]
     [InlineData("sonnet", "Sonnet")]
     [InlineData("opus 5.6", "Opus 5.6")]
     [InlineData("gpt-5.5-codex", "GPT-5.5-Codex")]

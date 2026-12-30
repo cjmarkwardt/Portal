@@ -30,12 +30,6 @@ internal sealed record PromptData
     /// <summary>Who queued it.</summary>
     public string? UserId { get; set; }
 
-    /// <summary>Model for the work.</summary>
-    public string? Model { get; set; }
-
-    /// <summary>Effort for the work.</summary>
-    public string? Effort { get; set; }
-
     /// <summary>Whether it was sent to work that no longer took it.</summary>
     public bool IsReturned { get; set; }
 

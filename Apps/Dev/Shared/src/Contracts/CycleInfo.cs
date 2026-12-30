@@ -29,9 +29,6 @@ public sealed record CycleInfo
     /// <summary>Changes made.</summary>
     public int Runs { get; init; } = 0;
 
-    /// <summary>The engines its changes go to in turn.</summary>
-    public IReadOnlyList<string> EngineIds { get; init; } = [];
-
     /// <summary>Whether its changes complete by themselves.</summary>
     public bool AutoComplete { get; init; } = false;
 
@@ -43,4 +40,7 @@ public sealed record CycleInfo
 
     /// <summary>Why it stopped.</summary>
     public string? Problem { get; init; }
+
+    /// <summary>Agents and levels in groups that take turns and fall back. Empty for the default.</summary>
+    public IReadOnlyList<IReadOnlyList<AgentPick>> Picks { get; init; } = [];
 }

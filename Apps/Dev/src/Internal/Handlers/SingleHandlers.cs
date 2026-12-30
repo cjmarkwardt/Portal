@@ -113,8 +113,8 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
 
         product.SourceRole = null;
         product.IsPublic = null;
-        data.DefaultEngineId = product.DefaultEngineId ?? data.DefaultEngineId;
-        product.DefaultEngineId = null;
+        data.DefaultAgent = product.DefaultAgent ?? data.DefaultAgent;
+        product.DefaultAgent = null;
         foreach (LabelData label in data.Labels.Where(label => label.ProductId == product.Id))
         {
             label.ProductId = null;

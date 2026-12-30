@@ -22,4 +22,7 @@ public sealed record PollJobs : IRequest<RunnerJobs>
 
     /// <summary>How many local engines the runner was last told the registration has, or null from one that does not ask.</summary>
     public int? Engines { get; init; }
+
+    /// <summary>The engines that are signed out or lack their key, or null when not yet known.</summary>
+    public IReadOnlyList<string>? Unready { get; init; }
 }

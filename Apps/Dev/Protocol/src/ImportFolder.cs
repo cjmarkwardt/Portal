@@ -20,4 +20,7 @@ public sealed record ImportFolder : IRequest<Done>
 
     /// <summary>The folder with the files.</summary>
     public required string Folder { get; init; }
+
+    /// <summary>The name files were kept under that a new copy of the change starts from.</summary>
+    public string? StartFrom { get; init; }
 }

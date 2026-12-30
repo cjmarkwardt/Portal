@@ -45,38 +45,29 @@ internal interface IBriefs
     /// <returns>The summary.</returns>
     string Digest(ChangeData change);
 
-    /// <summary>The engine used when none is named.</summary>
-    /// <param name="suite">The suite.</param>
-    /// <param name="product">The product.</param>
-    /// <returns>The engine, or null.</returns>
-    EngineData? DefaultEngine(SuiteState suite, ProductData product);
-
-    /// <summary>The engine of a change: the one it is locked to, or the default.</summary>
-    /// <param name="suite">The suite.</param>
+    /// <summary>The last turns of a change word for word, to brief an engine that has no conversation of it.</summary>
     /// <param name="change">The change.</param>
-    /// <returns>The engine, or null.</returns>
-    EngineData? EngineOf(SuiteState suite, ChangeData change);
+    /// <returns>The turns.</returns>
+    string Recent(ChangeData change);
 
-    /// <summary>The model and effort of a piece of work: what is asked, else the engine's default, as the engine allows.</summary>
-    /// <param name="engine">The engine.</param>
-    /// <param name="model">The model asked for.</param>
-    /// <param name="effort">The effort asked for.</param>
-    /// <returns>The model and effort.</returns>
-    (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort);
+    /// <summary>The whole of a change's thread, for an engine to look back into.</summary>
+    /// <param name="change">The change.</param>
+    /// <returns>The history.</returns>
+    string Record(ChangeData change);
 
-    /// <summary>Refuses a model or effort the engine does not allow.</summary>
-    /// <param name="engine">The engine.</param>
-    /// <param name="model">The model asked for.</param>
-    /// <param name="effort">The effort asked for.</param>
-    /// <exception cref="DevException">It does not allow it.</exception>
-    void RequireAllowed(EngineData engine, string? model, string? effort);
+    /// <summary>What happened after an entry of the thread, which a conversation that stopped there missed.</summary>
+    /// <param name="change">The change.</param>
+    /// <param name="entryId">The last entry it saw.</param>
+    /// <returns>What it missed, or null for nothing.</returns>
+    string? Since(ChangeData change, string? entryId);
 }
 
 /// <inheritdoc />
 /// <param name="lines">The line rules.</param>
-/// <param name="engines">The suite's engines.</param>
-internal sealed class Briefs(ILineRules lines, IEngines engines) : IBriefs
+internal sealed class Briefs(ILineRules lines) : IBriefs
 {
+    private readonly int mostRecent = 40_000;
+
     /// <inheritdoc />
     public string Instructions(SuiteState suite, ChangeData change)
         => Instructions(suite, LineOf(suite, change));
@@ -171,38 +162,38 @@ internal sealed class Briefs(ILineRules lines, IEngines engines) : IBriefs
     }
 
     /// <inheritdoc />
-    public EngineData? DefaultEngine(SuiteState suite, ProductData product)
-        => engines.Find(suite, product.DefaultEngineId) ?? engines.Find(suite, suite.Data.DefaultEngineId);
-
-    /// <inheritdoc />
-    public EngineData? EngineOf(SuiteState suite, ChangeData change)
-        => change.EngineId is not null
-            ? engines.Find(suite, change.EngineId)
-            : DefaultEngine(suite, suite.Products.Find(change.ProductId)!);
-
-    /// <inheritdoc />
-    public (string? Model, string? Effort) Settings(EngineData engine, string? model, string? effort)
-        => engine.Models.Settings(model, effort, engine.DefaultModel, engine.DefaultEffort);
-
-    /// <inheritdoc />
-    public void RequireAllowed(EngineData engine, string? model, string? effort)
+    public string Recent(ChangeData change)
     {
-        if (engine.Models.Count == 0)
+        List<string> turns = [];
+        int length = 0;
+        foreach (ThreadData entry in change.Thread.Where(entry => entry.Kind is ThreadEntryKind.Prompt or ThreadEntryKind.Summary).Reverse())
         {
-            return;
+            length += entry.Text.Length;
+            if (length > mostRecent && turns.Count > 0)
+            {
+                break;
+            }
+
+            turns.Insert(0, Turn(entry));
         }
 
-        if (model is not null && engine.Models.All(option => option.Name != model))
-        {
-            throw new DevException($"{engine.Name} does not allow the model {model.Capitalized}.");
-        }
-
-        if (effort is not null && !engine.Models.Where(option => model is null || option.Name == model).Any(option => option.Efforts.Count == 0 || option.Efforts.Contains(effort)))
-        {
-            throw new DevException($"{engine.Name} does not allow the effort {effort.Capitalized}.");
-        }
+        return $"{Digest(change)}\nThe latest turns, word for word:\n\n{string.Join("\n\n", turns)}";
     }
 
+    /// <inheritdoc />
+    public string Record(ChangeData change)
+        => string.Join("\n\n", change.Thread.Select(Turn).Prepend($"Change: {change.Title}\n{change.Report}"));
+
+    /// <inheritdoc />
+    public string? Since(ChangeData change, string? entryId)
+    {
+        List<ThreadData> missed = [.. change.Thread.SkipWhile(entry => entry.Id != entryId).Skip(1)
+            .Where(entry => entry.Kind is ThreadEntryKind.Prompt or ThreadEntryKind.Summary)];
+        return missed.Count == 0 ? null : string.Join("\n\n", missed.Select(Turn));
+    }
+
+    private string Turn(ThreadData entry)
+        => $"{entry.Kind switch { ThreadEntryKind.Prompt => "Asked", ThreadEntryKind.Summary => "Done", ThreadEntryKind.Status => "Status", _ => "Note" }}: {entry.Text}";
 
     private string Short(string text)
         => text.Length <= 2000 ? text : text[..2000] + "...";

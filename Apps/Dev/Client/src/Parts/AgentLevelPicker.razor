@@ -1,0 +1,81 @@
+@* An agent and one of its levels, with the level's usage. *@
+<div class="agent-pick">
+    <div class="agent-pick-fields">
+        <select aria-label="@Label" value="@(Value?.AgentId ?? string.Empty)" @onchange="AgentChosen" disabled="@Disabled">
+            @if (EmptyText is not null || Value is null)
+            {
+                <option value="">@(EmptyText ?? "Choose...")</option>
+            }
+            @foreach (AgentChoice agent in Agents)
+            {
+                <option value="@agent.Id" @key="agent.Id">@agent.Titled</option>
+            }
+            @if (Value is not null && Chosen is null)
+            {
+                <option value="@Value.AgentId">Not Available</option>
+            }
+        </select>
+        @if (Chosen is { } chosen)
+        {
+            <select aria-label="Level" value="@Value!.LevelId" @onchange="args => Choose(new AgentPick { AgentId = chosen.Agent.Id, LevelId = (string)args.Value! })" disabled="@Disabled">
+                @foreach (LevelChoice level in chosen.Agent.Levels)
+                {
+                    <option value="@level.Id" @key="level.Id">@level.Name</option>
+                }
+            </select>
+        }
+    </div>
+    @if (ShowUsage && (Chosen ?? Agents.Find(Fallback)) is { } shown)
+    {
+        <LevelUsageView @key="shown.Level.Id" Usage="shown.Level.Usage" AgentId="@shown.Agent.Id" SuiteId="@SuiteId" />
+    }
+</div>
+
+@code {
+    /// <summary>Gets or sets the agents to choose among.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentChoice> Agents { get; set; } = [];
+
+    /// <summary>Gets or sets the agent and level chosen, or null for none.</summary>
+    [Parameter]
+    public AgentPick? Value { get; set; }
+
+    /// <summary>Gets or sets what takes the choice.</summary>
+    [Parameter]
+    public EventCallback<AgentPick?> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets what choosing none is called, or null where one has to be chosen.</summary>
+    [Parameter]
+    public string? EmptyText { get; set; }
+
+    /// <summary>Gets or sets what would be used when none is chosen, whose usage is then shown.</summary>
+    [Parameter]
+    public AgentPick? Fallback { get; set; }
+
+    /// <summary>Gets or sets what the agent is chosen for.</summary>
+    [Parameter]
+    public string Label { get; set; } = "Agent";
+
+    /// <summary>Gets or sets the suite it is looked at in.</summary>
+    [Parameter]
+    public string? SuiteId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the level's usage is shown.</summary>
+    [Parameter]
+    public bool ShowUsage { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether it cannot be changed.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private (AgentChoice Agent, LevelChoice Level)? Chosen => Agents.Find(Value);
+
+    private Task AgentChosen(ChangeEventArgs args)
+        => Choose(Agents.FirstOrDefault(agent => agent.Id == (string)args.Value!)?.DefaultPick);
+
+    private async Task Choose(AgentPick? pick)
+    {
+        Value = pick;
+        await ValueChanged.InvokeAsync(pick);
+    }
+}

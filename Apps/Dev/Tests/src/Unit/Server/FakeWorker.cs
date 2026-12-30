@@ -30,13 +30,22 @@ internal sealed class FakeWorker : IWorkerClient
         }
     }
 
+    /// <summary>Takes the events of jobs that are not the worker's, saying whether it did.</summary>
+    public Func<WorkerEvent, bool>? Elsewhere { get; set; }
+
     /// <summary>Reports something of a job.</summary>
     public void Emit(string jobId, WorkerEventKind kind, Func<WorkerEvent, WorkerEvent>? with = null)
     {
+        WorkerEvent item = new() { Number = 0, JobId = jobId, Kind = kind };
+        item = with?.Invoke(item) ?? item;
+        if (Elsewhere?.Invoke(item) == true)
+        {
+            return;
+        }
+
         lock (gate)
         {
-            WorkerEvent item = new() { Number = ++number, JobId = jobId, Kind = kind };
-            events.Add(with?.Invoke(item) ?? item);
+            events.Add(item with { Number = ++number });
         }
     }
 

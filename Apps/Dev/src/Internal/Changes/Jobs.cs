@@ -1,13 +1,18 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Hands jobs of changes to the worker, or to the runner of a local engine; only within <see cref="IStore.Run{T}" />.</summary>
+/// <summary>Hands AI work to the runner of its engine; only within <see cref="IStore.Run{T}" />.</summary>
 internal interface IJobs
 {
+    /// <summary>A job for what was chosen to do it, still to be said what it does.</summary>
+    /// <param name="kind">What it is.</param>
+    /// <param name="choice">What does it.</param>
+    /// <returns>The job.</returns>
+    JobData Create(JobKind kind, Assignment choice);
+
     /// <summary>Starts a job.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="change">The change.</param>
     /// <param name="job">The job, with its prompt and settings.</param>
-    void Submit(SuiteState suite, ChangeData change, JobData job);
+    void Submit(SuiteState suite, JobData job);
 
     /// <summary>Joins a prompt to a job under way.</summary>
     /// <param name="suite">The suite.</param>
@@ -19,7 +24,7 @@ internal interface IJobs
     /// <param name="suite">The suite.</param>
     /// <param name="job">The job.</param>
     /// <param name="hard">Whether to cut it off.</param>
-    /// <returns>False when the job had not begun to be handed out and is gone without a word.</returns>
+    /// <returns>False when no runner had taken the job, which is then gone without a word.</returns>
     bool Pause(SuiteState suite, JobData job, bool hard);
 
     /// <summary>Stops a job and forgets it.</summary>
@@ -27,35 +32,37 @@ internal interface IJobs
     /// <param name="job">The job.</param>
     void Cancel(SuiteState suite, JobData job);
 
-    /// <summary>Has the worker delete a change's copy.</summary>
+    /// <summary>Has the worker delete a change's copy, and the runners what they keep of it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
     void Forget(SuiteState suite, ChangeData change);
 
-    /// <summary>Has the runners whose engines worked on a change remove what they keep of it.</summary>
+    /// <summary>Has the runners that worked on a change remove what they keep of it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
     /// <param name="isKept">Whether the AI's conversations are kept, since the change may be taken up again.</param>
     void Drop(SuiteState suite, ChangeData change, bool isKept);
 
-    /// <summary>The request that starts a worker job, from what the job holds.</summary>
+    /// <summary>Has the runners that fixed a release remove what they kept for it.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="release">The release.</param>
+    void Drop(SuiteState suite, ReleaseData release);
+
+    /// <summary>Has the runners that worked on a change drop their conversations of it.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
-    /// <param name="job">The job.</param>
-    /// <returns>The request.</returns>
-    StartJob Request(SuiteState suite, ChangeData change, JobData job);
+    void ForgetConversations(SuiteState suite, ChangeData change);
 
-    /// <summary>Gives up what was prepared for an update done away from the server.</summary>
+    /// <summary>Gives up what was prepared for an update or merge.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
     void Abandon(SuiteState suite, ChangeData change);
 
     /// <summary>The job as a runner gets it.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="change">The change.</param>
     /// <param name="job">The job.</param>
     /// <returns>The job.</returns>
-    RunnerJob ForRunner(SuiteState suite, ChangeData change, JobData job);
+    RunnerJob ForRunner(SuiteState suite, JobData job);
 }
 
 /// <inheritdoc />
@@ -63,82 +70,74 @@ internal interface IJobs
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="briefs">What the AI is given.</param>
 /// <param name="lines">The line rules.</param>
-/// <param name="people">The users.</param>
-/// <param name="engines">The suites' engines.</param>
+/// <param name="engines">The engines.</param>
 /// <param name="link">Wakes runners.</param>
-internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IPeople people, IEngines engines, IRunnerLink link) : IJobs
+/// <param name="time">The clock.</param>
+internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IEngines engines, IRunnerLink link, TimeProvider time) : IJobs
 {
     /// <inheritdoc />
-    public void Submit(SuiteState suite, ChangeData change, JobData job)
+    public JobData Create(JobKind kind, Assignment choice)
+        => new()
+        {
+            Id = Ids.New(),
+            Kind = kind,
+            Created = time.GetUtcNow(),
+            EngineId = choice.Leaf.Engine.Id,
+            ComputerId = choice.Leaf.Engine.ComputerId,
+            OwnerId = choice.Leaf.Engine.OwnerId,
+            IsOwn = choice.IsOwn,
+            Model = choice.Leaf.Model,
+            Effort = choice.Leaf.Effort,
+            Agent = choice.Pick,
+            AgentName = choice.Name,
+            Image = choice.Leaf.Image,
+            LevelIds = [.. choice.Leaf.Levels.Select(level => level.Id)],
+        };
+
+    /// <inheritdoc />
+    public void Submit(SuiteState suite, JobData job)
     {
         suite.Jobs.Add(job);
-        if (job.ComputerId is null)
-        {
-            outbox.Add(Request(suite, change, job), job.Id);
-        }
-        else
-        {
-            job.Activity = $"Waiting for {store.Global.Runners.Find(job.ComputerId)?.Name ?? "a computer"}";
-            link.Queue(new() { Id = Ids.New(), ComputerId = job.ComputerId, SuiteId = suite.Id, WorkId = job.Id });
-        }
+        job.Activity = $"Waiting for {store.Global.Runners.Find(job.ComputerId)?.Name ?? "a runner"}";
+        link.Queue(new() { Id = Ids.New(), ComputerId = job.ComputerId!, SuiteId = suite.Id, WorkId = job.Id });
     }
 
     /// <inheritdoc />
     public void Send(SuiteState suite, JobData job, PromptData prompt)
     {
-        string text = prompt.Text;
-        if (job.ComputerId is null)
+        if (job.Delivered is null)
         {
-            job.Joined.Add(prompt);
-            outbox.Add(new SendToJob { JobId = job.Id, Text = text, Attachments = Attachments(suite, prompt.AttachmentIds) }, changeId: job.ChangeId, joined: prompt);
-        }
-        else if (job.Delivered is null)
-        {
-            job.Prompt = $"{job.Prompt}\n\n{text}";
+            job.Prompt = $"{job.Prompt}\n\n{prompt.Text}";
+            job.AttachmentIds.AddRange(prompt.AttachmentIds);
         }
         else
         {
-            Control(suite, job, RunnerJobKind.Send, text);
+            job.Joined.Add(prompt);
+            // Known by the prompt's identifier, by which its runner says whether the work took it.
+            Control(suite, job, RunnerJobKind.Send, prompt.Text, prompt.Id, [.. prompt.AttachmentIds
+                .Select(suite.Attachments.Find)
+                .OfType<AttachmentData>()
+                .Select(file => new RunnerAttachment { Id = file.Id, Name = file.Name })]);
         }
     }
 
     /// <inheritdoc />
     public bool Pause(SuiteState suite, JobData job, bool hard)
     {
-        if (job.ComputerId is null)
-        {
-            if (!job.IsSent && outbox.Withdraw(job.Id))
-            {
-                suite.Jobs.Remove(job.Id);
-                return false;
-            }
-
-            outbox.Add(new PauseJob { JobId = job.Id, Hard = hard });
-        }
-        else if (job.Delivered is null)
+        if (job.Delivered is null)
         {
             suite.Jobs.Remove(job.Id);
             return false;
         }
-        else
-        {
-            Control(suite, job, hard ? RunnerJobKind.Stop : RunnerJobKind.Pause, null);
-        }
 
+        Control(suite, job, hard ? RunnerJobKind.Stop : RunnerJobKind.Pause, null);
         return true;
     }
 
     /// <inheritdoc />
     public void Cancel(SuiteState suite, JobData job)
     {
-        if (job.ComputerId is null)
-        {
-            if (job.IsSent || !outbox.Withdraw(job.Id))
-            {
-                outbox.Add(new CancelJob { JobId = job.Id });
-            }
-        }
-        else if (job.Delivered is not null)
+        if (job.Delivered is not null)
         {
             Control(suite, job, RunnerJobKind.Cancel, null);
         }
@@ -164,77 +163,72 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     /// <inheritdoc />
     public void Drop(SuiteState suite, ChangeData change, bool isKept)
     {
-        foreach (string engineId in change.SessionEngineIds)
+        foreach (string runnerId in change.RunnerIds)
         {
-            if (store.Global.Engines.Find(engineId) is not { ComputerId: { } computer })
-            {
-                continue;
-            }
-
-            string id = Ids.New();
-            link.Queue(new()
+            Tell(runnerId, id => new()
             {
                 Id = id,
-                ComputerId = computer,
-                Job = new()
-                {
-                    Id = id,
-                    Kind = RunnerJobKind.Drop,
-                    SuiteId = suite.Id,
-                    ProductId = change.ProductId,
-                    ProductFolder = "",
-                    CopyKey = $"change-{change.Id}",
-                    SessionKey = $"{change.Id}-{engineId}",
-                    EngineId = engineId,
-                    IsKeptForLater = isKept,
-                },
+                Kind = RunnerJobKind.Drop,
+                SuiteId = suite.Id,
+                ProductId = change.ProductId,
+                ProductFolder = "",
+                CopyKey = $"change-{change.Id}",
+                SessionKey = change.Id,
+                IsKeptForLater = isKept,
+                LineId = change.LineId,
+                IsMerged = change.State is ChangeState.Merged or ChangeState.Released,
             });
         }
     }
 
     /// <inheritdoc />
-    public StartJob Request(SuiteState suite, ChangeData change, JobData job)
+    public void Drop(SuiteState suite, ReleaseData release)
     {
-        LineData line = briefs.LineOf(suite, change);
-        ProductData product = suite.Products.Find(change.ProductId)!;
-        EngineData engine = engines.Find(suite, job.EngineId) ?? throw new DevException("Its engine is gone. Move it to another.");
-        return new()
+        foreach (string runnerId in release.RunnerIds)
         {
-            JobId = job.Id,
-            Kind = job.Kind,
-            Suite = suite.Ref,
-            ChangeId = change.Id,
-            Product = briefs.Source(suite, line),
-            Uses = briefs.Uses(suite, line),
-            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = job.Model, Effort = job.Effort },
-            Prompt = job.Prompt ?? "",
-            Instructions = job.Instructions ?? "",
-            Attachments = Attachments(suite, job.AttachmentIds),
-            History = job.History,
-            Title = change.Title,
-            Credits = people.Contributors(change.CreditIds.Append(job.UserId)),
-            Continue = job.Continue,
-            IsAside = job.IsAside,
-            MayReject = job.MayReject,
-            Priority = job.Priority,
-        };
+            Tell(runnerId, id => new()
+            {
+                Id = id,
+                Kind = RunnerJobKind.Drop,
+                SuiteId = suite.Id,
+                ProductId = release.ProductId,
+                ProductFolder = "",
+                CopyKey = $"change-{FixKey(release.Id)}",
+                SessionKey = FixKey(release.Id),
+            });
+        }
     }
 
     /// <inheritdoc />
-    public RunnerJob ForRunner(SuiteState suite, ChangeData change, JobData job)
+    public void ForgetConversations(SuiteState suite, ChangeData change)
     {
-        LineData line = briefs.LineOf(suite, change);
-        ProductData product = suite.Products.Find(change.ProductId)!;
-        EngineData engine = engines.Find(suite, job.EngineId) ?? throw new DevException("Its engine is gone. Move it to another.");
-        return new()
+        foreach (string runnerId in change.RunnerIds)
+        {
+            Tell(runnerId, id => new()
+            {
+                Id = id,
+                Kind = RunnerJobKind.ForgetConversations,
+                SuiteId = suite.Id,
+                ProductId = change.ProductId,
+                ProductFolder = "",
+                CopyKey = $"change-{change.Id}",
+                SessionKey = change.Id,
+            });
+        }
+    }
+
+    /// <inheritdoc />
+    public RunnerJob ForRunner(SuiteState suite, JobData job)
+    {
+        EngineData engine = engines.Find(job.EngineId) ?? throw new DevException("Its engine is gone.");
+        RunnerJob given = new()
         {
             Id = job.Id,
-            Kind = RunnerJobKind.Work,
+            Kind = RunnerJobKind.Ask,
             SuiteId = suite.Id,
-            ProductId = product.Id,
-            ProductFolder = product.FolderName,
-            CopyKey = $"change-{change.Id}",
-            Folders = [product.FolderName, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.FolderName)],
+            ProductId = "",
+            ProductFolder = "",
+            CopyKey = "",
             Prompt = job.Prompt,
             Instructions = job.Instructions,
             Provider = engine.Provider.ToString().ToLowerInvariant(),
@@ -244,19 +238,51 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             Server = engine.Server,
             Model = job.Model,
             Effort = job.Effort,
-            SessionKey = $"{change.Id}-{engine.Id}",
+        };
+        if (job.Kind is JobKind.Title or JobKind.Highlights)
+        {
+            return given;
+        }
+
+        ChangeData? change = suite.Changes.Find(job.ChangeId);
+        ReleaseData? release = change is null ? suite.Releases.Find(job.ReleaseId) : null;
+        ProductData product = suite.Products.Find(change?.ProductId ?? release!.ProductId)!;
+        LineData line = change is null ? suite.Lines.Find(release!.LineId)! : briefs.LineOf(suite, change);
+        string key = change?.Id ?? FixKey(release!.Id);
+        return given with
+        {
+            Kind = RunnerJobKind.Work,
+            ProductId = product.Id,
+            ProductFolder = product.FolderName,
+            CopyKey = $"change-{key}",
+            Folders = [product.FolderName, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.FolderName)],
+
+            // A merge keeps a copy and conversation of its own, apart from the change's.
+            SessionKey = job.Kind == JobKind.Merge ? $"{key}-merge" : key,
             History = job.History,
+            Missed = job.Missed,
+            Record = job.Record,
+            LineId = line.Id,
+            MakesImages = job.Image is not null,
+            Continue = job.Continue,
         };
     }
 
-    private IReadOnlyList<JobAttachment> Attachments(SuiteState suite, IReadOnlyList<string> ids)
-        => [.. ids.Select(suite.Attachments.Find).OfType<AttachmentData>()
-            .Select(file => new JobAttachment { Name = file.Name, Path = Path.Combine(suite.Location, "attachments", file.Id) })];
+    private string FixKey(string releaseId)
+        => $"fix-{releaseId}";
 
-    private void Control(SuiteState suite, JobData job, RunnerJobKind kind, string? text)
+    private void Tell(string runnerId, Func<string, RunnerJob> job)
     {
-        string id = Ids.New();
-        ChangeData change = suite.Changes.Find(job.ChangeId)!;
+        if (store.Global.Runners.Find(runnerId) is { IsRemoved: false })
+        {
+            string id = Ids.New();
+            link.Queue(new() { Id = id, ComputerId = runnerId, Job = job(id) });
+        }
+    }
+
+    private void Control(SuiteState suite, JobData job, RunnerJobKind kind, string? text, string? id = null, IReadOnlyList<RunnerAttachment>? attachments = null)
+    {
+        id ??= Ids.New();
         link.Queue(new()
         {
             Id = id,
@@ -267,10 +293,11 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
                 Kind = kind,
                 TargetJobId = job.Id,
                 SuiteId = suite.Id,
-                ProductId = change.ProductId,
-                ProductFolder = suite.Products.Find(change.ProductId)!.FolderName,
-                CopyKey = $"change-{change.Id}",
+                ProductId = "",
+                ProductFolder = "",
+                CopyKey = "",
                 Prompt = text,
+                Attachments = attachments ?? [],
             },
         });
     }

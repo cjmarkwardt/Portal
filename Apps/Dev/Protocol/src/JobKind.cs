@@ -1,22 +1,26 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
-/// <summary>
-/// What a job of the worker is.
-/// </summary>
+/// <summary>What a piece of AI work is.</summary>
 public enum JobKind
 {
-    /// <summary>AI work on a change.</summary>
+    /// <summary>A prompt's work on a change.</summary>
     Work,
 
-    /// <summary>Merge a change into its line, with the AI checking and resolving.</summary>
+    /// <summary>Merging a change into its line.</summary>
     Merge,
 
-    /// <summary>Summarize a change's conversation, altering nothing.</summary>
+    /// <summary>A summary made to move a change to another engine, which only work saved before there were agents has.</summary>
     Summary,
 
-    /// <summary>Write a short title for a report, altering nothing.</summary>
+    /// <summary>Writing a change's title and labels.</summary>
     Title,
 
-    /// <summary>Merge a change's line into it, with the AI resolving, leaving the line as it is.</summary>
-    Update
+    /// <summary>Bringing a change up to date with its line.</summary>
+    Update,
+
+    /// <summary>Summarizing what a release holds.</summary>
+    Highlights,
+
+    /// <summary>Fixing what the check of a release found.</summary>
+    Fix,
 }

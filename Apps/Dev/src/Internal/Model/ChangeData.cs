@@ -63,23 +63,11 @@ internal sealed record ChangeData
     /// <summary>Users let edit all prompts.</summary>
     public HashSet<string> EditorIds { get; set; } = [];
 
-    /// <summary>The engine it is locked to.</summary>
-    public string? EngineId { get; set; }
-
-    /// <summary>Chosen model.</summary>
-    public string? Model { get; set; }
-
-    /// <summary>Chosen effort.</summary>
-    public string? Effort { get; set; }
-
     /// <summary>The job under way.</summary>
     public string? JobId { get; set; }
 
     /// <summary>The job under way that writes the title and labels from the report.</summary>
     public string? TitleJobId { get; set; }
-
-    /// <summary>Engines that hold its conversation.</summary>
-    public HashSet<string> SessionEngineIds { get; set; } = [];
 
     /// <summary>Summary for an engine without the conversation.</summary>
     public string? History { get; set; }
@@ -147,9 +135,6 @@ internal sealed record ChangeData
     /// <summary>Who set it.</summary>
     public string? AutoMergeBy { get; set; }
 
-    /// <summary>The engine it is moving to.</summary>
-    public string? MoveEngineId { get; set; }
-
     /// <summary>Why cancelled.</summary>
     public string? CancelReason { get; set; }
 
@@ -206,4 +191,25 @@ internal sealed record ChangeData
 
     /// <summary>When the change was last altered at the time its idle copy was removed from the server.</summary>
     public DateTimeOffset? CopyFreed { get; set; }
+
+    /// <summary>Gets or sets the agent and level of its work.</summary>
+    public AgentPick? Agent { get; set; }
+
+    /// <summary>Gets or sets the engine and settings its work was last given.</summary>
+    public AgentTarget? Target { get; set; }
+
+    /// <summary>Gets or sets, for each engine that has a conversation of it, the last entry of the thread it saw.</summary>
+    public Dictionary<string, string> Sessions { get; set; } = new();
+
+    /// <summary>Gets or sets whether others may use it on its owner's unshared agent, or null to follow the agent.</summary>
+    public bool? OthersCanUse { get; set; }
+
+    /// <summary>Gets or sets the files a runner sent back during a turn that was cut off, still to be taken in.</summary>
+    public UnappliedData? Unapplied { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether its title and labels still wait to be written.</summary>
+    public bool NeedsTitle { get; set; }
+
+    /// <summary>Gets or sets the runners that keep files or conversations of it.</summary>
+    public HashSet<string> RunnerIds { get; set; } = [];
 }

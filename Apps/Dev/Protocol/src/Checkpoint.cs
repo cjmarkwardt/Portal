@@ -17,6 +17,12 @@ public sealed record Checkpoint : IRequest<CheckpointResult>
     /// <summary>The change's title.</summary>
     public required string Title { get; init; }
 
+    /// <summary>
+    /// Work is still going on in the copy, which is left untouched: the commit holds its files as they are and is
+    /// beside the change's own.
+    /// </summary>
+    public bool IsUnderWay { get; init; }
+
     /// <summary>Who is credited.</summary>
     public IReadOnlyList<Contributor> Credits { get; init; } = [];
 }

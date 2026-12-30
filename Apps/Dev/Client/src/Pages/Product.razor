@@ -42,6 +42,7 @@
         {
             <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
         }
+        <SetupList Items="product.Setup" HasNoAgent="product.HasNoAgent" />
 
         @switch (Section)
         {
@@ -118,8 +119,8 @@
             case "search":
                 <SuiteSearch SuiteId="@product.SuiteId" Text="@(Q ?? string.Empty)" />
                 break;
-            case "engines":
-                <SuiteEngines @key="Id" SuiteId="@product.SuiteId" />
+            case "agents":
+                <SuiteAgents @key="Id" SuiteId="@product.SuiteId" />
                 break;
             case "instructions":
                 <Instructions @key="Id" SuiteId="@product.SuiteId" ProductId="@(Sole ? null : product.Id)" />
@@ -153,12 +154,6 @@
                     {
                         <ProductNameEditor @key="@($"name-{Id}")" Name="@product.Name" Folder="@product.Folder" CanRename="product.CanSetUrlId"
                                            Save="@(name => Do(new SetProductName { ProductId = Id, Name = name }))" />
-                    }
-                    @if (engines is not null && engines.Engines.Any(engine => !engine.IsLocal))
-                    {
-                        <DefaultsEditor @key="Id" Engines="engines.Engines" Saved="@product.DefaultEngineId"
-                                        CanEdit="@product.Can.May(PermissionKeys.ManageEngines)"
-                                        Save="@(engineId => Do(new SaveProductDefaults { ProductId = Id, EngineId = engineId }))" />
                     }
                     @if (product.Can.May(PermissionKeys.ProductAccess))
                     {
@@ -223,7 +218,6 @@
 
 @code {
     private ProductView? product;
-    private EnginesView? engines;
     private SuiteView? suite;
     private IReadOnlyList<Label> labels = [];
     private IReadOnlyList<ChangeSummary> changes = [];
@@ -253,7 +247,7 @@
     // The product a single product suite shows, whose page is the suite's too.
     private bool Sole => product is { IsSingle: true, State: LifeState.Active };
 
-    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" or "instructions" || (Sole && Tab is "search" or "engines" or "labels" or "resources") ? Tab : null;
+    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" or "instructions" || (Sole && Tab is "search" or "agents" or "labels" or "resources") ? Tab : null;
 
     private string SheetTitle => Sheet switch
     {
@@ -285,7 +279,6 @@
     protected override void Reset()
     {
         product = null;
-        engines = null;
         suite = null;
         changes = [];
         retired = false;
@@ -305,11 +298,6 @@
         {
             suite = await Api.Send(new GetSuite { SuiteId = next.SuiteId });
             labels = [.. suite.Labels.Where(label => label.ProductId == Id)];
-        }
-
-        if (Tab == "settings" && !sole)
-        {
-            engines = await Api.Send(new GetEngines { SuiteId = next.SuiteId });
         }
 
         product = next;

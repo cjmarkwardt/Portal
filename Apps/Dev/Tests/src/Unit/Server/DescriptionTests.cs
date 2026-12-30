@@ -21,7 +21,7 @@ public sealed class DescriptionTests
         await using Rig rig = await Rig.Create();
         await Label(rig, "Bug");
         string id = await rig.Report(text: "The list does not sort.");
-        StartJob asked = rig.Job(id, JobKind.Title);
+        RigJob asked = rig.Job(id, JobKind.Title);
 
         await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Sort the list\nCHANGE-LABELS: bug, user interface");
 
@@ -54,7 +54,7 @@ public sealed class DescriptionTests
         Assert.Equal(["Done.", "Added."], (await rig.Change(id)).Thread.Where(entry => entry.Kind == ThreadEntryKind.Summary).Select(entry => entry.Text));
 
         // The title asked for from the report is no longer wanted.
-        Assert.Single(rig.Worker.Of<CancelJob>(), job => job.JobId == rig.Job(id, JobKind.Title).JobId);
+        Assert.Single(rig.Runner.Cancels, job => job == rig.Job(id, JobKind.Title).JobId);
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class DescriptionTests
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("The list does not sort.", title);
         Assert.Empty(labels);
-        Assert.Empty(rig.Worker.Of<CancelJob>());
+        Assert.Empty(rig.Runner.Cancels);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class DescriptionTests
         string id = (await rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
 
         await rig.Complete(id, summary: "Done.\nCHANGE-TITLE: Sorting works");
-        string merging = rig.Job(id, JobKind.Merge).Title;
+        string merging = rig.Worker.Of<PrepareUpdate>()[^1].Title;
         await rig.Complete(id, JobKind.Merge, "Merged.\nCHANGE-TITLE: Sorting by name");
 
         Assert.Equal(("Sorting works", "Sorting by name"), (merging, (await rig.Change(id)).Summary.Title));

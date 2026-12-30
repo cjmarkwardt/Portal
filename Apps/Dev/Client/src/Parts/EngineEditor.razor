@@ -1,6 +1,5 @@
-@* The options of one engine: a suite's own, on the server, or a local one on a registered runner. *@
+@* The options of one engine on a registered runner. It holds no choice of model: agent levels do. *@
 @inject IDevApi Api
-@inject IDevState State
 <FormDialog Title="@(editing.Id.Length == 0 ? "Add Engine" : "Engine")" OnSubmit="Save" OnClose="OnClose">
     <label for="engine-name">Name</label>
     <input id="engine-name" type="text" @bind="name" maxlength="40" required />
@@ -18,11 +17,7 @@
     else
     {
         <label for="engine-sign-in">Sign-In</label>
-        <select id="engine-sign-in" @bind="account" @bind:after="AccountChanged">
-            @if (editing.UsesServerSignIn)
-            {
-                <option value="@serverAccount">Server's Own</option>
-            }
+        <select id="engine-sign-in" @bind="account" @bind:after="() => apiKey = string.Empty">
             <option value="@ownAccount">Own Subscription</option>
             @foreach (EngineInfo other in Siblings.Where(other => other.Id != editing.Id && other.Provider == provider && !other.UsesApiKey))
             {
@@ -33,119 +28,80 @@
         @if (UsesKey)
         {
             <label for="engine-key">API Key</label>
-            <input id="engine-key" type="password" @bind="apiKey" @bind:after="Read" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
+            <input id="engine-key" type="password" @bind="apiKey" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
         }
-        else if (editing.UsesServerSignIn && account == serverAccount && !State.Session!.CanManageDev)
+        else if (account == ownAccount)
         {
-            <p class="muted small">Only an administrator of Dev signs the server's own in or out.</p>
+            @if (editing.Id.Length > 0 && saved == ownAccount)
+            {
+                <SignIn Take="Step" SignedIn="ReadModels" />
+            }
+            else
+            {
+                <Act Text="Save And Sign In" Class="quiet" Run="SaveFirst" />
+            }
         }
-        else if (editing.Id.Length > 0 && account == saved)
+    }
+    <div class="limit-fields">
+        <div>
+            <label for="engine-sessions">Max Sessions</label>
+            <input id="engine-sessions" type="number" min="1" max="100" @bind="maxSessions" placeholder="None" />
+        </div>
+        @if (CountsTokens)
         {
-            <SignIn Take="Step" SignedIn="Read" />
+            <div>
+                <label for="engine-tokens">Token Limit</label>
+                <input id="engine-tokens" type="number" min="1" @bind="limitTokens" placeholder="None" />
+            </div>
+            <div>
+                <label for="engine-shared-tokens">Shared Limit</label>
+                <input id="engine-shared-tokens" type="number" min="1" max="@limitTokens" @bind="sharedTokens" placeholder="Same" />
+            </div>
+            <div>
+                <label for="engine-period">Period (Hours)</label>
+                <input id="engine-period" type="number" min="1" max="744" @bind="period" />
+            </div>
         }
         else
         {
-            <Act Text="Save And Sign In" Class="quiet" Run="SaveFirst" />
-        }
-    }
-    <label>Models</label>
-    @if (IsListed)
-    {
-        <ModelChoices Offered="offered" Chosen="chosen" Saved="editing.Models" Changed="StateHasChanged" />
-        @if (isReading)
-        {
-            <p class="muted">Loading models...</p>
-        }
-        else if (unread is not null)
-        {
-            <p class="muted">@unread</p>
-            <button type="button" class="quiet" @onclick="Read">Retry</button>
-        }
-    }
-    else
-    {
-        @foreach (ModelRow row in models)
-        {
-            <div class="row nowrap" @key="row">
-                <input type="text" class="grow" aria-label="Model" placeholder="Model" @bind="row.Name" />
-                <input type="text" class="grow" aria-label="Efforts" placeholder="Efforts, Comma Separated" @bind="row.Efforts" />
-                <button type="button" class="ghost" aria-label="Remove Model" title="Remove" @onclick="() => models.Remove(row)"><Icon Name="close" /></button>
+            <div>
+                <label for="engine-percent">Usage Limit %</label>
+                <input id="engine-percent" type="number" min="1" max="100" @bind="limitPercent" placeholder="None" />
+            </div>
+            <div>
+                <label for="engine-shared-percent">Shared Limit %</label>
+                <input id="engine-shared-percent" type="number" min="1" max="@(limitPercent ?? 100)" @bind="sharedPercent" placeholder="Same" />
             </div>
         }
-        <button type="button" class="quiet" @onclick="() => models.Add(new())">Add Model</button>
-        <Act Text="Fetch Models" Class="quiet" Run="Fetch" />
-    }
-    @if (Preferred is { } preferred)
-    {
-        <label for="engine-default-model">Default Model</label>
-        <select id="engine-default-model" value="@preferred.Name" @onchange="args => defaultModel = (string)args.Value!">
-            @foreach (ModelOption model in Usable)
-            {
-                <option value="@model.Name">@model.Name.Capitalized</option>
-            }
-        </select>
-        @if (preferred.Efforts.Count > 0)
-        {
-            <label for="engine-default-effort">Default Effort</label>
-            <select id="engine-default-effort" value="@preferred.EffortFor(defaultEffort)" @onchange="args => defaultEffort = (string)args.Value!">
-                @foreach (string effort in preferred.Efforts)
-                {
-                    <option value="@effort">@effort.Capitalized</option>
-                }
-            </select>
-        }
-    }
-    @if (provider == ProviderKind.Local || UsesKey)
-    {
-        <label for="engine-tokens">Token Limit (Optional)</label>
-        <input id="engine-tokens" type="number" min="1" @bind="limitTokens" />
-        <label for="engine-period">Limit Period (Hours)</label>
-        <input id="engine-period" type="number" min="1" max="744" @bind="period" />
-    }
-    else
-    {
-        <label for="engine-percent">Subscription Usage Limit % (Optional)</label>
-        <input id="engine-percent" type="number" min="1" max="100" @bind="limitPercent" />
-    }
+    </div>
+    <p class="muted small">Work for others stops at the shared limit.</p>
 </FormDialog>
 
 @code {
     private readonly string ownAccount = "own";
     private readonly string keyAccount = "key";
-    private readonly string serverAccount = "server";
 
-    private readonly List<ModelRow> models = [];
-    private readonly List<ModelOption> chosen = [];
-    private IReadOnlyList<ModelOption> offered = [];
-    private Task listing = Task.CompletedTask;
     private EngineInfo editing = null!;
-    private string? unread;
-    private bool isReading;
-    private bool isNew;
-    private int asked;
     private string name = string.Empty;
-    private string? defaultModel;
-    private string? defaultEffort;
     private string apiKey = string.Empty;
     private string server = string.Empty;
     private string account = "own";
     private string saved = string.Empty;
     private ProviderKind provider;
     private double? limitPercent;
+    private double? sharedPercent;
     private long? limitTokens;
+    private long? sharedTokens;
     private int period = 24;
+    private int? maxSessions;
 
     /// <summary>Gets or sets the engine, or nothing for a new one.</summary>
     [Parameter]
     public EngineInfo? Engine { get; set; }
 
-    /// <summary>Gets or sets the suite of a server engine.</summary>
-    [Parameter]
-    public string SuiteId { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the registered runner of a local engine, or nothing for a server engine.</summary>
-    [Parameter]
-    public string? RunnerId { get; set; }
+    /// <summary>Gets or sets the registered runner it is on.</summary>
+    [Parameter, EditorRequired]
+    public string RunnerId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the engines whose sign-in this one can share.</summary>
     [Parameter]
@@ -161,146 +117,35 @@
 
     private bool UsesKey => provider != ProviderKind.Local && account == keyAccount;
 
-    // Claude and Codex say which models they have; those of a local server are written by hand.
-    private bool IsListed => provider is ProviderKind.Claude or ProviderKind.Codex;
+    private bool CountsTokens => provider == ProviderKind.Local || UsesKey;
 
-    // The models the engine would have if saved now, and the one it would run when none is named.
-    private IReadOnlyList<ModelOption> Usable => IsListed ? chosen : [.. models.Where(row => row.Name.Trim().Length > 0)
-        .Select(row => new ModelOption { Name = row.Name.Trim(), Efforts = row.Efforts.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) })];
-
-    private ModelOption? Preferred => Usable.FirstOrDefault(model => model.Name == defaultModel) ?? Usable.FirstOrDefault();
-
-    private string? SharedWith => account == ownAccount || account == keyAccount || account == serverAccount ? null : account;
-
-    private string? GivenKey => UsesKey ? apiKey.Length > 0 ? apiKey : null : account == serverAccount ? null : string.Empty;
+    private string? SharedWith => account == ownAccount || account == keyAccount ? null : account;
 
     /// <inheritdoc />
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
-        editing = Engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude, IsLocal = RunnerId is not null };
+        editing = Engine ?? new EngineInfo { Id = string.Empty, Name = string.Empty, Provider = ProviderKind.Claude };
         name = editing.Name;
-        defaultModel = editing.DefaultModel;
-        defaultEffort = editing.DefaultEffort;
         provider = editing.Provider;
         server = editing.Server ?? string.Empty;
-        account = editing.UsesApiKey ? keyAccount : editing.SignInOf ?? (editing.UsesServerSignIn ? serverAccount : ownAccount);
-        saved = account;
+        account = editing.UsesApiKey ? keyAccount : editing.SignInOf is { Length: > 0 } other ? other : ownAccount;
+        saved = editing.Id.Length > 0 ? account : string.Empty;
         limitPercent = editing.LimitPercent;
+        sharedPercent = editing.SharedPercent;
         limitTokens = editing.LimitTokens;
+        sharedTokens = editing.SharedTokens;
         period = editing.LimitPeriodHours;
-        isNew = editing.Models.Count == 0;
-        if (IsListed)
-        {
-            chosen.AddRange(editing.Models);
-        }
-        else
-        {
-            models.AddRange(editing.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
-        }
-
-        await Read();
+        maxSessions = editing.MaxSessions;
     }
 
-    private async Task ProviderChanged()
+    private void ProviderChanged()
     {
-        models.Clear();
-        chosen.Clear();
-        isNew = true;
         account = ownAccount;
-        await Read();
-    }
-
-    private async Task AccountChanged()
-    {
         apiKey = string.Empty;
-        await Read();
     }
-
-    private Task Read()
-        => listing = ReadModels();
-
-    private async Task ReadModels()
-    {
-        int mine = ++asked;
-        offered = [];
-        unread = null;
-        isReading = IsListed;
-        if (!IsListed)
-        {
-            return;
-        }
-
-        // A sign-in of its own has nothing to ask until the engine is there to sign in.
-        if (account == ownAccount && (editing.Id.Length == 0 || saved != ownAccount))
-        {
-            isReading = false;
-            unread = "Sign in to choose its models.";
-            return;
-        }
-
-        try
-        {
-            ModelList list = await Models(editing.Id.Length > 0 ? editing.Id : null, GivenKey, SharedWith, null);
-            if (mine != asked)
-            {
-                return;
-            }
-
-            offered = list.Models;
-            if (offered.Count == 0)
-            {
-                unread = list.Problem ?? "The provider lists no models.";
-            }
-            else if (isNew)
-            {
-                // A new engine starts with every family at its newest; later readings leave the choice alone.
-                chosen.Clear();
-                chosen.AddRange(offered.Newest());
-                isNew = false;
-            }
-        }
-        catch (DevError error)
-        {
-            if (mine != asked)
-            {
-                return;
-            }
-
-            unread = error.Message;
-        }
-
-        isReading = false;
-        StateHasChanged();
-    }
-
-    private async Task Fetch()
-    {
-        ModelList list = await Models(null, null, null, server.Length > 0 ? server : null);
-        if (list.Models.Count == 0 && list.Problem is { } problem)
-        {
-            throw new DevError(problem);
-        }
-
-        models.Clear();
-        models.AddRange(list.Models.Select(model => new ModelRow { Name = model.Name, Efforts = string.Join(", ", model.Efforts) }));
-        StateHasChanged();
-    }
-
-    // A local engine's runner is asked through requests of its own, which only its person may send.
-    private Task<ModelList> Models(string? engineId, string? key, string? signInOf, string? address)
-        => RunnerId is { } runner
-            ? Api.Send(new ListLocalModels { RunnerId = runner, Provider = provider, EngineId = engineId, ApiKey = key, SignInOf = signInOf, Server = address })
-            : Api.Send(new ListModels { SuiteId = SuiteId, Provider = provider, EngineId = engineId, ApiKey = key, SignInOf = signInOf, Server = address });
 
     private Task<ProviderState> Step(ProviderAction action, string? code, CancellationToken cancellation)
-        => RunnerId is null
-            ? Api.Send(new EngineAccount { SuiteId = SuiteId, EngineId = editing.Id, Action = action, Code = code }, cancellation)
-            : Api.Send(new LocalEngineAccount { EngineId = editing.Id, Action = action, Code = code }, cancellation);
-
-    private Task<IdResult> Store(EngineInfo info)
-        => RunnerId is { } runner
-            ? Api.Send(new SaveLocalEngine { RunnerId = runner, Engine = info })
-            : Api.Send(new SaveEngine { SuiteId = SuiteId, Engine = info });
+        => Api.Send(new EngineAccount { EngineId = editing.Id, Action = action, Code = code }, cancellation);
 
     private EngineInfo Info()
         => new()
@@ -308,17 +153,39 @@
             Id = editing.Id,
             Name = name,
             Provider = provider,
-            IsLocal = RunnerId is not null,
-            ApiKey = provider == ProviderKind.Local ? null : GivenKey,
-            SignInOf = provider == ProviderKind.Local || UsesKey || account == serverAccount ? null : SharedWith ?? string.Empty,
+            ApiKey = provider == ProviderKind.Local ? null : UsesKey ? apiKey.Length > 0 ? apiKey : null : string.Empty,
+            SignInOf = provider == ProviderKind.Local || UsesKey ? null : SharedWith ?? string.Empty,
             Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
-            Models = [.. Usable],
-            DefaultModel = Preferred?.Name,
-            DefaultEffort = Preferred?.EffortFor(defaultEffort),
-            LimitPercent = provider == ProviderKind.Local || UsesKey ? null : limitPercent,
-            LimitTokens = provider == ProviderKind.Local || UsesKey ? limitTokens : null,
+            LimitPercent = CountsTokens ? null : limitPercent,
+            SharedPercent = CountsTokens ? null : sharedPercent,
+            LimitTokens = CountsTokens ? limitTokens : null,
+            SharedTokens = CountsTokens ? sharedTokens : null,
             LimitPeriodHours = period,
+            MaxSessions = maxSessions,
         };
+
+    private Task<IdResult> Store(EngineInfo info)
+        => Api.Send(new SaveEngine { RunnerId = RunnerId, Engine = info });
+
+    // Has the runner read what the provider lists, which agent levels then pick from. Not waited for by closing.
+    private async Task ReadModels()
+    {
+        try
+        {
+            await Api.Send(new ListEngineModels
+            {
+                RunnerId = RunnerId,
+                Provider = provider,
+                EngineId = editing.Id,
+                SignInOf = SharedWith,
+                Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
+            });
+        }
+        catch (DevError)
+        {
+            // They are read again when a level is edited.
+        }
+    }
 
     // Signing in needs the engine to be there, so it is saved and stays open.
     private async Task SaveFirst()
@@ -328,37 +195,29 @@
             throw new DevError("Give it a name first.");
         }
 
-        await listing;
         EngineInfo info = Info();
         IdResult result = await Store(info);
-        editing = info with { Id = result.Id, ApiKey = null, UsesServerSignIn = false };
+        editing = info with { Id = result.Id, ApiKey = null };
         saved = account;
         await Saved.InvokeAsync();
         StateHasChanged();
-        await Read();
     }
 
     private async Task Save()
     {
-        await listing;
         if (UsesKey && apiKey.Length == 0 && !editing.UsesApiKey)
         {
             throw new DevError("Enter the API key.");
         }
 
-        if (IsListed && chosen.FirstOrDefault(model => model.Efforts.Count == 0 && offered.Any(option => option.Name == model.Name && option.Efforts.Count > 0)) is { } bare)
+        if (CountsTokens ? sharedTokens > limitTokens : sharedPercent > limitPercent)
         {
-            throw new DevError($"Choose an effort for {bare.Name.Capitalized}.");
+            throw new DevError("The shared limit cannot be higher than the limit.");
         }
 
-        await Store(Info());
+        IdResult result = await Store(Info());
+        editing = editing with { Id = result.Id };
+        _ = ReadModels();
         await Saved.InvokeAsync();
-    }
-
-    private sealed class ModelRow
-    {
-        public string Name { get; set; } = string.Empty;
-
-        public string Efforts { get; set; } = string.Empty;
     }
 }

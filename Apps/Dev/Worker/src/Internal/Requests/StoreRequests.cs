@@ -35,7 +35,9 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<CancelImport>(async (request, _) => await importer.Cancel(request.ProductId));
         routes.Add<DeleteCopy>(DeleteCopy);
+        routes.Add<ForgetConversations>((request, cancellation) => engine.Forget(request.ChangeId, cancellation));
         routes.Add<DeleteRepository>(DeleteRepository);
+        routes.Add<ApplyMerge, MergeOutcome>(async (request, cancellation) => await updates.Merge(await Open(request.Work.Suite, cancellation), request, cancellation));
         routes.Add<DeleteSuiteData>(DeleteSuite);
         routes.Add<ListTree, FileList>(async (request, cancellation) => await reader.List(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ReadTreeFile, FileContent>(async (request, cancellation) => await reader.Read(await Open(request.Suite, cancellation), request, cancellation));
@@ -62,9 +64,14 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     private async Task<CheckpointResult> Commit(Checkpoint request, CancellationToken cancellation)
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
-        return await copies.Find(space, request.ChangeId, cancellation) is { } copy
-            ? await copies.Checkpoint(space, copy, request.Title, request.Credits, cancellation)
-            : new CheckpointResult();
+        if (await copies.Find(space, request.ChangeId, cancellation) is not { } copy)
+        {
+            return new CheckpointResult();
+        }
+
+        return request.IsUnderWay
+            ? new CheckpointResult { Commit = await copies.Look(space, copy, cancellation), HasChanges = true }
+            : await copies.Checkpoint(space, copy, request.Title, request.Credits, cancellation);
     }
 
     private async Task<BehindCounts> Count(CountBehind request, CancellationToken cancellation)
@@ -107,7 +114,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         await repositories.Create(space, request.ProductId, request.LineId, cancellation);
         string changeId = request.ChangeId ?? $"import-{Guid.NewGuid():N}";
         ChangeCopy? existing = await copies.Find(space, changeId, cancellation);
-        ChangeCopy copy = await copies.Ensure(space, changeId, new ProductSource { ProductId = request.ProductId, Name = existing?.Name ?? "product", LineId = request.LineId }, cancellation);
+        ChangeCopy copy = await copies.Ensure(space, changeId, new ProductSource { ProductId = request.ProductId, Name = existing?.Name ?? "product", LineId = request.LineId, CarriedFrom = request.StartFrom }, cancellation);
 
         try
         {
@@ -174,7 +181,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         await queue.Cancel(job => job.Suite.Id == request.Suite.Id && job.Work?.ChangeId == request.ChangeId, cancellation);
         SuiteSpace space = await Open(request.Suite, cancellation);
         await sandbox.Remove(space, request.ChangeId, cancellation);
-        await copies.Retire(space, request.ChangeId, cancellation);
+        await copies.Retire(space, request.ChangeId, request.KeepAs, cancellation);
         await copies.Delete(space, request.ChangeId, cancellation);
         await engine.Forget(request.ChangeId, cancellation);
 

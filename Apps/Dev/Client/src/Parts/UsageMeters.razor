@@ -2,7 +2,7 @@
 @implements IDisposable
 @foreach (UsageWindow window in Windows)
 {
-    <Meter @key="window.Name" Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}% used")" Note="@Note(window)" />
+    <Meter @key="window.Name" Name="@window.Name" Value="window.Percent" Max="100" Text="@($"{window.Percent:0}% used")" Note="@window.Note(DateTimeOffset.Now)" />
 }
 
 @code {
@@ -20,9 +20,4 @@
     /// <inheritdoc />
     protected override void OnInitialized()
         => timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
-
-    private string? Note(UsageWindow window)
-        => window.Resets is not { } resets ? null
-            : window.Passed(DateTimeOffset.Now) is { } passed ? $"Resets {resets.Shown} · {passed}% of time passed"
-            : $"Resets {resets.Shown}";
 }

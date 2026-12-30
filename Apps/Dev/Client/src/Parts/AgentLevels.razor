@@ -1,0 +1,26 @@
+@* The levels of an agent, each with its usage. *@
+<ul class="plain agent-levels">
+    @foreach (AgentLevel level in View.Agent.Levels)
+    {
+        <li @key="level.Id">
+            <div class="level-name">
+                <strong>@level.Name</strong>
+                @if (View.Agent.Levels.Count > 1 && level.Id == View.Agent.DefaultLevelId)
+                {
+                    <span class="badge">Default</span>
+                }
+            </div>
+            <LevelUsageView Usage="@View.UsageOf(level.Id)" AgentId="@View.Agent.Id" SuiteId="@SuiteId" />
+        </li>
+    }
+</ul>
+
+@code {
+    /// <summary>Gets or sets the agent.</summary>
+    [Parameter, EditorRequired]
+    public AgentView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the suite it is looked at in, or null for an own agent.</summary>
+    [Parameter]
+    public string? SuiteId { get; set; }
+}

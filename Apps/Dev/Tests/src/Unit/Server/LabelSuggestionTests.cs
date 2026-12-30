@@ -6,7 +6,7 @@ public sealed class LabelSuggestionTests
         => (await rig.Send("owner", new SaveLabel { SuiteId = rig.SuiteId, Label = new() { Id = "", Name = name, Color = color, ProductId = productId } })).Id;
 
     private static void Answer(Rig rig, string text, string? problem = null)
-        => rig.Worker.Answers[typeof(AskEngine)] = _ => new EngineAnswer { Text = text, Problem = problem, Tokens = 50 };
+        => rig.Runner.Answers[RunnerQueryKind.Ask] = query => new() { QueryId = query.Id, Text = text, Problem = problem, Tokens = 50 };
 
     private static async Task<IReadOnlyList<LabelSuggestion>> Suggest(Rig rig, string? productId = null, string user = "manager")
         => (await rig.Send(user, new SuggestLabels { SuiteId = rig.SuiteId, ProductId = productId })).Items;
@@ -33,7 +33,7 @@ public sealed class LabelSuggestionTests
     }
 
     [Fact]
-    public async Task TheDefaultEngineIsAskedWithTheLabelsAndTheLatestChanges()
+    public async Task TheDefaultAgentIsAskedWithTheLabelsAndTheLatestChanges()
     {
         await using Rig rig = await Rig.Create();
         await Label(rig, "Feature");
@@ -43,7 +43,7 @@ public sealed class LabelSuggestionTests
 
         Assert.Empty(await Suggest(rig));
 
-        AskEngine asked = Assert.Single(rig.Worker.Of<AskEngine>());
+        RunnerQuery asked = Assert.Single(rig.Runner.Questions);
         Assert.Contains("may be edited: Feature (#000000)", asked.Prompt, StringComparison.Ordinal);
         Assert.Contains("neither to be edited nor repeated: Own", asked.Prompt, StringComparison.Ordinal);
         Assert.Contains("- The list does not sort.: The list does not sort.", asked.Prompt, StringComparison.Ordinal);
@@ -91,7 +91,7 @@ public sealed class LabelSuggestionTests
 
         await Assert.ThrowsAsync<DevException>(() => Suggest(rig, forProduct ? rig.ProductId : null, user));
 
-        Assert.Empty(rig.Worker.Of<AskEngine>());
+        Assert.Empty(rig.Runner.Questions);
     }
 
     [Fact]
@@ -103,17 +103,17 @@ public sealed class LabelSuggestionTests
         DevException refused = await Assert.ThrowsAsync<DevException>(() => Suggest(rig));
 
         Assert.Equal("Signed out.", refused.Message);
-        Assert.Equal(50, await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Engines[0].Uses.Sum(use => use.Tokens)));
+        Assert.Equal(50, await rig.Store.Run(() => rig.Store.Global.Engines.Find(rig.EngineId)!.Uses.Sum(use => use.Tokens)));
     }
 
     [Fact]
-    public async Task WithoutAnEngineThereAreNoSuggestions()
+    public async Task WithoutAnAgentThereAreNoSuggestions()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.DefaultEngineId = null);
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.DefaultAgent = null);
 
         await Assert.ThrowsAsync<DevException>(() => Suggest(rig));
 
-        Assert.Empty(rig.Worker.Of<AskEngine>());
+        Assert.Empty(rig.Runner.Questions);
     }
 }

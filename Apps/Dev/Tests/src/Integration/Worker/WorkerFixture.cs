@@ -5,6 +5,8 @@ namespace Markwardt.Portal.Dev.Worker.Tests;
 /// </summary>
 internal sealed class WorkerFixture : IAsyncDisposable
 {
+    private readonly IReadOnlyList<Contributor> credits = [new Contributor { Name = "Ada", Email = "ada@example.com" }, new Contributor { Name = "Ben", Email = "ben@example.com" }];
+
     private readonly HttpClient client;
 
     private Microsoft.AspNetCore.Builder.WebApplication? app;
@@ -116,7 +118,7 @@ internal sealed class WorkerFixture : IAsyncDisposable
             Prompt = prompt,
             Instructions = "Work well.",
             Title = $"Change {changeId}",
-            Credits = [new Contributor { Name = "Ada", Email = "ada@example.com" }, new Contributor { Name = "Ben", Email = "ben@example.com" }]
+            Credits = credits
         };
 
     public async Task<WorkerEvent> Do(string changeId, string prompt, JobKind kind = JobKind.Work, ProductSource? product = null)
@@ -126,8 +128,53 @@ internal sealed class WorkerFixture : IAsyncDisposable
         return await End(job.JobId);
     }
 
+    /// <summary>
+    /// What Dev and a runner do to merge a change: the worker brings the line into the change's copy, what is in
+    /// conflict is resolved here as a runner's AI would, and the worker lands the result.
+    /// </summary>
+    public async Task<MergeOutcome> Merge(string changeId, bool resolves = true, ProductSource? product = null)
+    {
+        PreparedUpdate prepared = await Prepare(changeId, true, product ?? App);
+        return await Send(new ApplyMerge { Work = await Resolved(changeId, prepared, resolves, product ?? App) });
+    }
+
+    /// <summary>Brings a change up to date with its line in the same way, leaving the line as it is.</summary>
+    public async Task<CheckpointResult> Update(string changeId, bool resolves = true)
+    {
+        PreparedUpdate prepared = await Prepare(changeId, false, App);
+        return await Send(new ApplyUpdate { Work = await Resolved(changeId, prepared, resolves, App) });
+    }
+
     public Task<WorkerEvent> End(string jobId)
         => Until(item => item.JobId == jobId && item.Kind is WorkerEventKind.Completed or WorkerEventKind.Failed or WorkerEventKind.Paused or WorkerEventKind.LimitReached or WorkerEventKind.Finished);
+
+    private Task<PreparedUpdate> Prepare(string changeId, bool isMerge, ProductSource product)
+        => Send(new PrepareUpdate { Suite = Suite, ChangeId = changeId, Product = product, Prompt = "Resolve what you find.", Title = $"Change {changeId}", IsMerge = isMerge, Credits = credits });
+
+    // Both sides of each marked conflict are kept.
+    private async Task<ApplyWork> Resolved(string changeId, PreparedUpdate prepared, bool resolves, ProductSource product)
+    {
+        string folder = Folder($"{changeId}-resolved-{++jobs}");
+        string? named = prepared.Prompt.Split('\n').FirstOrDefault(line => line.StartsWith("Both sides altered these files", StringComparison.Ordinal));
+        List<SourceFile> changed = [];
+
+        foreach (string path in resolves && named is not null ? named[(named.LastIndexOf(": ", StringComparison.Ordinal) + 2)..].Trim().Split(", ") : [])
+        {
+            if (await Text(new() { ProductId = product.ProductId, Commit = prepared.Commit }, path) is not { } text || !text.Contains("<<<<<<< ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string merged = string.Concat(System.Text.RegularExpressions.Regex.Split(text, "(?<=\n)")
+                .Where(line => !line.StartsWith("<<<<<<< ", StringComparison.Ordinal) && line.TrimEnd() != "=======" && !line.StartsWith(">>>>>>> ", StringComparison.Ordinal)));
+            string file = Path.Combine(folder, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            await File.WriteAllTextAsync(file, merged);
+            changed.Add(new() { Product = product.Name, Path = path, Sha256 = "", Size = new FileInfo(file).Length });
+        }
+
+        return new() { Suite = Suite, ChangeId = changeId, Product = product, Folder = folder, Changed = changed, Title = $"Change {changeId}", Credits = credits };
+    }
 
     public async Task<WorkerEvent> Until(Func<WorkerEvent, bool> matches)
     {

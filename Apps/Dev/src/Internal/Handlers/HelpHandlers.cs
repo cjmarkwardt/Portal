@@ -1,14 +1,13 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Requests about the help chat, which developers and up have in a suite with a default engine.</summary>
+/// <summary>Requests about the help chat, which developers and up have in a suite whose help job or default has an agent.</summary>
 /// <param name="store">The state.</param>
 /// <param name="access">The roles.</param>
-/// <param name="briefs">The settings of engines.</param>
-/// <param name="limits">The engine limits.</param>
+/// <param name="agents">The agents.</param>
 /// <param name="desk">Has questions answered.</param>
 /// <param name="guide">What the AI is told about Dev.</param>
 /// <param name="time">The clock.</param>
-internal sealed class HelpHandlers(IStore store, IAccess access, IBriefs briefs, IEngineLimits limits, IHelpDesk desk, IHelpGuide guide, TimeProvider time) : IHandlers
+internal sealed class HelpHandlers(IStore store, IAccess access, IAgents agents, IHelpDesk desk, IHelpGuide guide, TimeProvider time) : IHandlers
 {
     private readonly int mostAsked = 4000;
 
@@ -27,16 +26,16 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IBriefs briefs,
         rpc.Do<ClearHelp>(Clear);
     }
 
-    // Whoever may use the suite's engines: developers and up, in the suite or on any of its products.
+    // Developers and up, in the suite or on any of its products.
     private SuiteState? Allowed(string suiteId, Caller caller)
-        => store.Suite(suiteId) is { } suite && access.Has(suite.Data, caller.Id, PermissionKeys.UseEngines) ? suite : null;
+        => store.Suite(suiteId) is { } suite && access.Has(suite.Data, caller.Id, PermissionKeys.Develop) ? suite : null;
 
-    private EngineData? Engine(SuiteState suite)
-        => suite.Data.Engines.FirstOrDefault(engine => engine.Id == suite.Data.DefaultEngineId);
+    private bool HasAgent(SuiteState suite)
+        => agents.Job(suite, SuiteJobKind.Help, null).SelectMany(group => group).Any(pick => agents.Level(suite, pick) is not null);
 
     private HelpView View(GetHelp request, Caller caller)
     {
-        if (Allowed(request.SuiteId, caller) is not { } suite || Engine(suite) is null)
+        if (Allowed(request.SuiteId, caller) is not { } suite || !HasAgent(suite))
         {
             return new();
         }
@@ -57,7 +56,11 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IBriefs briefs,
     {
         string userId = caller.Require().Id;
         SuiteState suite = Allowed(request.SuiteId, caller) ?? throw DevException.Forbidden("You may not do that.");
-        EngineData engine = Engine(suite) ?? throw new DevException("The suite has no engine to answer with.");
+        if (!HasAgent(suite))
+        {
+            throw new DevException("The suite has no agent to answer with.");
+        }
+
         string text = request.Text.Trim();
         if (text.Length == 0 || text.Length > mostAsked)
         {
@@ -69,28 +72,15 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IBriefs briefs,
             throw new DevException("Wait for the answer first.");
         }
 
-        if (engine.NeedsKey)
-        {
-            throw new DevException("The default engine needs its API key again.");
-        }
-
-        if (limits.IsOver(engine))
-        {
-            throw new DevException("The default engine is at its usage limit.");
-        }
-
+        IReadOnlyList<IReadOnlyList<AgentPick>> picks = agents.Job(suite, SuiteJobKind.Help, null);
+        AgentUse use = new() { IsAside = true };
+        Assignment choice = agents.Choose(suite, picks, use, nameof(SuiteJobKind.Help))
+            ?? throw new DevException(agents.Why(suite, picks.SelectMany(group => group).First(), use));
         HelpData chat = suite.Help.Find(userId) ?? suite.Help.Add(new() { Id = userId });
         chat.Problem = null;
         chat.Messages.Add(new() { Text = text, Time = time.GetUtcNow() });
         chat.Messages.RemoveRange(0, Math.Max(0, chat.Messages.Count - mostKept));
-        (string? model, string? effort) = briefs.Settings(engine, null, null);
-        desk.Answer(suite.Id, userId, new AskEngine
-        {
-            Engine = new() { EngineId = engine.Id, Provider = engine.Provider, ApiKey = engine.ApiKey, SignIn = engine.SignInId, Server = engine.Server, Model = model, Effort = effort },
-            Prompt = Conversation(chat),
-            Instructions = guide.Instructions(access.RoleOf(suite.Data, userId)),
-            AllowsWeb = true,
-        });
+        desk.Answer(suite.Id, userId, choice.Leaf, Conversation(chat), guide.Instructions(access.RoleOf(suite.Data, userId)));
     }
 
     private void Clear(ClearHelp request, Caller caller)

@@ -1,82 +1,59 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>
-/// An engine.
-/// </summary>
+/// <summary>An engine: a provider and the way to it, which lives on a registered runner.</summary>
 public sealed record EngineInfo
 {
-    /// <summary>The identifier.</summary>
+    /// <summary>Its identifier, or empty for a new one.</summary>
     public required string Id { get; init; }
 
-    /// <summary>The name.</summary>
+    /// <summary>Its name.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The provider.</summary>
+    /// <summary>Who provides the AI.</summary>
     public required ProviderKind Provider { get; init; }
 
-    /// <summary>Whether it runs on a user's computer.</summary>
-    public bool IsLocal { get; init; } = false;
-
-    /// <summary>Whether any developer of the suite can put a change on this local engine, rather than only its person.</summary>
-    public bool IsShared { get; init; } = false;
-
-    /// <summary>Whose local engine it is.</summary>
-    public Person? Owner { get; init; }
-
-    /// <summary>The name of the computer of a local engine.</summary>
+    /// <summary>The runner it is on.</summary>
     public string? RunnerName { get; init; }
 
-    /// <summary>Whether the computer of a local engine is connected.</summary>
+    /// <summary>Whether its runner is there and ready for it.</summary>
     public bool IsOnline { get; init; } = false;
 
-    /// <summary>Whether the viewer may take a local engine out of the suite.</summary>
-    public bool CanRemove { get; init; } = false;
-
-    /// <summary>Whether it has an API key rather than a subscription.</summary>
+    /// <summary>Whether it uses an API key rather than a subscription.</summary>
     public bool UsesApiKey { get; init; } = false;
 
-    /// <summary>Whether its API key is to be given again, a backup having left it out.</summary>
-    public bool NeedsKey { get; init; } = false;
-
-    /// <summary>A new API key; null keeps the saved one; never sent out.</summary>
+    /// <summary>A new API key, empty to remove the one kept, or null to leave it. Never given out.</summary>
     public string? ApiKey { get; init; }
 
-    /// <summary>
-    /// The engine whose sign-in it uses, or empty for one of its own. Saving null keeps what it has, and gives a new
-    /// engine its own.
-    /// </summary>
+    /// <summary>Whether its runner says it is signed out or lacks its key.</summary>
+    public bool NeedsSignIn { get; init; } = false;
+
+    /// <summary>The engine whose sign-in it shares, empty for one of its own, or null to leave it.</summary>
     public string? SignInOf { get; init; }
 
-    /// <summary>Whether it uses the server's own sign-in, which it was added with before engines had their own.</summary>
-    public bool UsesServerSignIn { get; init; } = false;
-
-    /// <summary>The model server of local models.</summary>
+    /// <summary>The address of the local model server.</summary>
     public string? Server { get; init; }
 
-    /// <summary>The models and efforts allowed.</summary>
-    public IReadOnlyList<ModelOption> Models { get; init; } = [];
+    /// <summary>Gets how many pieces of work may run at once on the engine, or null for any number.</summary>
+    public int? MaxSessions { get; init; }
 
-    /// <summary>The model it runs when none is named, or null for the first.</summary>
-    public string? DefaultModel { get; init; }
-
-    /// <summary>The effort it runs at when none is named, or null for medium.</summary>
-    public string? DefaultEffort { get; init; }
-
-    /// <summary>The largest share of a subscription's windows.</summary>
+    /// <summary>The share of the subscription's usage windows its owner's work stops at.</summary>
     public double? LimitPercent { get; init; }
 
-    /// <summary>Tokens per period, for an API key.</summary>
+    /// <summary>The share work for others stops at, or null for the same as the owner's.</summary>
+    public double? SharedPercent { get; init; }
+
+    /// <summary>The tokens per period its owner's work stops at.</summary>
     public long? LimitTokens { get; init; }
 
-    /// <summary>The period.</summary>
+    /// <summary>The tokens per period work for others stops at, or null for the same as the owner's.</summary>
+    public long? SharedTokens { get; init; }
+
+    /// <summary>The period of the token limits.</summary>
     public int LimitPeriodHours { get; init; } = 24;
 
-    /// <summary>Current usage.</summary>
+    /// <summary>What was last read of its usage, as the provider and the token count give it.</summary>
     public IReadOnlyList<UsageWindow> Usage { get; init; } = [];
 
-    /// <summary>Whether the viewer may have its usage read from the provider, which is asked for apart.</summary>
+    /// <summary>Whether its usage can be asked for.</summary>
     public bool ReadsUsage { get; init; } = false;
-
-    /// <summary>Whether the viewer may change it.</summary>
-    public bool CanManage { get; init; } = false;
 }

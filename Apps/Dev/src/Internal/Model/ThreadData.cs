@@ -21,6 +21,12 @@ internal sealed record ThreadData
     /// <summary>Files.</summary>
     public List<string> AttachmentIds { get; set; } = [];
 
-    /// <summary>The engine.</summary>
-    public string? EngineName { get; set; }
+    /// <summary>Gets or sets the agent and level that did it.</summary>
+    public string? AgentName { get; set; }
+
+    /// <summary>Gets or sets whose engine did it.</summary>
+    public string? EngineOwnerId { get; set; }
+
+    /// <summary>Gets or sets what a merge's AI altered itself.</summary>
+    public List<ChangedFile> Alterations { get; set; } = [];
 }

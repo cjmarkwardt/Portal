@@ -9,15 +9,14 @@ public sealed class UpdateTests
         await worker.Do("c1", "write a.txt first\\n");
         await worker.Do("c2", "write a.txt second\\n\nwrite b.txt b");
         await worker.Do("c3", "write c.txt c");
-        await worker.Do("c1", "Merge", JobKind.Merge);
-        await worker.Do("c3", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
+        await worker.Merge("c3");
         string head = await Head(worker);
         Assert.Equal(["c1", "c3"], (await Count(worker, "c2", "never-worked-on"))["c2"].Order());
         Assert.Single(await Count(worker, "c2", "never-worked-on"));
 
-        WorkerEvent updated = await worker.Do("c2", "Update", JobKind.Update);
+        CheckpointResult updated = await worker.Update("c2");
 
-        Assert.Equal(WorkerEventKind.Completed, updated.Kind);
         Assert.True(updated.HasChanges);
         Assert.Equal(head, await Head(worker));
         Assert.Empty((await Count(worker, "c2"))["c2"]);
@@ -33,7 +32,7 @@ public sealed class UpdateTests
 
         // And it goes on to merge, and to be worked on, as before.
         Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c2", "write d.txt d")).Kind);
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c2", "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge("c2")).Problem);
         Assert.Equal("d", await worker.Text(worker.Line(), "d.txt"));
         Assert.Equal("c", await worker.Text(worker.Line(), "c.txt"));
     }
@@ -44,27 +43,26 @@ public sealed class UpdateTests
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c1", "write a.txt a");
         await worker.Do("c2", "write b.txt b");
-        await worker.Do("c1", "Merge", JobKind.Merge);
-        await worker.Do("c2", "Update", JobKind.Update);
+        await worker.Merge("c1");
+        await worker.Update("c2");
 
-        WorkerEvent end = await worker.Do("c2", "Merge", JobKind.Merge);
+        MergeOutcome end = await worker.Merge("c2");
 
-        Assert.Equal(WorkerEventKind.Completed, end.Kind);
+        Assert.Null(end.Problem);
         Assert.True(end.HasChanges);
         Assert.Equal("b", await worker.Text(worker.Line(), "b.txt"));
     }
 
     [Fact]
-    public async Task AnUpdateTheAiCannotResolveLeavesTheChangeAsItWas()
+    public async Task AnUpdateWithConflictsLeftLeavesTheChangeAsItWas()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c1", "write a.txt first\\n");
-        await worker.Do("c2", "write a.txt second\\n\nunresolvable");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Do("c2", "write a.txt second\\n");
+        await worker.Merge("c1");
 
-        WorkerEvent failed = await worker.Do("c2", "Update", JobKind.Update);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => worker.Update("c2", resolves: false));
 
-        Assert.Equal(WorkerEventKind.Failed, failed.Kind);
         Assert.Equal("second\n", await worker.Text(worker.Change("c2"), "a.txt"));
         Assert.Equal(["c1"], (await Count(worker, "c2"))["c2"]);
     }
@@ -76,9 +74,9 @@ public sealed class UpdateTests
         string rule = "write .gitattributes *.bin filter=lfs diff=lfs merge=lfs -text\n";
         await worker.Do("c1", rule + "run head -c 6000 /dev/zero > big.bin");
         await worker.Do("c2", rule + "run head -c 7000 /dev/zero > big.bin");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
 
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c2", "Update", JobKind.Update)).Kind);
+        await worker.Update("c2");
 
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Change("c2") });
         Assert.Equal(7000, files.Files.Single(file => file.Name == "big.bin").Size);
@@ -91,10 +89,10 @@ public sealed class UpdateTests
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c0", "write a.txt base\\n");
-        await worker.Do("c0", "Merge", JobKind.Merge);
+        await worker.Merge("c0");
         await Pin(worker, "c2");
         await worker.Do("c1", "write a.txt merged\\n\nwrite new.txt new");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
 
         // Recording it again moves nothing, and reading it needs no copy.
         await Pin(worker, "c2");
@@ -114,10 +112,10 @@ public sealed class UpdateTests
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c0", "write a.txt base\\n");
-        await worker.Do("c0", "Merge", JobKind.Merge);
+        await worker.Merge("c0");
         await Pin(worker, "c2");
         await worker.Do("c1", "write a.txt merged\\n");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
 
         // A computer sends back whole files, altered from the commit it was given.
         string folder = worker.Folder("sent");
@@ -133,7 +131,7 @@ public sealed class UpdateTests
             Title = "Mine",
             Credits = [],
         });
-        await worker.Do("c2", "Merge", JobKind.Merge);
+        await worker.Merge("c2");
 
         string? merged = await worker.Text(worker.Line(), "a.txt");
         Assert.Contains("merged", merged);
@@ -145,11 +143,11 @@ public sealed class UpdateTests
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c0", "write .gitignore out.log");
-        await worker.Do("c0", "Merge", JobKind.Merge);
+        await worker.Merge("c0");
         await Pin(worker, "unstarted");
         await worker.Do("talked", "run echo built > out.log");
         await worker.Do("c1", "write a.txt a");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
         string head = await Head(worker);
 
         Assert.True(await Move(worker, "unstarted"));
@@ -175,7 +173,7 @@ public sealed class UpdateTests
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c2", work);
         await worker.Do("c1", "write a.txt a");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Merge("c1");
 
         Assert.False(await Move(worker, "c2"));
 

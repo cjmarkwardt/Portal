@@ -6,15 +6,13 @@ namespace Markwardt.Portal.Dev;
 /// </summary>
 internal interface IOutbox
 {
-    /// <summary>Told of a job the worker refused to start, or a prompt it refused to take.</summary>
+    /// <summary>Told of a job the worker refused to start.</summary>
     Func<OutboxData, string, CancellationToken, Task>? Rejected { get; set; }
 
     /// <summary>Queues a request; only within <see cref="IStore.Run{T}" />.</summary>
     /// <param name="request">The request.</param>
     /// <param name="jobId">The job it starts.</param>
-    /// <param name="changeId">The change of a prompt sent to running work.</param>
-    /// <param name="joined">That prompt.</param>
-    void Add<TResponse>(IRequest<TResponse> request, string? jobId = null, string? changeId = null, PromptData? joined = null);
+    void Add<TResponse>(IRequest<TResponse> request, string? jobId = null);
 
     /// <summary>Takes back the request that starts a job, when not yet sent; only within <see cref="IStore.Run{T}" />.</summary>
     /// <param name="jobId">The job.</param>
@@ -41,17 +39,13 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
     private readonly TimeSpan patience = TimeSpan.FromMilliseconds(500);
 
     private readonly SemaphoreSlim sending = new(1, 1);
-
-    // Pauses have a turn of their own: what the worker is slow to take must not hold them back.
-    private readonly SemaphoreSlim hurrying = new(1, 1);
-
     private readonly HashSet<string> inFlight = [];
 
     /// <inheritdoc />
     public Func<OutboxData, string, CancellationToken, Task>? Rejected { get; set; }
 
     /// <inheritdoc />
-    public void Add<TResponse>(IRequest<TResponse> request, string? jobId = null, string? changeId = null, PromptData? joined = null)
+    public void Add<TResponse>(IRequest<TResponse> request, string? jobId = null)
     {
         store.Global.Outbox.Add(new()
         {
@@ -60,8 +54,6 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
             Type = request.GetType().Name,
             Json = JsonSerializer.Serialize(request, request.GetType(), DevJson.Options),
             JobId = jobId,
-            ChangeId = changeId,
-            Joined = joined,
         });
         store.Defer(Deliver);
     }
@@ -87,32 +79,11 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
     /// <inheritdoc />
     public async Task Flush(CancellationToken cancellation = default)
     {
-        await Flush(hurrying, true, cancellation);
-        await Flush(sending, false, cancellation);
-
-        // A pause that had to wait for its job to be handed over is due now.
-        await Flush(hurrying, true, cancellation);
-    }
-
-    private async Task Attempt()
-    {
-        try
-        {
-            await Flush(CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "What is queued for the worker could not be sent.");
-        }
-    }
-
-    private async Task Flush(SemaphoreSlim turn, bool isHurried, CancellationToken cancellation = default)
-    {
         List<(OutboxData Item, string Error)> refused = [];
-        await turn.WaitAsync(cancellation);
+        await sending.WaitAsync(cancellation);
         try
         {
-            while (await store.Run(() => Take(isHurried), cancellation) is { } next)
+            while (await store.Run(Take, cancellation) is { } next)
             {
                 string? error = null;
                 bool isAway = false;
@@ -134,15 +105,9 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                     () =>
                     {
                         inFlight.Remove(next.Id);
-                        if (isAway)
+                        if (!isAway)
                         {
-                            return;
-                        }
-
-                        store.Global.Outbox.Remove(next.Id);
-                        if (next.JobId is not null && error is null && store.Suites.Select(suite => suite.Jobs.Find(next.JobId)).FirstOrDefault(job => job is not null) is { } job)
-                        {
-                            job.IsSent = true;
+                            store.Global.Outbox.Remove(next.Id);
                         }
                     },
                     cancellation);
@@ -151,7 +116,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
                     break;
                 }
 
-                if (error is not null && (next.JobId is not null || next.Joined is not null))
+                if (error is not null && next.JobId is not null)
                 {
                     refused.Add((next, error));
                 }
@@ -159,7 +124,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         }
         finally
         {
-            turn.Release();
+            sending.Release();
         }
 
         foreach ((OutboxData item, string error) in refused)
@@ -171,9 +136,21 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         }
     }
 
-    private OutboxData? Take(bool isHurried)
+    private async Task Attempt()
     {
-        OutboxData? next = store.Global.Outbox.Where(item => IsHurried(item) == isHurried).OrderBy(item => item.Order).FirstOrDefault();
+        try
+        {
+            await Flush(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "What is queued for the worker could not be sent.");
+        }
+    }
+
+    private OutboxData? Take()
+    {
+        OutboxData? next = store.Global.Outbox.OrderBy(item => item.Order).FirstOrDefault();
 
         if (next is not null)
         {
@@ -183,25 +160,12 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         return next;
     }
 
-    // A pause goes ahead of everything, except the request that starts its own job.
-    private bool IsHurried(OutboxData item)
-    {
-        if (item.Type != nameof(PauseJob))
-        {
-            return false;
-        }
-
-        string jobId = JsonSerializer.Deserialize<PauseJob>(item.Json, DevJson.Options)!.JobId;
-        return !store.Global.Outbox.Any(other => other.JobId == jobId);
-    }
-
     private Task Send(OutboxData item, CancellationToken cancellation = default)
         => item.Type switch
         {
-            nameof(StartJob) => Send<StartJob, Done>(item, cancellation),
-            nameof(SendToJob) => Send<SendToJob, Done>(item, cancellation),
-            nameof(PauseJob) => Send<PauseJob, Done>(item, cancellation),
             nameof(CancelJob) => Send<CancelJob, Done>(item, cancellation),
+            nameof(RunProviderAction) => Send<RunProviderAction, ProviderList>(item, cancellation),
+            nameof(AbortUpdate) => Send<AbortUpdate, Done>(item, cancellation),
             nameof(PinChange) => Send<PinChange, Done>(item, cancellation),
             nameof(DeleteCopy) => Send<DeleteCopy, Done>(item, cancellation),
             nameof(DeleteRepository) => Send<DeleteRepository, Done>(item, cancellation),

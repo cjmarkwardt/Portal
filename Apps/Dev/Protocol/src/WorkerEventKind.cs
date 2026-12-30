@@ -35,12 +35,12 @@ public enum WorkerEventKind
     /// <summary>The AI fixed something before a release; Commit is on the line and Text says what.</summary>
     Fixed,
 
-    /// <summary>The bulleted summary of a release, in Text.</summary>
-    Highlights,
-
     /// <summary>A run or release build ended; Success says how, Files what it made, Commit what was built.</summary>
     Finished,
 
     /// <summary>A script run went on to its next step, named by the text.</summary>
-    Step
+    Step,
+
+    /// <summary>The AI wants an image made, to be answered with <see cref="AnswerImage" />.</summary>
+    Image
 }

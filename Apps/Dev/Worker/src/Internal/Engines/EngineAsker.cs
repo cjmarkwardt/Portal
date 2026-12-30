@@ -34,6 +34,7 @@ internal sealed class EngineAsker(IEngine engine) : IEngineAsker
                 Problem = isAnswered ? null
                     : outcome.Kind == EngineOutcomeKind.LimitReached ? "The engine is at its usage limit."
                     : outcome.Text.Length > 0 ? outcome.Text : "The AI did not answer.",
+                IsLimit = outcome.Kind == EngineOutcomeKind.LimitReached,
                 Tokens = tally.Tokens,
                 Windows = tally.Windows,
             };
@@ -49,6 +50,9 @@ internal sealed class EngineAsker(IEngine engine) : IEngineAsker
         public long Tokens { get; private set; }
 
         public IReadOnlyList<UsageWindow> Windows { get; private set; } = [];
+
+        public Task<ImageAnswer> Image(ImageRequest request, CancellationToken cancellation = default)
+            => Task.FromResult(new ImageAnswer { IsDone = true, Problem = "A question makes no images." });
 
         public void Accepted()
         {

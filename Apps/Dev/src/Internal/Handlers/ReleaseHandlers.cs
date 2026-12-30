@@ -29,7 +29,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         rpc.Do<EditRelease>((request, caller) =>
         {
             (SuiteState suite, ProductData product, ReleaseData release) = Managed(request.ReleaseId, caller);
-            if (release.IsPublished || release.JobId is null)
+            if (release.IsPublished || !releases.IsUnderway(release))
             {
                 throw new DevException("Notes and links are edited until the release is published.");
             }
@@ -171,7 +171,9 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
             Links = [.. release.Links.Where(link => Sees(suite, caller, link.ProductId))],
             Failure = Has(PermissionKeys.SeeFiles) || manages ? release.Failure : release.Failure is null ? null : "It failed.",
             Output = Has(PermissionKeys.SeeFiles) || manages ? release.Output : "",
-            CanEditLinks = manages && !release.IsPublished && release.JobId is not null,
+            CanEditLinks = manages && !release.IsPublished && releases.IsUnderway(release),
+            IsWaiting = releases.IsWaiting(suite, release),
+            CanWithdraw = manages && releases.IsWaiting(suite, release),
         };
     }
 }

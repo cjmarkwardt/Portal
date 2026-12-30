@@ -91,20 +91,23 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             await files.Write(key, new StoredSession { Id = session.Id, Setup = setup, SignIn = SignIn(task.Engine), Workspace = workspace }, cancellation);
         }
 
-        // Once work goes on in this conversation, one an earlier engine of the change held is behind it: moving back starts anew.
-        if (task.Kind == EngineTaskKind.Work)
+        Apply(session.Configuration, task);
+        if (task.MayMakeImages)
         {
-            await Delete($"sessions/{task.ChangeId}", file => file != key, cancellation);
+            session.Transient.Tools.Add(new AskedImages(sink, session.Workspace).Tool);
         }
-
-        Apply(session.Configuration, task, prompter.Environment.ImageGeneration is not null);
 
         if (task.Environment is not null)
         {
             environments[workspace] = task.Environment;
         }
 
-        return new LiveAiSession(session, sink, isNew ? task.History : null, task.Kind == EngineTaskKind.Summary && !isNew, async () =>
+        // A conversation that goes on has its own memory, and needs only what happened without it.
+        string? preamble = isNew
+            ? task.History is { Length: > 0 } history ? $"What was said before:\n{history}" : null
+            : task.Missed is { Length: > 0 } missed ? $"Work on this change went on elsewhere since you last did some. What was asked and done there:\n{missed}" : null;
+
+        return new LiveAiSession(session, sink, preamble, task.Kind == EngineTaskKind.Summary && !isNew, async () =>
         {
             if (task.Environment is not null)
             {
@@ -238,13 +241,6 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
 
     private void Configure(IPrompter prompter, string? signIn)
     {
-        WorkerSettings current = settings.Current;
-        PromptImageSetup? images = current.ImageService switch
-        {
-            "openai" when current.ImageKey is not null => new OpenAiImageSetup { ApiKey = current.ImageKey },
-            "local" when current.ImageServer is not null && current.ImageModel is not null => new LocalImageSetup { Server = new Uri(current.ImageServer), Models = PromptCapabilityModels.All(current.ImageModel) },
-            _ => null
-        };
         prompter.Environment = new PromptEnvironment
         {
             ClaudeCommand = cli.Find("claude"),
@@ -252,7 +248,6 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             LocalCommand = cli.Find("opencode"),
             ClaudeConfigFolder = folders.Claude(signIn),
             CodexConfigFolder = folders.Codex(signIn),
-            ImageGeneration = images,
             ToolProcesses = this
         };
     }
@@ -269,12 +264,11 @@ internal sealed class LiveAiEngine : IEngine, IToolProcessStarter
             _ => throw new WorkerException("The stand-in engine is only there for tests.")
         };
 
-    private void Apply(IPromptSessionConfiguration configuration, EngineTask task, bool hasImages)
+    private void Apply(IPromptSessionConfiguration configuration, EngineTask task)
     {
         configuration.IsShellAllowed = task.MayRunCommands;
         configuration.IsSystemAccessAllowed = false;
         configuration.IsWebAllowed = task.MayUseWeb;
-        configuration.IsImageGenerationAllowed = task.MayMakeImages && hasImages;
 
         if (task.Instructions.Length > 0)
         {

@@ -15,5 +15,14 @@ public enum RunnerQueryKind
     Key,
 
     /// <summary>How much of a subscription is used.</summary>
-    Usage
+    Usage,
+
+    /// <summary>Ask the AI something without files.</summary>
+    Ask,
+
+    /// <summary>Make images with an image engine.</summary>
+    Image,
+
+    /// <summary>List the models of an image engine.</summary>
+    ImageModels
 }

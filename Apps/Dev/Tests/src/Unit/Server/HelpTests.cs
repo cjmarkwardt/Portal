@@ -3,7 +3,7 @@ namespace Markwardt.Portal.Dev.Tests;
 public sealed class HelpTests
 {
     private static void Answer(Rig rig, string text, string? problem = null)
-        => rig.Worker.Answers[typeof(AskEngine)] = _ => new EngineAnswer { Text = text, Problem = problem, Tokens = 50 };
+        => rig.Runner.Answers[RunnerQueryKind.Ask] = query => new() { QueryId = query.Id, Text = text, Problem = problem, Tokens = 50 };
 
     private static Task<HelpView> View(Rig rig, string? user = "developer")
         => rig.Send(user, new GetHelp { SuiteId = rig.SuiteId });
@@ -11,7 +11,7 @@ public sealed class HelpTests
     private static async Task Ask(Rig rig, string text, string user = "developer")
     {
         await rig.Send(user, new AskHelp { SuiteId = rig.SuiteId, Text = text });
-        await rig.Get<IHelpDesk>().Settle();
+        await rig.Settle();
     }
 
     [Theory]
@@ -36,32 +36,31 @@ public sealed class HelpTests
 
         await Ask(rig, "How?", "reporter");
 
-        Assert.Contains("a developer on some of its products only", Assert.Single(rig.Worker.Of<AskEngine>()).Instructions, StringComparison.Ordinal);
+        Assert.Contains("a developer on some of its products only", Assert.Single(rig.Runner.Questions).Instructions, StringComparison.Ordinal);
         Assert.False((await rig.As("developer", Role.Reporter, new GetHelp { SuiteId = rig.SuiteId })).IsAvailable);
     }
 
     [Fact]
-    public async Task ASuiteWithoutAnEngineHasNoChat()
+    public async Task ASuiteWithoutAnAgentHasNoChat()
     {
         await using Rig rig = await Rig.Create();
-        string engine = (await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).DefaultEngineId!;
-        await rig.Send("owner", new RemoveEngine { SuiteId = rig.SuiteId, EngineId = engine });
+        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.Agent.AgentId });
 
         Assert.False((await View(rig)).IsAvailable);
         await Assert.ThrowsAsync<DevException>(() => Ask(rig, "How?"));
-        Assert.Empty(rig.Worker.Of<AskEngine>());
+        Assert.Empty(rig.Runner.Questions);
     }
 
     [Fact]
-    public async Task TheDefaultEngineAnswersWithTheWebKnowingAboutDevAndTheAsker()
+    public async Task TheDefaultAgentAnswersWithTheWebKnowingAboutDevAndTheAsker()
     {
         await using Rig rig = await Rig.Create();
         Answer(rig, "Press **Report**.");
 
         await Ask(rig, "  How do I report a bug?  ");
 
-        AskEngine asked = Assert.Single(rig.Worker.Of<AskEngine>());
-        Assert.Equal((await rig.Send("owner", new GetEngines { SuiteId = rig.SuiteId })).DefaultEngineId, asked.Engine.EngineId);
+        RunnerQuery asked = Assert.Single(rig.Runner.Questions);
+        Assert.Equal(rig.EngineId, asked.EngineId);
         Assert.True(asked.AllowsWeb);
         Assert.Equal("How do I report a bug?", asked.Prompt);
         Assert.Contains("role in this suite: Developer.", asked.Instructions, StringComparison.Ordinal);
@@ -80,7 +79,7 @@ public sealed class HelpTests
         await rig.Restart();
         await Ask(rig, "And a release?");
 
-        string prompt = rig.Worker.Of<AskEngine>()[^1].Prompt;
+        string prompt = rig.Runner.Questions[^1].Prompt!;
         Assert.Contains("Them: What is a board on?\n\nYou: A line.", prompt, StringComparison.Ordinal);
         Assert.EndsWith("And a release?", prompt, StringComparison.Ordinal);
         Assert.Equal(4, (await View(rig)).Messages.Count);
@@ -91,9 +90,7 @@ public sealed class HelpTests
     public async Task OneQuestionIsAnsweredAtATimeAndAClearedOneIsDropped()
     {
         await using Rig rig = await Rig.Create();
-        TaskCompletionSource held = new();
-        rig.Worker.Held[typeof(AskEngine)] = held.Task;
-        Answer(rig, "Late.");
+        rig.Runner.IsSilent = true;
         await rig.Send("developer", new AskHelp { SuiteId = rig.SuiteId, Text = "First" });
 
         Assert.True((await View(rig)).IsAnswering);
@@ -101,8 +98,11 @@ public sealed class HelpTests
 
         Task answering = rig.Get<IHelpDesk>().Settle();
         await rig.Send("developer", new ClearHelp { SuiteId = rig.SuiteId });
-        held.SetResult();
-        await answering;
+        await rig.Serve(answering);
+        foreach (RunnerQuery query in rig.Runner.Questions)
+        {
+            rig.Runner.Answer(query, new() { QueryId = query.Id, Text = "Late." });
+        }
 
         HelpView view = await View(rig);
         Assert.Empty(view.Messages);
@@ -131,7 +131,7 @@ public sealed class HelpTests
     public async Task AQuestionARestartInterruptedSaysToAskAgain()
     {
         await using Rig rig = await Rig.Create();
-        rig.Worker.Held[typeof(AskEngine)] = new TaskCompletionSource().Task;
+        rig.Runner.IsSilent = true;
         await rig.Send("developer", new AskHelp { SuiteId = rig.SuiteId, Text = "How?" });
 
         await rig.Restart();
@@ -151,7 +151,7 @@ public sealed class HelpTests
 
         await Assert.ThrowsAsync<DevException>(() => Ask(rig, text, user));
 
-        Assert.Empty(rig.Worker.Of<AskEngine>());
+        Assert.Empty(rig.Runner.Questions);
     }
 
     [Fact]

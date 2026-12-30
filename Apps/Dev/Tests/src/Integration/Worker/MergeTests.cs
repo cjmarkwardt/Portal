@@ -9,11 +9,11 @@ public sealed class MergeTests
         await worker.Do("c1", "write a.txt first\\n");
         await worker.Do("c2", "write a.txt second\\n\nwrite b.txt b");
 
-        WorkerEvent first = await worker.Do("c1", "Merge", JobKind.Merge);
-        WorkerEvent second = await worker.Do("c2", "Merge", JobKind.Merge);
+        MergeOutcome first = await worker.Merge("c1");
+        MergeOutcome second = await worker.Merge("c2");
 
-        Assert.Equal(WorkerEventKind.Completed, first.Kind);
-        Assert.Equal(WorkerEventKind.Completed, second.Kind);
+        Assert.Null(first.Problem);
+        Assert.Null(second.Problem);
         string? merged = await worker.Text(worker.Line(), "a.txt");
         Assert.Contains("first", merged);
         Assert.Contains("second", merged);
@@ -30,17 +30,17 @@ public sealed class MergeTests
     }
 
     [Fact]
-    public async Task AMergeTheAiCannotResolveLandsNothing()
+    public async Task AMergeWithConflictsLeftLandsNothing()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c1", "write a.txt first\\n");
-        await worker.Do("c2", "write a.txt second\\n\nunresolvable");
-        await worker.Do("c1", "Merge", JobKind.Merge);
+        await worker.Do("c2", "write a.txt second\\n");
+        await worker.Merge("c1");
         string head = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
 
-        WorkerEvent failed = await worker.Do("c2", "Merge", JobKind.Merge);
+        MergeOutcome failed = await worker.Merge("c2", resolves: false);
 
-        Assert.Equal(WorkerEventKind.Failed, failed.Kind);
+        Assert.Contains("a.txt", failed.Problem, StringComparison.Ordinal);
         Assert.Equal(head, (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text);
         Assert.Equal("second\n", await worker.Text(worker.Change("c2"), "a.txt"));
     }
@@ -61,13 +61,11 @@ public sealed class MergeTests
         string store = Path.Combine(worker.Suite.Location, "data", "repos", "p1.git", "lfs", "objects");
         Assert.Equal(isTracked, Directory.Exists(store) && Directory.GetFiles(store, "*", SearchOption.AllDirectories).Any(file => new FileInfo(file).Length == 6000000));
 
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c1", "Merge", JobKind.Merge)).Kind);
-        StartJob merge = worker.Work("c2", "Merge", JobKind.Merge);
-        await worker.Send(merge);
-        WorkerEvent end = await worker.End(merge.JobId);
+        Assert.Null((await worker.Merge("c1")).Problem);
+        MergeOutcome outcome = await worker.Merge("c2");
 
-        // The stand-in chooses nothing, so the change's own version stands.
-        Assert.Equal(WorkerEventKind.Completed, end.Kind);
+        // Nothing was chosen, so the change's own version stands.
+        Assert.Null(outcome.Problem);
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Line() });
         Assert.Equal(7000000, files.Files.Single(file => file.Name == "big.bin").Size);
         Assert.DoesNotContain(files.Files, file => file.Name.EndsWith(".from-line", StringComparison.Ordinal));
@@ -79,11 +77,11 @@ public sealed class MergeTests
         await using WorkerFixture worker = await WorkerFixture.Start();
         await worker.Do("c1", "run printf '\\000\\377\\376one' > icon.dat");
         await worker.Do("c2", "run printf '\\000\\377\\376second' > icon.dat");
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c1", "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge("c1")).Problem);
 
-        Assert.Equal(WorkerEventKind.Completed, (await worker.Do("c2", "Merge", JobKind.Merge)).Kind);
+        Assert.Null((await worker.Merge("c2")).Problem);
 
-        // The stand-in rewrites as text the files it is told have markers, which would change these bytes.
+        // A file rewritten as text for having markers would change these bytes.
         FileList files = await worker.Send(new ListTree { Suite = worker.Suite, Tree = worker.Line() });
         Assert.Equal(9, files.Files.Single(file => file.Name == "icon.dat").Size);
     }
