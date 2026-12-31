@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// Messages, their files and push, for the signed-in account. Every rule is the services'.
 /// </summary>
-internal sealed class MessageApi(IMessageService messages, IUploadService uploads, IReportService reports, IPushService push) : IEndpointGroup
+internal sealed class MessageApi(IMessageService messages, IUploadService uploads, IPartUploads parts, IReportService reports, IPushService push) : IEndpointGroup
 {
     /// <summary>Gets the path files are uploaded to, whose size the endpoint itself limits.</summary>
     public static string UploadPath { get; } = "/api/messages/files";
@@ -76,7 +76,7 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
         return Replies.Done();
     }
 
-    // The file is the body itself, so that nothing of it is held in memory on the way to disk.
+    // The file, or with upload, offset and size a part of it, is the body itself, so that none is held in memory.
     private async Task<IResult> Upload(HttpContext context)
     {
         CancellationToken cancellation = context.RequestAborted;
@@ -86,37 +86,50 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
             return Replies.Refused("The size of the file is not given.", StatusCodes.Status411LengthRequired);
         }
 
+        string upload = context.Request.Query["upload"].ToString();
+        long whole = upload.Length == 0 ? length : Number(context, "size");
         long? largest = await uploads.Largest(admin, cancellation);
-        if (length > largest)
+        if (whole > largest)
         {
             return Replies.Refused("That file is too large.", StatusCodes.Status413PayloadTooLarge);
         }
 
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
-            size.MaxRequestBodySize = largest is null ? null : length;
+            size.MaxRequestBodySize = upload.Length > 0 ? PartUpload.LargestPart : largest is null ? null : length;
         }
 
         try
         {
-            MessageFileRow file = await uploads.Upload(
-                Id(context),
-                admin,
-                context.Request.Query["to"].ToString(),
-                context.Request.Query["name"].ToString(),
+            string userId = Id(context);
+            string to = context.Request.Query["to"].ToString();
+            string name = context.Request.Query["name"].ToString();
+            IPAddress? address = context.Connection.RemoteIpAddress;
+            if (upload.Length == 0)
+            {
+                return Results.Json(await uploads.Upload(userId, admin, to, name, context.Request.Body, length, address, cancellation));
+            }
+
+            (string folder, long allowance) = await uploads.Prepare(userId, admin, to, whole, address, cancellation);
+            PartTaken<MessageFileRow> taken = await parts.Take(
+                new() { Folder = folder, Owner = userId, Id = upload, Size = whole, Offset = Number(context, "offset"), Allowance = allowance },
                 context.Request.Body,
                 length,
-                context.Connection.RemoteIpAddress,
+                (content, token) => uploads.Upload(userId, admin, to, name, content, whole, address, token),
                 cancellation);
-            return Results.Json(file);
+            return taken.Answer is { } file ? Results.Json(file) : Results.Json(new { received = taken.Received });
         }
-        catch (PortalException)
+        catch (Exception exception) when (exception is PortalException or PartException)
         {
             // Answering while the file is still on its way ends the connection before the browser hears why.
             await context.Request.Body.CopyToAsync(Stream.Null, cancellation);
-            throw;
+            return Replies.Refused(exception.Message, exception is PartException part ? part.Status : StatusCodes.Status400BadRequest);
         }
     }
+
+    // A number the query gives, or one nothing takes.
+    private long Number(HttpContext context, string key)
+        => long.TryParse(context.Request.Query[key], NumberStyles.None, CultureInfo.InvariantCulture, out long number) ? number : -1;
 
     private async Task<IResult> Download(HttpContext context, string id)
     {

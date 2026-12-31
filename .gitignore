@@ -37,3 +37,6 @@ publish/
 # Local dev run state (Scripts/Run.cs) and SDK dev mode
 Scripts/Support/Data/
 .portal-data/
+
+# Temporary files of AI sessions (Live AI)
+.liveai-temp/

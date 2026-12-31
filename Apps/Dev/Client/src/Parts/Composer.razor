@@ -173,11 +173,7 @@
                     throw new DevError($"{file.Name} is over 100 MB.");
                 }
 
-                await using Stream content = file.OpenReadStream(most);
-                using MemoryStream copy = new();
-                await content.CopyToAsync(copy);
-                copy.Position = 0;
-                Files.Add(await Api.Upload(SuiteId, file.Name, copy));
+                Files.Add(await Api.Upload(SuiteId, file.Name, () => file.OpenReadStream(most), file.Size));
             }
         }
         catch (DevError refused)

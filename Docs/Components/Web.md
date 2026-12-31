@@ -22,7 +22,20 @@ A change answers with a message to show and possibly a link to pass on or a page
 
 ## Pages
 
-The account menu of the frame leads to the portal, messages and the account, and for an administrator to
-administration, which is one entry there: its tabs are Modules, Users, Settings and Storage. A visitor on a sign-in
-page is offered no menu. Passkeys and cropping a picture are the only script of the web app's own
+The account menu of the frame leads to the portal, messages (above the account, with a count of unread ones) and
+the account, and for an administrator to administration, which is one entry there. A visitor on a sign-in page is
+offered no menu.
+
+Administration has four tabs of equal width:
+
+- **Modules**: every module, enabled or not; its page holds its subdomain, settings and log.
+- **Users**: a list narrowed by typing, each user's roles, email confirmation and account, and reported messages.
+  The tab counts what waits there.
+- **Settings**: the portal's update, Maintenance, Sign-Up, Messages, Privacy And Terms, Mail with its recent
+  deliveries, and Local Admin. The tab is marked when an update waits.
+- **Storage**: Spaces, what is kept in each, and backups and restoring them.
+
+The account page shows the avatar, display name, email address and roles, the name changed in place, and lists
+passkeys. Changing the email address or password, adding a passkey and deleting the account each open a popup of
+their own, so that the page has no password fields. Passkeys and cropping a picture are the only script of the web app's own
 (`wwwroot/js/account.js`).

@@ -19,6 +19,17 @@ internal interface IUploadService
     /// <exception cref="PortalException">It may not be taken.</exception>
     Task<MessageFileRow> Upload(string userId, bool admin, string otherId, string name, Stream content, long length, IPAddress? address, CancellationToken cancellation = default);
 
+    /// <summary>Refuses a file that would not be taken, before any of it arrives in parts.</summary>
+    /// <param name="userId">Who sends it.</param>
+    /// <param name="admin">Whether they are an administrator, whom no limit holds.</param>
+    /// <param name="otherId">Who it is for.</param>
+    /// <param name="length">The size of the whole file, in bytes.</param>
+    /// <param name="address">Where it comes from.</param>
+    /// <param name="cancellation">Cancels the check.</param>
+    /// <returns>The folder for its parts, and the most the sender's unfinished files may come to.</returns>
+    /// <exception cref="PortalException">It may not be taken.</exception>
+    Task<(string Folder, long Allowance)> Prepare(string userId, bool admin, string otherId, long length, IPAddress? address, CancellationToken cancellation = default);
+
     /// <summary>Removes a file taken off before its message was sent.</summary>
     Task Remove(string userId, string id, CancellationToken cancellation = default);
 
@@ -45,18 +56,7 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
     public async Task<MessageFileRow> Upload(string userId, bool admin, string otherId, string name, Stream content, long length, IPAddress? address, CancellationToken cancellation = default)
     {
         string title = Name(name);
-        if (length <= 0)
-        {
-            throw new PortalException("That file is empty.");
-        }
-
-        if (length > await Largest(admin, cancellation))
-        {
-            throw new PortalException("That file is too large.");
-        }
-
-        await messages.CheckFiles(userId, otherId, cancellation);
-        files.CheckRoom(length);
+        await Admit(userId, admin, otherId, length, cancellation);
         long? reservation = null;
         string id = Secrets.New();
         string path = files.Path(id);
@@ -119,6 +119,14 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
     }
 
     /// <inheritdoc />
+    public async Task<(string Folder, long Allowance)> Prepare(string userId, bool admin, string otherId, long length, IPAddress? address, CancellationToken cancellation = default)
+    {
+        await Admit(userId, admin, otherId, length, cancellation);
+        long left = await Left(userId, admin, From(address), length, cancellation);
+        return (files.Parts(), left);
+    }
+
+    /// <inheritdoc />
     public async Task Remove(string userId, string id, CancellationToken cancellation = default)
     {
         using IDisposable pass = await gate.Enter(cancellation);
@@ -150,50 +158,81 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
             : (path, found.Name);
     }
 
+    private async Task Admit(string userId, bool admin, string otherId, long length, CancellationToken cancellation = default)
+    {
+        if (length <= 0)
+        {
+            throw new PortalException("That file is empty.");
+        }
+
+        if (length > await Largest(admin, cancellation))
+        {
+            throw new PortalException("That file is too large.");
+        }
+
+        await messages.CheckFiles(userId, otherId, cancellation);
+        files.CheckRoom(length);
+    }
+
     // Counted before the file arrives, so that uploads at the same time cannot pass a limit together.
-    private async Task<long?> Reserve(string userId, bool admin, IPAddress? address, long length, CancellationToken cancellation)
+    private async Task<long?> Reserve(string userId, bool admin, IPAddress? address, long length, CancellationToken cancellation = default)
     {
         await counting.WaitAsync(cancellation);
         try
         {
-            if (await database.Scalar<long>("SELECT COUNT(*) FROM message_files WHERE user_id = $user AND message_id IS NULL", [("$user", userId)], cancellation) >= mostWaiting)
-            {
-                throw new PortalException("Too many files wait to be sent. Send or remove some first.");
-            }
-
-            if (admin)
-            {
-                return null;
-            }
-
-            MessagingSettingsView limits = await policy.Settings(cancellation);
-            string from = address is null ? "unknown" : addresses.Hash(address);
-            foreach ((int days, int most, string period) in new[] { (1, limits.FileDayMegabytes, "day"), (7, limits.FileWeekMegabytes, "week") })
-            {
-                long since = time.GetUtcNow().AddDays(-days).ToUnixTimeSeconds();
-                foreach ((string column, string value) in new[] { ("user_id", userId), ("address", from) })
-                {
-                    long used = await database.Scalar<long>(
-                        $"SELECT COALESCE(SUM(size), 0) FROM message_uploads WHERE {column} = $value AND created > $since",
-                        [("$value", value), ("$since", since)],
-                        cancellation);
-                    if (used + length > most * 1024L * 1024)
-                    {
-                        throw new PortalException($"That is past the limit of {most} MB of files a {period}.");
-                    }
-                }
-            }
-
-            return await database.Scalar<long>(
-                "INSERT INTO message_uploads(user_id, address, size, created) VALUES($user, $address, $size, $now) RETURNING id",
-                [("$user", userId), ("$address", from), ("$size", length), ("$now", time.GetUtcNow().ToUnixTimeSeconds())],
-                cancellation);
+            string from = From(address);
+            await Left(userId, admin, from, length, cancellation);
+            return admin
+                ? null
+                : await database.Scalar<long>(
+                    "INSERT INTO message_uploads(user_id, address, size, created) VALUES($user, $address, $size, $now) RETURNING id",
+                    [("$user", userId), ("$address", from), ("$size", length), ("$now", time.GetUtcNow().ToUnixTimeSeconds())],
+                    cancellation);
         }
         finally
         {
             counting.Release();
         }
     }
+
+    // What more the limits let the sender upload, refusing a file that does not fit them.
+    private async Task<long> Left(string userId, bool admin, string from, long length, CancellationToken cancellation = default)
+    {
+        if (await database.Scalar<long>("SELECT COUNT(*) FROM message_files WHERE user_id = $user AND message_id IS NULL", [("$user", userId)], cancellation) >= mostWaiting)
+        {
+            throw new PortalException("Too many files wait to be sent. Send or remove some first.");
+        }
+
+        if (admin)
+        {
+            return long.MaxValue;
+        }
+
+        long left = long.MaxValue;
+        MessagingSettingsView limits = await policy.Settings(cancellation);
+        foreach ((int days, int most, string period) in new[] { (1, limits.FileDayMegabytes, "day"), (7, limits.FileWeekMegabytes, "week") })
+        {
+            long since = time.GetUtcNow().AddDays(-days).ToUnixTimeSeconds();
+            foreach ((string column, string value) in new[] { ("user_id", userId), ("address", from) })
+            {
+                long used = await database.Scalar<long>(
+                    $"SELECT COALESCE(SUM(size), 0) FROM message_uploads WHERE {column} = $value AND created > $since",
+                    [("$value", value), ("$since", since)],
+                    cancellation);
+                if (used + length > most * 1024L * 1024)
+                {
+                    throw new PortalException($"That is past the limit of {most} MB of files a {period}.");
+                }
+
+                left = Math.Min(left, (most * 1024L * 1024) - used);
+            }
+        }
+
+        return left;
+    }
+
+    private string From(IPAddress? address)
+        => address is null ? "unknown" : addresses.Hash(address);
 
     // A file's name is only ever shown and offered for saving.
     private string Name(string name)

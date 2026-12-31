@@ -2,12 +2,14 @@
 
 What the AI and a release's scripts run is code nobody has read, so on a runner it all runs inside a virtual machine,
 managed through Incus, since that is a person's own computer and others may prompt or release: a rootless container
-for each change, and a fresh one for each script. A flaw in a container then still leaves a machine boundary before the
-computer. The server runs nothing of a product and has no virtual machine, and actions people run by hand on their own
-computer are not isolated.
+for each change, and a fresh one for each script. It is per change rather than per suite, so that one change's AI cannot
+reach the files of another, which some of its people may not see. A flaw in a container then still leaves a machine
+boundary before the computer. The server runs nothing of a product and has no virtual machine, and actions people run by
+hand on their own computer are not isolated.
 
 - The machine's network reaches the internet but nothing of its computer or local networks.
-- A change's container holds its copy, and the products it uses read-only.
+- A change's container holds its copy, and the products it uses read-only, one checkout of a version serving every
+  change that uses it.
 - The AI's file tools work on the computer, so the copy is mounted there with `sshfs`, served from a container
   that holds only that folder and has no network. A link the AI makes can lead nowhere else.
 - Secrets are given only to a release's Deploy script.

@@ -24,6 +24,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRollingLines, RollingLines>();
         services.AddSingleton<IGuard, Guard>();
         services.AddSingleton<IAttachments, Attachments>();
+        services.AddSingleton<IPartUploads>(provider => new IPartUploads.Factory().Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IInvites, Invites>();
         services.AddSingleton<IWorkerClient, WorkerClient>();
         services.AddSingleton<IOutbox, Outbox>();

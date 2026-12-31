@@ -10,6 +10,10 @@ internal interface IMessageFiles
     /// <exception cref="PortalException">The Space cannot be used.</exception>
     string Path(string id);
 
+    /// <summary>Gets the folder unfinished files are kept in while they arrive in parts.</summary>
+    /// <exception cref="PortalException">The Space cannot be used.</exception>
+    string Parts();
+
     /// <summary>Gets the path of a report's copy of a file, making sure its folder is there.</summary>
     /// <exception cref="PortalException">The Space cannot be used.</exception>
     string ReportPath(long report, string id);
@@ -60,6 +64,10 @@ internal sealed class MessageFiles(ISpaces spaces) : IMessageFiles
     /// <inheritdoc />
     public string Path(string id)
         => System.IO.Path.Combine(Private(System.IO.Path.Combine(Root, "files")), Plain(id));
+
+    /// <inheritdoc />
+    public string Parts()
+        => Private(System.IO.Path.Combine(Root, "parts"));
 
     /// <inheritdoc />
     public string ReportPath(long report, string id)

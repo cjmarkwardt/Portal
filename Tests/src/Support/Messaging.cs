@@ -46,6 +46,20 @@ internal static class Messaging
             return (status, body);
         }
 
+        /// <summary>Uploads one part of a file as the page does with a large one.</summary>
+        public async Task<(HttpStatusCode Status, string Body)> Part(Browser from, string to, long offset, long size, byte[] part)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/api/messages/files?to={to}&name=big.bin&upload={new string('d', 32)}&offset={offset}&size={size}")
+            {
+                Content = new ByteArrayContent(part),
+            };
+            request.Headers.ExpectContinue = true;
+            request.Headers.Add("X-Portal", "1");
+            request.Headers.Add("Origin", portal.Url);
+            (HttpStatusCode status, string body, _) = await from.Send(request);
+            return (status, body);
+        }
+
         /// <summary>Uploads a file, which must be taken, and returns its identifier.</summary>
         public async Task<string> Attach(Browser from, string to, string name = "notes.txt", int bytes = 100, string? address = null)
         {

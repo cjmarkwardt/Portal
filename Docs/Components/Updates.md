@@ -25,7 +25,8 @@ start timeout and handled the same way.
 
 The new version removes both markers only once its modules have started. A module that ran before and does not
 start has it end itself for the script to put the old version back, with the reason written into
-`update.pending` for that version to show. While the markers are there, no further update is queued and the
+`update.pending` for that version to show. A module that takes the portal down while starting is undone the same
+way, the module being named there before it starts. While the markers are there, no further update is queued and the
 portal page refuses to restart. A portal stopped by someone in that time removes `update.attempted`, so that the
 new version is tried again instead of being taken for failed.
 

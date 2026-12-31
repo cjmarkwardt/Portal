@@ -1,15 +1,27 @@
 # Dev's runner
 
-`Apps/Dev/Runner/` runs on a person's own computer. It is built into the module, installed by a script Dev serves,
-starts with the computer's session and updates itself from Dev. It asks Dev for work, so nothing needs to reach the
-computer from outside.
+`Apps/Dev/Runner/` runs on a person's own computer, Linux or Windows. It is built into the module, installed by a script
+Dev serves, starts with the computer's session and updates itself from Dev, and it gets the .NET SDK itself where there
+is none. It asks Dev for work, so nothing needs to reach the computer from outside: it holds an idle request to Dev for
+each registration, engines or not.
+
+## Registrations
+
+Having a runner is a matter of the computer, not of an account: actions need nothing registered. An account registers a
+computer once, on that computer, and several accounts can register the same one, each with engines of its own on it that
+the others neither see nor change. Engines exist only on registered runners. Unregistering, possible from anywhere,
+takes the runner's engines out of every level; a runner that is off learns it when it next connects, and then forgets
+that account's keys, sign-ins and files.
 
 ## Reaching it from the browser
 
 Running actions and managing the runner of the computer one is at must not depend on an account, so Dev's page talks to
 the runner directly, on a fixed set of loopback ports. The runner answers only requests from Dev's own origin, naming a
 loopback host, from a connection of the operating system user it runs as. The browser may first ask the person to allow
-the site local network access, which the page needs.
+the site local network access, which the page needs; where the browser blocks it, the page says so instead of offering
+setup. On a platform that cannot have a runner (a phone, a Mac) the page does not ask. A computer not registered to the
+account is shown all the same, with Register for those who may. An unregistered runner has no connection to Dev, so it
+learns of a new version when a page talks to it.
 
 A runner follows Dev to a new address while the old one still answers. It learns the new one only from Dev, asked at the
 address it knows when it starts, with each answer to its polls, and when a page from another origin calls. It takes it
@@ -30,6 +42,9 @@ answer, as in maintenance or an update, so work finished meanwhile is not lost.
 
 ## Runs
 
+An action's script runs without the runner asking first, also one that changed. The runner sends the output to Dev
+itself, so a run goes on if the page closes.
+
 A run restores and builds its script, then runs it, as separate processes, so that what each prints is seen.
 Restoring and building may take ten minutes together, and leave no build server behind, which would hold the step's
 output open. The script has no limit. Where NuGet cannot be reached over IPv6 while it can over IPv4, IPv6 is turned
@@ -38,14 +53,17 @@ any other runner learns it from Dev refusing its next report, sent every few sec
 
 ## Working folders
 
+The runner stores the local files of suites, products and changes, for actions and engines alike; nobody picks or
+manages where, and Dev offers no way to open the folders.
+
 It keeps a folder for each line used, which runs of the line, its releases and its changes switch between by writing
 only the files that differ, so build output and import caches stay. It records the size and time of what it wrote,
 and reads again only files where those differ. A replaced file gets the current time, since build tools go by times.
 While something runs from a folder another is cloned from it, so no run waits, and two idle ones are kept for a line.
-A run can be asked to start clean.
+A run can be asked to start clean, which resets what earlier runs wrote in its folder.
 
-A content is kept in the runner's store only while no folder holds it, and is copied from a folder that does rather
-than fetched again. Nothing is removed that cannot be fetched or built again.
+Only contents the runner does not have are fetched. A content is kept in its store only while no folder holds it, and is
+copied from a folder that does rather than fetched again. Nothing is removed that cannot be fetched or built again.
 
 Where the runner is on Dev's own computer it fetches files from the portal's port directly. It first has what answers
 there prove it knows the token, so that the token is never sent to another program.
@@ -65,7 +83,8 @@ brought for it is then removed.
 ## Engines
 
 For AI work it runs the same worker the server does, isolated the same way, brings the change's files to it and sends
-what the AI altered back to Dev, also with each status update. Each account's work is kept apart from the others'. It
+what the AI altered back to Dev, also with each status update. A file over 8 MB, such as a release's build, goes in
+parts. Each account's work is kept apart from the others'. It
 also answers what only it can: a provider's models, sign-in and usage, one-off questions to an engine, and images. It
 installs the tool an engine's provider needs, and keeps each sign-in and API key on the computer.
 
@@ -75,10 +94,18 @@ into each line is what the next one there starts from, so build output is not bu
 Spaces is deleted Dev tells it to remove everything it keeps for that suite, once it runs a version that knows how.
 
 A computer has to be ready for isolation before an engine can be added. The virtual machine is there only while some
-registration has an engine; image engines need none. CPU, memory and disk limits are the computer's, set on it and
-shared by every registration. The page reads what is in use now from the runner it can reach: processor time sampled
-over half a second from the virtual machine, without starting it, and from the programs the runner started, the memory
-that limit counts, and each suite's disk, the limit being for one. An older runner does not say until it has updated.
-A runner with an engine or image engine has its user's services linger, so it starts with the computer and keeps running
-signed out, or shows the command that makes it. Engines need Linux; on Windows the runner only runs actions and is not
-registered.
+registration has an engine; image engines need none. A runner with an engine or image engine has its user's services
+linger, so it starts with the computer and keeps running signed out, or shows the command that makes it. Engines need
+Linux; on Windows the runner only runs actions and is not registered.
+
+## Limits
+
+CPU, memory and disk limits are the computer's, set only on it and shared by every registration. They cover engines'
+work and release scripts, not actions; the server has none to set. Each is shown against what the machine has. A limit
+left at its default is stored as none, so that it goes on following the machine. A suite's disk image only ever grows,
+so a lower disk limit holds only for new suites.
+
+The page reads what is in use now from the runner it can reach, every few seconds while shown and visible: processor time
+sampled over half a second from the virtual machine, without starting it, and from the programs the runner started, the
+memory the limit counts, and each suite's disk. The disk limit being for one suite, the fullest is shown, with the rest
+listed on request, a suite the account cannot see without its name. An older runner does not say until it has updated.

@@ -4,6 +4,7 @@
 
 - Whenever a rule is added, removed, or changed in this file, re-review the whole file afterward and tighten it: merge overlapping or closely related bullets, cut redundant phrasing, and otherwise keep it as condensed as possible without dropping any distinct rule, example, or the reasoning behind a non-obvious rule.
 - Documentation stays in sync with code: review and update the relevant `Docs/` file whenever you change behavior it describes. Keep docs as brief as possible without sacrificing essential details - a concise statement of what/why beats exhaustive narration. Docs describe only current behavior - update the relevant section in place rather than layering "used to be X, now Y" notes, since git history is where past behavior belongs.
+- There is one short-term plan, `Plans/Pending.md`: every pending planned change, what it will do and what is left, all to be built at once. Delete it once they are built; how the app works is described in `Docs/`, never kept in the plan.
 - Do not add "See also" sections, or otherwise mention/link other doc files, from within a doc file.
 - Do not restate code comments in doc files, and do not create tables enumerating types ("types at a glance") - that's what XML doc comments and IDE navigation are for; doc files explain design, flow, and rationale instead.
 - New doc files for the design/implementation of a complex component go under `Docs/Components/`, one file per component - separate from the overall workspace documentation in `Docs/` root. A component is a related area of code or a concept, not necessarily a single type; group tightly coupled types together rather than creating one file per type.
@@ -41,7 +42,9 @@
 
 ## Verification
 
-- After every change, before reporting it done, run from the repository root, in order, and fix whatever fails: `dotnet format`; `dotnet tool restore`; `dotnet build`; `dotnet test Tests/Tests.csproj --configuration Debug --settings Tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory Tests/TestResults`; `dotnet test Apps/Dev/Tests/Dev.Tests.csproj`; then `dotnet tool run reportgenerator -reports:"Tests/TestResults/**/coverage.cobertura.xml" -targetdir:.github/badges -reporttypes:Badges` to regenerate the coverage badge, and finally delete `Tests/TestResults/`. Leave any formatting or badge changes for the user to review and commit. CI (`build.yml`) only checks the same things (a locked-mode build, `dotnet format --verify-no-changes` and the tests) and never fixes or commits, so these steps are what keep it green.
+- Before reporting a change done, run from the repository root only what it can affect, and fix what fails. Code: `dotnet format`, `dotnet build` and the tests that reach it: portal tests (`Tests/Tests.csproj`), Dev tests (`Apps/Dev/Tests/Dev.Tests.csproj`), or both for what both use, filtered to the area changed where that is enough. The Help chat's documents (`Dev.csproj`) are code too: its tests limit their size. A change nothing builds or tests (other docs, `.gitignore`, plans) runs nothing.
+- When the portal tests are run whole, run them as `dotnet test Tests/Tests.csproj --configuration Debug --settings Tests/coverage.runsettings --collect:"XPlat Code Coverage" --results-directory Tests/TestResults`, regenerate the coverage badge with `dotnet tool restore` and `dotnet tool run reportgenerator -reports:"Tests/TestResults/**/coverage.cobertura.xml" -targetdir:.github/badges -reporttypes:Badges`, and delete `Tests/TestResults/`. Leave formatting and badge changes for the user to review and commit.
+- CI (`build.yml`) checks a locked-mode build, `dotnet format --verify-no-changes` and all the tests, and never fixes or commits.
 
 ## Portal
 

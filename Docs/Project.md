@@ -14,8 +14,8 @@ Documentation for this repository's own tooling and workflow.
   of its web app, runner and worker) and `Tests/`.
 - `Tests/` - unit and integration tests. `Tests/Fixture/` and `Tests/OpenFixture/` are modules only tests give
   the portal: one that does what a test asks, and fails on demand, and an open one with a worker.
-- `Plans/` - designs and progress of large features that are not released yet, kept apart from the documentation of
-  what exists.
+- `Plans/Pending.md` - the one plan of pending changes, which are built together. It is deleted once they are built,
+  and how they then work is described in `Docs/`.
 
 Dev's tests are their own project, `Apps/Dev/Tests/`, and are run beside `Tests/`. The one that needs virtual
 machines and a real AI only runs with `DEV_VM_TESTS=1`; it needs Incus and uses a Claude subscription.

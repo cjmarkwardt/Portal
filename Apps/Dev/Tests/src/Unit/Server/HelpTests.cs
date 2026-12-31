@@ -161,7 +161,7 @@ public sealed class HelpTests
 
         Assert.Contains("# Using Dev", instructions, StringComparison.Ordinal);
         Assert.Contains("# Dev's runner", instructions, StringComparison.Ordinal);
-        Assert.Contains("# Dev's worker", instructions, StringComparison.Ordinal);
+        Assert.Contains("# Dev's isolation", instructions, StringComparison.Ordinal);
         Assert.Contains("\"title\": \"actions.json\"", instructions, StringComparison.Ordinal);
         // Claude Code takes them as one argument, which Linux ends at 128 KiB, and Live AI's guidance goes with them.
         Assert.InRange(Encoding.UTF8.GetByteCount(instructions), 20_000, 100_000);

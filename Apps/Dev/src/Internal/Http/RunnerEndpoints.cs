@@ -3,10 +3,11 @@ namespace Markwardt.Portal.Dev;
 /// <summary>What runners ask, signed in by their token or a run's ticket rather than by the portal.</summary>
 /// <param name="web">The shared handling.</param>
 /// <param name="runners">The runners.</param>
+/// <param name="parts">Puts together files sent in parts.</param>
 /// <param name="downloads">The runner packages.</param>
 /// <param name="asks">Takes the answers to what runners were asked.</param>
 /// <param name="portal">Says where Dev is, and whether it is in maintenance.</param>
-internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks, IPortal portal) : IEndpoints
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks, IPartUploads parts, IPortal portal) : IEndpoints
 {
     private readonly long requestLimit = 16L * 1024 * 1024;
     private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
@@ -32,7 +33,7 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 context.Response.ContentLength = size;
                 return Results.Stream(content, "application/octet-stream");
             })).AllowAnonymous();
-        app.MapPost(DevRoutes.RunnerUpload + "{jobId}", (HttpContext context, string jobId, string name)
+        app.MapPost(DevRoutes.RunnerUpload + "{jobId}", (HttpContext context, string jobId, string name, string? upload, long? offset, long? size)
             => web.Answer(context, async () =>
             {
                 string computerId = await Require(context);
@@ -41,9 +42,39 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                     return Later();
                 }
 
-                web.Allow(context, uploadLimit);
-                await runners.Upload(computerId, jobId, name, context.Request.Body, context.RequestAborted);
-                return Results.Json(new Done(), DevJson.Options);
+                if (upload is null)
+                {
+                    web.Allow(context, uploadLimit);
+                    await runners.Upload(computerId, jobId, name, context.Request.Body, context.RequestAborted);
+                    return Results.Json(new Done(), DevJson.Options);
+                }
+
+                if (size > uploadLimit)
+                {
+                    throw new DevException("The file is too large.", StatusCodes.Status413PayloadTooLarge);
+                }
+
+                web.Allow(context, PartUpload.LargestPart);
+                PartTaken<Done> taken = await parts.Take(
+                    new()
+                    {
+                        Folder = await runners.PartFolder(computerId, jobId, name, context.RequestAborted),
+                        Owner = computerId,
+                        Id = upload,
+                        Size = size ?? 0,
+                        Offset = offset ?? -1,
+                    },
+                    context.Request.Body,
+                    context.Request.ContentLength,
+                    async (whole, token) =>
+                    {
+                        await runners.Upload(computerId, jobId, name, whole, token);
+                        return new Done();
+                    },
+                    context.RequestAborted);
+                return taken.Answer is { } done
+                    ? Results.Json(done, DevJson.Options)
+                    : Results.Json(new PartReceived { Received = taken.Received ?? 0 }, DevJson.Options);
             })).AllowAnonymous();
         app.MapGet(DevRoutes.RunnerDownload + "{name}", (string name)
             => downloads.Script(name) is { } script ? Results.File(script, "text/plain; charset=utf-8")

@@ -210,6 +210,29 @@ public sealed class MessageTests
     }
 
     [Fact]
+    public async Task ALargeFileIsSentInPartsAndCountedOnceWhole()
+    {
+        await using TestPortal portal = await TestPortal.Start();
+        (string sam, Browser samBrowser) = await portal.Person("Sam");
+        (string lee, Browser leeBrowser) = await portal.Person("Lee");
+        using Browser first = samBrowser, second = leeBrowser;
+        Assert.False((await portal.Write(samBrowser, lee, "hello")).IsError);
+
+        Assert.Contains("write back", (await portal.Part(samBrowser, lee, 0, 5, [1, 2, 3])).Body);
+        Assert.False((await portal.Write(leeBrowser, sam, "hi")).IsError);
+        Assert.Contains("too large", (await portal.Part(samBrowser, lee, 0, 2000L * 1024 * 1024, [1])).Body);
+        Assert.Equal("""{"received":3}""", (await portal.Part(samBrowser, lee, 0, 5, [1, 2, 3])).Body);
+        Assert.Equal("""{"received":3}""", (await portal.Part(samBrowser, lee, 4, 5, [5])).Body);
+        (HttpStatusCode status, string body) = await portal.Part(samBrowser, lee, 3, 5, [4, 5]);
+
+        Assert.True(status == HttpStatusCode.OK, body);
+        MessageFileRow file = JsonSerializer.Deserialize<MessageFileRow>(body, JsonSerializerOptions.Web)!;
+        Assert.Equal(("big.bin", 5L), (file.Name, file.Size));
+        Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(portal.Stored(file.Id)));
+        Assert.Equal(5, await portal.Services.GetRequiredService<IDatabase>().Scalar<long>("SELECT SUM(size) FROM message_uploads", [], CancellationToken.None));
+    }
+
+    [Fact]
     public async Task FileLimitsCountByAccountAndByAddressAndDoNotHoldAdministrators()
     {
         FakeTime time = new();

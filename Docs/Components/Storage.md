@@ -5,7 +5,10 @@
 
 ## Spaces
 
-A Space is a folder with a name. Default is `spaces/` in the data folder. A group's data is at
+A Space is a folder with a name, on any drive, that administrators define. Default, which is always there, is
+`spaces/` in the data folder. Large data comes in groups, each assigned to a Space: the portal's message files and
+backups, and those a module declares, which it can let be assigned item by item (as Dev does its suites). The
+portal's database and programs, and each module's own data folder, stay where they are. A group's data is at
 `<space>/<module>/<group>[/<item>]`, the portal's own under `portal`. The database records Spaces and what is
 assigned to them; "none" and "same as the group" are recorded as choices too, so that a restore cannot bring back
 an assignment that was taken away.
@@ -14,7 +17,13 @@ Every Space but Default holds a marker file, `.portal-space`, with its identifie
 marker counts as unreachable, so that the empty mount point of an unmounted drive is never written into, and
 nothing is ever created in place of what cannot be reached. A folder with a marker is taken up again, also at a
 new path, which is how a drive mounted elsewhere is pointed to. A Space cannot overlap the data folder or another
-Space.
+Space, and the portal's account has to be able to write to it. One is removed only while nothing is assigned to it
+or kept in it; one that cannot be reached is only forgotten.
+
+Each Space shows its free room. While that is under a minimum that administrators set (5 GB to start with),
+uploads, imports, new suites, releases and portal backups that would go there are refused, so that a full disk
+does not stop the portal and every module. Text and work sent back by runners are still taken, so that nothing done
+is lost.
 
 ## Moving
 
@@ -36,16 +45,22 @@ followed when deleting.
 
 ## Maintenance
 
-The setting lasts through restarts. It closes the portal and the modules at once, and only then tells the running
+The setting lasts through restarts and can carry a message to show. Only administrators can then sign in and use
+the portal; everyone else gets the maintenance page, sign-up included. Every module is closed to all,
+administrators too. Turning it on closes the portal and the modules at once, and only then tells the running
 modules, stops their workers and restarts them idle, so that nothing is writing when a move or restore starts.
+They are still started, so that an update made meanwhile can tell whether they start.
 Turning it off restarts them again and passes on the accounts disabled meanwhile.
 
 ## Portal backups
 
-A backup is a folder in the Space of the portal's backups, readable only by the portal's account: a consistent
-copy of the database (accounts, roles, settings, messages, avatars) and `modules/<id>/`, written by each module's
-`Backup` hook. It is written under another name and renamed when complete. One is made a day and seven are kept;
-a module that is disabled has its part carried over from the one before.
+Backups start once administrators give them a Space, apart from the Space of Dev's suite backups, which can be far
+larger. A backup is a folder there, readable only by the portal's account since it holds password hashes and the
+mail password: a consistent copy of the database (accounts, roles, settings, messages, avatars) and
+`modules/<id>/`, written by each module's `Backup` hook (Dev's agents, runner registrations and list of suites).
+Message files are left out, as they expire within a week. It is written under another name and renamed when
+complete. One is made a day and seven are kept; a module that is disabled has its part carried over from the one
+before. A failing backup, or a Space that shares the data's drive, is warned about, with a mark on the Storage tab.
 
 A restore first checks the backup and makes a backup of what is there now (three of those are kept). The database
 is taken back in one transaction, then each module's `Restore`, then accounts deleted since are deleted again from

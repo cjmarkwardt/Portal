@@ -81,13 +81,19 @@ public sealed class PromptPrivacyTests
     }
 
     [Fact]
-    public async Task ThePromptAChangeIsAddedWithIsItsWritersAlone()
+    public async Task ThePromptAChangeIsAddedWithIsSharedUntilItsWriterTurnsThatOff()
     {
         await using Rig rig = await Rig.Create();
 
         string change = await rig.Report();
 
-        Assert.False(Assert.Single(await Prepared(rig, change, "developer")).IsShared);
+        Prompt seen = Assert.Single(await Prepared(rig, change, "owner"));
+        Assert.Equal((true, false), (seen.IsShared, seen.CanShare));
+        Prompt own = Assert.Single(await Prepared(rig, change, "developer"));
+        Assert.True(own.CanShare);
+
+        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = own.Id, Shared = false });
+
         Assert.Empty(await Prepared(rig, change, "owner"));
     }
 

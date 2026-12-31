@@ -53,9 +53,6 @@ ingress:
   - service: http_status:404
 ```
 
-Cloudflare's free plan limits a request to 100 MB, which a file at the portal's full 100 MB (of 1,048,576 bytes
-each) can exceed, so set **MB A File** to 95 there.
-
 Then, in the domain's DNS settings in the Cloudflare dashboard, add a proxied `CNAME` record with the name
 `*` and the target `<tunnel id>.cfargotunnel.com`. A specific DNS record wins over the wildcard. When a
 module's subdomain does not arrive at the portal, the admin pages say so.
@@ -63,7 +60,8 @@ module's subdomain does not arrive at the portal, the admin pages say so.
 ## Using something else in front
 
 The portal speaks plain HTTP on loopback and can sit behind any reverse proxy that provides HTTPS, keeps the
-`Host` header and passes WebSockets. The config says how visitors reach it:
+`Host` header and passes WebSockets. It has to allow requests of 25 MB, which nginx does not to begin with
+(`client_max_body_size`): larger files are sent in parts, but a dictated recording goes at once. The config says how visitors reach it:
 
 ```json
 {
@@ -139,8 +137,8 @@ address reaches it first. The old address keeps answering until another module i
 
 Large data is kept in **Spaces**, folders on any drive, listed with their free room on the **Storage** tab.
 **Default** is in the portal's data folder. **Add Space** takes a name and a folder; if the portal's account cannot
-write there, it shows the commands to run. **Change** puts message files, portal backups, a module's data, or one
-item of it such as a suite, in a Space. While a Space has less than **Minimum Free GB** (5), it takes no uploads,
+write there, it shows the commands to run. **Change** puts message files, portal backups, a module's large data, or
+one item of it such as a suite, in a Space. While a Space has less than **Minimum Free GB** (5), it takes no uploads,
 imports, new suites or releases. One that cannot be reached, such as a drive not mounted, makes what is in it
 unavailable until it is back; if it is mounted at another path now, add that folder again. A Space can be removed
 once nothing is assigned to it or kept in it.

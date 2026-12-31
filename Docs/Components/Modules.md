@@ -29,6 +29,19 @@ A request is handed over as a new set of request features: the connection's are 
 copied without what only the portal may say, and nothing the portal's own pipeline added, such as its
 services, comes along. An exception out of the app becomes a `500` and a line in its log.
 
+## Large files
+
+What is in front of the portal may refuse a large request (Cloudflare's free plan stops at 100 MB), so a file over
+8 MB is sent in parts of that size: message files, Dev's attachments and what its runners send. The query adds an
+identifier the sender chose, the part's offset and the file's size to the usual request, and each part but the last is
+answered with how much has arrived. A part that does not start there is passed over and answered the same way, so
+a send that breaks off goes on from the last part that arrived, also after a restart of the portal.
+
+`IPartUploads`, in the module library, only puts the parts together, in a `parts` folder where the file will go, and
+hands the whole file to the same code that takes one sent at once. Who may send it is checked with every part.
+Unfinished files count against what the sender may still send, at most 50 of them, and one without a part for a day
+is dropped when another upload comes. A smaller file is sent at once, as is any file from a page or runner that knows no parts.
+
 ## Test-loading
 
 `ModuleCheck` runs the portal executable that is queued to take over with `check <file>`, which builds each

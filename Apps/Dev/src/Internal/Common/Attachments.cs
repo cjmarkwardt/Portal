@@ -18,6 +18,15 @@ internal interface IAttachments
     /// <returns>The result.</returns>
     Task<Attachment> Upload(string suiteId, string name, Stream content, Caller caller, CancellationToken cancellation = default);
 
+    /// <summary>Refuses a file that would not be taken, before any of it arrives in parts.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="name">The name.</param>
+    /// <param name="size">The size of the whole file.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>The folder for its parts, and the most the caller's unfinished files may come to.</returns>
+    Task<(string Folder, long Allowance)> Prepare(string suiteId, string name, long size, Caller caller, CancellationToken cancellation = default);
+
     /// <summary>Finds a file the caller may read.</summary>
     /// <param name="id">The id.</param>
     /// <param name="caller">Who asks.</param>
@@ -67,28 +76,8 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
     public async Task<Attachment> Upload(string suiteId, string name, Stream content, Caller caller, CancellationToken cancellation = default)
     {
         PortalUser user = caller.Require();
-        name = new string([.. Path.GetFileName(name).Where(character => !char.IsControl(character) && character is not '"' and not '\\')]);
-        if (name.Length is 0 or > 200)
-        {
-            throw new DevException("The file needs a name.");
-        }
-
-        await folders.CheckRoom(DataGroups.Attachments, suiteId, cancellation);
-
-        (string folder, bool isLimited, long left) = await store.Run(
-            () =>
-            {
-                SuiteState suite = guard.Suite(suiteId, caller);
-                guard.Active(suite);
-                if (!access.HasAnywhere(suite, user.Id, PermissionKeys.Report) && !access.HasAnywhere(suite, user.Id, PermissionKeys.EditPrompts))
-                {
-                    throw DevException.Forbidden();
-                }
-
-                bool limited = !user.IsAdmin && !access.HasAnywhere(suite, user.Id, PermissionKeys.SeeWork);
-                return (suite.AttachmentFolder, limited, limited ? limits.Left(user.Id, caller.Address) : long.MaxValue);
-            },
-            cancellation);
+        name = Named(name);
+        (string folder, bool isLimited, long left) = await Admit(suiteId, caller, cancellation);
         Directory.CreateDirectory(folder);
         string id = Ids.New();
         string file = Path.Combine(folder, id);
@@ -104,7 +93,7 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
                     size += read;
                     if (size > largest && !user.IsAdmin)
                     {
-                        throw new DevException("A file can have up to 100 MB.");
+                        throw TooLarge();
                     }
 
                     if (size > left)
@@ -150,6 +139,20 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
             IsImage = images.Contains(Path.GetExtension(name).ToLowerInvariant()),
             Url = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.Attachments}/{id}",
         };
+    }
+
+    /// <inheritdoc />
+    public async Task<(string Folder, long Allowance)> Prepare(string suiteId, string name, long size, Caller caller, CancellationToken cancellation = default)
+    {
+        PortalUser user = caller.Require();
+        Named(name);
+        (string folder, _, long left) = await Admit(suiteId, caller, cancellation);
+        if (size > largest && !user.IsAdmin)
+        {
+            throw TooLarge();
+        }
+
+        return size > left ? throw OverLimit() : (Path.Combine(folder, "parts"), left);
     }
 
     /// <inheritdoc />
@@ -202,6 +205,36 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
             }
         }
     }
+
+    private string Named(string name)
+    {
+        name = new string([.. Path.GetFileName(name).Where(character => !char.IsControl(character) && character is not '"' and not '\\')]);
+        return name.Length is 0 or > 200 ? throw new DevException("The file needs a name.") : name;
+    }
+
+    // Whether the caller may attach to the suite at all, where the files go, and how much more they may attach.
+    private async Task<(string Folder, bool IsLimited, long Left)> Admit(string suiteId, Caller caller, CancellationToken cancellation = default)
+    {
+        PortalUser user = caller.Require();
+        await folders.CheckRoom(DataGroups.Attachments, suiteId, cancellation);
+        return await store.Run(
+            () =>
+            {
+                SuiteState suite = guard.Suite(suiteId, caller);
+                guard.Active(suite);
+                if (!access.HasAnywhere(suite, user.Id, PermissionKeys.Report) && !access.HasAnywhere(suite, user.Id, PermissionKeys.EditPrompts))
+                {
+                    throw DevException.Forbidden();
+                }
+
+                bool limited = !user.IsAdmin && !access.HasAnywhere(suite, user.Id, PermissionKeys.SeeWork);
+                return (suite.AttachmentFolder, limited, limited ? limits.Left(user.Id, caller.Address) : long.MaxValue);
+            },
+            cancellation);
+    }
+
+    private DevException TooLarge()
+        => new("A file can have up to 100 MB.");
 
     private DevException OverLimit()
         => new("The limit of what you may attach for now is reached. Try again later.");

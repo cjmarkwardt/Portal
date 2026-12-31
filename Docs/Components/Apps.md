@@ -12,7 +12,8 @@ One that is disabled is closed and nothing of it runs, its worker included; its 
 
 A module moves to another subdomain only once that address is seen to reach this portal, since another program
 may have it. The one it leaves keeps answering for it (`app_addresses`), each with its own sign-in, until
-another module is given that name.
+another module is given that name, so that links and registered runners still work. A browser counts the new
+address as a new site, so it asks again for push and for reaching a runner on its computer.
 
 ## At start
 

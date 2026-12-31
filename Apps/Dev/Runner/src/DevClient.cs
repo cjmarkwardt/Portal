@@ -178,23 +178,68 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
     }
 
     /// <inheritdoc />
-    public Task Upload(string jobId, string name, string file, CancellationToken cancellation = default)
-        => Held(
-            async () =>
-            {
-                await Put(jobId, name, file, cancellation);
-                return true;
-            },
-            cancellation);
+    public async Task Upload(string jobId, string name, string file, CancellationToken cancellation = default)
+    {
+        string path = $"{DevRoutes.RunnerUpload}{Uri.EscapeDataString(jobId)}?name={Uri.EscapeDataString(name)}";
+        long size = new FileInfo(file).Length;
+        if (size <= DevRoutes.PartSize || !await PutParts(path, file, size, cancellation))
+        {
+            await Held(() => Put(path, file, cancellation), cancellation);
+        }
+    }
 
-    private async Task Put(string jobId, string name, string file, CancellationToken cancellation = default)
+    private async Task<bool> Put(string path, string file, CancellationToken cancellation = default)
     {
         await using FileStream stream = File.OpenRead(file);
-        using HttpRequestMessage message = Message(HttpMethod.Post, $"{DevRoutes.RunnerUpload}{Uri.EscapeDataString(jobId)}?name={Uri.EscapeDataString(name)}");
-        message.Content = new StreamContent(stream);
-        message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        using StreamContent content = new(stream);
+        await Post(path, content, cancellation);
+        return true;
+    }
+
+    // False where the Dev asked takes only whole files, as one does that an update was rolled back to.
+    private async Task<bool> PutParts(string path, string file, long size, CancellationToken cancellation = default)
+    {
+        string upload = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        byte[] buffer = new byte[DevRoutes.PartSize];
+        await using FileStream stream = File.OpenRead(file);
+        long offset = 0;
+        int setbacks = 0;
+        while (true)
+        {
+            int count = (int)Math.Min(buffer.Length, size - offset);
+            stream.Position = offset;
+            await stream.ReadExactlyAsync(buffer.AsMemory(0, count), cancellation);
+            long? received = await Held(
+                async () =>
+                {
+                    using ReadOnlyMemoryContent content = new(buffer.AsMemory(0, count));
+                    return await Post($"{path}&upload={upload}&offset={offset}&size={size}", content, cancellation);
+                },
+                cancellation);
+            if (received is not { } arrived)
+            {
+                return offset + count == size;
+            }
+
+            if (arrived <= offset && ++setbacks > 10)
+            {
+                throw new HttpRequestException("Dev keeps losing what was sent of the file.");
+            }
+
+            offset = Math.Clamp(arrived, 0, size);
+        }
+    }
+
+    // How much of the file has arrived, where the answer says that it is not whole yet.
+    private async Task<long?> Post(string path, HttpContent content, CancellationToken cancellation = default)
+    {
+        using HttpRequestMessage message = Message(HttpMethod.Post, path);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        message.Content = content;
         using HttpResponseMessage response = await http.SendAsync(message, cancellation);
         await Require(response, cancellation);
+        using JsonDocument answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellation));
+        return answer.RootElement.ValueKind == JsonValueKind.Object && answer.RootElement.TryGetProperty("received", out JsonElement received) ? received.GetInt64() : null;
     }
 
     /// <inheritdoc />

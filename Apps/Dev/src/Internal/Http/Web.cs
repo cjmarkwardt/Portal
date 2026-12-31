@@ -62,6 +62,10 @@ internal sealed class Web(IAccess access, IPortal portal, ILogger<Web> logger) :
         {
             return Error(exception.Message, exception.Status == 503 ? StatusCodes.Status400BadRequest : exception.Status);
         }
+        catch (PartException exception)
+        {
+            return Error(exception.Message, exception.Status);
+        }
         catch (JsonException)
         {
             return Error("The request is not understood.", StatusCodes.Status400BadRequest);

@@ -82,6 +82,7 @@ internal static class PortalServer
         services.AddSingleton<IMessagePolicy, MessagePolicy>();
         services.AddSingleton<IMessageService, MessageService>();
         services.AddSingleton<IUploadService, UploadService>();
+        services.AddSingleton<IPartUploads>(provider => new IPartUploads.Factory().Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPushSender, PushSender>();
         services.AddSingleton<IPushService, PushService>();
         services.AddSingleton<IDataExport, DataExport>();

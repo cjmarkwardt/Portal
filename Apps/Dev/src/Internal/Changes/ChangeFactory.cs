@@ -53,7 +53,7 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IP
             CreditIds = [reporterId],
             FollowerIds = [reporterId],
             Seen = { [reporterId] = now },
-            Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, AuthorRole = role, OwnerId = reporterId, IsPrivate = true, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
+            Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, AuthorRole = role, OwnerId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };
         suite.Changes.Add(change);
 

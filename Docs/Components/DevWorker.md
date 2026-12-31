@@ -1,9 +1,9 @@
 # Dev's worker
 
 `Apps/Dev/Worker/` is the program that does the git and the AI work. The portal runs it as a service of its own for
-the Dev module, so that none of this shares the portal's process and it carries on while the portal restarts, and each
-runner runs one for its engines, which `DEV_RUNNER=1` tells it. It is talked to in HTTP over a Unix socket, with the
-records of `Protocol/`.
+the Dev module, so that none of this shares the portal's process, where what runs could reach the portal's database,
+keys and mail password, and so that it carries on while the portal restarts, as for an update. Each runner runs one for
+its engines, which `DEV_RUNNER=1` tells it. It is talked to in HTTP over a Unix socket, with the records of `Protocol/`.
 
 The server's keeps each suite as plain folders (repositories with their Git LFS content) in the Space of its repositories, keeps
 no working copy of anything and runs nothing of a product, so it needs no virtual machine, only `git` and `git-lfs`,
@@ -14,10 +14,11 @@ whose absence it reports. A runner's has a virtual machine and works on copies o
 AI work, merges and release scripts are jobs. No count limits how many run at once: a job waits for
 memory, of which the AI's own processes on the computer and what the virtual machine uses are both counted. One may
 always run, some is held back for each just started, and when it runs short new commands in the machine wait while
-running ones finish. What waits goes by priority (merges, releases and what someone just started, then queued prompts,
-then change cycles), and titling never waits. Jobs of one change never run together, merges into one line happen one
-after another, and local models one at a time. A waiting job says why. Jobs are kept on disk: AI work cut off by a restart continues its conversation, while a script, which may already have
-published something, is reported as failed instead of run again.
+running ones finish. CPU is shared equally between jobs, with no cap on each. What waits goes by priority (merges,
+updates, releases and what someone just started, then queued prompts and loops, then change cycles), and titling never
+waits. Jobs of one change never run together, merges into one line happen one after another, and local models one at a
+time. A waiting job says why. Jobs are kept on disk: AI work cut off by a restart continues its conversation, while a
+script, which may already have published something, is reported as failed instead of run again.
 
 A pause while a job still prepares its environment (which the first run in a new suite or with a new setup script
 spends minutes on) stops it at once; a virtual machine being started is left to finish. A hard pause of the AI
@@ -47,13 +48,15 @@ line's next change. The copy of a change untouched for two weeks is removed, unl
 made again from its checkpoints when next needed.
 
 Tidying a suite, once a day while nothing runs, packs the repositories and removes large files nothing has pointed to
-for two weeks. A run's files are listed from git, remembered for each commit, and each is read from the repository as
-it is fetched, so no copy of them is made on the server.
+for two weeks. What a line, a release or a change still there reaches is kept, cancelled changes included, as they can be
+reopened. The files of a run, and those an engine's work starts from, are listed from git, remembered for each commit,
+and each is read from the repository as it is fetched, so no copy of them is made on the server. What a runner sends
+back waits in the suite's folder only while its job is there.
 
 ## Engines
 
-Claude Code, Codex and local models are driven through the Live AI library, on the runner. Their programs and sign-ins
-stay on its computer, while their file and shell tools are confined to the change's isolated environment. Every message
+Claude Code, Codex and local models are driven through the Live AI library, on the runner, rather than by driving an
+Auto Remote server, whose clients must run its exact version. Their programs and sign-ins stay on its computer, while their file and shell tools are confined to the change's isolated environment. Every message
 of a run but the last is a status update, and the last is its summary. Which one is last is only known once more
 follows, so a message is reported when the AI calls a tool or says something else after it, not before: waiting for the
 next message would hold an update back through all the work after it. Should nothing more be said, that message is the
@@ -83,4 +86,5 @@ Secrets are masked in everything a script prints, including one split between tw
 The server's worker also turns dictated speech into text, with Whisper.
 
 `DEV_SANDBOX=direct` runs everything on the computer itself without isolation, and `DEV_STAND_IN=1` replaces the
-AI with a scripted engine. Both are for tests and development only.
+AI with a scripted engine. Both are for tests and development only. Tests that boot a virtual machine run only with
+`DEV_VM_TESTS=1`; the others need no subscription, use real git and take minutes.

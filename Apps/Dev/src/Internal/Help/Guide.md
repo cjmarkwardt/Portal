@@ -102,9 +102,10 @@ In **Work**:
   it is done), **Act** (while the change is in Plan: switch to Act and have the AI fully implement the plan, with what
   is written added), **Save**, **Loop**, **Voice Input** and **Attach**. The arrow beside **Comment** has **Voice
   Input** and **Attach**.
-- A **saved** prompt, the first one of a new change included, is **Private** to whoever saved it until they switch it to
-  **Shared**, after which everyone who may edit prompts sees and edits it. Sending or queuing it shares it. Saved and
-  queued prompts have buttons to edit and delete them.
+- A **saved** prompt is **Private** to whoever saved it until they switch it to **Shared**, after which everyone who
+  may edit prompts sees and edits it. Sending or queuing it shares it. The prompt saved with a new change starts out
+  **Shared**, and whoever added the change can switch it to **Private**. Saved and queued prompts have buttons to edit
+  and delete them.
 - **Loop** sends the same prompt again and again, at an interval, up to a number of runs or a time.
 - While it works, **Pause** asks **Soft** (finishes its step) or **Hard** (cut off at once). A paused change can
   **Resume**, **Drop** the paused work, or **Resume Later** (after a delay, at a time, or once usage is below a

@@ -7,11 +7,12 @@ namespace Markwardt.Portal.Dev;
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="attachments">The attached files.</param>
+/// <param name="parts">Puts together files sent in parts.</param>
 /// <param name="browser">Finds states of files.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="maintenance">Says when nothing is written.</param>
-internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IBrowser browser, IPeople people, IWorkerClient worker, IMaintenance maintenance) : IEndpoints
+internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IPartUploads parts, IBrowser browser, IPeople people, IWorkerClient worker, IMaintenance maintenance) : IEndpoints
 {
     private readonly long requestLimit = 4L * 1024 * 1024;
     private readonly long attachmentLimit = 101L * 1024 * 1024;
@@ -23,7 +24,8 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
     public void Map(WebApplication app)
     {
         app.MapPost(DevRoutes.Rpc + "{name}", (HttpContext context, string name) => web.Answer(context, () => Request(context, name))).AllowAnonymous();
-        app.MapPost(DevRoutes.Attachments, (HttpContext context, string suite, string name) => web.Answer(context, () => Upload(context, suite, name))).AllowAnonymous();
+        app.MapPost(DevRoutes.Attachments, (HttpContext context, string suite, string name, string? upload, long? offset, long? size)
+            => web.Answer(context, () => Upload(context, suite, name, upload, offset, size))).AllowAnonymous();
         app.MapGet(DevRoutes.Attachments + "/{id}", (HttpContext context, string id) => web.Answer(context, () => Attachment(context, id))).AllowAnonymous();
         app.MapPost(DevRoutes.Dictation, (HttpContext context, string suite, string product) => web.Answer(context, () => Dictate(context, suite, product))).AllowAnonymous();
         app.MapGet(DevRoutes.Zip, (HttpContext context, string product, string? line, string? release, string? change)
@@ -53,16 +55,39 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
         }
     }
 
-    private async Task<IResult> Upload(HttpContext context, string suiteId, string name)
+    private async Task<IResult> Upload(HttpContext context, string suiteId, string name, string? upload, long? offset, long? size)
     {
         web.RequireOwnPage(context);
         RequireRunning();
         Caller caller = web.Caller(context);
 
         // A portal admin has no limit on a file's size.
-        web.Allow(context, caller.User?.IsAdmin == true ? long.MaxValue : attachmentLimit);
+        web.Allow(context, upload is not null ? PartUpload.LargestPart : caller.User?.IsAdmin == true ? long.MaxValue : attachmentLimit);
         await people.Refresh(caller.User, context.RequestAborted);
-        return Results.Json(await attachments.Upload(suiteId, name, context.Request.Body, caller, context.RequestAborted), DevJson.Options);
+        if (upload is null)
+        {
+            return Results.Json(await attachments.Upload(suiteId, name, context.Request.Body, caller, context.RequestAborted), DevJson.Options);
+        }
+
+        (string folder, long allowance) = await attachments.Prepare(suiteId, name, size ?? 0, caller, context.RequestAborted);
+        PartTaken<Attachment> taken = await parts.Take(
+            new()
+            {
+                Folder = folder,
+                Owner = caller.Require().Id,
+                Also = caller.Address is { } address ? [address] : [],
+                Id = upload,
+                Size = size ?? 0,
+                Offset = offset ?? -1,
+                Allowance = allowance,
+            },
+            context.Request.Body,
+            context.Request.ContentLength,
+            (whole, token) => attachments.Upload(suiteId, name, whole, caller, token),
+            context.RequestAborted);
+        return taken.Answer is { } attachment
+            ? Results.Json(attachment, DevJson.Options)
+            : Results.Json(new PartReceived { Received = taken.Received ?? 0 }, DevJson.Options);
     }
 
     private async Task<IResult> Attachment(HttpContext context, string id)

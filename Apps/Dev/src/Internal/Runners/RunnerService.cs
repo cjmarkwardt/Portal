@@ -67,6 +67,14 @@ internal interface IRunnerService
     /// <returns>A task.</returns>
     Task Upload(string runner, string jobId, string name, Stream content, CancellationToken cancellation = default);
 
+    /// <summary>Finds where the parts of a file of a job are kept while it is sent.</summary>
+    /// <param name="runner">The runner.</param>
+    /// <param name="jobId">The job.</param>
+    /// <param name="name">The file's name or path.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>The folder.</returns>
+    Task<string> PartFolder(string runner, string jobId, string name, CancellationToken cancellation = default);
+
     /// <summary>Takes in what a job says while it runs.</summary>
     /// <param name="runner">The runner.</param>
     /// <param name="request">The request.</param>
@@ -465,19 +473,15 @@ internal sealed class RunnerService : IRunnerService
     /// <inheritdoc />
     public async Task Upload(string runner, string jobId, string name, Stream content, CancellationToken cancellation = default)
     {
-        if (!Paths.IsSafe(name))
-        {
-            throw new DevException("That is not a path of the product.");
-        }
-
-        SuiteRef suite = await store.Run(
-            () => Work(runner, jobId) is { } found ? found.Suite.Ref : throw DevException.Missing("The job"),
-            cancellation);
-        string target = Path.Combine(Stage(runner, jobId, suite).Folder, "work", name);
+        string target = Path.Combine(await Staging(runner, jobId, name, cancellation), "work", name);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         await using FileStream file = File.Create(target);
         await content.CopyToAsync(file, cancellation);
     }
+
+    /// <inheritdoc />
+    public async Task<string> PartFolder(string runner, string jobId, string name, CancellationToken cancellation = default)
+        => Path.Combine(await Staging(runner, jobId, name, cancellation), "parts");
 
     /// <inheritdoc />
     public Task Report(string runner, ReportJob request, CancellationToken cancellation = default)
@@ -1314,6 +1318,20 @@ internal sealed class RunnerService : IRunnerService
         {
             machine.Completed(suite, job, request.Summary ?? "", merged.Commit, merged.HasChanges, merged.Altered);
         }
+    }
+
+    // Where what the runner sends of a job goes, once the job is its own and the name leads nowhere else.
+    private async Task<string> Staging(string runner, string jobId, string name, CancellationToken cancellation = default)
+    {
+        if (!Paths.IsSafe(name))
+        {
+            throw new DevException("That is not a path of the product.");
+        }
+
+        SuiteRef suite = await store.Run(
+            () => Work(runner, jobId) is { } found ? found.Suite.Ref : throw DevException.Missing("The job"),
+            cancellation);
+        return Stage(runner, jobId, suite).Folder;
     }
 
     private Staged Stage(string runner, string jobId, SuiteRef suite)
