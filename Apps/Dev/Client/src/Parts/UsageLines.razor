@@ -53,18 +53,10 @@
     private RenderFragment Line(UsageWindow window, string name)
     {
         DateTimeOffset now = DateTimeOffset.Now;
-        int? passed = window.Passed(now);
-        string used = $"{window.Percent:0}% used{(passed is null ? null : $", {passed}% of time passed")}";
         return @<text>
             <div class="usage-line@(window.Percent >= 90 ? " high" : null)">
                 <span class="usage-name">@name</span>
-                <span class="usage-bar" role="meter" aria-label="@name" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Number(window.Percent)" aria-valuetext="@used" title="@used">
-                    <span class="usage-fill" style="width:@Number(window.Percent)%"></span>
-                    @if (passed is { } at)
-                    {
-                        <span class="usage-tick" style="left:@Number(at)%"></span>
-                    }
-                </span>
+                <UsageBar Name="@name" Window="window" />
                 <span class="usage-percent">@($"{window.Percent:0}%")</span>
                 @if (window.Resets is { } resets)
                 {
@@ -82,7 +74,4 @@
             }
         </text>;
     }
-
-    private string Number(double percent)
-        => Math.Clamp(percent, 0, 100).ToString("0.#", CultureInfo.InvariantCulture);
 }

@@ -1,4 +1,5 @@
 @* How much each level of an agent has used of what it works on now, a meter to each. *@
+@implements IDisposable
 <span class="level-meters">
     @foreach (AgentLevel level in View.Agent.Levels)
     {
@@ -11,9 +12,7 @@
             }
             else if (usage.Shown is { } window)
             {
-                <span class="usage-bar" role="meter" aria-label="@level.Name" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Number(window.Percent)">
-                    <span class="usage-fill" style="width:@Number(window.Percent)%"></span>
-                </span>
+                <UsageBar Name="@level.Name" Window="window" />
                 <span class="usage-percent">@($"{window.Percent:0}%")</span>
             }
             else
@@ -25,10 +24,18 @@
 </span>
 
 @code {
+    private Timer? timer;
+
     /// <summary>Gets or sets the agent.</summary>
     [Parameter, EditorRequired]
     public AgentView View { get; set; } = default!;
 
-    private string Number(double percent)
-        => Math.Clamp(percent, 0, 100).ToString("0.#", CultureInfo.InvariantCulture);
+    /// <inheritdoc />
+    public void Dispose()
+        => timer?.Dispose();
+
+    // Time passes without anything on the server changing.
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => timer = new Timer(_ => InvokeAsync(StateHasChanged), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 }
