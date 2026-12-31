@@ -81,6 +81,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         rpc.Do<DeleteChange>(Remove);
         rpc.Do<SetComplete>(Complete);
         rpc.Do<SetAuto>(Auto);
+        rpc.Do<SetAutoUpdate>(AutoUpdate);
         rpc.Do<MergeChange>((request, caller) =>
         {
             ChangeRef item = guard.Change(request.ChangeId, caller);
@@ -134,6 +135,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
         change.AutoMerge = request.AutoMerge;
         change.AutoMergeBy = request.AutoMerge ? user.Id : null;
+        change.AutoUpdateMinutes = request.AutoUpdateMinutes;
         change.Mode = request.Mode ?? (request.Start ? ChangeMode.Act : ChangeMode.Plan);
         change.Dependencies = waits;
         change.WasBlocked = dependencies.Unmet(suite, change).Count > 0;
@@ -342,7 +344,12 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw new DevException("Choose a mode.");
         }
 
-        if (request.Start || request.AgentId is not null || request.AutoComplete || request.Mode is not null)
+        if (request.AutoUpdateMinutes is { } delay)
+        {
+            RequireDelay(delay);
+        }
+
+        if (request.Start || request.AgentId is not null || request.AutoComplete || request.AutoUpdateMinutes is not null || request.Mode is not null)
         {
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
         }
@@ -747,6 +754,57 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         }
 
         machine.Touch(change, caller.Id);
+    }
+
+    private void RequireDelay(int minutes)
+    {
+        if (minutes is < 0 or > 525600)
+        {
+            throw new DevException("A delay is between none and a year.");
+        }
+    }
+
+    private void AutoUpdate(SetAutoUpdate request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        PortalUser user = caller.Require();
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
+        guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        if (change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+        {
+            throw new DevException("Nothing more happens to it.");
+        }
+
+        if (change.State == ChangeState.Report)
+        {
+            throw new DevException("Open it first.");
+        }
+
+        if (request.Minutes is not { } minutes)
+        {
+            change.AutoUpdateMinutes = null;
+            change.AutoUpdateFrom = null;
+            machine.Touch(change, user.Id);
+            return;
+        }
+
+        RequireDelay(minutes);
+
+        // It spends what the change's agent spends, so it takes whoever may have that agent work.
+        if (agents.Of(suite, change) is { } pick && agents.Level(suite, pick) is not null && !agents.MayPrompt(suite, change, pick, user.Id))
+        {
+            throw DevException.Forbidden("You may not have its agent work.");
+        }
+
+        // It checks as soon as it is turned on; a change of the delay counts from the last check.
+        if (change.AutoUpdateMinutes is null)
+        {
+            change.AutoUpdateFrom = null;
+        }
+
+        change.AutoUpdateMinutes = minutes;
+        machine.Touch(change, user.Id);
+        machine.AutoUpdate(suite, change);
     }
 
     private void Auto(SetAuto request, Caller caller)

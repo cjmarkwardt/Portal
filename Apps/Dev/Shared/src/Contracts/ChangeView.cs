@@ -41,6 +41,9 @@ public sealed record ChangeView
     /// <summary>Whether it merges by itself.</summary>
     public bool AutoMerge { get; init; } = false;
 
+    /// <summary>The delay of auto update in minutes, 0 for none, or null when it is off.</summary>
+    public int? AutoUpdateMinutes { get; init; }
+
     /// <summary>Whether only moderators may comment.</summary>
     public bool DiscussionLocked { get; init; } = false;
 

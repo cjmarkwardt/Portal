@@ -887,3 +887,6 @@ button.wrap-switch[aria-pressed=true]{background:var(--hover);color:var(--text)}
 .entry>.avatar[class*=role-]{box-shadow:0 0 0 2px var(--role),0 0 0 4px var(--bg)}
 .backup-suite{display:flex;flex-direction:column;gap:.5rem}
 .backup-suite>details>summary{cursor:pointer}
+.row.nowrap{flex-wrap:nowrap}
+.row.nowrap>.grow{min-width:0}
+.row.nowrap>select{width:auto;flex:none}

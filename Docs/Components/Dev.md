@@ -276,9 +276,14 @@ and resuming wait), a loose one only completing and merging. Work already runnin
 
 One step (`Unblock`) takes changes on, after a merge, after their dependencies are edited and on each tick: it runs what
 was queued, completes and merges what was set to, and starts an update where only that stands between a change and
-something waiting on it (queued prompts, a loop, a resume, or auto complete or merge of work done). This is the only
-update nothing asks for. It runs as whoever that is, and one that failed or was stopped is not started again until
-something more is merged.
+something waiting on it (queued prompts, a loop, a resume, or auto complete or merge of work done). It runs as whoever
+that is, and one that failed or was stopped is not started again until something more is merged.
+
+Auto update is the other update nobody presses. A change keeps its delay and when that delay last began, so a check is
+due once it has passed, and stays due while something runs or nothing can do the work. It is looked at on each tick,
+before a loop runs, and before queued prompts are started, which is what puts it ahead of them. Its job has no user: the
+change's agent is used as it is for anyone, so only where its owner is a Host, up to the engine's shared limit, and
+followers hear of it only when it fails.
 
 ## Permissions
 

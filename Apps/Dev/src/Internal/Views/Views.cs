@@ -221,6 +221,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             CheckpointBehind = seesWork && change.CheckpointBehind,
             AutoComplete = seesWork && change.AutoComplete,
             AutoMerge = seesWork && change.AutoMerge,
+            AutoUpdateMinutes = seesWork ? change.AutoUpdateMinutes : null,
             DiscussionLocked = change.DiscussionLocked,
             CancelReason = change.CancelReason,
             DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? Link(suite, original) : null,

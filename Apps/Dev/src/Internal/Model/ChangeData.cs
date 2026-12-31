@@ -153,6 +153,12 @@ internal sealed record ChangeData
     /// <summary>Who set it.</summary>
     public string? AutoMergeBy { get; set; }
 
+    /// <summary>The delay of auto update in minutes, or null when it is off.</summary>
+    public int? AutoUpdateMinutes { get; set; }
+
+    /// <summary>When the delay of auto update began to run, or null when a check is due at once.</summary>
+    public DateTimeOffset? AutoUpdateFrom { get; set; }
+
     /// <summary>Why cancelled.</summary>
     public string? CancelReason { get; set; }
 

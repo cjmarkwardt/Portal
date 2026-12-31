@@ -1,0 +1,46 @@
+@* The delay of auto update, in whichever unit says it most simply. *@
+<label for="@id">Delay</label>
+<div class="row nowrap">
+    <input id="@id" type="number" min="0" class="grow" value="@every" @onchange="Typed" />
+    <select aria-label="Unit" value="@unit" @onchange="Chosen">
+        <option value="1">Minutes</option>
+        <option value="60">Hours</option>
+        <option value="1440">Days</option>
+    </select>
+</div>
+
+@code {
+    private readonly string id = $"delay-{Guid.NewGuid():N}";
+    private int every;
+    private int unit = 60;
+
+    /// <summary>Gets or sets the delay in minutes, 0 for none.</summary>
+    [Parameter]
+    public int Minutes { get; set; }
+
+    /// <summary>Gets or sets what hears of the delay chosen.</summary>
+    [Parameter]
+    public EventCallback<int> MinutesChanged { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        // A day reads as 24 hours, and more whole days as days.
+        unit = Minutes > 1440 && Minutes % 1440 == 0 ? 1440 : Minutes % 60 == 0 ? 60 : 1;
+        every = Minutes / unit;
+    }
+
+    private Task Typed(ChangeEventArgs args)
+    {
+        every = int.TryParse(args.Value?.ToString(), out int typed) && typed > 0 ? Math.Min(typed, 525600) : 0;
+        return Tell();
+    }
+
+    private Task Chosen(ChangeEventArgs args)
+    {
+        unit = int.TryParse(args.Value?.ToString(), out int chosen) ? chosen : 60;
+        return Tell();
+    }
+
+    private Task Tell() => MinutesChanged.InvokeAsync((int)Math.Min((long)every * unit, 525600));
+}

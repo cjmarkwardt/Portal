@@ -171,6 +171,7 @@ internal sealed class Scheduler : IScheduler
                         foreach (ChangeData change in suite.Changes.Where(change => IsActive(suite, change)).ToList())
                         {
                             Try(() => Resume(suite, change));
+                            Try(() => machine.AutoUpdate(suite, change));
                             Try(() => machine.Loop(suite, change));
                             Try(() => Retitle(suite, change));
                         }
@@ -259,7 +260,14 @@ internal sealed class Scheduler : IScheduler
             {
                 string userId = change.UpdateAfter!;
                 change.UpdateAfter = null;
-                Try(() => machine.Update(suite, change, userId));
+                if (userId.Length == 0)
+                {
+                    Try(() => machine.AutoUpdateAgain(suite, change));
+                }
+                else
+                {
+                    Try(() => machine.Update(suite, change, userId));
+                }
             }
         }
     }

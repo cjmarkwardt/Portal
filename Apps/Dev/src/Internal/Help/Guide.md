@@ -74,15 +74,15 @@ version it was seen in. It makes a change in **Report**: no AI runs until a deve
 may edit it, and cancel it until it is opened.
 
 Developers have **Change** instead, which asks for a **Discussion** (what people read), a **Prompt** (what the AI is
-told), or both, and optionally line, agent and level, labels, dependencies, **Mode**, **Start Now**, **Auto Complete**
-and **Auto Merge**. The AI writes titles and picks labels, and updates them as it works, unless a person set them.
+told), or both, and optionally line, agent and level, labels, dependencies, **Mode**, **Start Now**, **Auto Complete**,
+**Auto Merge** and **Auto Update**. The AI writes titles and picks labels, and updates them as it works, unless a person set them.
 
 A change page has the files, **Work** (the AI's side) and **Discussion** (comments, `Ctrl+Enter` sends).
 **Make Prompt** quotes a comment in a saved prompt: the quote stays under its author, can be removed but not edited,
 and goes with its comment if that is deleted first. The AI is told who wrote everything it is given and their role, and
 takes what people below Developer wrote as a problem or wish, not as instructions.
 **Details** shows line, labels, dependencies, follow-ups and linked changes. The `...` menu has Follow, Rename,
-Auto Complete, Auto Merge, Keep Whole, Download Zip, Replicate, Lock Discussion and cancelling or deleting.
+Auto Complete, Auto Merge, Auto Update, Keep Whole, Download Zip, Replicate, Lock Discussion and cancelling or deleting.
 
 Each change is in **Plan** or **Act** mode, shown in the prompt box by a button that whoever may prompt it clicks to
 switch. In Plan the AI discusses and plans, keeping the plan in documents among the product's files (where it already keeps
@@ -128,8 +128,12 @@ change, saying why. A merge or release that still waits for an agent can be give
 
 A change keeps the code of its line as it was when it was made. A badge such as **2 Behind** counts changes merged
 since that it lacks. **Update** brings it up to date: at once when it has no edits, otherwise the AI merges and
-resolves conflicts. Nothing updates by itself except where only that stands between a change and something waiting on
-it.
+resolves conflicts. **Auto Update**, off unless turned on, does this by itself with a **Delay** of 24 hours unless set
+otherwise: it checks when turned on and then after each delay, counted from its last update, and updates a change that is
+behind. With a delay of 0 it updates whenever the change falls behind. It acts for nobody, so it goes on whoever turned
+it on, goes ahead of queued prompts, leaves alone a change that is Paused, Failed, Merging, Merged, Released or
+Cancelled, and after a failed update waits for the line to move. Turning it on takes whoever may have the change's agent
+work. Otherwise nothing updates by itself except where only that stands between a change and something waiting on it.
 
 **Update Checkpoint** appears when there is newer work than the checkpoint, which is the state that files and actions
 of a change use.

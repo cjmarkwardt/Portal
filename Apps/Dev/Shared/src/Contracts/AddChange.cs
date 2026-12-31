@@ -36,6 +36,9 @@ public sealed record AddChange : IRequest<IdResult>
     /// <summary>Whether it merges by itself once complete.</summary>
     public bool AutoMerge { get; init; } = false;
 
+    /// <summary>The delay of auto update in minutes, 0 for none, or null to leave it off.</summary>
+    public int? AutoUpdateMinutes { get; init; }
+
     /// <summary>The mode set by hand, or null for Plan, or Act where work starts at once.</summary>
     public ChangeMode? Mode { get; init; }
 

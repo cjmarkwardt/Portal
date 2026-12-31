@@ -102,6 +102,17 @@
                                 <input type="checkbox" class="switch" @bind="autoMerge" />
                             </label>
                         }
+                        @if (options.CanRun)
+                        {
+                            <label class="option">
+                                <span>Auto Update</span>
+                                <input type="checkbox" class="switch" @bind="autoUpdate" />
+                            </label>
+                            @if (autoUpdate)
+                            {
+                                <DelayField @bind-Minutes="delay" />
+                            }
+                        }
                         @if (options.CanRun && Mode == ChangeMode.Plan && (autoComplete || autoMerge))
                         {
                             <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
@@ -155,6 +166,8 @@
     private bool start;
     private bool autoComplete;
     private bool autoMerge;
+    private bool autoUpdate;
+    private int delay = 1440;
     private IReadOnlyList<LineSummary> suggested = [];
     private ReportOptions options = new();
     private IReadOnlyList<ChangeSummary> changes = [];
@@ -338,6 +351,7 @@
             Mode = options.CanRun ? mode : null,
             AutoComplete = options.CanRun && autoComplete,
             AutoMerge = options.CanMerge && autoMerge,
+            AutoUpdateMinutes = options.CanRun && autoUpdate ? delay : null,
             LabelIds = [.. labelIds],
             Dependencies = [.. depends.Select(item => new DependencyChoice { ChangeId = item.ChangeId, Strict = item.Strict })],
         });

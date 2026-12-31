@@ -2,7 +2,7 @@
 
 A portal module that is the one place to collaborate on a suite of products: people report and discuss work, the AI does it, and releases are made from it. It is inspired by Auto Remote's managed workspaces, and is to replace Auto Remote's managed mode.
 
-**Status:** built and running on this computer as local build 0.2.0 since 2026-12-30, not yet released on GitHub. Under Work, Not yet tried lists what is left before it counts as done.
+**Status:** built and running on this computer as local build 0.2.1 since 2026-12-30, not yet released on GitHub. Under Work, Not yet tried lists what is left before it counts as done.
 
 Keep this file current: record decisions under Decided and unsettled points under Open questions, and tick work off as it lands.
 
@@ -152,7 +152,7 @@ Library (Maintained)          App (Rolling)
 - There are two ways to add one. **+ Report**, for reporters, is a short popup of a title, labels, the discussion with its files and, on a Maintained product, the version the problem was seen in, and makes a change in Report: a developer opens it before any work, or cancels it, which its reporter can too until it is opened. **+ Change**, which developers see instead, is the full popup and makes a change that is Open.
 - A change added with + Change has a discussion, which is for people, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI working on a change is told of the discussion only what a prompt quotes, and anyone who may edit prompts can make one from its comments. Titling and labeling read what the change was added with. Starting work at once takes a prompt.
 - No AI runs for a change in Report, titling and labeling included, so that nothing a reporter does spends anyone's subscription.
-- While adding a change, developers choose the agent, level and labels, turn on auto complete and auto merge, and start the work at once.
+- While adding a change, developers choose the agent, level and labels, turn on auto complete, auto merge and auto update, and start the work at once.
 - A change can be replicated as a new change on another line of the same product, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
 - It is Report (from a reporter, not yet opened), Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
 - A developer can cancel a change, optionally giving the reason.
@@ -165,7 +165,10 @@ Library (Maintained)          App (Rolling)
 - Updating a change with no file edits is free: it only moves the recorded commit, at once and with no AI, so it needs no agent and ignores usage limits. An AI that already talked about the change is told with its next prompt that the files moved.
 - Any other update is done by the change's agent, since it alters only the change. It leaves the change in its state, a paused one still paused, except that a Failed one is Complete again. One that fails or is stopped leaves the change and its files as they were, and says why.
 - A change can depend on others of its suite, on the same line within a product, without cycles. It is completed and merged only once each is merged and in its files, which on the same line takes an update. A Strict dependency also holds back all work until then, its prompts staying queued; a Loose one does not. Dependencies are Strict unless chosen otherwise, and setting them takes triage.
-- Nothing updates by itself but this: an update that only a dependency stands in need of starts where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
+- Nothing updates by itself but this and auto update: an update that only a dependency stands in need of starts where something waits for it: a queued prompt, a loop, a resume, auto complete or auto merge. So a tree of dependent changes set to start, complete and merge runs by itself, one after another.
+- Auto update, off unless a developer turns it on, when adding a change or later, keeps the change up to date with its line. It has a delay, 24 hours unless set otherwise, which may be none. It checks when turned on and, after each delay, again, over and over: a change that is behind is updated, and the delay runs from the end of that update; one that is not just waits out the delay again. With no delay, it is updated whenever it falls behind.
+- Auto update acts as the suite's own automatic service, not as whoever turned it on, so it goes on whatever becomes of them or their permissions. Its update goes ahead of the change's queued prompts, after a turn that is running. Only one ever waits, and it takes everything on the line when it runs. Its success goes unannounced, since it happens over and over; a failure is told to followers. It uses the change's agent like anyone, up to the shared limit of its engines, and turning it on takes whoever may have that agent work.
+- Auto update leaves alone a change that is Paused, Failed, Merging, Merged, Released or Cancelled: Paused so that pausing stops spending, Failed so that a failed merge is not tried again and again. After an update of its own fails, it tries again only once the line has moved.
 - A cancelled change keeps what depends on it waiting until the dependency is removed.
 - A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it. The lock is also released when its editor closes the page or has been disconnected for a minute, and whoever may moderate can take it over.
@@ -232,6 +235,8 @@ Auto marks what happens by itself. The others are done by the role named.
 | Complete, Failed | Ready | a dependency is added that is not merged and in its files | Developer |
 | Open, Paused, Ready, Complete, Failed | the same, a Failed one Complete | update with no file edits, to bring in a merged dependency that something waits for | Auto |
 | Paused, Ready, Complete, Failed | Working | update with file edits, to bring in a merged dependency that something waits for | Auto |
+| Open, Ready, Complete | the same | auto update, with no file edits | Auto |
+| Ready, Complete | Working | auto update, with file edits | Auto |
 | Complete | Merging | merge, which covers waiting in the line's queue | Developer |
 | Complete | Merging | auto merge is on | Auto |
 | Merging | Merged | the merge succeeds | Auto |
@@ -433,7 +438,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. A member is added from a list of every account, narrowed by typing. An invite names the role its people join with, and whoever follows it without an account signs up on the way. A manager of one product sets roles on that product alone.
 - Owners can set any role. A suite keeps at least one suite owner, unless its last one deletes their account. Suite owners can always set roles, their own too, even on a product they are set lower on.
 - A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
-- What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its agent included.
+- What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its agent included. Auto update alone belongs to nobody.
 - What is a person's own stays theirs: their account, engines and personal agents, and, while they may report on the product, their reports and comments: they edit both, delete their comments, and can cancel a report of theirs until a developer opens it.
 - Creating a suite takes Dev's Creator role, its only portal role. Anyone can have an account, so inviting takes no portal role. A portal admin can make themselves an owner of any suite, so that none is left without one.
 - Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
@@ -748,6 +753,7 @@ None at present.
 - [x] Saved prompts private until shared.
 - [x] Two-state switches showing only the current state.
 - [x] Runner limits as compact lines showing what is in use now, edited with sliders in a popup.
+- [x] Auto update of changes, with its delay.
 
 ### Not yet tried
 

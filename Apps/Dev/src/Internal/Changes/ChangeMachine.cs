@@ -104,6 +104,19 @@ internal interface IChangeMachine
     /// <param name="userId">The user.</param>
     void Update(SuiteState suite, ChangeData change, string userId);
 
+    /// <summary>
+    /// Checks a change that auto updates, when a check is due, and updates it if it is behind. Acts for nobody.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <returns>Whether an update by the AI now holds the change.</returns>
+    bool AutoUpdate(SuiteState suite, ChangeData change);
+
+    /// <summary>Takes a change on again whose auto update maintenance cut off.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    void AutoUpdateAgain(SuiteState suite, ChangeData change);
+
     /// <summary>Takes on what no longer waits on other changes, and updates what only waits for their merges.</summary>
     /// <param name="suite">The suite.</param>
     void Unblock(SuiteState suite);
@@ -642,10 +655,69 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
-        List<string> includes = [.. change.Missing];
-        change.UpdateFailure = null;
-        change.UpdateTried = Tried(change);
-        updates.Try(suite, change, (found, item, moved, problem) => Advanced(found, item, userId, includes, moved, problem));
+        UpdateFreely(suite, change, userId);
+    }
+
+    /// <inheritdoc />
+    public bool AutoUpdate(SuiteState suite, ChangeData change)
+    {
+        // Working and Paused without a job or a pause are a change between one piece of work and the next.
+        if (change.AutoUpdateMinutes is not { } minutes || change.JobId is not null || change.Pause is not null || change.LineId is null
+            || change.State is not (ChangeState.Open or ChangeState.Working or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete)
+            || change.AutoUpdateFrom?.AddMinutes(minutes) > time.GetUtcNow())
+        {
+            return false;
+        }
+
+        ProductData product = suite.Products.Find(change.ProductId)!;
+        if (product.State != LifeState.Active || suite.Data.State != LifeState.Active || suite.Lines.Find(change.LineId)?.State == LifeState.Retired)
+        {
+            return false;
+        }
+
+        // What was tried is not tried again until the line has moved.
+        if (change.Missing.Count == 0 || change.UpdateTried == Tried(change))
+        {
+            // Without a delay there is nothing to note, and noting it every time would write the change for nothing.
+            if (minutes > 0)
+            {
+                change.AutoUpdateFrom = time.GetUtcNow();
+            }
+
+            return false;
+        }
+
+        if (!change.HasFiles)
+        {
+            Restart(change);
+            UpdateFreely(suite, change, null);
+            return false;
+        }
+
+        // Until something can do it, it stays due.
+        if (agents.Of(suite, change) is not { } pick || !agents.HasRoom(suite, pick, Use(suite, change, null)))
+        {
+            return false;
+        }
+
+        if (change.State is ChangeState.Working or ChangeState.Paused)
+        {
+            change.State = change.WorkedOn ? ChangeState.Ready : ChangeState.Open;
+        }
+
+        Restart(change);
+        UpdateWithAi(suite, change, null);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void AutoUpdateAgain(SuiteState suite, ChangeData change)
+    {
+        change.AutoUpdateFrom = null;
+        if (!AutoUpdate(suite, change) && change.JobId is null)
+        {
+            RunQueued(suite, change);
+        }
     }
 
     /// <inheritdoc />
@@ -699,6 +771,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             change.State = job.Before ?? ChangeState.Ready;
             change.Unapplied = null;
             change.UpdateAfter = job.UserId;
+            change.UpdateTried = null;
             jobs.Abandon(suite, change);
         }
     }
@@ -784,7 +857,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
-        if (!agents.HasRoom(suite, agents.Of(suite, change)!, Use(suite, change, loop.UserId)))
+        if (!agents.HasRoom(suite, agents.Of(suite, change)!, Use(suite, change, loop.UserId)) || AutoUpdate(suite, change))
         {
             return;
         }
@@ -1140,6 +1213,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             return;
         }
 
+        // An auto update that is due goes ahead of what is queued.
+        if (change.Queued.Count > 0 && AutoUpdate(suite, change))
+        {
+            return;
+        }
+
         if (change.Queued.Count > 0 && agents.Of(suite, change) is null)
         {
             SetWaiting(suite, change, change.Queued[0].UserId!);
@@ -1307,14 +1386,32 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         jobs.Submit(suite, job);
     }
 
+    private void UpdateFreely(SuiteState suite, ChangeData change, string? userId)
+    {
+        List<string> includes = [.. change.Missing];
+        change.UpdateFailure = null;
+        change.UpdateTried = Tried(change);
+        updates.Try(suite, change, (found, item, moved, problem) => Advanced(found, item, userId, includes, moved, problem));
+    }
+
+    // The delay of auto update runs anew. What failed waits a minute at least, so that it cannot go round and round.
+    private void Restart(ChangeData change, bool failed = false)
+    {
+        if (change.AutoUpdateMinutes is { } minutes)
+        {
+            change.AutoUpdateFrom = failed && minutes == 0 ? time.GetUtcNow().AddMinutes(1) : time.GetUtcNow();
+        }
+    }
+
     // What came of updating without the AI, which only a change the worker finds edits in needs.
-    private void Advanced(SuiteState suite, ChangeData change, string userId, List<string> includes, bool moved, string? problem)
+    private void Advanced(SuiteState suite, ChangeData change, string? userId, List<string> includes, bool moved, string? problem)
     {
         if (problem is not null)
         {
             // Not an update that did not fit, so it is started again where something waits for it.
             change.UpdateFailure = problem;
             change.UpdateTried = null;
+            Restart(change, failed: true);
             Touch(change, null);
             return;
         }
@@ -1323,6 +1420,16 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             && change.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed;
         if (!moved)
         {
+            if (userId is null)
+            {
+                // It has edits after all, so it takes the AI, once something can do it and nothing else runs.
+                change.HasFiles = true;
+                change.UpdateTried = null;
+                change.AutoUpdateFrom = null;
+                AutoUpdate(suite, change);
+                return;
+            }
+
             if (!isIdle)
             {
                 return;
@@ -1344,10 +1451,17 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.Missing.RemoveAll(includes.Contains);
         change.CheckpointBehind = false;
         change.ReadAgain |= change.Sessions.Count > 0;
-        change.FollowerIds.Add(userId);
-        Note(change, $"{voices.Mark(userId)} updated it.");
+        if (userId is not null)
+        {
+            change.FollowerIds.Add(userId);
+        }
+
+        Restart(change);
+        Note(change, userId is null ? "Auto update brought it up to date." : $"{voices.Mark(userId)} updated it.");
         Touch(change, userId);
-        if (isIdle)
+
+        // A merge that failed meanwhile is left for someone to look at.
+        if (isIdle && (userId is not null || change.State != ChangeState.Failed))
         {
             GoOn(suite, change, change.State);
         }
@@ -1357,7 +1471,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         }
     }
 
-    private void UpdateWithAi(SuiteState suite, ChangeData change, string userId)
+    private void UpdateWithAi(SuiteState suite, ChangeData change, string? userId)
     {
         // It alters only the change, so the change's own agent does it.
         ProductData product = suite.Products.Find(change.ProductId)!;
@@ -1372,7 +1486,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         bool hasSession = change.Sessions.TryGetValue(choice.Leaf.Engine.Id, out string? seen);
         JobData job = jobs.Create(JobKind.Update, choice);
         job.ChangeId = change.Id;
-        job.UserId = userId;
+        job.UserId = userId ?? "";
         job.Prompt = "Bring this change up to date with its line. Check what no longer works and resolve it. Fail only if you cannot resolve the failures.";
         job.Instructions = Guided(suite, product, Instructions(suite, change, bringsIn: true), InstructionKind.Update, "updating a change");
         job.History = change.WorkedOn ? briefs.Recent(change) : change.History ?? briefs.Digest(change);
@@ -1387,9 +1501,13 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.ReadAgain = true;
         change.State = ChangeState.Working;
         change.JobId = job.Id;
-        change.CreditIds.Add(userId);
-        change.FollowerIds.Add(userId);
-        Note(change, $"{voices.Mark(userId)} started an update.");
+        if (userId is not null)
+        {
+            change.CreditIds.Add(userId);
+            change.FollowerIds.Add(userId);
+        }
+
+        Note(change, userId is null ? "Auto update started." : $"{voices.Mark(userId)} started an update.");
         Touch(change, userId);
         jobs.Submit(suite, job);
     }
@@ -1473,8 +1591,11 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.HasFiles = hasChanges;
         change.HasCopy = true;
         change.Missing.RemoveAll(job.Includes.Contains);
+        Restart(change);
         GoOn(suite, change, job.Before ?? ChangeState.Ready);
-        if (change.State != ChangeState.Working)
+
+        // An auto update happens over and over, so followers hear only when one fails.
+        if (change.State != ChangeState.Working && job.UserId.Length > 0)
         {
             Tell(suite, change, "Updated", null);
         }
@@ -1518,6 +1639,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         jobs.Abandon(suite, change);
         Note(change, note);
         Touch(change, null);
+        Restart(change, failed: true);
         RunQueued(suite, change);
     }
 

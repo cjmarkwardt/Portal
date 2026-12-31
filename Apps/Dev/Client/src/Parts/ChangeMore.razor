@@ -21,6 +21,10 @@
         <Act Text="Auto Merge" Icon="line" Pressed="@(View.AutoMerge ? "true" : "false")" Disabled="@(View.AutoMerge ? !Can(PermissionKeys.RunAi) : !Can(PermissionKeys.Merge))"
              Run="@(() => Auto(View.AutoComplete, !View.AutoMerge))" />
     }
+    @if (CanAutomate && (Can(PermissionKeys.RunAi) || View.AutoUpdateMinutes is not null))
+    {
+        <button type="button" aria-pressed="@(View.AutoUpdateMinutes is not null ? "true" : "false")" disabled="@(!Can(PermissionKeys.RunAi))" @onclick="AskAutoUpdate"><Icon Name="cycle" />Auto Update</button>
+    }
     @if (CanDownload)
     {
         <a href="@($"{DevRoutes.Zip}?product={Summary.ProductId}&change={Summary.Id}")" download><Icon Name="download" />Download Zip</a>
@@ -54,6 +58,16 @@
     <FormDialog Title="Rename" OnSubmit="Rename" OnClose="() => renaming = false">
         <label for="change-title">Title</label>
         <input id="change-title" type="text" @bind="title" maxlength="200" required />
+    </FormDialog>
+}
+@if (updating)
+{
+    <FormDialog Title="Auto Update" OnSubmit="SaveAutoUpdate" OnClose="() => updating = false">
+        <label class="check"><input type="checkbox" @bind="keepUpdated" /> On</label>
+        @if (keepUpdated)
+        {
+            <DelayField @bind-Minutes="delay" />
+        }
     </FormDialog>
 }
 @if (replicating)
@@ -90,6 +104,9 @@
 @code {
     private bool renaming;
     private bool replicating;
+    private bool updating;
+    private bool keepUpdated;
+    private int delay;
     private bool cancelling;
     private IReadOnlyList<ChangeSummary> others = [];
     private string title = string.Empty;
@@ -137,6 +154,16 @@
 
     private async Task Auto(bool complete, bool merge)
         => await Page.Do(new SetAuto { ChangeId = Summary.Id, AutoComplete = complete, AutoMerge = merge });
+
+    private void AskAutoUpdate()
+    {
+        keepUpdated = View.AutoUpdateMinutes is not null;
+        delay = View.AutoUpdateMinutes ?? 1440;
+        updating = true;
+    }
+
+    private async Task SaveAutoUpdate()
+        => await Page.Do(new SetAutoUpdate { ChangeId = Summary.Id, Minutes = keepUpdated ? delay : null });
 
     private void Renaming()
     {
