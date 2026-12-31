@@ -19,11 +19,9 @@ public sealed class BanTests
         {
             SuiteId = rig.SuiteId,
             Name = "Suite",
-            SourceRole = Role.Developer,
-            IsPublic = true,
-            IsOpen = true,
+            Source = Source.Developers,
+            Visibility = Visibility.Open,
             StatusMinutes = 5,
-            BackupHours = 24,
         });
 
     // Banned once they have used the suite from an address of theirs.
@@ -40,14 +38,14 @@ public sealed class BanTests
     {
         await using Rig rig = await Rig.Create();
         await Public(rig);
-        string change = await rig.Report(user);
+        string change = user == "outsider" ? await rig.Reported(user) : await rig.Report(user);
 
         await Ban(rig, user, by);
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetSuite { SuiteId = rig.SuiteId }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetChange { ChangeId = change }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetProduct { ProductId = rig.ProductId }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Report(user));
+        await Assert.ThrowsAsync<DevException>(() => rig.Reported(user));
         Assert.Empty((await rig.Send(user, new ListSuites())).Suites);
         MembersView view = await Members(rig);
         Assert.DoesNotContain(view.Members, member => member.User.Id == user);
@@ -97,7 +95,7 @@ public sealed class BanTests
         Assert.Empty((await rig.From("another", theirs, new ListSuites())).Suites);
         Assert.NotEmpty((await Open(rig, "reporter", theirs)).Products);
         Assert.NotEmpty((await Open(rig, "another", elsewhere)).Products);
-        Assert.Equal(theirs, Assert.Single((await Members(rig)).BannedAddresses).Address);
+        Assert.Equal("outsider", Assert.Single((await Members(rig)).BannedAddresses).User.Id);
     }
 
     [Fact]
@@ -112,7 +110,8 @@ public sealed class BanTests
         await Assert.ThrowsAsync<DevException>(() => Open(rig, "developer", theirs));
         Assert.False((await Open(rig, "developer", elsewhere)).IsMember);
 
-        await rig.Send("manager", new UnbanAddress { SuiteId = rig.SuiteId, Address = theirs });
+        string address = Assert.Single((await Members(rig)).BannedAddresses).Id;
+        await rig.Send("manager", new UnbanAddress { SuiteId = rig.SuiteId, AddressId = address });
 
         Assert.NotEmpty((await Open(rig, "developer", theirs)).Products);
         MembersView view = await Members(rig);
@@ -123,7 +122,7 @@ public sealed class BanTests
     public async Task OnlyTheLatestAddressesAreKept()
     {
         await using Rig rig = await Rig.Create();
-        for (int index = 1; index <= 7; index++)
+        for (int index = 1; index <= 55; index++)
         {
             rig.Time.Pass(TimeSpan.FromMinutes(1));
             await Open(rig, "developer", $"203.0.113.{index}");
@@ -131,7 +130,7 @@ public sealed class BanTests
 
         await Ban(rig, "developer");
 
-        Assert.Equal(Enumerable.Range(3, 5).Select(index => $"203.0.113.{index}"), (await Members(rig)).BannedAddresses.Select(item => item.Address).Order());
+        Assert.Equal(50, (await Members(rig)).BannedAddresses.Count);
     }
 
     [Fact]
@@ -173,5 +172,26 @@ public sealed class BanTests
         await rig.Send("admin", new TakeOwnership { SuiteId = rig.SuiteId });
 
         Assert.True((await rig.Send("admin", new GetSuite { SuiteId = rig.SuiteId })).IsMember);
+    }
+
+    [Fact]
+    public async Task AnAddressIsForgottenAfterAMonthAndABanOfOneAfterThree()
+    {
+        await using Rig rig = await Rig.Create();
+        await Public(rig);
+        await Open(rig, "developer", theirs);
+        rig.Time.Pass(TimeSpan.FromDays(31));
+        await rig.Tick();
+        await Ban(rig, "developer");
+        Assert.Empty((await Members(rig)).BannedAddresses);
+
+        await rig.Send("manager", new UnbanUser { SuiteId = rig.SuiteId, UserId = "developer" });
+        await Open(rig, "developer", elsewhere);
+        await Ban(rig, "developer");
+        Assert.Single((await Members(rig)).BannedAddresses);
+        rig.Time.Pass(TimeSpan.FromDays(91));
+        await rig.Tick();
+
+        Assert.Empty((await Members(rig)).BannedAddresses);
     }
 }

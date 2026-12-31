@@ -1,0 +1,50 @@
+@page "/privacy"
+@page "/terms"
+@inherits PortalPage
+
+<h1>@Title</h1>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (page is not null)
+{
+    <article class="card prose">
+        @foreach (string block in Blocks)
+        {
+            @if (block.StartsWith("## ", StringComparison.Ordinal))
+            {
+                <h2>@block[3..]</h2>
+            }
+            else if (block.StartsWith("- ", StringComparison.Ordinal))
+            {
+                <ul>
+                    @foreach (string item in block.Split('\n'))
+                    {
+                        <li>@item.TrimStart('-', ' ')</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p>@block</p>
+            }
+        }
+        @if (page.Contact is { } contact)
+        {
+            <p>Contact: <a href="mailto:@contact">@contact</a></p>
+        }
+    </article>
+}
+
+@code {
+    private LegalView? page;
+
+    private string Title => Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("terms", StringComparison.Ordinal) ? "Terms" : "Privacy";
+
+    private IEnumerable<string> Blocks => page!.Text.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => page = await Api.Get<LegalView>($"api/pages/{Title.ToLowerInvariant()}");
+}

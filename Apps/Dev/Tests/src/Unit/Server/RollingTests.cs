@@ -7,7 +7,7 @@ public sealed class RollingTests
     {
         await using Rig rig = await Rig.Create(ProductKind.Rolling);
 
-        string change = (await rig.Send("reporter", new ReportChange { ProductId = rig.ProductId, Discussion = "Broken.", Prompt = "Broken." })).Id;
+        string change = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, Discussion = "Broken.", Prompt = "Broken." })).Id;
         string reported = (await rig.Change(change)).Summary.LineId!;
         await rig.Send("developer", new SetLine { ChangeId = change, LineId = null });
 
@@ -19,7 +19,7 @@ public sealed class RollingTests
     {
         await using Rig rig = await Rig.Create();
 
-        string change = (await rig.Send("reporter", new ReportChange { ProductId = rig.ProductId, Discussion = "Broken.", Prompt = "Broken." })).Id;
+        string change = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, Discussion = "Broken.", Prompt = "Broken." })).Id;
 
         Assert.Null((await rig.Change(change)).Summary.LineId);
     }

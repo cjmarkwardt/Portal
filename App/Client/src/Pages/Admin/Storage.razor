@@ -1,0 +1,368 @@
+@page "/admin/storage"
+@inherits PortalPage
+@implements IDisposable
+@inject HttpClient Http
+
+<h1 class="sr-only">Storage</h1>
+@if (waiting)
+{
+    <div class="card"><p role="status">Restarting...</p></div>
+}
+else if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    @if (view.IsMoving)
+    {
+        <div class="card"><p role="status">Moving data...</p></div>
+    }
+    @if (view.MoveProblem is not null)
+    {
+        <div class="card"><p class="bad" role="alert">@view.MoveProblem</p></div>
+    }
+    <div class="card">
+        <div class="page-head">
+            <h2>Spaces</h2>
+            <button type="button" @onclick="NewSpace">Add Space</button>
+        </div>
+        <table class="stack">
+            <thead><tr><th>Space</th><th>Free</th><th>Assigned</th><th>Kept</th><th></th></tr></thead>
+            <tbody>
+                @foreach (SpaceRow space in view.Spaces)
+                {
+                    <tr @key="space.Id">
+                        <td>@space.Name<div class="muted">@space.Path</div></td>
+                        <td data-label="Free">
+                            @if (!space.IsReachable)
+                            {
+                                <span class="badge bad">Not Reachable</span>
+                            }
+                            else
+                            {
+                                <span class="@(space.IsLow ? "warn" : null)">@Size(space.Free)</span>
+                                <span class="muted">of @Size(space.Size)</span>
+                            }
+                        </td>
+                        <td data-label="Assigned">
+                            @foreach (string label in space.Assigned)
+                            {
+                                <div>@label</div>
+                            }
+                        </td>
+                        <td data-label="Kept">
+                            @foreach (string label in space.Kept)
+                            {
+                                <div>@label</div>
+                            }
+                        </td>
+                        <td>
+                            @if (space.CanRemove)
+                            {
+                                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"api/admin/storage/spaces/{space.Id}/remove")'>Remove</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <form class="row" @onsubmit='() => Do("api/admin/storage/minimum", new MinimumRequest { Gigabytes = minimum })'>
+            <label for="minimum">Minimum Free GB</label>
+            <input id="minimum" class="short" type="number" min="0" max="1000000" required @bind="minimum" />
+            <button class="quiet" disabled="@Busy">Save</button>
+        </form>
+    </div>
+    <div class="halves">
+        <div class="card">
+            <h2>Data</h2>
+            <table class="stack">
+                <thead><tr><th>Data</th><th>Space</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (AssignmentRow row in view.Assignments)
+                    {
+                        <tr @key="(row.Module, row.Item, row.Name)">
+                            <td>
+                                @Label(row)
+                                @if (row.Warning is not null)
+                                {
+                                    <div class="warn">@row.Warning</div>
+                                }
+                            </td>
+                            <td data-label="Space">@(row.SpaceName ?? "None")</td>
+                            <td><button type="button" class="quiet" disabled="@view.IsMoving" aria-label="@($"Change {Label(row)}")" @onclick="() => Change(row)">Change</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="card">
+            <div class="page-head">
+                <h2>Portal Backups</h2>
+                @if (view.HasBackupSpace)
+                {
+                    <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("api/admin/storage/backup")'>Back Up Now</button>
+                }
+            </div>
+            @if (view.BackupProblem is not null)
+            {
+                <p class="warn" role="alert">@view.BackupProblem</p>
+            }
+            @if (!view.HasBackupSpace)
+            {
+                <p class="muted">Off until Portal Backups have a Space.</p>
+            }
+            else if (view.Backups.Count == 0)
+            {
+                <p class="muted">None.</p>
+            }
+            else
+            {
+                <table class="stack">
+                    <thead><tr><th>Made</th><th>Version</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (BackupRow backup in view.Backups)
+                        {
+                            <tr @key="backup.Name">
+                                <td data-label="Made">
+                                    @When(backup.Time)
+                                    @if (backup.IsBeforeRestore)
+                                    {
+                                        <span class="badge">Before Restore</span>
+                                    }
+                                </td>
+                                <td data-label="Version">@backup.Version</td>
+                                <td><button type="button" class="quiet" @onclick="() => restoring = backup">Restore</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    </div>
+}
+
+@if (adding)
+{
+    <Dialog Title="Add Space" Kept="true" OnClose="() => adding = false">
+        <form @onsubmit="SaveSpace">
+            <label for="space-name">Name</label>
+            <input id="space-name" type="text" maxlength="60" required @bind="name" />
+            <label for="space-path">Folder</label>
+            <input id="space-path" type="text" required placeholder="/mnt/drive/portal" @bind="path" />
+            @if (failure is not null)
+            {
+                <p class="bad" role="alert">@failure</p>
+            }
+            @if (commands is not null)
+            {
+                <pre>@commands</pre>
+            }
+            <p class="row">
+                <button disabled="@saving">Save</button>
+                <button type="button" class="quiet" @onclick="() => adding = false">Close</button>
+            </p>
+        </form>
+    </Dialog>
+}
+
+@if (changing is not null && view is not null)
+{
+    <Dialog Title="@Label(changing)" Kept="true" OnClose="() => changing = null">
+        <form @onsubmit="SaveChoice">
+            <label for="space-choice">Space</label>
+            <select id="space-choice" @bind="choice">
+                @if (changing.Item.Length > 0)
+                {
+                    <option value="">Same As @changing.ModuleName</option>
+                }
+                else if (changing.IsOptional)
+                {
+                    <option value="">None</option>
+                }
+                @foreach (SpaceRow space in view.Spaces)
+                {
+                    <option value="@space.Id" disabled="@(!space.IsReachable)">@space.Name</option>
+                }
+            </select>
+            @if (!view.InMaintenance)
+            {
+                <p class="muted">Data already there moves only in maintenance mode.</p>
+            }
+            @if (failure is not null)
+            {
+                <p class="bad" role="alert">@failure</p>
+            }
+            <p class="row">
+                <button disabled="@saving">Save</button>
+                <button type="button" class="quiet" @onclick="() => changing = null">Close</button>
+            </p>
+        </form>
+    </Dialog>
+}
+
+@if (restoring is not null && view is not null)
+{
+    <Dialog Title="Restore Backup" Kept="true" OnClose="() => restoring = null">
+        <p>Accounts, roles, settings, messages and what modules keep go back to @When(restoring.Time). What is there now is backed up first, and the portal restarts.</p>
+        @if (!view.InMaintenance)
+        {
+            <p class="warn">Turn on maintenance mode first, under Settings.</p>
+        }
+        @if (failure is not null)
+        {
+            <p class="bad" role="alert">@failure</p>
+        }
+        <p class="row">
+            <button type="button" class="danger" disabled="@(saving || !view.InMaintenance)" @onclick="Restore">Restore</button>
+            <button type="button" class="quiet" @onclick="() => restoring = null">Close</button>
+        </p>
+    </Dialog>
+}
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+
+    private StorageView? view;
+    private AssignmentRow? changing;
+    private BackupRow? restoring;
+    private string name = string.Empty;
+    private string path = string.Empty;
+    private string choice = string.Empty;
+    private string? failure;
+    private string? commands;
+    private int minimum;
+    private bool adding;
+    private bool saving;
+    private bool watching;
+    private bool waiting;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Get<StorageView>("api/admin/storage");
+        minimum = view.MinimumGigabytes;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A move goes on by itself: the page follows it until it is done.
+        if (watching || view is not { IsMoving: true })
+        {
+            return;
+        }
+
+        watching = true;
+        CancellationToken cancellation = gone.Token;
+        while (!cancellation.IsCancellationRequested && view is { IsMoving: true })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellation);
+            await Reload();
+            StateHasChanged();
+        }
+
+        watching = false;
+    }
+
+    private string Label(AssignmentRow row)
+        => row.Item.Length == 0 ? $"{row.ModuleName}: {row.Name}" : $"{row.ModuleName}: {row.ItemName}, {row.Name}";
+
+    private string Size(long? bytes)
+        => bytes is not { } size ? string.Empty : size >= 1L << 40 ? $"{size / (double)(1L << 40):0.#} TB" : $"{size / (double)(1L << 30):0.#} GB";
+
+    private string When(DateTimeOffset at)
+        => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+    private void NewSpace()
+    {
+        (name, path, failure, commands) = (string.Empty, string.Empty, null, null);
+        adding = true;
+    }
+
+    private void Change(AssignmentRow row)
+    {
+        (choice, failure) = (row.Choice, null);
+        changing = row;
+    }
+
+    private async Task SaveSpace()
+    {
+        Reply reply = await Ask("api/admin/storage/spaces", new SpaceRequest { Name = name, Path = path });
+        commands = reply.Link;
+        if (!reply.IsError)
+        {
+            adding = false;
+            await Show(reply);
+        }
+    }
+
+    private async Task SaveChoice()
+    {
+        AssignmentRow row = changing!;
+        Reply reply = await Ask("api/admin/storage/assign", new AssignRequest { Module = row.Module, Groups = row.Groups, Item = row.Item, Space = choice });
+        if (!reply.IsError)
+        {
+            changing = null;
+            await Show(reply);
+        }
+    }
+
+    private async Task Restore()
+    {
+        CancellationToken cancellation = gone.Token;
+        string? before = await Instance(cancellation);
+        Reply reply = await Ask("api/admin/storage/restore", new RestoreRequest { Backup = restoring!.Name });
+        if (reply.IsError)
+        {
+            return;
+        }
+
+        restoring = null;
+        waiting = true;
+        Notices.Show(reply);
+        StateHasChanged();
+        while (!cancellation.IsCancellationRequested && (await Instance(cancellation) is not { } now || now == before))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellation);
+        }
+
+        Navigation.NavigateTo("admin/storage", forceLoad: true);
+    }
+
+    private async Task<string?> Instance(CancellationToken cancellation)
+    {
+        try
+        {
+            return (await Http.GetFromJsonAsync<Dictionary<string, string>>("_portal/ping", cancellation))?.GetValueOrDefault("instance");
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<Reply> Ask(string address, object body)
+    {
+        saving = true;
+        Notices.Show(null);
+        Reply reply = await Api.Post(address, body);
+        failure = reply.IsError ? reply.Message : null;
+        saving = false;
+        return reply;
+    }
+
+    private async Task Show(Reply reply)
+    {
+        await Reload();
+        await Account.Refresh();
+        Notices.Show(reply);
+    }
+}

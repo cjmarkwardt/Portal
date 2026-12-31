@@ -27,8 +27,9 @@ internal interface IAgent : ILocalDesk
 /// <param name="updater">Replaces the runner.</param>
 /// <param name="autostart">Has the runner start with the computer.</param>
 /// <param name="server">Listens for Dev's pages.</param>
+/// <param name="address">Where Dev is.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, TextWriter log) : IAgent
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, IDevAddress address, TextWriter log) : IAgent
 {
     private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
 
@@ -45,6 +46,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private readonly ConcurrentDictionary<string, (CancellationTokenSource Cancel, Task Work)> active = new();
 
+    private readonly ConcurrentBag<IDevClient> opened = [];
     private readonly ConcurrentDictionary<string, (CancellationTokenSource Cancel, Task Loop)> loops = new();
 
     private readonly ConcurrentDictionary<Task, bool> aside = new();
@@ -80,9 +82,16 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             Begin(registration);
         }
 
+        // One registered nowhere is told nothing, so asks where Dev is as it starts.
+        Track(address.Ask(stopping.Token));
         Track(Isolate(stopping.Token));
         Track(Tidy(stopping.Token));
         await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        foreach (IDevClient held in opened)
+        {
+            held.Release();
+        }
+
         foreach ((CancellationTokenSource cancel, _) in active.Values.Concat(loops.Values))
         {
             await cancel.CancelAsync();
@@ -141,11 +150,29 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     }
 
     /// <inheritdoc />
+    public async Task<LocalUse> Use(CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new();
+        }
+
+        // What each registration keeps of a suite is a folder of its own.
+        List<SuiteRef> suites =
+        [
+            .. (Directory.Exists(paths.Suites) ? Directory.GetDirectories(paths.Suites) : [])
+                .SelectMany(Directory.GetDirectories)
+                .Select(folder => new SuiteRef { Id = Path.GetFileName(folder), Location = folder }),
+        ];
+        return await worker.Send(new GetInUse { Suites = suites }, cancellation);
+    }
+
+    /// <inheritdoc />
     public async Task<IdResult> Register(LocalRegister request, CancellationToken cancellation = default)
     {
         RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
         IsolationReport report = await isolation.Current(cancellation);
-        PairResult paired = await clients(string.Empty).Send(
+        PairResult paired = await Open(string.Empty).Send(
             new PairRunner
             {
                 Code = request.Code,
@@ -168,7 +195,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     public async Task<Done> Start(LocalRun request, CancellationToken cancellation = default)
     {
         // The ticket signs in for this run alone, so a computer registered nowhere can run it.
-        IDevClient client = clients(request.Ticket);
+        IDevClient client = Open(request.Ticket);
         RunnerJob job = await client.Send(new ClaimRun { RunId = request.RunId }, cancellation);
         Start(null, client, job);
         return new();
@@ -291,6 +318,31 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         }
     }
 
+    // Everything kept of a suite that is gone.
+    private async Task DropSuite(string registrationId, RunnerJob job, CancellationToken cancellation = default)
+    {
+        try
+        {
+            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            if (!Directory.Exists(suite.Location))
+            {
+                return;
+            }
+
+            // The worker takes its environments down and removes what it keeps, which may not be the account's to delete.
+            if (!OperatingSystem.IsWindows())
+            {
+                await worker.Send(new DeleteSuiteData { Suite = suite }, cancellation);
+            }
+
+            Directory.Delete(suite.Location, true);
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OperationCanceledException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for a suite could be removed. {exception.Message}");
+        }
+    }
+
     private async Task Forget(RunnerJob job, CancellationToken cancellation = default)
     {
         try
@@ -359,13 +411,27 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     }
 
     // One registration's connection: Dev holds each poll open until there is something to say.
+    private IDevClient Open(string token)
+    {
+        IDevClient client = clients(token);
+        opened.Add(client);
+        return client;
+    }
+
     private async Task Serve(Registration registration, CancellationToken cancellation)
     {
-        IDevClient client = clients(registration.Token);
+        string at = address.Url;
+        IDevClient client = Open(registration.Token);
         TimeSpan wait = firstRetry;
         while (!cancellation.IsCancellationRequested)
         {
             CancellationToken news = changed.Token;
+            if (at != address.Url)
+            {
+                at = address.Url;
+                client = Open(registration.Token);
+            }
+
             try
             {
                 RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
@@ -391,6 +457,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                     return;
                 }
 
+                await address.Follow(answer.Url, cancellation);
                 engineCounts[registration.Id] = answer.Engines;
                 accounts[registration.Id] = answer.Accounts;
                 Track(Isolate(stopping.Token));
@@ -513,6 +580,9 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                     break;
                 case RunnerJobKind.Install:
                     await engines.Install(job, cancellation);
+                    break;
+                case RunnerJobKind.DropSuite:
+                    Track(Task.Run(() => DropSuite(registrationId, job, stopping.Token), CancellationToken.None));
                     break;
                 case RunnerJobKind.ForgetConversations:
                     Track(Task.Run(() => Forget(job, stopping.Token), CancellationToken.None));

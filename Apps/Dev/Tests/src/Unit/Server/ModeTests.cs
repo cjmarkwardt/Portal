@@ -2,10 +2,10 @@ namespace Markwardt.Portal.Dev.Tests;
 
 public sealed class ModeTests
 {
-    private static ReportChange Report(Rig rig)
+    private static AddChange Report(Rig rig)
         => new() { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it." };
 
-    private static Task<IdResult> Reported(Rig rig, ReportChange report)
+    private static Task<IdResult> Reported(Rig rig, AddChange report)
         => rig.Send("developer", report);
 
     private static Task<Done> Switch(Rig rig, string change, ChangeMode mode, string user = "developer")
@@ -26,12 +26,12 @@ public sealed class ModeTests
     }
 
     [Fact]
-    public async Task AReporterReportsInPlanButNeitherChoosesNorSwitchesTheMode()
+    public async Task AReportIsInPlanAndItsReporterNeitherChoosesNorSwitchesTheMode()
     {
         await using Rig rig = await Rig.Create();
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", Report(rig) with { Mode = ChangeMode.Act }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", Report(rig)));
 
-        string change = (await rig.Send("reporter", Report(rig))).Id;
+        string change = await rig.Reported();
 
         await Assert.ThrowsAsync<DevException>(() => Switch(rig, change, ChangeMode.Act, "reporter"));
         Assert.False((await rig.Change(change, "reporter")).CanSetMode);
@@ -53,7 +53,7 @@ public sealed class ModeTests
 
         Assert.Contains("Act mode", rig.Job(change).Instructions, StringComparison.Ordinal);
         Assert.DoesNotContain("Plan mode", rig.Job(change).Instructions, StringComparison.Ordinal);
-        Assert.Equal("Do it.", rig.Job(change).Prompt);
+        Assert.Equal(Rig.Framed("Do it."), rig.Job(change).Prompt);
     }
 
     [Fact]

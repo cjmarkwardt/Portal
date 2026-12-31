@@ -51,6 +51,12 @@ internal sealed record JobData
     /// <summary>The prompt.</summary>
     public string? Prompt { get; set; }
 
+    /// <summary>
+    /// Gets or sets the prompts people wrote that the job was given before anyone had it, which say who wrote them;
+    /// empty for work Dev asks for itself, whose prompt stands as it is.
+    /// </summary>
+    public List<PromptData> Asked { get; set; } = [];
+
     /// <summary>The instructions.</summary>
     public string? Instructions { get; set; }
 
@@ -116,4 +122,7 @@ internal sealed record JobData
 
     /// <summary>Gets or sets how many times it was tried before.</summary>
     public int Attempt { get; set; }
+
+    /// <summary>Told to stop for maintenance, after which its change goes on by itself.</summary>
+    public bool IsHeld { get; set; }
 }

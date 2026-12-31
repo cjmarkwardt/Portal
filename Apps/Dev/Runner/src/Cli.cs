@@ -85,7 +85,7 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
         {
-            output.WriteLine($"The virtual machine of local engines could not be removed. {exception.Message}");
+            output.WriteLine($"The virtual machine of local text engines could not be removed. {exception.Message}");
         }
     }
 
@@ -108,7 +108,8 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
         AccountStore accounts = new(paths);
         CopyStore copies = new(paths);
         WorkerFeed feed = new(worker);
-        DevClient Client(string token) => new(http, config.Url, token);
+        DevAddress address = new(config.Url, url => new DevClient(http, url, string.Empty), configs, TimeProvider.System, output);
+        DevClient Client(string token) => new(http, address.Url, token);
         Agent agent = new(
             paths,
             configs,
@@ -123,7 +124,8 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             worker,
             new Updater(paths, Client(string.Empty), dotnet, autostart),
             autostart,
-            new LocalServer(config.Url, new LocalCallers(), DevRoutes.LocalPorts, output),
+            new LocalServer(address, new LocalCallers(), DevRoutes.LocalPorts, output),
+            address,
             output);
         await agent.Run(cancellation);
     }

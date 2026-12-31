@@ -11,9 +11,6 @@ public sealed record MailRow
     /// <summary>Gets when it was queued.</summary>
     public required DateTimeOffset Created { get; init; }
 
-    /// <summary>Gets who sent it.</summary>
-    public required string From { get; init; }
-
     /// <summary>Gets the recipient.</summary>
     public required string To { get; init; }
 

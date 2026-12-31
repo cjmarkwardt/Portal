@@ -73,10 +73,9 @@ public sealed class RealWorkerTests
         using System.IO.Compression.ZipArchive archive = new(await zip.Content.ReadAsStreamAsync());
         Assert.Contains(archive.Entries, entry => entry.FullName == "hello.txt");
 
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-        SuiteSettings settings = await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId });
+        string backup = await rig.BackUp();
         Assert.Null((await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId })).BackupWarning);
-        await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = settings.Backups[0] });
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
         Assert.Equal(ChangeState.Released, (await rig.Change(change)).Summary.State);
         files = await rig.Send("developer", new ListFiles { Target = new() { ProductId = rig.ProductId, LineId = rig.LineId }, Path = "" });
         Assert.Contains(files.Files, entry => entry.Name == "hello.txt");

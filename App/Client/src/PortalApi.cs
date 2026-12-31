@@ -16,6 +16,9 @@ internal interface IPortalApi
     /// <exception cref="ApiException">The portal refused.</exception>
     Task<T> Post<T>(string path, object body, CancellationToken cancellation = default);
 
+    /// <summary>Sends a file.</summary>
+    Task<Reply> Upload(string path, byte[] content, string type, CancellationToken cancellation = default);
+
     /// <summary>Removes something.</summary>
     Task<Reply> Delete(string path, CancellationToken cancellation = default);
 }
@@ -43,6 +46,21 @@ internal sealed class PortalApi(HttpClient http, NavigationManager navigation) :
     /// <inheritdoc />
     public async Task<T> Post<T>(string path, object body, CancellationToken cancellation = default)
         => await Read<T>(await Send(() => http.PostAsync(path, JsonContent.Create(body, body.GetType()), cancellation)), cancellation);
+
+    /// <inheritdoc />
+    public async Task<Reply> Upload(string path, byte[] content, string type, CancellationToken cancellation = default)
+    {
+        using ByteArrayContent body = new(content);
+        body.Headers.ContentType = new(type);
+        try
+        {
+            return await Read<Reply>(await Send(() => http.PostAsync(path, body, cancellation)), cancellation);
+        }
+        catch (ApiException exception)
+        {
+            return new Reply { Message = exception.Message, IsError = true };
+        }
+    }
 
     /// <inheritdoc />
     public async Task<Reply> Delete(string path, CancellationToken cancellation = default)

@@ -22,7 +22,7 @@ internal sealed class AskRunner(ILocalWorker worker, IAccountStore accounts) : I
     {
         if (OperatingSystem.IsWindows())
         {
-            await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = "Engines run on Linux only.", IsUnprompted = true }, cancellation);
+            await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = "Text engines run on Linux only.", IsUnprompted = true }, cancellation);
             return;
         }
 

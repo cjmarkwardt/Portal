@@ -8,28 +8,24 @@ web app of its own, with its own services and dependencies, so they do not clash
 takes all of them down, and they trust each other completely. Path prefixes (`/notes`) were rejected for
 subdomains: every app can then assume it owns its root, and the browser keeps apps apart.
 
+## Modules are part of the portal
+
+The modules are written by the same person in the same repository as the portal, so versions, releases and
+compatibility of their own cost more than they gave. They are projects the portal references, released and
+updated with it under its one version. A module can still be disabled, and keeps its own web app, services and
+settings.
+
 ## Updates wait for a restart
 
 .NET cannot be relied on to unload code: one stray reference keeps an old version in memory. So a new version
-of an app, or of the portal, is only ever loaded by a new process. Updates are queued, test-loaded in a
-process of their own against the portal that is going to run them, and one restart applies them all. Adding,
-starting, stopping, removing and configuring an app need no restart, since none of them replaces loaded code.
+is only ever loaded by a new process. It is downloaded ahead and test-loads the modules in a process of its
+own, and one restart puts it in place. Enabling, disabling and configuring a module need no restart, since none
+of them replaces loaded code.
 
 ## Requests wait during a restart
 
 systemd holds the portal's ports and hands them to each new process, so what arrives in between waits a few
 seconds instead of failing. Open WebSockets are cut.
-
-## Modules are released with the portal
-
-For now the modules live in the portal's repository, so there is one version to manage and no library to
-publish. Each is still a file of its own that is installed, checked, updated and rolled back alone, and can
-come from a repository of its own, so moving one out changes where it is released, not how the portal runs it.
-
-## One file per app
-
-A module is one assembly with everything packed into it, which is downloaded, checked and kept as one thing.
-Packages and native libraries are unpacked beside it to be loaded.
 
 ## Workers are the exception
 
@@ -39,14 +35,15 @@ the portal's account can reach. It is still the same user and equally trusted.
 
 ## One account, trusted apps
 
-The portal and every app are one process of one user. Apps are installed by an administrator and trusted, so
-the portal does not defend itself or its data against them. Visitors are not trusted, so the portal decides
+The portal and every app are one process of one user. Apps come with the portal and are trusted, so the portal
+does not defend itself or its data against them. Visitors are not trusted, so the portal decides
 who may reach an app before handing it a request.
 
 ## Crashes
 
-An app that does not start stays off, and an update that does not start is undone. An exception nothing
-catches ends the process; the portal notes whose code it came through and, at the next start, turns off an app
+A module that does not start stays off. An update is undone as a whole when the portal does not start, or a
+module that ran before does not, since a module has no version of its own to go back to. An exception nothing
+catches ends the process; the portal notes whose code it came through and, at the next start, disables a module
 that keeps doing it. Native crashes, endless recursion and memory leaks cannot be traced to an app this way.
 
 ## Each host has its own cookie
@@ -73,14 +70,15 @@ send. The few pages that answer a browser directly, such as a module's host sayi
 HTML built by an interpolated-string handler that encodes every value.
 
 Desktop and phone get the same markup, laid out by style alone: below 48rem tables marked `stack` become labelled
-rows, so each of their cells carries a `data-label`, and cards that sat in two columns are one. There is no sidebar
+rows, so each of their cells carries a `data-label`, and cards that sat in two columns are one. There is no sidebar,
 no tab bar at the foot of a screen, and no bar at the top: the frame is an account icon in the page's top right
 corner, at the end of its first row, whose menu is the way about, and each page has navigation of its own. The menu has
-two parts: what is the same everywhere (the portal, the account, signing out), then the places of the site one is in.
+three parts: who is signed in, the places of the site one is in, then what is the same everywhere (the portal,
+messages, the account, signing out).
 Other modules are not listed: the portal is where they are chosen. A menu that is opened takes no room from what is
 worked on, and leaves a page to show the links that fit it. The frame is the module library's, so it changes for every
 module at once, and what a module gives it (its sections, the levels above, or without any places its own entry among
-the modules) appears in that menu; its title and icon are no longer shown.
+the modules) appears in that menu; its title and icon are not shown.
 
 The corner is floated, so that a page's first row, whatever it is, ends before it. A page whose first row is a grid or
 a column, which a float would narrow as a whole, places the corner outright and pads that row instead, as Dev does.
@@ -89,10 +87,10 @@ a column, which a float would narrow as a whole, places the corner outright and 
 
 The portal is a single framework-dependent executable. An update is downloaded next to it, swapped in when
 the old version stops, and started by systemd. A script run before each start puts the old file back when
-the new one never reported that it was up. This is why the database schema only grows.
+the new one never reported that its modules were up. This is why the database schema only grows.
 
 ## Releases, no uploads
 
-Apps and the portal are installed from releases, on GitHub or (apps only) at a release address, with the size
-and checksum checked. There is no way to upload a package, so what runs on the machine always has a source and
-a version.
+The portal is installed from the releases of its public GitHub repository, with the size and checksum checked,
+so no token is kept. There is no way to upload a package, so what runs on the machine always has a source and a
+version.

@@ -69,7 +69,8 @@ internal interface IBriefs
 
 /// <inheritdoc />
 /// <param name="lines">The line rules.</param>
-internal sealed class Briefs(ILineRules lines) : IBriefs
+/// <param name="voices">Says who wrote what.</param>
+internal sealed class Briefs(ILineRules lines, IVoices voices) : IBriefs
 {
     private readonly int mostRecent = 40_000;
 
@@ -96,6 +97,7 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
             + $"Before adding or altering one, make sure a rule in the .gitattributes at the root of {product.FolderName} matches it, and add one such as "
             + "*.png filter=lfs diff=lfs merge=lfs -text when none does. Only edit that file: do not run git lfs.");
         text.AppendLine("End with a short final summary of what you did.");
+        text.AppendLine().AppendLine(voices.Rules).AppendLine();
         text.AppendLine($"The actions of {product.Name} are defined only in actions.json at the root of its files, for example "
             + """{"setup":"Scripts/Setup.cs","check":"Scripts/Check.cs","build":"Scripts/Build.cs","deploy":"Scripts/Deploy.cs","actions":{"Seed Data":"Scripts/Seed.cs"}}. """
             + "Every part is optional. setup prepares the isolated environment, check must pass before a release, build makes a release's files, deploy sends them elsewhere, "
@@ -161,16 +163,18 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
     /// <inheritdoc />
     public string Digest(ChangeData change)
     {
+        // The report is of the discussion, which the AI is told only what a prompt quotes of.
         StringBuilder text = new();
-        text.AppendLine($"Change: {change.Title}");
-        if (change.Report.Length > 0)
-        {
-            text.AppendLine($"Report: {Short(change.Report)}");
-        }
-
+        text.AppendLine(Heading(change));
         foreach (ThreadData entry in change.Thread.Where(entry => entry.Kind is ThreadEntryKind.Prompt or ThreadEntryKind.Summary).TakeLast(30))
         {
-            text.AppendLine($"{(entry.Kind == ThreadEntryKind.Prompt ? "Asked" : "Done")}: {Short(entry.Text)}");
+            text.AppendLine(Turn(entry, Short));
+        }
+
+        // What a compacted change keeps of its conversation is all there is of it.
+        if (change.IsCompacted && change.History is { Length: > 0 } history)
+        {
+            text.AppendLine(history);
         }
 
         return text.ToString();
@@ -189,7 +193,7 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
                 break;
             }
 
-            turns.Insert(0, Turn(entry));
+            turns.Insert(0, Turn(entry, text => text));
         }
 
         return $"{Digest(change)}\nThe latest turns, word for word:\n\n{string.Join("\n\n", turns)}";
@@ -197,18 +201,34 @@ internal sealed class Briefs(ILineRules lines) : IBriefs
 
     /// <inheritdoc />
     public string Record(ChangeData change)
-        => string.Join("\n\n", change.Thread.Select(Turn).Prepend($"Change: {change.Title}\n{change.Report}"));
+        => string.Join("\n\n", change.Thread.Select(entry => Turn(entry, text => text)).Prepend(Heading(change)));
 
     /// <inheritdoc />
     public string? Since(ChangeData change, string? entryId)
     {
         List<ThreadData> missed = [.. change.Thread.SkipWhile(entry => entry.Id != entryId).Skip(1)
             .Where(entry => entry.Kind is ThreadEntryKind.Prompt or ThreadEntryKind.Summary)];
-        return missed.Count == 0 ? null : string.Join("\n\n", missed.Select(Turn));
+        return missed.Count == 0 ? null : string.Join("\n\n", missed.Select(entry => Turn(entry, text => text)));
     }
 
-    private string Turn(ThreadData entry)
-        => $"{entry.Kind switch { ThreadEntryKind.Prompt => "Asked", ThreadEntryKind.Summary => "Done", ThreadEntryKind.Status => "Status", _ => "Note" }}: {entry.Text}";
+    private string Heading(ChangeData change)
+        => $"Change: {change.Title.ReplaceLineEndings(" ")}";
+
+    private string Turn(ThreadData entry, Func<string, string> cut)
+        => entry.Kind switch
+        {
+            ThreadEntryKind.Prompt => voices.Prompt(new()
+            {
+                Id = entry.Id,
+                Text = cut(entry.Text),
+                AuthorId = entry.WriterId ?? entry.AuthorId,
+                AuthorRole = entry.AuthorRole,
+                Quotes = [.. entry.Quotes.Select(quote => quote with { Text = cut(quote.Text) })],
+            }),
+            ThreadEntryKind.Summary => $"Done by you:\n{voices.Quoted(cut(entry.Text))}",
+            ThreadEntryKind.Status => $"Your status:\n{voices.Quoted(cut(entry.Text))}",
+            _ => $"Note of Dev:\n{voices.Quoted(cut(entry.Text))}",
+        };
 
     private string Short(string text)
         => text.Length <= 2000 ? text : text[..2000] + "...";

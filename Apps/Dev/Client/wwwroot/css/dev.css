@@ -6,7 +6,6 @@ main:has(.board,.files.open,.diff){max-width:112rem}
 .with-icon{display:inline-flex;align-items:center;gap:.3rem}
 .who,.who-name{min-width:0}
 .who{display:inline-flex;align-items:center;gap:.4rem}
-.hue-0{--tone:#4c7ee0}.hue-1{--tone:#2f9e77}.hue-2{--tone:#c77d1e}.hue-3{--tone:#c4557f}.hue-4{--tone:#8460d6}.hue-5{--tone:#2b97ad}
 .act{display:contents}
 .act>.bad{font-size:.85rem}
 button.small,.button.small{min-height:1.7rem;padding:.1rem .5rem;font-size:.85rem;margin:0}
@@ -148,6 +147,8 @@ a.chip:hover{border-color:var(--line-strong);background:var(--card);color:var(--
 .state-merged,.state-released{--tone:var(--violet)}
 .state-failed{--tone:var(--bad)}
 .state-open circle{stroke-dasharray:2.2 1.57}
+.state-report{--tone:var(--warn)}
+.state-report circle{stroke-dasharray:1 1.36}
 :is(.state-complete,.state-merged,.state-released,.state-failed,.state-cancelled) circle{fill:var(--tone)}
 :is(.state-complete,.state-merged,.state-released,.state-failed,.state-cancelled) path{stroke:var(--card)}
 /* The state of a change is a solid block, so that it is not taken for one of the outlined labels beside it. */
@@ -259,13 +260,28 @@ input.narrow-input{width:6rem!important}
 .dock{position:sticky;bottom:0;z-index:3;margin-top:1rem;padding-bottom:1rem;background:linear-gradient(transparent,var(--bg) 1rem)}
 .composer{border:1px solid var(--line-strong);border-radius:.65rem;background:var(--card);transition:border-color .12s,box-shadow .12s}
 .dock .composer{box-shadow:0 4px 18px rgba(20,22,30,.08)}
+.dock:has(.more.open){z-index:20}
+.prompt .state-switch{min-height:1.7rem;padding:0 .5rem;border-color:var(--line);font-size:.78rem}
 .composer:focus-within,.dock .composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
 .composer textarea,.composer textarea:focus,.composer textarea:hover:not(:disabled){min-height:0;border:0;box-shadow:none;background:none;resize:none;max-height:40vh;padding:.7rem .85rem .3rem}
 .composer .attached,.composer>.bad{margin:.25rem .85rem}
 .composer-bar{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;padding:.35rem .45rem}
 .composer-bar :is(button,.button){min-height:1.9rem;margin:0;padding:.15rem .65rem}
 .composer-bar .actions{margin-left:auto}
-.composer-bar .file{padding:.15rem .5rem}
+.composer-bar>.actions>.file{padding:.15rem .5rem}
+.split-button{display:inline-flex;align-items:stretch;gap:2px}
+.split-button>button,.split-button>.act>button{margin:0}
+.split-button:has(>.more)>.act>button,.split-button:has(>.more)>button{border-radius:.45rem 0 0 .45rem}
+.split-button>.more>.more-button{min-height:100%!important;border-radius:0 .45rem .45rem 0!important;padding:0 .4rem!important}
+.split-button .more.open .more-menu{overflow-y:auto}
+.more-menu>.file{display:flex;align-items:center;justify-content:flex-start;gap:.6rem;width:100%;min-height:2rem;margin:0;padding:.3rem .6rem;border:0;border-radius:.35rem;background:none;color:var(--text);font-size:14px;font-weight:400;cursor:pointer}
+.more-menu>.file:hover{background:var(--hover)}
+.more-menu>.file:focus-within{outline:2px solid var(--accent);outline-offset:-2px}
+.more-menu>.file>.icon{color:var(--muted)}
+.state-switch,a.state-switch,.state-switch:hover:not(:disabled){display:inline-flex;flex:none;align-items:center;gap:.35rem;min-height:1.9rem;margin:0;padding:0 .65rem;border:1px solid var(--line-strong);border-radius:.45rem;background:var(--card);color:var(--text);font-size:.82rem;font-weight:500;text-decoration:none;cursor:pointer}
+.state-switch:hover:not(:disabled),a.state-switch:hover{background:var(--hover)}
+.state-switch>.icon{color:var(--muted)}
+.composer-bar .state-switch{min-height:1.9rem}
 .options{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.75rem;margin-bottom:.5rem;padding:.75rem 1rem;box-shadow:var(--raised)}
 .options label{margin-top:0}
 .dialog .composer{margin:0 0 .5rem}
@@ -343,6 +359,8 @@ textarea{field-sizing:content}
 img.shot{background:repeating-conic-gradient(#e4e4e8 0 25%,#fff 0 50%) 0 0/16px 16px}
 img.diagram{display:block;background:#fff;border-radius:.4rem;padding:.5rem;margin:.5rem 0}
 .quote{white-space:pre-wrap;border-left:3px solid var(--line);padding-left:.75rem;margin:.5rem 0;max-height:8rem;overflow:auto}
+.quoted{border-left:3px solid var(--line);padding-left:.75rem;margin:.5rem 0}
+.quoted button{margin-left:auto}
 
 .setting{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem 2.5rem;padding:1.5rem 0;border-bottom:1px solid var(--line)}
 .page-head+.setting,form:first-child>.setting:first-child{padding-top:0}
@@ -394,8 +412,11 @@ button.chip:hover:not(:disabled){border-color:var(--line-strong);background:var(
 main:has(.workspace)>*{flex:none}
 main:has(.workspace) .page-head{margin-bottom:.55rem}
 main:has(.workspace) .card.notice{margin:0 0 .6rem}
-main>.workspace{--col-talk:minmax(14rem,var(--talk-2,10fr));--col-work:minmax(14rem,var(--work-2,12fr));display:grid;grid-template-columns:var(--col-talk) var(--col-work);grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:24rem;border:1px solid var(--line);border-radius:.7rem;overflow:hidden;background:var(--bg);position:relative}
-main>.workspace.with-files{--col-files:minmax(14rem,var(--files-3,15fr));--col-talk:minmax(14rem,var(--talk-3,9fr));--col-work:minmax(14rem,var(--work-3,11fr));grid-template-columns:var(--col-files) var(--col-talk) var(--col-work)}
+main>.workspace{--col-talk:minmax(14rem,var(--talk-2,10fr));--col-work:minmax(14rem,var(--work-2,12fr));display:grid;grid-template-columns:var(--col-work) var(--col-talk);grid-template-rows:minmax(0,1fr);flex:1 1 0;min-height:24rem;border:1px solid var(--line);border-radius:.7rem;overflow:hidden;background:var(--bg);position:relative}
+main>.workspace.with-files{--col-files:minmax(14rem,var(--files-3,15fr));--col-talk:minmax(14rem,var(--talk-3,9fr));--col-work:minmax(14rem,var(--work-3,11fr));grid-template-columns:var(--col-files) var(--col-work) var(--col-talk)}
+/* Without the AI's work, which reporters do not see. */
+main>.workspace:where(.no-work){grid-template-columns:var(--col-talk)}
+main>.workspace.with-files:where(.no-work){--col-files:minmax(14rem,var(--files-2,15fr));--col-talk:minmax(14rem,var(--talk-2,9fr));grid-template-columns:var(--col-files) var(--col-talk)}
 .workspace>.change-main{display:contents}
 .workspace .pane{position:relative;display:flex;flex-direction:column;min-height:0}
 .resizer{position:absolute;top:0;bottom:0;left:-.35rem;z-index:4;width:.65rem;cursor:col-resize;touch-action:none}
@@ -444,8 +465,10 @@ main>.workspace.with-files{--col-files:minmax(14rem,var(--files-3,15fr));--col-t
 }
 @media (min-width:112rem){
 main>.workspace.with-files{--col-files:minmax(14rem,var(--files-3,16fr));--col-talk:minmax(14rem,var(--talk-3,8.5fr))}
-main>.workspace.shown{grid-template-columns:var(--col-talk) var(--col-work) 18rem}
-main>.workspace.with-files.shown{grid-template-columns:var(--col-files) var(--col-talk) var(--col-work) 18rem}
+main>.workspace.shown{grid-template-columns:var(--col-work) var(--col-talk) 18rem}
+main>.workspace.with-files.shown{grid-template-columns:var(--col-files) var(--col-work) var(--col-talk) 18rem}
+main>.workspace.shown:where(.no-work){grid-template-columns:var(--col-talk) 18rem}
+main>.workspace.with-files.shown:where(.no-work){grid-template-columns:var(--col-files) var(--col-talk) 18rem}
 .workspace.shown .side{position:static;width:auto;box-shadow:none}
 }
 main>.workspace.collapsed-files{--col-files:2.6rem}
@@ -610,18 +633,15 @@ select.role-select{min-height:2.5rem}
 .browse-row>.browse-date{display:none}
 .browse-head>span{display:none}
 }
-/* A level's page with its parts side by side, and the pages whose sections are, take the width there is. */
+/* A level's page with its parts side by side takes the width there is. */
 main:has(.dash,.line-dash){max-width:120rem}
-main:has(.sections){max-width:none}
 .more-menu hr{margin:.35rem .25rem;border:0;border-top:1px solid var(--line)}
 /* Parts of a menu that turn out empty leave no line behind. */
 .more-menu hr:is(:first-child,:last-child),.more-menu hr+hr{display:none}
 .more-menu>a[aria-current]{background:color-mix(in srgb,var(--text) 8%,transparent);font-weight:500}
 .page-head .actions>.button{min-height:2.1rem}
-.segmented a{display:inline-flex;align-items:center;gap:.3rem;min-height:1.5rem;padding:0 .55rem;border-radius:.3rem;color:var(--muted);font-size:.82rem;font-weight:500;text-decoration:none}
-.segmented a[aria-current]{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
-.segmented.files-shown{display:flex;margin-bottom:.75rem}
-.segmented.files-shown a{flex:1;justify-content:center;min-height:2.2rem}
+.files-shown{display:flex;margin-bottom:.75rem}
+.files-shown>.state-switch{flex:1;justify-content:center;min-height:2.2rem}
 .dash,.line-dash{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem 1.5rem;align-items:start}
 .dash>*,.line-dash>*,.panels>*,.halves>*,.setting-grid>*{min-width:0}
 .dash>div>:last-child,.line-main>:last-child,.panels>section>:last-child{margin-bottom:0}
@@ -637,7 +657,7 @@ main:has(.sections){max-width:none}
 .dash>.dash-extra{grid-column:1;grid-row:2}
 .dash>.dash-main{grid-column:2;grid-row:1/span 2}
 /* A switch beside a column's heading does not push that column below the others. */
-.dash .section-head .segmented button{min-height:1.5rem}
+.dash .section-head .state-switch{min-height:1.5rem}
 .halves{display:grid;grid-template-columns:repeat(auto-fit,minmax(27rem,1fr));gap:0 1.5rem;align-items:start}
 .setting-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(27rem,1fr));gap:1.5rem;align-items:start}
 .setting-grid form.contents{display:contents}
@@ -655,59 +675,74 @@ main:has(.sections){max-width:none}
 .line-dash:has(>.line-main)>.panels{grid-template-columns:minmax(0,1fr)}
 }
 @media (max-width:47.99rem){
-.section-head.titled .segmented button{min-height:2.2rem;padding:0 .8rem}
-.lines-head .segmented button{min-height:2.2rem;padding:0 .8rem}
+.section-head .state-switch{min-height:2.2rem}
 }
 .page-tabs{position:sticky;top:var(--top);z-index:3;margin-top:-.5rem;background:var(--bg)}
 .page-tabs>a{display:inline-flex;align-items:center;gap:.4rem;min-height:2.75rem}
-.sections{display:grid;grid-template-columns:minmax(0,1fr);gap:0 1.5rem;align-items:start}
-.sections>section{min-width:0}
-.sections>section>.section-head{min-height:2.2rem}
-.sections>section>:last-child{margin-bottom:0}
-.sections .tiles.wide{grid-template-columns:repeat(auto-fill,minmax(min(19rem,100%),1fr))}
-.sections .with-links{flex-wrap:wrap}
-.sections .with-links>.item{flex:1 1 13rem}
-.sections .with-links>.links{margin-left:auto;padding-bottom:.35rem}
 .with-links:has(.usage-lines){flex-wrap:wrap}
 .with-links:has(.usage-lines)>.item{flex:1 1 18rem}
 .with-links:has(.usage-lines)>.links{margin-left:auto;padding-bottom:.35rem}
-.card.runner{margin-bottom:1rem}
-.card.runner .card-head h3{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
-.card.runner .inset{margin:.5rem 1rem}
+main:has(.bars,.suite-cards,.notices){max-width:none}
+.suite-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(19rem,100%),1fr));gap:.75rem;align-items:stretch}
+.suite-cards>li.card{margin:0;padding:0;border-bottom:0}
+.suite-cards>li.card>.item{border-radius:inherit;min-width:0}
+.suite-cards>li.card>.links{padding-right:.5rem}
+.notices .item{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto;align-items:center;column-gap:.8rem;padding:.55rem 1rem}
+.notices .item-title,.notices .item-meta{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.notices .item-title{max-width:40vw}
+.bars{display:flex;flex-direction:column;gap:.6rem}
+.card.bar{margin:0;padding:0}
+.bar-head{display:flex;align-items:center;gap:.25rem;padding-right:.5rem}
+.bar-head>.more{flex:none}
+.bar-toggle,.bar-toggle:hover:not(:disabled){display:grid;flex:1;grid-template-columns:auto minmax(8rem,16rem) minmax(0,1fr);align-items:center;gap:.6rem;min-width:0;min-height:3.25rem;margin:0;padding:.5rem .75rem;border:0;border-radius:inherit;background:none;color:var(--text);font-size:14px;font-weight:400;text-align:left}
+.bar-toggle:hover:not(:disabled){background:var(--hover)}
+.bar-toggle>.icon{color:var(--muted)}
+.bar-title{display:flex;align-items:center;gap:.45rem;min-width:0;font-weight:600}
+.bar-title>span:not(.badge){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bar-summary{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .9rem;min-width:0}
+.bar-body{overflow:hidden;border-top:1px solid var(--line);border-radius:0 0 .6rem .6rem}
+.bar-body>.agent-levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(18rem,100%),1fr));gap:.75rem 1.5rem;padding:.75rem 1rem}
+.bar-body>.agent-levels>li{margin:0;padding:0;border:0}
+.bar-parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(20rem,100%),1fr));align-items:start;gap:1px;background:var(--line)}
+.bar-part{align-self:stretch;min-width:0;background:var(--card)}
+.bar-part>.engine-head{min-height:2.6rem;border-top:0}
+.bar-part>.inset{margin:.5rem 1rem}
+.bar-inset{padding:.6rem 1rem .9rem}
+.level-meters{display:flex;flex:1;flex-wrap:wrap;gap:.3rem 1.5rem}
+.level-meter{display:flex;flex:1 1 11rem;align-items:center;gap:.5rem;min-width:0;max-width:24rem;font-size:.82rem;font-variant-numeric:tabular-nums}
+.level-meter>.usage-bar{display:block;flex:1;min-width:3rem}
+.limit-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin-top:.75rem}
+.limit-head h4{margin:0;font-size:.86rem;color:var(--muted);font-weight:500}
+.limit-head button{margin:0}
+.limit-lines{margin-bottom:.75rem}
+.limit-lines>.usage-line{grid-template-columns:6.5rem minmax(2.5rem,1fr) 7rem}
+.limit-lines>button.link{display:inline-flex;align-items:center;gap:.2rem}
+.suite-disks li{display:flex;justify-content:space-between;gap:1rem;padding:.15rem 0 .15rem .8rem;font-size:.82rem}
+.limit-row{margin-bottom:.6rem}
+.limit-controls{display:flex;align-items:flex-start;gap:.75rem}
+.limit-controls>input[type=number]{flex:none;width:5.5rem;margin:0}
+.limit-slider{position:relative;flex:1;min-width:0;padding-bottom:1.1rem}
+.limit-slider>input{width:100%;margin:0;min-height:2rem}
+.limit-mark{position:absolute;top:1.75rem;transform:translateX(-50%);color:var(--muted);font-size:.72rem;line-height:1;pointer-events:none}
+.limit-mark::before{content:"";position:absolute;bottom:100%;left:50%;width:2px;height:.45rem;margin-left:-1px;background:var(--muted)}
+@media (max-width:47.99rem){
+.bar-toggle,.bar-toggle:hover:not(:disabled){grid-template-columns:auto minmax(0,1fr)}
+.bar-summary{grid-column:2}
+.notices .item{grid-template-columns:minmax(0,1fr) auto}
+.notices .item-title{max-width:none}
+.notices .item-meta{grid-column:1;grid-row:2}
+.notices .item-end{grid-column:2;grid-row:1}
+}
 /* The account button ends a page's first row, which leaves it the room. Placed outright, as a row that is a grid or a
    column would otherwise give up the whole of its width, or height, to it. */
-main:has(.page-head,.sections){--corner:3.25rem;position:relative}
-main:has(.page-head,.sections)>.corner{position:absolute;top:var(--pad-top);right:var(--pad-side);margin:-.2rem 0 0}
-main:has(.page-head,.sections)>.assumed{margin-right:var(--corner)}
+main:has(.page-head){--corner:3.25rem;position:relative}
+main:has(.page-head)>.corner{position:absolute;top:var(--pad-top);right:var(--pad-side);margin:-.2rem 0 0}
+main:has(.page-head)>.assumed{margin-right:var(--corner)}
 .page-head .page-title,.page-tabs{padding-right:var(--corner,0)}
-.sections:not(.pair,.trio)>section>.section-head{padding-right:var(--corner,0)}
-@media (min-width:48rem){
-.sections.pair>section:last-child>.section-head{padding-right:var(--corner,0)}
-}
-@media (min-width:64rem){
-.sections.trio>section:last-child>.section-head{padding-right:var(--corner,0)}
-}
 @media (max-width:47.99rem){
 /* The buttons have a row of their own here, so only the name's row makes way. */
 .page-head .page-title{padding-right:0}
 .page-name{flex-basis:100%;min-height:2.3rem;padding-right:var(--corner,0)}
-}
-/* Sections side by side, filling the width, where there is room for them; before that, one at a time, chosen by tabs. */
-@media (min-width:48rem){
-.pair-tabs{display:none}
-.sections.pair{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}
-}
-@media (max-width:47.99rem){
-.sections.pair>section:not(.shown){display:none}
-.sections.pair>section>.section-head>h2{display:none}
-}
-@media (min-width:64rem){
-.trio-tabs{display:none}
-.sections.trio{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}
-}
-@media (max-width:63.99rem){
-.sections.trio>section:not(.shown){display:none}
-.sections.trio>section>.section-head>h2,.sections.trio>section>.section-head:not(:has(.actions)){display:none}
 }
 .run-problem{white-space:pre-wrap;overflow-wrap:anywhere}
 .help-chat{position:fixed;right:1rem;bottom:1rem;z-index:15;display:flex;flex-direction:column;width:min(24rem,calc(100vw - 2rem));height:min(34rem,calc(100dvh - 2rem));border-radius:.75rem;background:var(--card);box-shadow:var(--raised);overflow:hidden}
@@ -798,6 +833,9 @@ fieldset.level-card{min-width:0;margin:0;padding:.75rem;border:1px solid var(--l
 .limit-fields .row{flex-wrap:nowrap}
 .limit-fields input{flex:1;min-width:0}
 .limit-fields .row>span{white-space:nowrap}
+.row.quota{display:flex;flex-wrap:nowrap;gap:.5rem}
+.row.quota>select{flex:1;min-width:0;margin:0}
+.row.quota>input{flex:none;width:7rem;margin:0}
 .suite-agents{display:grid;grid-template-columns:minmax(0,1fr);gap:0 2rem;align-items:start}
 .suite-agents>div{min-width:0}
 .suite-agents .card>label:first-child{margin-top:0}
@@ -820,7 +858,6 @@ fieldset.level-card{min-width:0;margin:0;padding:.75rem;border:1px solid var(--l
 .prompt-tools{display:flex;gap:.1rem;margin-left:auto}
 .composer .agent-switch .agent-button{max-width:14rem}
 .composer .agent-menu{top:auto;bottom:calc(100% + .3rem);left:0;right:auto}
-.composer .mode-switch button{min-height:1.9rem;margin:0}
 .diff-line code{flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .diff-line{min-width:0}
 .file-code .code-line{padding-left:3.5rem;text-indent:-3.5rem;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -834,4 +871,19 @@ button.wrap-switch[aria-pressed=true]{background:var(--hover);color:var(--text)}
 .diff-open a{display:inline-flex;align-items:center;gap:.3rem}
 @media (max-width:47.99rem){
 .composer .agent-menu{position:fixed;top:auto;bottom:.5rem;left:.5rem;right:.5rem}
+.split-button .more.open .more-menu{position:fixed;top:auto;bottom:.5rem;left:.5rem;right:.5rem;width:auto;max-width:none;max-height:70vh}
+.split-button .more.open .more-back{background:rgba(10,11,14,.3)}
+.more-menu>.file{min-height:2.6rem;font-size:15px}
+.composer-bar .state-switch{min-height:2.4rem}
 }
+/* Roles, told apart by color from cool to warm, readable in both schemes. */
+.role-reporter,.person:has(>.role-reporter){--role:light-dark(#1a7a35,#4cc364)}
+.role-developer,.person:has(>.role-developer){--role:light-dark(#0969a8,#4db5e8)}
+.role-host,.person:has(>.role-host){--role:light-dark(#7c3ad6,#b48cf5)}
+.role-manager,.person:has(>.role-manager){--role:light-dark(#a84e00,#f59440)}
+.role-owner,.person:has(>.role-owner){--role:light-dark(#c4232d,#ff7b7b)}
+.person-name[class*=role-] .person-text,.person-card strong[class*=role-]{color:var(--role)}
+.avatar[class*=role-],.person:has(>[class*=role-]) .avatar{box-shadow:0 0 0 2px var(--role)}
+.entry>.avatar[class*=role-]{box-shadow:0 0 0 2px var(--role),0 0 0 4px var(--bg)}
+.backup-suite{display:flex;flex-direction:column;gap:.5rem}
+.backup-suite>details>summary{cursor:pointer}

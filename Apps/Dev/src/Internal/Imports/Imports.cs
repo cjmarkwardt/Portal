@@ -26,6 +26,10 @@ internal interface IImports
     /// <exception cref="DevException">It is still under way.</exception>
     void Retry(SuiteState suite, ImportData import, ImportSource source, string userId);
 
+    /// <summary>Ends the imports under way, which may be tried again; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <param name="reason">Why, as shown.</param>
+    void Interrupt(string reason);
+
     /// <summary>Fails the imports that nothing is carrying out any more, as after a restart.</summary>
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>A task that completes once they have.</returns>
@@ -106,6 +110,23 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         string productId = Ids.New();
         suite.Imports.Remove(import.Id);
         Start(suite, new() { Id = productId, Product = import.Product with { Id = productId, LineId = Ids.New() }, UserId = userId }, source);
+    }
+
+    /// <inheritdoc />
+    public void Interrupt(string reason)
+    {
+        foreach (SuiteState suite in store.Suites.ToList())
+        {
+            foreach (ImportData import in suite.Imports.Where(import => import.Problem is null).ToList())
+            {
+                if (running.TryRemove(import.Id, out CancellationTokenSource? stopped))
+                {
+                    stopped.Cancel();
+                }
+
+                Fail(suite, import, reason);
+            }
+        }
     }
 
     /// <inheritdoc />

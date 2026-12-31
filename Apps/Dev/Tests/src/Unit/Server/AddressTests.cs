@@ -28,12 +28,11 @@ public sealed class AddressTests
     public async Task AUrlIdOfTheWrongFormIsRefusedAndNoFolderIsMade(string urlId)
     {
         await using Rig rig = await Rig.Create();
-        string folder = Path.Combine(rig.Folder, "other");
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = urlId, Location = folder }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = urlId }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Other", Kind = ProductKind.Rolling, UrlId = urlId }));
 
-        Assert.False(Directory.Exists(folder));
+        Assert.Single(await rig.Spaces.Items("repositories"));
         Assert.Empty(rig.Worker.Of<CreateRepository>().Skip(1));
     }
 
@@ -42,14 +41,13 @@ public sealed class AddressTests
     {
         await using Rig rig = await Rig.Create();
         string random = Guid.NewGuid().ToString("n");
-        string folder = Path.Combine(rig.Folder, "other");
 
         await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = random });
 
         Assert.Equal($"suites/{random}", (await Suite(rig)).Address);
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = rig.SuiteId, Location = folder }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = rig.SuiteId }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Other", Kind = ProductKind.Rolling, UrlId = rig.ProductId }));
-        Assert.False(Directory.Exists(folder));
+        Assert.Single(await rig.Spaces.Items("repositories"));
     }
 
     [Fact]
@@ -59,9 +57,9 @@ public sealed class AddressTests
         await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = " Orchard " });
         await rig.Send("owner", new SetProductUrlId { ProductId = rig.ProductId, UrlId = "harvest" });
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard", Location = Path.Combine(rig.Folder, "other") }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Other", Kind = ProductKind.Rolling, UrlId = "harvest" }));
-        string other = (await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "meadow", Location = Path.Combine(rig.Folder, "other") })).Id;
+        string other = (await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "meadow" })).Id;
         string same = (await rig.Send("owner", new CreateProduct { SuiteId = other, Name = "Other", Kind = ProductKind.Rolling, UrlId = "harvest" })).Id;
 
         Assert.Equal("suites/meadow/products/harvest", (await Product(rig, same)).Address);
@@ -139,7 +137,7 @@ public sealed class AddressTests
         await Assert.ThrowsAsync<DevException>(() => Find(rig, "suites/orchard"));
         await Assert.ThrowsAsync<DevException>(() => Find(rig, "suites/grove/products/harvest"));
         Assert.Equal(product, (await Find(rig, $"products/{rig.ProductId}")).Path);
-        await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard", Location = Path.Combine(rig.Folder, "other") });
+        await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard" });
         Assert.NotEqual(rig.SuiteId, (await Find(rig, "suites/orchard")).Id);
     }
 
@@ -152,7 +150,7 @@ public sealed class AddressTests
 
         string first = await rig.Report();
         string second = await rig.Report();
-        string elsewhere = (await rig.Send("owner", new ReportChange { ProductId = other, LineId = line, Discussion = "Elsewhere." })).Id;
+        string elsewhere = (await rig.Send("owner", new AddChange { ProductId = other, LineId = line, Discussion = "Elsewhere." })).Id;
         await rig.Send("developer", new CancelChange { ChangeId = second });
         await rig.Send("owner", new DeleteChange { ChangeId = second });
         await rig.Restart();
@@ -225,15 +223,14 @@ public sealed class AddressTests
     public async Task RestoringInPlaceKeepsTheAddressesAndNumbersOfNow()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups[0];
+        string backup = await rig.BackUp();
         await Name(rig);
 
         // Nothing may run while a suite is restored, and a report starts work.
         await rig.Send("developer", new CancelChange { ChangeId = await rig.Report() });
         await rig.Pump();
 
-        await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
         string change = await rig.Report();
 
         Assert.Equal("suites/orchard/products/harvest/changes/2", (await rig.Change(change)).Summary.Address);
@@ -244,16 +241,14 @@ public sealed class AddressTests
     {
         await using Rig rig = await Rig.Create();
         await Name(rig);
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups[0];
-        string lost = Path.Combine(rig.Folder, "suite");
-        Directory.Delete(lost, true);
+        string backup = await rig.BackUp();
+        Directory.Delete(rig.SuiteFolder(), true);
         await rig.Restart();
-        await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard", Location = Path.Combine(rig.Folder, "other") });
+        await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard" });
 
-        string id = (await rig.Send("owner", new RestoreBackup { BackupFolder = Path.Combine(rig.Folder, "backup", rig.SuiteId, backup), Location = lost })).Id;
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
 
-        SuiteView restored = await rig.Send("owner", new GetSuite { SuiteId = id });
+        SuiteView restored = await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId });
         Assert.NotEqual("orchard", restored.UrlId);
         Assert.Contains((await rig.Send("owner", new GetNotifications())).Notifications, notice => notice.Title == "Suite: new URL ID");
     }

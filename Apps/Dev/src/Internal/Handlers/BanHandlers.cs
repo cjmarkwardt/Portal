@@ -11,7 +11,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="actions">The runs.</param>
 /// <param name="desk">The help chats.</param>
 /// <param name="notifier">The notifications.</param>
-internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits roles, IPeople people, IRemovals removals, IChangeMachine machine, IReleases releases, IActions actions, IHelpDesk desk, INotifier notifier) : IHandlers
+/// <param name="time">The clock.</param>
+internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits roles, IPeople people, IRemovals removals, IChangeMachine machine, IReleases releases, IActions actions, IHelpDesk desk, INotifier notifier, TimeProvider time) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -26,10 +27,9 @@ internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits role
         });
         rpc.Do<UnbanAddress>((request, caller) =>
         {
-            if (!Managing(request.SuiteId, caller).Data.BannedAddresses.Remove(request.Address))
-            {
-                throw DevException.Missing("The ban");
-            }
+            Dictionary<string, AddressBanData> bans = Managing(request.SuiteId, caller).Data.AddressBans;
+            string hash = bans.FirstOrDefault(item => item.Value.Id == request.AddressId).Key ?? throw DevException.Missing("The ban");
+            bans.Remove(hash);
         });
     }
 
@@ -62,10 +62,12 @@ internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits role
         }
 
         data.Banned.Add(userId);
-        foreach (string address in data.UsedAddresses.GetValueOrDefault(userId)?.Keys.ToList() ?? [])
+        foreach ((string hash, DateTimeOffset used) in data.UsedAddresses.GetValueOrDefault(userId)?.ToList() ?? [])
         {
-            data.BannedAddresses.TryAdd(address, userId);
+            data.AddressBans.TryAdd(hash, new() { Id = Ids.New(), UserId = userId, LastUsed = used, Banned = time.GetUtcNow() });
         }
+
+        data.TrackerIds.Remove(userId);
 
         data.Members.Remove(userId);
         removals.Prune(suite);
@@ -79,7 +81,7 @@ internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits role
         {
             if (job.ReleaseId is null)
             {
-                machine.CutOff(suite, job, "Its engine's owner was banned.");
+                machine.CutOff(suite, job, "Its text engine's owner was banned.");
             }
             else
             {

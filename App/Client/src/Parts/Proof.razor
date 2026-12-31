@@ -1,0 +1,56 @@
+@* The buttons of a popup that asks who it is again: the password typed there, or a passkey in its place. *@
+@inject IPortalApi Api
+@inject IDevice Device
+
+<p class="row">
+    <button disabled="@Busy">@Text</button>
+    @if (Passkeys)
+    {
+        <button type="button" class="quiet" disabled="@Busy" @onclick="UsePasskey">Use Passkey</button>
+    }
+    <button type="button" class="quiet" @onclick="OnClose">Close</button>
+</p>
+@if (problem is not null)
+{
+    <p class="bad" role="alert">@problem</p>
+}
+
+@code {
+    private string? problem;
+
+    /// <summary>Gets or sets what the button that sends the password says.</summary>
+    [Parameter]
+    public string Text { get; set; } = "Save";
+
+    /// <summary>Gets or sets a value indicating whether the account has a passkey to use.</summary>
+    [Parameter]
+    public bool Passkeys { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether a change is under way.</summary>
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Gets or sets what closes the popup.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Gets or sets what goes on with a passkey in place of the password.</summary>
+    [Parameter]
+    public EventCallback<PasskeyAnswer> OnPasskey { get; set; }
+
+    private async Task UsePasskey()
+    {
+        problem = null;
+        try
+        {
+            if (await Device.UsePasskey(await Api.Post<PasskeyChallenge>("api/account/passkeys/confirm", new { })) is { } answer)
+            {
+                await OnPasskey.InvokeAsync(answer);
+            }
+        }
+        catch (ApiException exception)
+        {
+            problem = exception.Message;
+        }
+    }
+}

@@ -165,10 +165,10 @@ public sealed class PermissionTests
         await using Rig rig = await Rig.Create();
         string change = await rig.Report();
 
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.None });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Everyone, Visibility = Visibility.Public });
 
         ProductView product = await rig.Send(null, new GetProduct { ProductId = rig.ProductId });
-        Assert.Equal([PermissionKeys.SeeFiles], product.Can);
+        Assert.Equal(new[] { PermissionKeys.Download, PermissionKeys.SeeFiles }.Order(), product.Can.Order());
         await rig.Send(null, new ListFiles { Target = new() { ProductId = rig.ProductId, LineId = rig.LineId }, Path = "" });
         await Assert.ThrowsAsync<DevException>(() => rig.Send(null, new GetChange { ChangeId = change }));
     }
@@ -177,28 +177,28 @@ public sealed class PermissionTests
     public async Task TheSuiteSaysWhoGetsTheSourceUntilAProductDoes()
     {
         await using Rig rig = await Rig.Create();
-        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Manager, IsPublic = false, StatusMinutes = 5, BackupHours = 24 };
+        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Private, Source = Source.Members, StatusMinutes = 5 };
 
         await rig.Send("owner", save);
 
-        ProductView product = await rig.Send("developer", new GetProduct { ProductId = rig.ProductId });
-        Assert.DoesNotContain(PermissionKeys.SeeFiles, product.Can);
-        Assert.DoesNotContain(PermissionKeys.RunAi, product.Can);
-        Assert.Equal(Role.Manager, product.SuiteSourceRole);
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.Reporter });
-        Assert.Contains(PermissionKeys.SeeFiles, (await rig.Send("reporter", new GetProduct { ProductId = rig.ProductId })).Can);
+        ProductView product = await rig.Send("reporter", new GetProduct { ProductId = rig.ProductId });
+        Assert.Contains(PermissionKeys.SeeFiles, product.Can);
+        Assert.Equal(Source.Members, product.SuiteSource);
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Developers });
+        Assert.DoesNotContain(PermissionKeys.SeeFiles, (await rig.Send("reporter", new GetProduct { ProductId = rig.ProductId })).Can);
+        Assert.Contains(PermissionKeys.SeeFiles, (await rig.Send("developer", new GetProduct { ProductId = rig.ProductId })).Can);
     }
 
     [Theory]
-    [InlineData(false, null, false)]
-    [InlineData(true, null, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, true)]
-    public async Task APublicProductGivesItsReleasesToAnyone(bool suite, bool? product, bool open)
+    [InlineData(Visibility.Private, null, false)]
+    [InlineData(Visibility.Public, null, true)]
+    [InlineData(Visibility.Public, Visibility.Private, false)]
+    [InlineData(Visibility.Private, Visibility.Public, true)]
+    public async Task APublicProductGivesItsReleasesToAnyone(Visibility suite, Visibility? product, bool open)
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Developer, IsPublic = suite, StatusMinutes = 5, BackupHours = 24 });
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, IsPublic = product });
+        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", Source = Source.Developers, Visibility = suite, StatusMinutes = 5 });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = product });
 
         if (open)
         {
@@ -215,7 +215,7 @@ public sealed class PermissionTests
     {
         await using Rig rig = await Rig.Create();
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetProductAccess { ProductId = rig.ProductId, IsPublic = true }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public }));
     }
 
     [Fact]
@@ -226,11 +226,11 @@ public sealed class PermissionTests
         string used = (await rig.Send("owner", new GetProduct { ProductId = library })).Lines[0].Id;
         await rig.Send("manager", new SetLineUses { LineId = rig.LineId, UsedLineIds = [used] });
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = library, SourceRole = Role.Manager }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Members }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", ProductId = library, Role = Role.Reporter }));
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.Manager });
-        await rig.Send("owner", new SetProductAccess { ProductId = library, SourceRole = Role.Manager });
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId }));
+        await rig.Send("owner", new SetProductAccess { ProductId = library, Source = Source.Members });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Members });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = library }));
     }
 
     [Fact]

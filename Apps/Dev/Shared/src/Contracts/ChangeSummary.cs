@@ -74,8 +74,8 @@ public sealed record ChangeSummary
     /// <summary>Whether it changed since the viewer saw it.</summary>
     public bool Unread { get; init; } = false;
 
-    /// <summary>Whether the viewer tracks it.</summary>
-    public bool Tracked { get; init; } = false;
+    /// <summary>Whether the viewer follows it.</summary>
+    public bool Followed { get; init; } = false;
 
     /// <summary>Number of comments.</summary>
     public int Comments { get; init; } = 0;

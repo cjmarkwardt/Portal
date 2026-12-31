@@ -1,0 +1,22 @@
+@* The button that does the usual thing, with an arrow beside it that opens the rest. *@
+<span class="split-button">
+    @ChildContent
+    @if (Menu is not null)
+    {
+        <More Label="@Label" Glyph="down" Floating="true">@Menu</More>
+    }
+</span>
+
+@code {
+    /// <summary>Gets or sets what the arrow is called.</summary>
+    [Parameter]
+    public string Label { get; set; } = "More Actions";
+
+    /// <summary>Gets or sets the usual action's button.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Gets or sets what the arrow's menu offers, or null for no arrow.</summary>
+    [Parameter]
+    public RenderFragment? Menu { get; set; }
+}

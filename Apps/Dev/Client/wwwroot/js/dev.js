@@ -183,7 +183,9 @@ export function float(menu) {
     const below = window.innerHeight - anchor.bottom - 12;
     const up = above >= below;
     menu.style.position = "fixed";
-    menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+    // An arrow ends its row of buttons, so its menu ends where it does; other menus start where their button does.
+    const start = menu.closest(".split-button") ? anchor.right - menu.offsetWidth : anchor.left;
+    menu.style.left = `${Math.max(8, Math.min(start, window.innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.right = "auto";
     menu.style.top = up ? "auto" : `${anchor.bottom + 4}px`;
     menu.style.bottom = up ? `${window.innerHeight - anchor.top + 4}px` : "auto";
@@ -309,6 +311,10 @@ export function platform() {
 }
 
 // Browsers name the permission differently, and those without it do not ask at all.
+export function isVisible() {
+    return document.visibilityState === "visible";
+}
+
 export async function isLoopbackBlocked() {
     for (const name of ["loopback-network", "local-network-access"]) {
         try {

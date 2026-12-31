@@ -32,7 +32,8 @@ internal interface IEngines
 /// <inheritdoc />
 /// <param name="store">The state.</param>
 /// <param name="link">Says which runners are connected.</param>
-internal sealed class Engines(IStore store, IRunnerLink link) : IEngines
+/// <param name="people">Who may sign in, without which an engine's owner lends it to nothing.</param>
+internal sealed class Engines(IStore store, IRunnerLink link, IPeople people) : IEngines
 {
     /// <inheritdoc />
     public EngineData? Find(string? engineId)
@@ -48,9 +49,11 @@ internal sealed class Engines(IStore store, IRunnerLink link) : IEngines
 
     /// <inheritdoc />
     public bool IsReachable(EngineData engine)
-        => store.Global.Runners.Find(engine.ComputerId) is { IsIsolationReady: true, IsRemoved: false } runner && link.IsOnline(runner.Id);
+        => (engine.OwnerId is null || people.Find(engine.OwnerId) is not null)
+            && store.Global.Runners.Find(engine.ComputerId) is { IsIsolationReady: true, IsRemoved: false } runner && link.IsOnline(runner.Id);
 
     /// <inheritdoc />
     public bool IsReady(ImageEngineData engine)
-        => !engine.IsUnready && store.Global.Runners.Find(engine.ComputerId) is { IsRemoved: false } runner && link.IsOnline(runner.Id);
+        => !engine.IsUnready && (engine.OwnerId.Length == 0 || people.Find(engine.OwnerId) is not null)
+            && store.Global.Runners.Find(engine.ComputerId) is { IsRemoved: false } runner && link.IsOnline(runner.Id);
 }

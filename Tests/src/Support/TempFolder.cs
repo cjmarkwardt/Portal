@@ -14,5 +14,19 @@ internal sealed class TempFolder : IDisposable
 
     /// <inheritdoc />
     public void Dispose()
-        => Directory.Delete(Path, true);
+    {
+        // A test may leave read-only folders, which cannot be emptied as they are.
+        EnumerationOptions everything = new() { AttributesToSkip = 0, RecurseSubdirectories = false };
+        Stack<DirectoryInfo> folders = new([new DirectoryInfo(Path)]);
+        while (folders.TryPop(out DirectoryInfo? folder))
+        {
+            folder.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            foreach (DirectoryInfo child in folder.EnumerateDirectories("*", everything).Where(child => child.LinkTarget is null))
+            {
+                folders.Push(child);
+            }
+        }
+
+        Directory.Delete(Path, true);
+    }
 }

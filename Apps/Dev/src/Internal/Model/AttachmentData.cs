@@ -17,4 +17,7 @@ internal sealed record AttachmentData
 
     /// <summary>When.</summary>
     public DateTimeOffset Time { get; set; }
+
+    /// <summary>Gets or sets whether something has used it, after which it goes once nothing does.</summary>
+    public bool IsUsed { get; set; }
 }

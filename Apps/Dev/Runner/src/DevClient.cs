@@ -1,7 +1,8 @@
 namespace Markwardt.Portal.Dev.Runner;
 
 /// <summary>
-/// Talks to Dev as this runner.
+/// Talks to Dev as this runner. What a job sends and fetches is held and tried again while Dev cannot take it, as
+/// in maintenance.
 /// </summary>
 internal interface IDevClient
 {
@@ -48,6 +49,9 @@ internal interface IDevClient
     /// <param name="cancellation">Cancels the download.</param>
     /// <returns>A task that completes once the file is written.</returns>
     Task Fetch(string url, string file, Action<int>? received = null, CancellationToken cancellation = default);
+
+    /// <summary>Gives up what is held to be tried again, as the runner stops.</summary>
+    void Release();
 }
 
 /// <inheritdoc />
@@ -59,11 +63,20 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
     private readonly Uri root = new(url.TrimEnd('/') + "/");
 
     private readonly TimeSpan proofWait = TimeSpan.FromSeconds(2);
+    private readonly TimeSpan firstPause = TimeSpan.FromSeconds(1);
+    private readonly TimeSpan longestPause = TimeSpan.FromSeconds(15);
+    private readonly TimeSpan patience = TimeSpan.FromHours(12);
+    private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private volatile Tuple<Uri, string>? direct;
 
     /// <inheritdoc />
-    public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
+    public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
+        => request is ReportJob or FinishJob or GetSourceManifest or MakeImage
+            ? Held(() => Ask(request, cancellation), cancellation)
+            : Ask(request, cancellation);
+
+    private async Task<TResponse> Ask<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
     {
         using HttpRequestMessage message = Message(HttpMethod.Post, DevRoutes.Runner + request.GetType().Name);
         message.Content = JsonContent.Create(request, request.GetType(), options: DevJson.Options);
@@ -143,11 +156,38 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
             }
         }
 
-        await Fetch(path, file, received, cancellation);
+        long held = 0;
+        await Held(
+            async () =>
+            {
+                // What arrived of a try that failed is counted out again.
+                received?.Invoke((int)-held);
+                held = 0;
+                await Fetch(
+                    path,
+                    file,
+                    bytes =>
+                    {
+                        held += bytes;
+                        received?.Invoke(bytes);
+                    },
+                    cancellation);
+                return true;
+            },
+            cancellation);
     }
 
     /// <inheritdoc />
-    public async Task Upload(string jobId, string name, string file, CancellationToken cancellation = default)
+    public Task Upload(string jobId, string name, string file, CancellationToken cancellation = default)
+        => Held(
+            async () =>
+            {
+                await Put(jobId, name, file, cancellation);
+                return true;
+            },
+            cancellation);
+
+    private async Task Put(string jobId, string name, string file, CancellationToken cancellation = default)
     {
         await using FileStream stream = File.OpenRead(file);
         using HttpRequestMessage message = Message(HttpMethod.Post, $"{DevRoutes.RunnerUpload}{Uri.EscapeDataString(jobId)}?name={Uri.EscapeDataString(name)}");
@@ -163,6 +203,34 @@ internal sealed class DevClient(HttpClient http, string url, string token) : IDe
         using HttpRequestMessage message = Message(HttpMethod.Get, url);
         await Save(message, file, received, cancellation);
     }
+
+    /// <inheritdoc />
+    public void Release()
+        => released.TrySetResult();
+
+    // Tries again while what failed is likely to pass.
+    private async Task<T> Held<T>(Func<Task<T>> attempt, CancellationToken cancellation = default)
+    {
+        TimeSpan pause = firstPause;
+        long started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                return await attempt();
+            }
+            catch (HttpRequestException exception) when (IsPassing(exception.StatusCode) && !released.Task.IsCompleted && Stopwatch.GetElapsedTime(started) < patience)
+            {
+                await Task.WhenAny(Task.Delay(pause, cancellation), released.Task);
+                cancellation.ThrowIfCancellationRequested();
+                pause = pause * 2 < longestPause ? pause * 2 : longestPause;
+            }
+        }
+    }
+
+    // No answer at all, or one from what stands in front while Dev is away.
+    private bool IsPassing(HttpStatusCode? status)
+        => status is null or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout || (int)status is >= 520 and <= 524;
 
     private async Task Save(HttpRequestMessage message, string file, Action<int>? received, CancellationToken cancellation)
     {

@@ -20,9 +20,6 @@ public sealed record Session
     /// <summary>Whether the viewer may create suites.</summary>
     public bool CanCreateSuites { get; init; } = false;
 
-    /// <summary>Whether the viewer may invite people who have no account yet.</summary>
-    public bool CanInviteAccounts { get; init; } = false;
-
     /// <summary>The public key for browser push.</summary>
     public string? PushKey { get; init; }
 

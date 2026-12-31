@@ -61,8 +61,12 @@
                         {
                             <div class="diff-comment">
                                 <Composer SuiteId="@SuiteId" DictateFor="DictateFor" @bind-Value="text" Files="files" Placeholder="@($"Comment on line {number}")" Rows="2" OnEnter="@(() => Send(number))">
-                                    <button type="button" class="ghost" @onclick="() => writing = null">Discard</button>
-                                    <Act Text="Comment" Run="@(() => Send(number))" />
+                                    <ChildContent>
+                                        <Act Text="Comment" Run="@(() => Send(number))" />
+                                    </ChildContent>
+                                    <Actions>
+                                        <button type="button" @onclick="() => writing = null"><Icon Name="close" />Discard</button>
+                                    </Actions>
                                 </Composer>
                             </div>
                         }

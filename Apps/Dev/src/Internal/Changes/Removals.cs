@@ -61,7 +61,7 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
             {
                 if (job.ReleaseId is null)
                 {
-                    machine.CutOff(suite, job, "Its engine was removed.");
+                    machine.CutOff(suite, job, "Its text engine was removed.");
                 }
                 else
                 {
@@ -180,7 +180,7 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
     {
         foreach (string agentId in suite.Data.Added.Keys.ToList())
         {
-            if (store.Global.Agents.Find(agentId) is not { } agent || people.Find(agent.OwnerId) is null
+            if (store.Global.Agents.Find(agentId) is not { } agent || people.Known(agent.OwnerId) is null
                 || !access.Actual(() => access.HasAnywhere(suite, agent.OwnerId, PermissionKeys.AddAgents)))
             {
                 Leave(suite, agentId);

@@ -34,7 +34,7 @@ internal sealed class Pins(IOutbox outbox) : IPins
     /// <inheritdoc />
     public void Fill(SuiteState suite)
     {
-        foreach (ChangeData change in suite.Changes.Where(change => !change.IsPinned && change.LineId is not null && change.State is not (ChangeState.Merged or ChangeState.Released)).ToList())
+        foreach (ChangeData change in suite.Changes.Where(change => !change.IsPinned && !change.IsUnopened && change.LineId is not null && change.State is not (ChangeState.Merged or ChangeState.Released)).ToList())
         {
             Pin(suite, change);
         }

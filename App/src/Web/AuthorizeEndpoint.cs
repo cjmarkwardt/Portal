@@ -21,7 +21,10 @@ internal sealed class AuthorizeEndpoint(IAppStore apps, IAuthorizationCodes code
             return;
         }
 
-        string callback = $"{config.Url(app.Subdomain)}{PortalProtocol.ReservedPath}/callback";
+        // Back to where the module was asked from, which may be an address it had before.
+        string asked = query["host"].ToString();
+        string subdomain = asked.Length > 0 && (await apps.FindBySubdomain(asked, context.RequestAborted))?.Id == app.Id ? asked : app.Subdomain;
+        string callback = $"{config.Url(subdomain)}{PortalProtocol.ReservedPath}/callback";
 
         // Only a silent request gets here without a sign-in: the module's visitor stays one.
         if (viewer is null)

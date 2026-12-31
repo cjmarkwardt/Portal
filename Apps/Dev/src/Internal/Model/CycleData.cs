@@ -39,6 +39,9 @@ internal sealed record CycleData
     /// <summary>Whose authority it has.</summary>
     public string UserId { get; set; } = "";
 
+    /// <summary>Gets or sets the role its owner had when they set it up.</summary>
+    public Role Role { get; set; }
+
     /// <summary>When last started.</summary>
     public DateTimeOffset? LastStart { get; set; }
 

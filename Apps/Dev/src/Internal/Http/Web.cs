@@ -26,22 +26,24 @@ internal interface IWeb
 
 /// <inheritdoc />
 /// <param name="access">Takes on the role the caller asks to be seen with.</param>
+/// <param name="portal">Hashes addresses, which are kept no other way.</param>
 /// <param name="logger">Reports what went wrong.</param>
-internal sealed class Web(IAccess access, ILogger<Web> logger) : IWeb
+internal sealed class Web(IAccess access, IPortal portal, ILogger<Web> logger) : IWeb
 {
     /// <inheritdoc />
     public Caller Caller(HttpContext context)
     {
         PortalIdentity identity = context.PortalIdentity ?? throw new DevException("The request did not come through the portal.");
-        IPAddress? address = context.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped ? mapped.MapToIPv4() : context.Connection.RemoteIpAddress;
+        IPAddress? address = context.Connection.RemoteIpAddress;
         Caller caller = new()
         {
             User = identity.User,
             AppUrl = identity.AppUrl,
             PortalUrl = identity.PortalUrl,
             Apps = identity.Apps,
+            SessionId = identity.SessionId,
             Assumption = Assumption.Read(context.Request.Cookies[DevRoutes.AssumptionCookie]),
-            Address = address is null || IPAddress.IsLoopback(address) ? null : address.ToString(),
+            Address = address is null || IPAddress.IsLoopback(address) ? null : portal.Addresses.Hash(address),
         };
 
         // Not async, so this holds for the rest of the request.

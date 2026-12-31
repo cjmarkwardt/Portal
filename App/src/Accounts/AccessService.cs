@@ -10,17 +10,9 @@ internal interface IAccessService
 }
 
 /// <inheritdoc />
-internal sealed class AccessService(IUserStore users, IRoleStore roles) : IAccessService
+internal sealed class AccessService(IRoleStore roles) : IAccessService
 {
     /// <inheritdoc />
     public async Task<Access> For(string userId, CancellationToken cancellation = default)
-    {
-        IReadOnlyList<Role> held = await users.Roles(userId, cancellation);
-        return new Access
-        {
-            Roles = [.. held.Select(role => role.Name)],
-            IsAdmin = held.Any(role => role.IsAdmin),
-            Grants = [.. await roles.UserGrants(userId, cancellation)],
-        };
-    }
+        => new() { Held = await roles.Held(userId, cancellation) };
 }

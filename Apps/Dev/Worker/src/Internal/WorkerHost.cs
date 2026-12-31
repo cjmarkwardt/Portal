@@ -70,6 +70,7 @@ internal static class WorkerHost
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IResources, Resources>();
         services.AddSingleton<IMemoryGauge>(provider => new MemoryGauge(provider.GetRequiredService<IResources>(), provider.GetService<IIncus>()));
+        services.AddSingleton<IUseMeter>(provider => new UseMeter(provider.GetRequiredService<IMemoryGauge>(), provider.GetRequiredService<ISandbox>(), provider.GetService<IIncus>()));
         services.AddSingleton<ISignInFolders, SignInFolders>();
         services.AddSingleton<IProviderAccounts, ProviderAccounts>();
         services.AddSingleton<IEngine>(provider => new EngineRouter(

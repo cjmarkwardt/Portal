@@ -26,7 +26,7 @@ public interface IPortalModule
 public static class PortalModule
 {
     /// <summary>
-    /// Runs a module as an ordinary web app. In the Development environment a stand-in user is signed in and mail is only logged.
+    /// Runs a module as an ordinary web app. In the Development environment a stand-in user is signed in.
     /// </summary>
     /// <typeparam name="TModule">The module.</typeparam>
     /// <param name="args">The arguments of the program.</param>
@@ -43,6 +43,6 @@ public static class PortalModule
     {
         PortalEnvironment environment = PortalEnvironment.Read(builder.Configuration, builder.Environment);
         builder.Configuration.AddInMemoryCollection(environment.DefaultSettings(builder.Configuration));
-        return PortalSetup.Build(module, builder, environment, services => new StandalonePortal(environment, services.GetRequiredService<ILogger<StandalonePortal>>()));
+        return PortalSetup.Build(module, builder, environment, _ => new StandalonePortal(environment));
     }
 }

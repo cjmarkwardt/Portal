@@ -19,7 +19,7 @@ public sealed class EngineTests
     public async Task ANewSuiteHasNoAgentAndTheFirstOneOpenToAllBecomesTheDefault()
     {
         await using Rig rig = await Rig.Create();
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next") })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next" })).Id;
         SuiteAgentsView empty = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
 
         await rig.Send("owner", new AddSuiteAgent { SuiteId = suite, AgentId = rig.Agent.AgentId, IsShared = false });
@@ -37,7 +37,7 @@ public sealed class EngineTests
     {
         await using Rig rig = await Rig.Create();
 
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId], ShareAgents = isShared })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId], ShareAgents = isShared })).Id;
 
         SuiteAgentsView agents = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
         Assert.Equal(rig.Agent.AgentId, Assert.Single(agents.Agents).Agent.Id);
@@ -52,7 +52,7 @@ public sealed class EngineTests
         string other = (await rig.Send("owner", new SaveAgent { Agent = mine with { Id = string.Empty, Name = "Second" } })).Id;
         AgentPick second = new() { AgentId = other, LevelId = mine.DefaultLevelId };
 
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", Location = Path.Combine(rig.Folder, "next"), AgentIds = [rig.Agent.AgentId, other], DefaultAgent = second })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId, other], DefaultAgent = second })).Id;
 
         Assert.Equal(second, (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default);
     }
@@ -63,23 +63,21 @@ public sealed class EngineTests
     public async Task ASuiteIsNotCreatedWithADefaultAgentItWouldNotHaveForAll(bool isAdded, bool isShared)
     {
         await using Rig rig = await Rig.Create();
-        string location = Path.Combine(rig.Folder, "next");
-        CreateSuite request = new() { Name = "Next", Location = location, AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, DefaultAgent = rig.Agent };
+        CreateSuite request = new() { Name = "Next", AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, DefaultAgent = rig.Agent };
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", request));
 
-        Assert.False(Directory.Exists(location));
+        Assert.Single(await rig.Spaces.Items("repositories"));
     }
 
     [Fact]
     public async Task ASuiteIsNotCreatedWithSomeoneElsesAgent()
     {
         await using Rig rig = await Rig.Create();
-        string location = Path.Combine(rig.Folder, "next");
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new CreateSuite { Name = "Next", Location = location, AgentIds = [rig.Agent.AgentId] }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId] }));
 
-        Assert.False(Directory.Exists(location));
+        Assert.Single(await rig.Spaces.Items("repositories"));
     }
 
     [Fact]
@@ -90,7 +88,7 @@ public sealed class EngineTests
 
         string change = await rig.Report();
         DevException sent = await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Another.", Start = true }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Another.", Start = true }));
 
         Assert.Equal("Add an agent to the suite to start AI work.", sent.Message);
         Assert.Empty(rig.Runner.Jobs);

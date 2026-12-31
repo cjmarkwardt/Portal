@@ -1,5 +1,6 @@
 @page "/login"
 @inherits PortalPage
+@inject IDevice Device
 
 @if (Problem is not null)
 {
@@ -16,19 +17,22 @@ else if (Loaded)
             <input id="password" type="password" autocomplete="current-password" required @bind="password" />
             <button disabled="@Busy">Sign In</button>
         </form>
+        @if (passkeys)
+        {
+            <p><button type="button" class="quiet" disabled="@Busy" @onclick="SignInWithPasskey">Sign In With Passkey</button></p>
+        }
         <p class="row">
             <a href="forgot">Forgot Password?</a>
-            @if (Me.SignUpOpen)
-            {
-                <a href="signup">Sign Up</a>
-            }
+            <a href="signup">Sign Up</a>
         </p>
     </div>
+    <Legal />
 }
 
 @code {
     private string email = string.Empty;
     private string password = string.Empty;
+    private bool passkeys;
 
     /// <summary>Gets or sets where to go once signed in.</summary>
     [Parameter]
@@ -41,10 +45,28 @@ else if (Loaded)
         if ((await Account.Refresh()).SignedIn)
         {
             // The portal only takes a path of its own here.
-            Navigation.NavigateTo(Return is ['/', ..] && (Return.Length == 1 || Return[1] is not ('/' or '\\')) ? Return : "/", forceLoad: true);
+            Navigation.NavigateTo(Return is ['/', ..] && (Return.Length == 1 || Return[1] is not ('/' or '\\')) && !Return.Any(char.IsControl) ? Return : "/", forceLoad: true);
+            return;
         }
+
+        passkeys = await Device.HasPasskeys();
     }
 
     private Task SignIn()
         => Do("api/session", new SignInRequest { Email = email, Password = password, Return = Return }, leave: true);
+
+    private async Task SignInWithPasskey()
+    {
+        try
+        {
+            if (await Device.UsePasskey(await Api.Post<PasskeyChallenge>("api/passkey/options", new { })) is { } answer)
+            {
+                await Do("api/session/passkey", new PasskeySignInRequest { Passkey = answer, Return = Return }, leave: true);
+            }
+        }
+        catch (ApiException exception)
+        {
+            Notices.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+    }
 }

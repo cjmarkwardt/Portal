@@ -18,14 +18,15 @@ namespace Markwardt.Portal.Dev;
 /// <param name="imports">Imports products.</param>
 /// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews) : IHandlers
+/// <param name="folders">Checks for room.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews, ISuiteFolders folders) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Add<CreateProduct, IdResult>(async (request, caller, cancellation) => new IdResult { Id = await maker.Make(request, caller, cancellation) });
         rpc.Do<CancelProductImport>(CancelImport);
-        rpc.Do<RetryProductImport>(RetryImport);
+        rpc.Add<RetryProductImport, Done>(RetryImport);
         rpc.Run<GetProduct, ProductView>((request, caller) => Page(request.ProductId, caller));
         rpc.Do<SetProductState>(SetState);
         rpc.Run<SetProductUrlId, TextResult>(SetUrlId);
@@ -92,14 +93,29 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         imports.Cancel(suite, suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import"), caller.Id);
     }
 
-    private void RetryImport(RetryProductImport request, Caller caller)
+    private async Task<Done> RetryImport(RetryProductImport request, Caller caller, CancellationToken cancellation = default)
     {
-        SuiteState suite = guard.Suite(request.SuiteId, caller);
-        guard.Require(suite, caller, PermissionKeys.CreateProducts);
-        guard.Active(suite);
-        ImportData import = suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import");
-        maker.Check(import.Product.Kind, string.Empty, request.Import);
-        imports.Retry(suite, import, request.Import, caller.Require().Id);
+        SuiteState Retrying()
+        {
+            SuiteState suite = guard.Suite(request.SuiteId, caller);
+            guard.Require(suite, caller, PermissionKeys.CreateProducts);
+            guard.Active(suite);
+            return suite;
+        }
+
+        // Permission first, so that only those who may add products learn of the room.
+        await store.Run(() => _ = Retrying(), cancellation);
+        await folders.CheckRoom(DataGroups.Repositories, request.SuiteId, cancellation);
+        await store.Run(
+            () =>
+            {
+                SuiteState suite = Retrying();
+                ImportData import = suite.Imports.Find(request.ProductId) ?? throw DevException.Missing("The import");
+                maker.Check(import.Product.Kind, string.Empty, request.Import);
+                imports.Retry(suite, import, request.Import, caller.Require().Id);
+            },
+            cancellation);
+        return new();
     }
 
     private ProductView Page(string productId, Caller caller)
@@ -122,17 +138,21 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Kind = product.Kind,
             State = product.State,
             Can = access.Can(suite.Data, caller.Id, product),
-            SourceRole = product.SourceRole,
-            IsPublic = product.IsPublic,
-            SuiteSourceRole = suite.Data.SourceRole,
-            SuiteIsPublic = suite.Data.IsPublic,
-            IsOpen = product.IsOpen,
-            SuiteIsOpen = suite.Data.IsOpen,
+            Visibility = product.Visibility,
+            Source = product.Source,
+            SuiteVisibility = suite.Data.Visibility,
+            SuiteSource = suite.Data.Source,
+            ReportLimit = product.ReportLimit,
+            CommentLimit = product.CommentLimit,
+            CompactDays = product.CompactDays,
+            SuiteReportLimit = suite.Data.ReportLimit,
+            SuiteCommentLimit = suite.Data.CommentLimit,
+            SuiteCompactDays = suite.Data.CompactDays,
             IsMember = access.IsMember(suite.Data, caller.Id),
             Lines = views.Lines(suite, product.Id),
             Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
-            Cycles = !changes ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
+            Cycles = !Has(PermissionKeys.SeeWork) ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
             {
                 Id = cycle.Id,
                 ProductId = product.Id,
@@ -361,15 +381,27 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         guard.Require(suite, caller, PermissionKeys.ProductAccess, product);
         guard.Active(suite);
         RequireOwn(suite, product);
-        if (request.SourceRole is { } role && !Enum.IsDefined(role))
+        if ((request.Visibility is { } visibility && !Enum.IsDefined(visibility)) || (request.Source is { } source && !Enum.IsDefined(source)))
         {
-            throw new DevException("Choose who gets the source.");
+            throw new DevException("Choose who sees it and who gets its source.");
         }
 
-        product.SourceRole = request.SourceRole;
-        product.IsPublic = request.IsPublic;
-        product.IsOpen = request.IsOpen;
+        if (request.ReportLimit is < -1 or > 10_000 || request.CommentLimit is < -1 or > 10_000 || request.CompactDays is < 0 or > 3650)
+        {
+            throw new DevException("A limit is up to 10000 a day, and compacting takes up to 3650 days.");
+        }
+
+        product.Visibility = request.Visibility;
+        product.Source = request.Source;
+        if (product.Source == Source.Everyone && access.VisibilityOf(suite.Data, product) == Visibility.Private)
+        {
+            product.Source = Source.Members;
+        }
+
         lines.Check(suite);
+        product.ReportLimit = request.ReportLimit;
+        product.CommentLimit = request.CommentLimit;
+        product.CompactDays = request.CompactDays;
     }
 
     private (SuiteState Suite, ProductData Product, LineData From, int Major, int Minor) Branching(CreateLine request, Caller caller)
@@ -454,6 +486,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Can = access.Can(suite.Data, caller.Id, product),
             Changes = new()
             {
+                Reports = In(ChangeState.Report),
                 Open = In(ChangeState.Open),
                 InProgress = In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed),
                 Ready = In(ChangeState.Ready),
@@ -574,6 +607,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         cycle.AutoMerge = info.AutoMerge && access.Has(suite.Data, user.Id, PermissionKeys.Merge, product);
         cycle.Problem = null;
         cycle.UserId = user.Id;
+        cycle.Role = access.Actual(() => access.RoleOf(suite.Data, user.Id, product));
         return new() { Id = cycle.Id };
     }
 

@@ -211,7 +211,7 @@
     private bool Finished => Summary.State.IsOver;
 
     private bool CanSetLine
-        => Active && Summary.State == ChangeState.Open
+        => Active && Summary.State is ChangeState.Open or ChangeState.Report
             && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
 
     private IReadOnlyList<Label> Offered => [.. Labels.Where(label => label.ProductId is null || label.ProductId == Summary.ProductId)];

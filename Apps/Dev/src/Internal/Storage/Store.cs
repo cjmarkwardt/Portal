@@ -38,9 +38,15 @@ internal interface IStore
 
     /// <summary>Adds a suite; only within <see cref="Run{T}" />.</summary>
     /// <param name="id">The suite.</param>
-    /// <param name="location">Its folder.</param>
+    /// <param name="location">The folder of its records, as the portal gave it.</param>
     /// <returns>The empty suite.</returns>
     SuiteState Create(string id, string location);
+
+    /// <summary>Does something with the file of what is kept for all of Dev while nothing else reads or writes it.</summary>
+    /// <param name="action">What to do with the file, which need not be there.</param>
+    /// <param name="cancellation">Cancels the wait.</param>
+    /// <returns>A task.</returns>
+    Task Hold(Func<string, Task> action, CancellationToken cancellation = default);
 
     /// <summary>Forgets a suite, leaving its files; only within <see cref="Run{T}" />.</summary>
     /// <param name="id">The suite.</param>
@@ -49,8 +55,8 @@ internal interface IStore
     /// <summary>Reads a suite's records again, after its database was replaced.</summary>
     /// <param name="id">The suite.</param>
     /// <param name="cancellation">Cancels the read.</param>
-    /// <returns>Whether its URL ID was taken by another meanwhile and has been replaced.</returns>
-    Task<bool> Reload(string id, CancellationToken cancellation = default);
+    /// <returns>A task.</returns>
+    Task Reload(string id, CancellationToken cancellation = default);
 
     /// <summary>Waits until there is something newer than a version, or a while.</summary>
     /// <param name="after">The version seen.</param>
@@ -67,13 +73,16 @@ internal interface IStore
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="upgrade">Carries older suites over.</param>
 /// <param name="agentUpgrade">Carries suites over to agents.</param>
+/// <param name="folders">Where the suites are.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, TimeProvider time, ILogger<Store> logger) : IStore
+internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, ISuiteFolders folders, TimeProvider time, ILogger<Store> logger) : IStore
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, SuiteState> suites = [];
     private readonly List<Func<CancellationToken, Task>> deferred = [];
+    private readonly HashSet<string> fresh = [];
+    private readonly HashSet<string> missing = [];
     private GlobalState global = new();
     private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long version = time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -103,6 +112,12 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
         try
         {
             await Load(cancellation);
+            if (await Refresh(cancellation))
+            {
+                // Saved at once, as what is rolled back later goes back to what is stored.
+                await Save();
+            }
+
             Dictionary<string, SuiteState> before = new(suites);
             try
             {
@@ -176,7 +191,8 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
         // A new suite has nothing to carry over.
         suite.Data.AgentsVersion = 1;
         suites[id] = suite;
-        global.Suites.Add(new() { Id = id, Location = location });
+        fresh.Add(id);
+        global.Suites.Add(new() { Id = id });
         return suite;
     }
 
@@ -184,30 +200,50 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
     public void Remove(string id)
     {
         suites.Remove(id);
+        fresh.Remove(id);
         global.Suites.Remove(id);
     }
 
     /// <inheritdoc />
-    public async Task<bool> Reload(string id, CancellationToken cancellation = default)
+    public async Task Reload(string id, CancellationToken cancellation = default)
     {
         await gate.WaitAsync(cancellation);
         try
         {
-            bool isTaken = false;
-            if (global.Suites.Find(id) is { } entry)
+            if (global.Suites.Find(id) is { IsOld: false } entry)
             {
-                SuiteState suite = new(entry.Id, entry.Location);
+                SuiteState suite = new(entry.Id, "");
+                if (!await folders.Resolve(suite, cancellation) || !File.Exists(suite.File))
+                {
+                    suites.Remove(id);
+                    throw new DevException("The suite cannot be reached.", 503);
+                }
+
                 await database.Load(suite.File, suite.All, cancellation);
                 suites[id] = suite;
-                isTaken = urlIds.Settle(suite, suites.Values);
-                rolling.Fill(suite);
-                upgrade.Apply(suite);
-                agentUpgrade.Apply(suite, global);
+                Settle(suite);
                 await Save();
                 Bump();
             }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
-            return isTaken;
+    /// <inheritdoc />
+    public async Task Hold(Func<string, Task> action, CancellationToken cancellation = default)
+    {
+        await gate.WaitAsync(cancellation);
+        try
+        {
+            Directory.CreateDirectory(portal.DataFolder);
+            await action(GlobalFile);
+
+            // It may have been replaced, so everything is read again.
+            suites.Clear();
+            isLoaded = false;
         }
         finally
         {
@@ -236,45 +272,130 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
         }
 
         global = new();
+        suites.Clear();
+        fresh.Clear();
         Directory.CreateDirectory(portal.DataFolder);
         await database.Load(GlobalFile, global.All, cancellation);
-        foreach (SuiteEntry entry in global.Suites)
+        await Refresh(cancellation);
+        await Find(cancellation);
+
+        // Saved at once: what is rolled back later goes back to what is stored.
+        await Save();
+
+        // In maintenance nothing is written, so it is all read again afterwards.
+        isLoaded = !portal.InMaintenance;
+    }
+
+    // The portal moves folders, and a drive comes and goes, so where each suite is gets looked up every time.
+    private async Task<bool> Refresh(CancellationToken cancellation = default)
+    {
+        bool isRead = false;
+        foreach (SuiteEntry entry in global.Suites.Where(entry => !entry.IsOld).ToList())
         {
-            SuiteState suite = new(entry.Id, entry.Location);
-            if (!File.Exists(suite.File))
+            bool isLoadedAlready = suites.TryGetValue(entry.Id, out SuiteState? suite);
+            suite ??= new(entry.Id, "");
+            if (!await folders.Resolve(suite, cancellation) || !File.Exists(suite.File))
             {
-                logger.LogWarning("The suite in {Location} is not there, such as when its drive is not mounted.", entry.Location);
+                if (missing.Add(entry.Id))
+                {
+                    logger.LogWarning("The suite {Suite} is not there, such as when its drive is not mounted.", entry.Id);
+                }
+
+                if (suites.Remove(entry.Id))
+                {
+                    Bump();
+                }
+
+                continue;
+            }
+
+            if (!isLoadedAlready)
+            {
+                await database.Load(suite.File, suite.All, cancellation);
+                suites[entry.Id] = suite;
+                Settle(suite);
+                isRead = true;
+                if (missing.Remove(entry.Id))
+                {
+                    Bump();
+                }
+            }
+        }
+
+        return isRead;
+    }
+
+    // Suites in the Spaces that the list does not name, as after an older list was restored.
+    private async Task Find(CancellationToken cancellation = default)
+    {
+        IReadOnlyList<string> items;
+        try
+        {
+            items = await portal.Spaces.Items(DataGroups.Repositories, cancellation);
+        }
+        catch (PortalSpaceException exception)
+        {
+            logger.LogWarning("The suites could not be looked for: {Message}", exception.Message);
+            return;
+        }
+
+        foreach (string id in items.Where(id => global.Suites.Find(id) is null && global.DeletedSuites.Find(id) is null))
+        {
+            SuiteState suite = new(id, "");
+            if (!await folders.Resolve(suite, cancellation) || !File.Exists(suite.File))
+            {
                 continue;
             }
 
             await database.Load(suite.File, suite.All, cancellation);
-            suites[entry.Id] = suite;
-        }
+            if (suite.Data.Name.Length == 0)
+            {
+                continue;
+            }
 
-        foreach (SuiteState suite in suites.Values)
-        {
-            urlIds.Settle(suite, suites.Values);
-            rolling.Fill(suite);
-            upgrade.Apply(suite);
-            agentUpgrade.Apply(suite, global);
+            suites[id] = suite;
+            global.Suites.Add(new() { Id = id, Name = suite.Data.Name });
+            Settle(suite);
+            logger.LogInformation("The suite {Suite} was found and is listed again.", id);
         }
+    }
 
-        // Saved at once: what is rolled back later goes back to what is stored.
-        await Save();
-        isLoaded = true;
+    private void Settle(SuiteState suite)
+    {
+        urlIds.Settle(suite, suites.Values);
+        rolling.Fill(suite);
+        upgrade.Apply(suite);
+        agentUpgrade.Apply(suite, global);
     }
 
     private async Task Save()
     {
+        // In maintenance nothing is written; what is left unsaved is saved afterwards.
+        if (portal.InMaintenance)
+        {
+            return;
+        }
+
         bool isChanged = false;
         foreach (SuiteState suite in suites.Values)
         {
+            // One whose records have gone, as with a lost drive, is not started anew in their place.
+            if (!fresh.Contains(suite.Id) && !File.Exists(suite.File))
+            {
+                continue;
+            }
+
             List<DocumentWrite> writes = [.. suite.All.SelectMany(documents => documents.Commit())];
             if (writes.Count > 0)
             {
                 isChanged = true;
-                Directory.CreateDirectory(suite.Location);
                 await database.Save(suite.File, writes);
+                fresh.Remove(suite.Id);
+            }
+
+            if (global.Suites.Find(suite.Id) is { } entry && entry.Name != suite.Data.Name)
+            {
+                entry.Name = suite.Data.Name;
             }
         }
 
@@ -285,7 +406,7 @@ internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, 
         }
 
         // Bookkeeping of the queues is nothing anyone looks at.
-        if (isChanged || own.Any(write => write.Kind is not "outbox" and not "control" and not "meta" and not "computer"))
+        if (isChanged || own.Any(write => write.Kind is not "outbox" and not "control" and not "meta" and not "computer" and not "upload" and not "account"))
         {
             Bump();
         }

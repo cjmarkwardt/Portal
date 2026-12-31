@@ -1,43 +1,51 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// The stored apps.
+/// The stored state of the portal's modules. The database may hold rows of modules this portal does not come with,
+/// left by an earlier one, which count only for the subdomain they hold.
 /// </summary>
 internal interface IAppStore
 {
-    /// <summary>Lists the apps by name.</summary>
+    /// <summary>Lists the modules by name.</summary>
     Task<IReadOnlyList<AppRecord>> List(CancellationToken cancellation = default);
 
-    /// <summary>Finds an app.</summary>
+    /// <summary>Finds a module.</summary>
     Task<AppRecord?> Find(string id, CancellationToken cancellation = default);
 
-    /// <summary>Finds the app of a subdomain.</summary>
+    /// <summary>Finds the module of a subdomain, its own or one it had and no other was given since.</summary>
     Task<AppRecord?> FindBySubdomain(string subdomain, CancellationToken cancellation = default);
 
-    /// <summary>Adds or saves an app.</summary>
+    /// <summary>Adds the modules the database does not have yet, each on the subdomain of its identifier when that is free.</summary>
+    /// <param name="version">The version of the portal.</param>
+    /// <param name="reserved">The subdomain of the portal itself.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The identifiers of those added.</returns>
+    Task<IReadOnlyList<string>> Register(string version, string reserved, CancellationToken cancellation = default);
+
+    /// <summary>Saves whether a module is enabled and what last went wrong.</summary>
     Task Save(AppRecord app, CancellationToken cancellation = default);
 
-    /// <summary>Removes an app with its settings, grants and sessions.</summary>
-    Task Delete(string id, CancellationToken cancellation = default);
+    /// <summary>Tells whether another module has a subdomain as its own.</summary>
+    Task<bool> IsTaken(string subdomain, string id, CancellationToken cancellation = default);
+
+    /// <summary>Gives a module a subdomain. The one it had keeps answering for it until another is given that one.</summary>
+    Task Move(string id, string subdomain, CancellationToken cancellation = default);
 
     /// <summary>Reads the settings the administrator filled in.</summary>
     Task<IReadOnlyDictionary<string, string>> Settings(string id, CancellationToken cancellation = default);
 
     /// <summary>Saves a setting; <see langword="null" /> returns it to its default.</summary>
     Task SetSetting(string id, string name, string? value, CancellationToken cancellation = default);
-
-    /// <summary>Removes the grants of permissions an app no longer offers.</summary>
-    Task KeepGrants(string id, IReadOnlyCollection<string> permissions, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
-internal sealed class AppStore(IDatabase database) : IAppStore
+internal sealed class AppStore(IDatabase database, IModuleCatalog catalog) : IAppStore
 {
-    private readonly string columns = "SELECT manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled, source_token FROM apps";
+    private readonly string columns = "SELECT id, subdomain, enabled, error FROM apps";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AppRecord>> List(CancellationToken cancellation = default)
-        => [.. (await database.Query(columns, Read, cancellation: cancellation)).OrderBy(app => app.Manifest.Name, StringComparer.OrdinalIgnoreCase)];
+        => [.. (await database.Query(columns, Read, cancellation: cancellation)).OfType<AppRecord>().OrderBy(app => app.Manifest.Name, StringComparer.OrdinalIgnoreCase)];
 
     /// <inheritdoc />
     public async Task<AppRecord?> Find(string id, CancellationToken cancellation = default)
@@ -45,28 +53,60 @@ internal sealed class AppStore(IDatabase database) : IAppStore
 
     /// <inheritdoc />
     public async Task<AppRecord?> FindBySubdomain(string subdomain, CancellationToken cancellation = default)
-        => (await database.Query($"{columns} WHERE subdomain = $subdomain", Read, [("$subdomain", subdomain)], cancellation)).FirstOrDefault();
+        => (await database.Query($"{columns} WHERE subdomain = $subdomain", Read, [("$subdomain", subdomain)], cancellation)).OfType<AppRecord>().FirstOrDefault()
+            ?? (await database.Query($"{columns} WHERE id = (SELECT app_id FROM app_addresses WHERE subdomain = $subdomain)", Read, [("$subdomain", subdomain)], cancellation)).FirstOrDefault();
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> Register(string version, string reserved, CancellationToken cancellation = default)
+    {
+        List<string> added = [];
+        foreach (BuiltInModule module in catalog.Modules)
+        {
+            if (await database.Scalar<long>("SELECT COUNT(*) FROM apps WHERE id = $id", [("$id", module.Id)], cancellation) > 0)
+            {
+                continue;
+            }
+
+            string subdomain = module.Id;
+            for (int number = 2; subdomain == reserved || await IsTaken(subdomain, module.Id, cancellation); number++)
+            {
+                subdomain = $"{module.Id}-{number}";
+            }
+
+            // The columns of earlier portals that have no default are filled as such a portal would.
+            await database.Execute(
+                "INSERT INTO apps(id, manifest, repository, subdomain, version, bundled) VALUES($id, $manifest, '', $subdomain, $version, 1)",
+                [("$id", module.Id), ("$manifest", JsonSerializer.Serialize(module.Manifest, PortalProtocol.Json)), ("$subdomain", subdomain), ("$version", version)],
+                cancellation);
+            added.Add(module.Id);
+        }
+
+        return added;
+    }
 
     /// <inheritdoc />
     public async Task Save(AppRecord app, CancellationToken cancellation = default)
         => await database.Execute(
-            """
-            INSERT INTO apps(id, manifest, repository, subdomain, version, previous_version, latest_version, enabled, sender_name, sender_address, sdk_version, error, pending_version, bundled, source_token)
-            VALUES($id, $manifest, $repository, $subdomain, $version, $previous, $latest, $enabled, $senderName, $senderAddress, $library, $error, $pending, $bundled, $token)
-            ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest, repository = excluded.repository, subdomain = excluded.subdomain, version = excluded.version,
-                previous_version = excluded.previous_version, latest_version = excluded.latest_version, enabled = excluded.enabled, sender_name = excluded.sender_name,
-                sender_address = excluded.sender_address, sdk_version = excluded.sdk_version, error = excluded.error, pending_version = excluded.pending_version, bundled = excluded.bundled, source_token = excluded.source_token
-            """,
-            [
-                ("$id", app.Id), ("$manifest", JsonSerializer.Serialize(app.Manifest, PortalProtocol.Json)), ("$repository", app.Repository), ("$subdomain", app.Subdomain),
-                ("$version", app.Version), ("$previous", app.PreviousVersion), ("$latest", app.LatestVersion), ("$enabled", app.IsEnabled),
-                ("$senderName", app.SenderName), ("$senderAddress", app.SenderAddress), ("$library", app.LibraryVersion), ("$error", app.Error), ("$pending", app.PendingVersion), ("$bundled", app.IsBundled), ("$token", app.SourceToken),
-            ],
+            "UPDATE apps SET enabled = $enabled, error = $error WHERE id = $id",
+            [("$id", app.Id), ("$enabled", app.IsEnabled), ("$error", app.Error)],
             cancellation);
 
     /// <inheritdoc />
-    public async Task Delete(string id, CancellationToken cancellation = default)
-        => await database.Execute("DELETE FROM apps WHERE id = $id", [("$id", id)], cancellation);
+    public async Task<bool> IsTaken(string subdomain, string id, CancellationToken cancellation = default)
+        => await database.Scalar<long>("SELECT COUNT(*) FROM apps WHERE subdomain = $subdomain AND id <> $id", [("$subdomain", subdomain), ("$id", id)], cancellation) > 0;
+
+    /// <inheritdoc />
+    public async Task Move(string id, string subdomain, CancellationToken cancellation = default)
+    {
+        IReadOnlyList<(string Name, object? Value)> parameters = [("$id", id), ("$subdomain", subdomain)];
+        await database.Batch(
+            [
+                ("INSERT OR REPLACE INTO app_addresses(subdomain, app_id) SELECT subdomain, id FROM apps WHERE id = $id AND subdomain <> $subdomain", parameters),
+                ("DELETE FROM app_addresses WHERE subdomain = $subdomain", parameters),
+                ("UPDATE apps SET subdomain = $subdomain WHERE id = $id", parameters),
+            ],
+            cancellation);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, string>> Settings(string id, CancellationToken cancellation = default)
@@ -82,35 +122,8 @@ internal sealed class AppStore(IDatabase database) : IAppStore
             [("$id", id), ("$name", name), ("$value", value)],
             cancellation);
 
-    /// <inheritdoc />
-    public async Task KeepGrants(string id, IReadOnlyCollection<string> permissions, CancellationToken cancellation = default)
-    {
-        IReadOnlyList<string> granted = await database.Query("SELECT DISTINCT permission FROM role_permissions WHERE app_id = $id", row => row.GetString(0), [("$id", id)], cancellation);
-        foreach (string gone in granted.Where(permission => permission != Grant.Access && !permissions.Contains(permission)))
-        {
-            await database.Execute("DELETE FROM role_permissions WHERE app_id = $id AND permission = $permission", [("$id", id), ("$permission", gone)], cancellation);
-        }
-    }
-
-    private AppRecord Read(SqliteDataReader row)
-    {
-        string? Text(int column) => row.IsDBNull(column) ? null : row.GetString(column);
-        return new AppRecord
-        {
-            Manifest = JsonSerializer.Deserialize<PortalManifest>(row.GetString(0), PortalProtocol.Json)!,
-            Repository = row.GetString(1),
-            Subdomain = row.GetString(2),
-            Version = row.GetString(3),
-            PreviousVersion = Text(4),
-            LatestVersion = Text(5),
-            IsEnabled = row.GetBoolean(6),
-            SenderName = Text(7),
-            SenderAddress = Text(8),
-            LibraryVersion = Text(9),
-            Error = Text(10),
-            PendingVersion = Text(11),
-            IsBundled = row.GetBoolean(12),
-            SourceToken = Text(13),
-        };
-    }
+    private AppRecord? Read(SqliteDataReader row)
+        => catalog.Find(row.GetString(0)) is { } module
+            ? new AppRecord { Manifest = module.Manifest, Subdomain = row.GetString(1), IsEnabled = row.GetBoolean(2), Error = row.IsDBNull(3) ? null : row.GetString(3) }
+            : null;
 }

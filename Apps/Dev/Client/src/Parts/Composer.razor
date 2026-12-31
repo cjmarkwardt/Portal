@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject IDevApi Api
 @inject IDevScripts Scripts
+@inject IDevState State
 
 <div class="composer">
     <textarea value="@Value" @oninput="Input" @onkeydown="Key" placeholder="@Placeholder" aria-label="@Placeholder" rows="@Rows"></textarea>
@@ -11,25 +12,42 @@
         <p class="bad" role="alert">@error</p>
     }
     <div class="composer-bar">
-        <label class="button ghost file" title="Attach">
-            @if (uploading)
+        @Options
+        <div class="actions">
+            @if (ChildContent is null)
             {
-                <span class="spinner" aria-hidden="true"></span>
+                @Attach
+                @if (DictateFor is not null)
+                {
+                    <button type="button" class="ghost@(recording ? " recording" : string.Empty)" disabled="@transcribing" title="@(recording ? "Stop" : "Voice Input")" aria-label="@(recording ? "Stop" : "Voice Input")" @onclick="Dictate">
+                        <Icon Name="@(recording ? "pause" : "mic")" />@(recording ? "Stop" : transcribing ? "Writing..." : null)
+                    </button>
+                }
             }
             else
             {
-                <Icon Name="attach" />
+                @* The menu closes once something in it is chosen, so what goes on shows beside the button. *@
+                @if (recording)
+                {
+                    <button type="button" class="ghost recording" @onclick="Dictate"><Icon Name="pause" />Stop</button>
+                }
+                else if (transcribing || uploading)
+                {
+                    <span class="activity" role="status"><span class="spinner" aria-hidden="true"></span>@(uploading ? "Attaching" : "Writing...")</span>
+                }
+                <SplitButton>
+                    <ChildContent>@ChildContent</ChildContent>
+                    <Menu>
+                        @Actions
+                        @if (DictateFor is not null && !recording)
+                        {
+                            <button type="button" disabled="@transcribing" @onclick="Dictate"><Icon Name="mic" />Voice Input</button>
+                        }
+                        @Attach
+                    </Menu>
+                </SplitButton>
             }
-            <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach" />
-        </label>
-        @if (DictateFor is not null)
-        {
-            <button type="button" class="ghost@(recording ? " recording" : string.Empty)" disabled="@transcribing" title="@(recording ? "Stop" : "Dictate")" @onclick="Dictate">
-                <Icon Name="@(recording ? "pause" : "mic")" />@(recording ? "Stop" : transcribing ? "Writing..." : null)
-            </button>
-        }
-        @Options
-        <div class="actions">@ChildContent</div>
+        </div>
     </div>
 </div>
 
@@ -69,9 +87,16 @@
     [Parameter]
     public int Rows { get; set; } = 4;
 
-    /// <summary>Gets or sets the buttons.</summary>
+    /// <summary>
+    /// Gets or sets the buttons that send what is typed. With them, attaching, dictation and <see cref="Actions" /> are in
+    /// a menu behind an arrow beside them; without, attaching and dictation have buttons of their own.
+    /// </summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Gets or sets what else the arrow's menu offers, above attaching and dictation.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
 
     /// <summary>Gets or sets what else is chosen beside the text.</summary>
     [Parameter]
@@ -80,6 +105,21 @@
     /// <summary>Gets or sets what Ctrl+Enter does, if anything.</summary>
     [Parameter]
     public Func<Task>? OnEnter { get; set; }
+
+    // In the menu it is named like the rest; on its own it is an icon.
+    private RenderFragment Attach
+        => @<label class="button ghost file" title="Attach">
+            @if (uploading && ChildContent is null)
+            {
+                <span class="spinner" aria-hidden="true"></span>
+            }
+            else
+            {
+                <Icon Name="attach" />
+            }
+            @(ChildContent is null ? null : "Attach")
+            <InputFile OnChange="Upload" multiple disabled="@uploading" aria-label="Attach" />
+        </label>;
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -125,14 +165,15 @@
         uploading = true;
         try
         {
+            long most = State.Session?.User?.IsPortalAdmin == true ? long.MaxValue : limit;
             foreach (IBrowserFile file in args.GetMultipleFiles(20))
             {
-                if (file.Size > limit)
+                if (file.Size > most)
                 {
                     throw new DevError($"{file.Name} is over 100 MB.");
                 }
 
-                await using Stream content = file.OpenReadStream(limit);
+                await using Stream content = file.OpenReadStream(most);
                 using MemoryStream copy = new();
                 await content.CopyToAsync(copy);
                 copy.Position = 0;
@@ -149,7 +190,18 @@
         }
     }
 
-    private void Remove(Attachment file) => Files.Remove(file);
+    // One not sent with anything is deleted at once; the server leaves one that something uses.
+    private async Task Remove(Attachment file)
+    {
+        Files.Remove(file);
+        try
+        {
+            await Api.Send(new DiscardAttachment { AttachmentId = file.Id });
+        }
+        catch (DevError)
+        {
+        }
+    }
 
     private async Task Dictate()
     {

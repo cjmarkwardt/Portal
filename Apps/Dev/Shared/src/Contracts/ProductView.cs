@@ -40,23 +40,35 @@ public sealed record ProductView
     /// <summary>What the viewer may do on it.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 
-    /// <summary>The lowest role that gets the source, or null for the suite's.</summary>
-    public Role? SourceRole { get; init; }
+    /// <summary>Who sees it, or null for the suite's.</summary>
+    public Visibility? Visibility { get; init; }
 
-    /// <summary>Whether everyone gets its releases, or null for the suite's.</summary>
-    public bool? IsPublic { get; init; }
+    /// <summary>Who gets its source, or null for the suite's.</summary>
+    public Source? Source { get; init; }
 
-    /// <summary>The suite's lowest role that gets the source.</summary>
-    public Role SuiteSourceRole { get; init; } = Role.Developer;
+    /// <summary>Who sees the suite's products.</summary>
+    public Visibility SuiteVisibility { get; init; }
 
-    /// <summary>Whether the suite's releases are for everyone.</summary>
-    public bool SuiteIsPublic { get; init; } = false;
+    /// <summary>Who gets the source of the suite's products.</summary>
+    public Source SuiteSource { get; init; }
 
-    /// <summary>Whether any signed-in user acts as a Reporter on it, or null for the suite's.</summary>
-    public bool? IsOpen { get; init; }
+    /// <summary>Its own limit of reports a day, or null for the suite's.</summary>
+    public int? ReportLimit { get; init; }
 
-    /// <summary>Whether they do on the suite's products that say nothing else.</summary>
-    public bool SuiteIsOpen { get; init; } = false;
+    /// <summary>Its own limit of comments a day, or null for the suite's.</summary>
+    public int? CommentLimit { get; init; }
+
+    /// <summary>Its own time to compaction in days, or null for the suite's.</summary>
+    public int? CompactDays { get; init; }
+
+    /// <summary>The suite's limit of reports a day.</summary>
+    public int SuiteReportLimit { get; init; }
+
+    /// <summary>The suite's limit of comments a day.</summary>
+    public int SuiteCommentLimit { get; init; }
+
+    /// <summary>The suite's time to compaction in days.</summary>
+    public int SuiteCompactDays { get; init; }
 
     /// <summary>Whether the viewer is a member of the suite.</summary>
     public bool IsMember { get; init; } = false;

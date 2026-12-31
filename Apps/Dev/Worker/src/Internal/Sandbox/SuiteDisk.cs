@@ -16,6 +16,12 @@ internal interface ISuiteDisk
     /// <returns>A task that completes once it is gone.</returns>
     Task Delete(SuiteRef suite, CancellationToken cancellation = default);
 
+    /// <summary>Gets the disk a suite's files take.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The bytes.</returns>
+    Task<long> Used(SuiteRef suite, CancellationToken cancellation = default);
+
     /// <summary>Gets what a suite uses of the computer.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="cancellation">Cancels the request.</param>
@@ -38,6 +44,13 @@ internal sealed class SuiteDisk(IMachine host) : ISuiteDisk
         => host.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\"", [Root(suite)], cancellation);
 
     /// <inheritdoc />
+    public async Task<long> Used(SuiteRef suite, CancellationToken cancellation = default)
+    {
+        CommandResult disk = await host.Run(new MachineCommand { Arguments = ["du", "-s", "-B1", Root(suite)] }, cancellation);
+        return long.TryParse(disk.Output.Split('\t')[0], CultureInfo.InvariantCulture, out long bytes) ? bytes : 0;
+    }
+
+    /// <inheritdoc />
     public async Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
     {
         using Process process = Process.GetCurrentProcess();
@@ -47,7 +60,7 @@ internal sealed class SuiteDisk(IMachine host) : ISuiteDisk
         process.Refresh();
         double percent = (process.TotalProcessorTime - before) / Stopwatch.GetElapsedTime(started) / Environment.ProcessorCount * 100;
         string data = Root(suite);
-        CommandResult disk = await host.Run(new MachineCommand { Arguments = ["du", "-s", "-B1", data] }, cancellation);
+        long used = await Used(suite, cancellation);
         List<DiskPart> parts = [];
 
         foreach ((string name, string[] folders) in new (string, string[])[] { ("Repositories And Large Files", ["repos"]), ("Copies", ["copies", "gits", "prepared"]), ("Caches", ["shared", "build", "index", "updates"]) })
@@ -68,7 +81,7 @@ internal sealed class SuiteDisk(IMachine host) : ISuiteDisk
             MemoryCapacity = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
             CpuPercent = Math.Round(percent, 1),
             Cpus = Environment.ProcessorCount,
-            DiskBytes = long.TryParse(disk.Output.Split('\t')[0], CultureInfo.InvariantCulture, out long bytes) ? bytes : 0,
+            DiskBytes = used,
             DiskParts = parts,
             DiskCapacity = Directory.Exists(suite.Location) ? new DriveInfo(suite.Location).TotalSize : 0
         };

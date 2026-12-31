@@ -5,11 +5,18 @@
 
 <article class="prompt@(Queued ? " queued" : string.Empty)">
     <div class="entry-head">
-        <span class="badge@(Queued ? " accent" : null)">@(Queued ? $"{Position}. In Queue" : Prompt.IsFirst ? "From Report" : "Prepared")</span>
+        @if (Queued)
+        {
+            <span class="badge accent">@Position. In Queue</span>
+        }
         <Who Person="Prompt.Author" />
         @if (!editing && Prompt.LockedBy is { } holder)
         {
             <span class="warn small">@(holder.Id == Me ? "You are editing it" : $"{holder.Name} is editing")</span>
+        }
+        @if (!editing && !Queued && Prompt.CanShare)
+        {
+            <StateSwitch Label="Sharing" Text="@(Prompt.IsShared ? "Shared" : "Private")" Other="@(Prompt.IsShared ? "Private" : "Shared")" Glyph="@(Prompt.IsShared ? "people" : "shield")" OnSwitch="Share" />
         }
         @if (!editing && Prompt.CanEdit && (!HeldByOther || CanModerate))
         {
@@ -28,9 +35,14 @@
     </div>
     @if (editing)
     {
+        <Quotes Items="quotes" OnRemove="quote => quotes.Remove(quote)" />
         <Composer SuiteId="@SuiteId" DictateFor="DictateFor" @bind-Value="text" Files="files" Placeholder="Prompt" OnEnter="Save">
-            <button type="button" class="ghost" @onclick="Leave">Discard</button>
-            <Act Text="Save" Run="Save" />
+            <ChildContent>
+                <Act Text="Save" Run="Save" />
+            </ChildContent>
+            <Actions>
+                <button type="button" @onclick="Leave"><Icon Name="close" />Discard</button>
+            </Actions>
         </Composer>
         @if (lost is not null)
         {
@@ -39,21 +51,16 @@
     }
     else
     {
-        <Markdown Text="@Prompt.Text" />
+        <Quotes Items="Prompt.Quotes" />
+        @if (Prompt.Text.Length > 0)
+        {
+            <Markdown Text="@Prompt.Text" />
+        }
         <Attached Files="Prompt.Attachments" />
-        @if (CanSend || OffersUpdate)
+        @if (CanSend)
         {
             <div class="row end">
-                @if (OffersUpdate)
-                {
-                    <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="@(() => Page.Do(new UpdateChange { ChangeId = ChangeId }))" />
-                }
-                @if (CanSend)
-                {
-                    @if (CanQueue && !QueueOnly)
-                    {
-                        <Act Text="Queue" Class="quiet" Run="@(() => Send(true))" />
-                    }
+                <SplitButton Menu="@(QueueOnly || (!CanQueue && !OffersUpdate) ? null : Others)">
                     @if (QueueOnly)
                     {
                         <Act Text="Queue" Run="@(() => Send(true))" />
@@ -62,7 +69,13 @@
                     {
                         <Act Text="Send" Icon="up" Run="@(() => Send(false))" />
                     }
-                }
+                </SplitButton>
+            </div>
+        }
+        else if (OffersUpdate)
+        {
+            <div class="row end">
+                <Act Text="Update" Icon="cycle" Class="quiet" Title="Bring it up to date with its line" Run="Update" />
             </div>
         }
     }
@@ -70,6 +83,7 @@
 
 @code {
     private readonly List<Attachment> files = [];
+    private readonly List<Quote> quotes = [];
     private CancellationTokenSource? holding;
     private bool editing;
     private string text = string.Empty;
@@ -123,6 +137,18 @@
     [Parameter]
     public bool CanModerate { get; set; }
 
+    private RenderFragment Others
+        => @<text>
+            @if (CanQueue)
+            {
+                <Act Text="Queue" Icon="clock" Run="@(() => Send(true))" />
+            }
+            @if (OffersUpdate)
+            {
+                <Act Text="Update" Icon="cycle" Title="Bring it up to date with its line" Run="Update" />
+            }
+        </text>;
+
     private string? Me => State.Session?.User?.Id;
 
     private bool HeldByOther => Prompt.LockedBy is { } holder && holder.Id != Me;
@@ -142,6 +168,8 @@
         text = Prompt.Text;
         files.Clear();
         files.AddRange(Prompt.Attachments);
+        quotes.Clear();
+        quotes.AddRange(Prompt.Quotes);
         lost = null;
         editing = true;
         holding = new CancellationTokenSource();
@@ -176,7 +204,7 @@
 
     private async Task Save()
     {
-        await Api.Send(new SavePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
+        await Api.Send(new SavePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Text = text, QuoteIds = [.. quotes.Select(quote => quote.Id)], AttachmentIds = [.. files.Select(file => file.Id)] });
         await Leave();
     }
 
@@ -204,6 +232,10 @@
         {
         }
     }
+
+    private async Task Share() => await Page.Do(new SharePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Shared = !Prompt.IsShared });
+
+    private async Task Update() => await Page.Do(new UpdateChange { ChangeId = ChangeId });
 
     private async Task Send(bool queue) => await Page.Do(new SendPrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Queue = queue });
 }

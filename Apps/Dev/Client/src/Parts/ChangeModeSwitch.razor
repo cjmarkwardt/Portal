@@ -1,12 +1,7 @@
 @* Whether a change is being planned or done, switched by who may prompt it. *@
 @if (View.CanSetMode)
 {
-    <div class="segmented mode-switch" role="group" aria-label="Mode">
-        @foreach (ChangeMode mode in (ChangeMode[])[ChangeMode.Plan, ChangeMode.Act])
-        {
-            <button type="button" aria-pressed="@(View.Summary.Mode == mode ? "true" : "false")" disabled="@busy" @onclick="() => Switch(mode)">@mode</button>
-        }
-    </div>
+    <StateSwitch Label="Mode" Text="@View.Summary.Mode.ToString()" Other="@Other.ToString()" Glyph="@(View.Summary.Mode == ChangeMode.Plan ? "list" : "play")" Disabled="busy" OnSwitch="Switch" />
     @if (refusal is not null)
     {
         <span class="bad" role="alert">@refusal</span>
@@ -29,18 +24,15 @@ else if (!View.Summary.State.IsOver)
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
 
-    private async Task Switch(ChangeMode mode)
-    {
-        if (mode == View.Summary.Mode)
-        {
-            return;
-        }
+    private ChangeMode Other => View.Summary.Mode == ChangeMode.Plan ? ChangeMode.Act : ChangeMode.Plan;
 
+    private async Task Switch()
+    {
         busy = true;
         refusal = null;
         try
         {
-            await Page.Do(new SetMode { ChangeId = View.Summary.Id, Mode = mode });
+            await Page.Do(new SetMode { ChangeId = View.Summary.Id, Mode = Other });
         }
         catch (DevError error)
         {

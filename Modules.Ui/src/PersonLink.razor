@@ -1,0 +1,155 @@
+@* A person's name, which opens a card about them on hover or tap. The card's data and its actions are the portal's, so a module only says who. *@
+@implements IAsyncDisposable
+@inject IJSRuntime Script
+<span class="person">
+    <button type="button" class="person-name @NameClass" aria-haspopup="dialog">
+        @if (ShowAvatar)
+        {
+            <AccountAvatar Id="@Id" Name="@Shown" Version="@found?.Avatar" />
+        }
+        <span class="person-text">@Shown</span>
+        @if (found?.IsVerified == true)
+        {
+            <span class="verified" title="Verified" aria-label="Verified">&#10003;</span>
+        }
+    </button>
+    @if (found is not null)
+    {
+        <span class="person-card popup" popover="manual" role="dialog" aria-label="@Shown" @onclick:stopPropagation="true">
+            <span class="person-head">
+                <AccountAvatar Id="@Id" Name="@Shown" Version="@found.Avatar" Class="big" />
+                <span>
+                    <strong class="@NameClass">@Shown</strong>
+                    @if (found.IsVerified)
+                    {
+                        <span class="verified" title="Verified" aria-label="Verified">&#10003;</span>
+                    }
+                    @if (Role is { Length: > 0 })
+                    {
+                        <span class="badge">@Role</span>
+                    }
+                    @if (found.IsDisabled)
+                    {
+                        <span class="badge bad">Disabled</span>
+                    }
+                </span>
+            </span>
+            @if (found.MessageUrl is not null || found.CanVerify)
+            {
+                <span class="person-actions">
+                    @if (found.MessageUrl is not null)
+                    {
+                        <a class="button quiet" href="@found.MessageUrl" target="_top">Message</a>
+                    }
+                    @if (found.CanVerify && (found.IsVerified || found.Name.Length > 0))
+                    {
+                        <button type="button" class="quiet" disabled="@busy" @onclick="Verify">@(found.IsVerified ? "Remove Verification" : "Verify")</button>
+                    }
+                </span>
+            }
+            @if (problem is not null)
+            {
+                <span class="bad">@problem</span>
+            }
+        </span>
+    }
+</span>
+
+@code {
+    private IJSObjectReference? helper;
+    private DotNetObjectReference<PersonLink>? self;
+    private PersonData? found;
+    private string? asked;
+    private string? problem;
+    private bool busy;
+    private bool answered;
+
+    /// <summary>Gets or sets the identifier of the account.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what is shown until the portal answers, and when the account no longer exists.</summary>
+    [Parameter]
+    public string? Name { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the picture is shown beside the name.</summary>
+    [Parameter]
+    public bool ShowAvatar { get; set; }
+
+    /// <summary>Gets or sets the person's role here, which the card shows.</summary>
+    [Parameter]
+    public string? Role { get; set; }
+
+    /// <summary>Gets or sets the class of the name, such as one that colors it.</summary>
+    [Parameter]
+    public string? NameClass { get; set; }
+
+    private string Shown => found is { Name.Length: > 0 } ? found.Name : Name is { Length: > 0 } ? Name : found is not null ? "Unnamed" : answered ? "Deleted User" : string.Empty;
+
+    /// <summary>Reads the person again, after something about them changed.</summary>
+    [JSInvokable]
+    public async Task Changed(string id)
+    {
+        if (id == Id && helper is not null)
+        {
+            found = await helper.InvokeAsync<PersonData?>("person", id);
+            StateHasChanged();
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (helper is not null)
+        {
+            try
+            {
+                await helper.InvokeVoidAsync("unwatch", self);
+                await helper.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
+        self?.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (asked == Id)
+        {
+            return;
+        }
+
+        string id = asked = Id;
+        if (helper is null)
+        {
+            helper = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+            self = DotNetObjectReference.Create(this);
+            await helper.InvokeVoidAsync("watch", self);
+        }
+
+        PersonData? answer = await helper.InvokeAsync<PersonData?>("person", id);
+        if (id == Id)
+        {
+            found = answer;
+            answered = true;
+            StateHasChanged();
+        }
+    }
+
+    // The name looked at is sent along, so that a checkmark is not put on a name that changed meanwhile.
+    private async Task Verify()
+    {
+        if (helper is null || found is null)
+        {
+            return;
+        }
+
+        busy = true;
+        problem = await helper.InvokeAsync<string?>("verify", Id, !found.IsVerified, found.Name);
+        busy = false;
+    }
+}

@@ -10,6 +10,17 @@ internal static class AgentViews
         /// <summary>Gets a value indicating whether what is in use is in a group behind the first.</summary>
         public bool IsInUseLater => usage.Groups.Skip(1).Any(group => group.Engines.Any(engine => engine.IsInUse));
 
+        /// <summary>Gets the engine work goes to now, or the first while none is in use.</summary>
+        private UsageEngine? Current
+            => usage.Groups.SelectMany(group => group.Engines).FirstOrDefault(engine => engine.IsInUse)
+                ?? usage.Groups.SelectMany(group => group.Engines).FirstOrDefault();
+
+        /// <summary>Gets a value indicating whether what work goes to now has no limit.</summary>
+        public bool IsUnlimited => usage.Current?.IsUnlimited == true;
+
+        /// <summary>Gets the fullest window on all of what work goes to now, or null when none was read.</summary>
+        public UsageWindow? Shown => usage.Current?.Windows.Where(window => window.Scope is null).MaxBy(window => window.Percent);
+
         /// <summary>Gets what is said when nothing is available, or null when something is.</summary>
         public string? Notice => usage.IsAvailable ? null : !usage.IsAtLimit ? "Unavailable" : usage.LimitedBy is { } scope ? $"{scope} At Limit" : "At Limit";
     }

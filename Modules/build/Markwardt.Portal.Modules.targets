@@ -1,21 +1,29 @@
 <Project>
-  <!-- Publishing a module packs everything it needs into its own assembly, which is also copied to app.dll:
-       its manifest, appsettings, static files (with those of a referenced Blazor WebAssembly client), the
-       assemblies of its packages and projects, their native libraries for this platform, and its worker.
-       The portal, .NET, ASP.NET Core and this library are not packed. -->
+  <!-- What a module's project imports: its manifest, appsettings, static files (with those of a referenced Blazor
+       WebAssembly client) and worker are packed into its own assembly, where the portal takes them from. -->
   <PropertyGroup>
-    <PortalBundle Condition="'$(PortalBundle)' == ''">$(_IsPublishing)</PortalBundle>
-    <PortalPackWeb Condition="'$(PortalPackWeb)' == ''">$(PortalBundle)</PortalPackWeb>
+    <PortalPackWeb>true</PortalPackWeb>
     <_PortalWorkerFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', 'portal-worker'))</_PortalWorkerFolder>
   </PropertyGroup>
 
   <Import Project="Markwardt.Portal.Web.targets" />
 
-  <Target Name="_PortalWorker" Condition="'$(PortalBundle)' == 'true' And '$(PortalWorkerProject)' != ''">
+  <ItemGroup>
+    <!-- Inside the assembly, so that the modules of one portal do not fight over files beside it. -->
+    <Content Update="portal-app.json;appsettings.json;appsettings.Production.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <!-- The worker is built before the module, and is nothing the module refers to. It is portable, whatever runtime the
+       portal is published for. -->
+  <ItemGroup Condition="'$(PortalWorkerProject)' != ''">
+    <ProjectReference Include="$(PortalWorkerProject)" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" ExcludeAssets="all" UndefineProperties="RuntimeIdentifier" />
+  </ItemGroup>
+
+  <!-- Published by this same build, so that nothing is built twice at once. Of the native libraries only those for
+       Linux are packed. -->
+  <Target Name="_PortalWorker" Condition="'$(PortalWorkerProject)' != '' And '$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveProjectReferences">
     <RemoveDir Directories="$(_PortalWorkerFolder)" />
-    <!-- A build of its own, so that nothing of how the module is being built, such as its output folder, reaches the worker.
-         It is portable, so that restoring it changes no lock file; of the native libraries only those for Linux are packed. -->
-    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; publish &quot;$(PortalWorkerProject)&quot; --configuration $(Configuration) --output &quot;$(_PortalWorkerFolder.TrimEnd('\/'))&quot; --disable-build-servers -p:UseAppHost=false -p:PortalBundle=false -p:RestoreLockedMode=$(RestoreLockedMode) -p:Version=$(Version)" />
+    <MSBuild Projects="$(PortalWorkerProject)" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_PortalWorkerFolder)" RemoveProperties="RuntimeIdentifier" />
     <ItemGroup>
       <_PortalWorkerFile Include="$(_PortalWorkerFolder)**/*" />
       <_PortalWorkerForeign Include="$(_PortalWorkerFolder)runtimes/**/*"
@@ -27,20 +35,8 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="PortalBundleModule" DependsOnTargets="ResolveReferences;_PortalWebFiles;_PortalWorker" BeforeTargets="AssignTargetPaths">
-    <ItemGroup Condition="'$(PortalBundle)' == 'true'">
-      <_PortalLibrary Include="@(ReferenceCopyLocalPaths)"
-                      Condition="('%(Extension)' == '.dll' Or '%(Extension)' == '.so') And '%(Filename)' != 'Markwardt.Portal.Modules'" />
-      <_PortalForeign Include="@(_PortalLibrary)"
-                      Condition="'%(_PortalLibrary.RuntimeIdentifier)' != '' And '%(_PortalLibrary.RuntimeIdentifier)' != 'linux-x64' And '%(_PortalLibrary.RuntimeIdentifier)' != 'linux' And '%(_PortalLibrary.RuntimeIdentifier)' != 'unix'" />
-      <_PortalLibrary Remove="@(_PortalForeign)" />
-      <_PortalPath Include="@(_PortalLibrary)">
-        <PortalPath>%(_PortalLibrary.DestinationSubDirectory)%(_PortalLibrary.Filename)%(_PortalLibrary.Extension)</PortalPath>
-      </_PortalPath>
-      <EmbeddedResource Include="@(_PortalPath)" LogicalName="portal/lib/%(_PortalPath.PortalPath)" WithCulture="false" />
-    </ItemGroup>
-
-    <ItemGroup Condition="'$(PortalBundle)' == 'true'">
+  <Target Name="PortalPackModule" Condition="'$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveReferences;_PortalWebFiles;_PortalWorker" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
       <EmbeddedResource Include="@(_PortalWebFile)" LogicalName="portal/wwwroot/%(_PortalWebFile.PortalPath)" WithCulture="false" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
       <EmbeddedResource Include="@(_PortalWorkerPath)" LogicalName="portal/worker/%(_PortalWorkerPath.PortalPath)" WithCulture="false" />
 
@@ -49,29 +45,11 @@
       <EmbeddedResource Include="@(_PortalFile)" LogicalName="portal/files/%(_PortalFile.Filename)%(_PortalFile.Extension)" WithCulture="false" />
     </ItemGroup>
 
-    <!-- Which way of running modules the portal needs to know: PortalProtocol.Version. Only a module that uses what
-         the second added asks for it, so that the others still install in an older portal. -->
-    <PropertyGroup Condition="'$(PortalBundle)' == 'true' And Exists('portal-app.json')">
-      <_PortalManifestText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/portal-app.json'))</_PortalManifestText>
-      <PortalModuleProtocol Condition="'$(PortalModuleProtocol)' == '' And $([System.Text.RegularExpressions.Regex]::IsMatch($(_PortalManifestText), '&quot;open&quot;\s*:\s*true|&quot;worker&quot;\s*:\s*&quot;'))">2</PortalModuleProtocol>
-    </PropertyGroup>
-    <PropertyGroup>
-      <PortalModuleProtocol Condition="'$(PortalModuleProtocol)' == ''">1</PortalModuleProtocol>
-    </PropertyGroup>
-    <WriteLinesToFile Condition="'$(PortalBundle)' == 'true'" File="$(IntermediateOutputPath)portal.protocol" Lines="$(PortalModuleProtocol)" Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <ItemGroup Condition="'$(PortalBundle)' == 'true'">
-      <EmbeddedResource Include="$(IntermediateOutputPath)portal.protocol" LogicalName="portal/protocol" WithCulture="false" />
-    </ItemGroup>
-
     <!-- What is packed is older than the last assembly, so the compiler is told when the list of it changes. -->
-    <WriteLinesToFile File="$(IntermediateOutputPath)portal.bundle" Lines="$(PortalBundle);@(_PortalPath);@(_PortalWebFile);@(_PortalWorkerPath);@(_PortalFile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)portal.bundle" Lines="@(_PortalWebFile);@(_PortalWorkerPath);@(_PortalFile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)portal.bundle" />
-      <FileWrites Include="$(IntermediateOutputPath)portal.bundle;$(IntermediateOutputPath)portal.protocol" />
+      <FileWrites Include="$(IntermediateOutputPath)portal.bundle" />
     </ItemGroup>
-  </Target>
-
-  <Target Name="PortalCopyModule" AfterTargets="Publish" Condition="'$(PortalBundle)' == 'true'">
-    <Copy SourceFiles="$(PublishDir)$(AssemblyName).dll" DestinationFiles="$(PublishDir)app.dll" />
   </Target>
 </Project>

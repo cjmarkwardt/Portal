@@ -26,7 +26,7 @@ public sealed class AssumedRoleTests
         string change = await rig.Report();
 
         await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.Reporter, new SendPrompt { ChangeId = change, Text = "Do it." }));
-        await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.Manager, new SetProductAccess { ProductId = rig.ProductId, IsPublic = true }));
+        await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.Manager, new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public }));
 
         Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
@@ -41,7 +41,7 @@ public sealed class AssumedRoleTests
         await Assert.ThrowsAsync<DevException>(() => rig.As("owner", Role.None, new GetMembers { SuiteId = rig.SuiteId }));
         Assert.Empty((await rig.As("owner", Role.None, new ListSuites())).Suites);
 
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, IsPublic = true });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public });
         SuiteView page = await rig.As("owner", Role.None, new GetSuite { SuiteId = rig.SuiteId });
         Assert.False(page.IsMember);
         Assert.Null(page.RoleName);

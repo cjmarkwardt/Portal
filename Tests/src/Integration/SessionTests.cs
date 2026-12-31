@@ -37,18 +37,16 @@ public sealed class SessionTests
     public async Task MonthsLaterNothingAsksForThePasswordUntilSigningOut()
     {
         FakeTime time = new();
-        await using TestPortal portal = await TestPortal.Start(time);
-        await portal.Release("v1.0.0");
+        await using TestPortal portal = await TestPortal.Start(time, modules: Published.Fixtures());
         using Browser admin = await portal.Admin();
-        string app = portal.AppUrl("sample");
+        string app = portal.AppUrl("fixture");
 
         time.Advance(TimeSpan.FromDays(200));
         using HttpResponseMessage home = await admin.Http.GetAsync($"{portal.Url}/");
         Assert.Contains(home.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("portal_session=", StringComparison.Ordinal) && cookie.Contains("max-age=34560000", StringComparison.Ordinal));
 
-        // Code can be put on the machine without the password being asked again.
-        Reply installed = await admin.Do($"{portal.Url}/api/admin/modules", new AddModuleRequest { Source = "owner/sample", Subdomain = "sample" });
-        Assert.Contains("1.0.0 installed.", installed.Message);
+        // A module can be changed without the password being asked again.
+        await admin.Do($"{portal.Url}/api/admin/modules/fixture/settings", new SettingsRequest());
         await admin.Get($"{app}/");
         string before = admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value;
 
@@ -59,12 +57,12 @@ public sealed class SessionTests
         navigation.Headers.Accept.ParseAdd("text/html");
         (HttpStatusCode status, string body, Uri address) = await admin.Send(navigation);
         Assert.Equal((HttpStatusCode.OK, $"{app}/"), (status, address.ToString()));
-        Assert.Contains("blazor.webassembly.js", body);
-        Assert.Contains("admin@example.test", (await admin.Call($"{app}/api/home")).Body);
+        Assert.Equal("first", body);
+        Assert.Contains("admin@example.test", (await admin.Call($"{app}/who")).Body);
         Assert.NotEqual(before, admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value);
 
         // A link for another account does not sign this browser out.
-        string link = await portal.Services.GetRequiredService<IAccountService>().Invite("sam@example.test", []);
+        string link = await portal.Services.GetRequiredService<IAccountService>().MakeLink(await portal.Account("sam@example.test"));
         await admin.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = link.Split("token=")[1], Password = portal.Password, Again = portal.Password });
         Assert.Equal("admin@example.test", (await admin.Read<MeView>($"{portal.Url}/api/me")).Email);
 

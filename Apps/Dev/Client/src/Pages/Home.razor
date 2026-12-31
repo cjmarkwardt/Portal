@@ -1,103 +1,99 @@
 @page "/"
 @inherits LiveView
+@inject IViewChoices Choices
 <Loading Loaded="Loaded" Problem="@Problem">
-    @* The sections' own headings, or their tabs, say where one is. A visitor has no notices. *@
-    <h1 class="sr-only">Suites</h1>
-    @if (Session.User is not null)
-    {
-        <nav class="tabbar page-tabs pair-tabs" aria-label="Sections">
-            <a class="@(Noticing ? null : "active")" href="./" aria-current="@(Noticing ? null : "page")">Suites</a>
-            <a class="@(Noticing ? "active" : null)" href="./?tab=notices" aria-current="@(Noticing ? "page" : null)">
-                Notices
-                @if (Session.Unread > 0)
-                {
-                    <span class="badge accent">@Session.Unread</span>
-                }
-            </a>
-        </nav>
-    }
-    <div class="sections@(Session.User is null ? null : " pair")">
-        <section class="@(Noticing ? null : "shown")" aria-label="Suites">
-            <div class="section-head">
-                <h2>Suites</h2>
-                @if (Session.CanCreateSuites)
-                {
-                    <div class="actions">
-                        <button type="button" class="quiet small" @onclick="New"><Icon Name="plus" />New</button>
-                        <More Small="true">
-                            <button type="button" @onclick="Restoring"><Icon Name="cycle" />Restore</button>
-                        </More>
-                    </div>
-                }
-            </div>
-            @if (problem.Length > 0)
+    <header class="page-head">
+        <div class="page-title">
+            <h1>Suites</h1>
+            @if (Session.User is not null)
             {
-                <div class="card notice waiting">
-                    <Icon Name="alert" />
-                    <span class="grow">@problem</span>
-                </div>
+                <StateSwitch Label="Suites Listed" Text="@(all ? "All" : "Tracked")" Other="@(all ? "Tracked" : "All")" Glyph="@(all ? "suite" : "star")" OnSwitch="() => List(!all)" />
             }
-            @if (Session.User is null)
+            @if (Session.CanCreateSuites || Session.User?.IsPortalAdmin == true)
             {
-                <div class="card notice">
-                    <Icon Name="person" />
-                    <span class="grow">Sign in to see the suites you work on.</span>
-                    <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign In</a>
-                </div>
-            }
-            @if (suites.Count > 0)
-            {
-                <ul class="card list big">
-                    @foreach (SuiteSummary suite in suites)
+                <div class="actions">
+                    @if (Session.User?.IsPortalAdmin == true)
                     {
-                        <li @key="suite.Id">
-                            <a class="item" href="@suite.Address">
-                                <span class="mark"><Icon Name="@(suite.IsSingle ? "product" : "suite")" /></span>
-                                <span class="item-text">
-                                    <span class="item-title">@suite.Name</span>
-                                    @if (suite.IsImporting)
-                                    {
-                                        <span class="item-meta">Importing…</span>
-                                    }
-                                    else if (suite.HasFailedImport)
-                                    {
-                                        <span class="item-meta"><span class="badge bad">Import Failed</span></span>
-                                    }
-                                    else
-                                    {
-                                        <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
-                                    }
-                                </span>
-                                <span class="item-end">
-                                    @if (suite.State == LifeState.Retired)
-                                    {
-                                        <span class="badge warn">Retired</span>
-                                    }
-                                    @if (suite.Waiting > 0)
-                                    {
-                                        <span class="badge accent">@suite.Waiting Waiting</span>
-                                    }
-                                    <Icon Name="forward" />
-                                </span>
-                            </a>
-                        </li>
+                        <button type="button" class="quiet small" @onclick="() => backing = true"><Icon Name="cycle" />Backups</button>
                     }
-                </ul>
-            }
-            else if (Session.User is not null)
-            {
-                <div class="card">
-                    <Blank Icon="suite" Text="No suites yet" />
+                    @if (Session.CanCreateSuites)
+                    {
+                        <button type="button" class="quiet small" @onclick="New"><Icon Name="plus" />New</button>
+                    }
                 </div>
             }
-        </section>
-        @if (Session.User is not null)
-        {
-            <section class="@(Noticing ? "shown" : null)" aria-label="Notices">
-                <NoticeList />
-            </section>
-        }
-    </div>
+        </div>
+    </header>
+    @if (problem.Length > 0)
+    {
+        <div class="card notice waiting">
+            <Icon Name="alert" />
+            <span class="grow">@problem</span>
+        </div>
+    }
+    @if (Session.User is null)
+    {
+        <div class="card notice">
+            <Icon Name="person" />
+            <span class="grow">Sign in to see the suites you work on.</span>
+            <a class="button" href="@($"{Session.SignInUrl}?return=%2F")" target="_top">Sign In</a>
+        </div>
+    }
+    @if (Listed.Count > 0)
+    {
+        <ul class="list big suite-cards">
+            @foreach (SuiteSummary suite in Listed)
+            {
+                <li class="card flush@(Session.User is null ? null : " with-links")" @key="suite.Id">
+                    <a class="item" href="@suite.Address">
+                        <span class="mark"><Icon Name="@(suite.IsSingle ? "product" : "suite")" /></span>
+                        <span class="item-text">
+                            <span class="item-title">@suite.Name</span>
+                            @if (suite.IsImporting)
+                            {
+                                <span class="item-meta">Importing…</span>
+                            }
+                            else if (suite.HasFailedImport)
+                            {
+                                <span class="item-meta"><span class="badge bad">Import Failed</span></span>
+                            }
+                            else
+                            {
+                                <span class="item-meta">@(suite.IsSingle ? null : suite.Products == 1 ? "1 product · " : $"{suite.Products} products · ")@suite.OpenChanges open</span>
+                            }
+                        </span>
+                        <span class="item-end">
+                            @if (suite.IsOwnerless)
+                            {
+                                <span class="badge bad">No Owner</span>
+                            }
+                            @if (suite.State == LifeState.Retired)
+                            {
+                                <span class="badge warn">Retired</span>
+                            }
+                            @if (suite.Waiting > 0)
+                            {
+                                <span class="badge accent">@suite.Waiting Waiting</span>
+                            }
+                            <Icon Name="forward" />
+                        </span>
+                    </a>
+                    @if (Session.User is not null)
+                    {
+                        <span class="links">
+                            <Act Text="@(suite.Tracked ? "Untrack" : "Track")" Class="ghost small" Run="@(() => Do(new SetSuiteTracked { SuiteId = suite.Id, Tracked = !suite.Tracked }))" />
+                        </span>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    else if (Session.User is not null)
+    {
+        <div class="card">
+            <Blank Icon="suite" Text="@(suites.Count > 0 ? "No tracked suites" : "No suites yet")" />
+        </div>
+    }
 </Loading>
 
 @if (creating)
@@ -125,11 +121,6 @@
                 </section>
             </div>
             <div>
-                <section class="group">
-                    <h3>Storage</h3>
-                    <FolderPicker Label="Folder" @bind-Value="location" />
-                    <FolderPicker Label="Backup Folder (Optional)" @bind-Value="backup" Required="false" />
-                </section>
                 @if (agents.Count > 0)
                 {
                     <section class="group">
@@ -170,36 +161,34 @@
         </div>
     </FormDialog>
 }
-@if (restoring)
+@if (backing)
 {
-    <FormDialog Title="Restore Backup" SubmitText="Restore" OnSubmit="Restore" OnClose="() => restoring = false">
-        <FolderPicker Label="Backup Folder" @bind-Value="backup" Writes="false" />
-        <FolderPicker Label="Suite Folder" @bind-Value="location" />
-    </FormDialog>
+    <BackupsDialog OnClose="() => backing = false" />
 }
 
 @code {
     private IReadOnlyList<SuiteSummary> suites = [];
+    private bool all;
+    private bool recalled;
     private string problem = string.Empty;
     private bool asked;
     private bool creating;
-    private bool restoring;
+    private bool backing;
     private bool single = true;
     private NewProductForm product = new();
     private string name = string.Empty;
     private string urlId = string.Empty;
-    private string location = string.Empty;
-    private string backup = string.Empty;
     private IReadOnlyList<AgentView> agents = [];
     private readonly HashSet<string> chosen = [];
     private bool share = true;
     private string defaultKey = string.Empty;
 
-    /// <summary>Gets or sets the section a narrow window shows.</summary>
+    /// <summary>Gets or sets what an older address asked for, which may be a page of its own now.</summary>
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
-    private bool Noticing => Tab == "notices" && Session.User is not null;
+    // A visitor tracks nothing, so sees all there is to see.
+    private IReadOnlyList<SuiteSummary> Listed => all || Session.User is null ? suites : [.. suites.Where(suite => suite.Tracked)];
 
     // Only what the suite will have and everyone may use can be its default.
     private IReadOnlyList<(string Key, string Label, AgentPick Pick)> Levels
@@ -212,14 +201,36 @@
         => Levels.Any(option => option.Key == defaultKey) ? defaultKey : Added.Select(agent => Of(agent.Id, agent.DefaultLevelId)).FirstOrDefault() ?? string.Empty;
 
     /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        if (Tab == "notices")
+        {
+            Navigation.NavigateTo("notices", replace: true);
+        }
+    }
+
+    /// <inheritdoc />
     protected override async Task Load()
     {
+        if (!recalled)
+        {
+            all = await Choices.FindAllSuites();
+            recalled = true;
+        }
+
         suites = (await Api.Send(new ListSuites())).Suites;
         if (Session.CanCreateSuites && !asked)
         {
             asked = true;
             _ = CheckServer();
         }
+    }
+
+    private async Task List(bool isAll)
+    {
+        all = isAll;
+        await Choices.KeepAllSuites(isAll);
     }
 
     // Asking the worker can take a while, which the list does not wait for.
@@ -239,8 +250,6 @@
     {
         name = string.Empty;
         urlId = string.Empty;
-        location = string.Empty;
-        backup = string.Empty;
         single = true;
         product = new();
         chosen.Clear();
@@ -273,19 +282,12 @@
 
     private string Of(string agentId, string levelId) => $"{agentId}/{levelId}";
 
-    private void Restoring()
-    {
-        location = string.Empty;
-        backup = string.Empty;
-        restoring = true;
-    }
-
     private async Task Create()
     {
         FirstProduct? first = single ? new() { Kind = product.Kind, StartingVersion = product.StartingVersion, Import = product.Source } : null;
         string[] added = [.. Added.Select(agent => agent.Id)];
         AgentPick? usual = Levels.Where(option => option.Key == DefaultKey).Select(option => option.Pick).FirstOrDefault();
-        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Location = location, BackupLocation = backup, Single = first, AgentIds = added, ShareAgents = share, DefaultAgent = usual });
+        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Single = first, AgentIds = added, ShareAgents = share, DefaultAgent = usual });
         product = new();
 
         // An imported product is not there to open until all of it is.
@@ -293,11 +295,5 @@
         {
             Navigation.NavigateTo($"suites/{made.Id}");
         }
-    }
-
-    private async Task Restore()
-    {
-        IdResult made = await Api.Send(new RestoreBackup { BackupFolder = backup, Location = location });
-        Navigation.NavigateTo($"suites/{made.Id}");
     }
 }

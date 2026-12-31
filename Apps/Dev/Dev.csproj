@@ -29,7 +29,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Update="portal-app.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The runner is packed into the module; referring to it only has it restored and built first, for both platforms. -->
+    <ProjectReference Include="Runner\Dev.Runner.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" ExcludeAssets="all" UndefineProperties="RuntimeIdentifier" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,14 +42,14 @@
     <EmbeddedResource Include="Client\wwwroot\actions.schema.json" LogicalName="help/z-actions.schema.json" WithCulture="false" />
   </ItemGroup>
 
-  <!-- The runner people download from Dev is built into the packed module: one package for Linux and Windows. -->
-  <Target Name="_DevRunner" Condition="'$(PortalBundle)' == 'true'" BeforeTargets="AssignTargetPaths">
+  <!-- The runner people download from Dev is built into the module: one package for Linux and Windows. -->
+  <Target Name="_DevRunner" Condition="'$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths">
     <PropertyGroup>
       <_DevRunnerFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', 'runner'))</_DevRunnerFolder>
       <_DevRunnerPackage>$(IntermediateOutputPath)runner.zip</_DevRunnerPackage>
     </PropertyGroup>
     <RemoveDir Directories="$(_DevRunnerFolder)" />
-    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; publish &quot;$(MSBuildThisFileDirectory)Runner/Dev.Runner.csproj&quot; --configuration $(Configuration) --output &quot;$(_DevRunnerFolder.TrimEnd('\/'))&quot; --disable-build-servers -p:UseAppHost=false -p:PortalBundle=false -p:RestoreLockedMode=$(RestoreLockedMode) -p:Version=$(Version)" />
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Runner/Dev.Runner.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_DevRunnerFolder)" RemoveProperties="RuntimeIdentifier" />
     <ItemGroup>
       <_DevRunnerForeign Include="$(_DevRunnerFolder)runtimes/**/*" Exclude="$(_DevRunnerFolder)runtimes/linux-x64/**/*;$(_DevRunnerFolder)runtimes/win-x64/**/*;$(_DevRunnerFolder)runtimes/linux/**/*;$(_DevRunnerFolder)runtimes/unix/**/*;$(_DevRunnerFolder)runtimes/win/**/*" />
     </ItemGroup>
@@ -61,6 +62,6 @@
     </ItemGroup>
   </Target>
 
-  <!-- A project using the package gets this by itself. -->
+  <!-- Packs what the module needs into its assembly. -->
   <Import Project="..\..\Modules\build\Markwardt.Portal.Modules.targets" />
 </Project>

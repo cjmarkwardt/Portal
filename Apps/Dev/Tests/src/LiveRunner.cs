@@ -64,6 +64,7 @@ internal sealed class LiveRunner : IAsyncDisposable
         CopyStore copies = new(paths);
         LocalWorkerStand stand = new(client);
         WorkerFeed feed = new(stand);
+        DevAddress address = new(url, at => new DevClient(http, at, string.Empty), configs, TimeProvider.System, TextWriter.Null);
         Agent agent = new(
             paths,
             configs,
@@ -79,6 +80,7 @@ internal sealed class LiveRunner : IAsyncDisposable
             updater.Object,
             Mock.Of<IAutostart>(),
             Mock.Of<ILocalServer>(),
+            address,
             TextWriter.Null);
         running = agent.Run(stop.Token);
         Id = (await agent.Register(new() { Code = (await rig.Send(user, new CreatePairing())).Code }, stop.Token)).Id;

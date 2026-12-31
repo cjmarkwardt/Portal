@@ -55,7 +55,7 @@ internal sealed class EngineRules : IEngineRules
         if (name.Length is 0 or > 40 || info.LimitPercent is <= 0 or > 100 || info.SharedPercent is <= 0 or > 100
             || info.MaxSessions is <= 0 or > 100 || info.LimitTokens <= 0 || info.SharedTokens <= 0 || info.LimitPeriodHours is < 0 or > 24 * 31)
         {
-            throw new DevException("An engine needs a name of up to 40 characters and limits above zero.");
+            throw new DevException("A text engine needs a name of up to 40 characters and limits above zero.");
         }
 
         if (info.SharedPercent > (info.LimitPercent ?? 100) || (info.LimitTokens is { } own && info.SharedTokens > own))
@@ -77,7 +77,7 @@ internal sealed class EngineRules : IEngineRules
     public string? SignInOf(IEnumerable<EngineData> siblings, string engineId, ProviderKind provider)
         => siblings.FirstOrDefault(item => item.Id == engineId && item.Provider == provider && SignsIn(item)) is { } other
             ? other.SignInId
-            : throw new DevException("Choose an engine of the same provider that signs in.");
+            : throw new DevException("Choose a text engine of the same provider that signs in.");
 
     /// <inheritdoc />
     public void SignIn(EngineData engine, IReadOnlyList<EngineData> siblings, string? of, bool signedIn)

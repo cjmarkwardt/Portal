@@ -20,10 +20,57 @@ internal sealed class AccessUpgrade : IAccessUpgrade
     {
         SuiteData data = suite.Data;
         Carry(suite);
-        if (data.AccessVersion > 0 || (data.Roles.Count == 0 && data.Ticks.Count == 0))
+        if (data.AccessVersion >= 2)
         {
             return;
         }
+
+        if (data.AccessVersion == 0 && (data.Roles.Count > 0 || data.Ticks.Count > 0))
+        {
+            Roles(suite);
+        }
+
+        Settings(suite);
+        data.AccessVersion = 2;
+    }
+
+    // Source access, public releases and open reporting became who sees a product and who gets its source.
+    private void Settings(SuiteState suite)
+    {
+        SuiteData data = suite.Data;
+        Visibility Seen(bool isOpen, bool isPublic)
+            => isOpen ? Visibility.Open : isPublic ? Visibility.Public : Visibility.Private;
+        Source Got(Role role, Visibility visibility)
+            => role >= Role.Developer ? Source.Developers : role == Role.None && visibility != Visibility.Private ? Source.Everyone : Source.Members;
+
+        data.Visibility = Seen(data.IsOpen, data.IsPublic);
+        data.Source = Got(data.SourceRole, data.Visibility);
+        foreach (ProductData product in suite.Products)
+        {
+            Visibility seen = Seen(product.IsOpen ?? data.IsOpen, product.IsPublic ?? data.IsPublic);
+            product.Visibility = seen == data.Visibility ? null : seen;
+            Source got = Got(product.SourceRole ?? data.SourceRole, seen);
+            product.Source = got == data.Source ? null : got;
+            product.SourceRole = null;
+            product.IsPublic = null;
+            product.IsOpen = null;
+        }
+
+        data.SourceRole = Role.Developer;
+        data.IsPublic = false;
+        data.IsOpen = false;
+
+        // Addresses kept as they were must go, since only hashes of them are kept now.
+        data.UsedAddresses = new();
+        data.AddressBans = new();
+
+        // Members had their suites listed, so they track them to begin with.
+        data.TrackerIds.UnionWith(data.Members.Keys);
+    }
+
+    private void Roles(SuiteState suite)
+    {
+        SuiteData data = suite.Data;
 
         List<RoleData> roles = [.. data.Roles.Where(role => !role.IsSide)];
 
@@ -60,7 +107,7 @@ internal sealed class AccessUpgrade : IAccessUpgrade
             return !closed && (ticked || Set(ladder.Take(rank + 1), key, "Enabled"));
         }
 
-        Role Source(ProductData? product)
+        Role SourceRoleOf(ProductData? product)
         {
             if (Granted(product, 0, PermissionKeys.SeeFiles))
             {
@@ -72,17 +119,15 @@ internal sealed class AccessUpgrade : IAccessUpgrade
             return least == Role.None ? Role.Owner : least;
         }
 
-        data.SourceRole = Source(null);
+        data.SourceRole = SourceRoleOf(null);
         data.IsPublic = Granted(null, 0, PermissionKeys.Download);
         foreach (ProductData product in suite.Products)
         {
-            Role source = Source(product);
+            Role source = SourceRoleOf(product);
             bool isPublic = Granted(product, 0, PermissionKeys.Download);
             product.SourceRole = source == data.SourceRole ? null : source;
             product.IsPublic = isPublic == data.IsPublic ? null : isPublic;
         }
-
-        data.AccessVersion = 1;
     }
 
     // Instructions used to be named items switched per line; what was on anywhere is now in those for work.

@@ -1,0 +1,71 @@
+/* What only the portal's own pages need. */
+.page-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:1rem}
+.page-head>h1{margin:0 auto 0 0}
+.page-head>button{margin:0}
+.legal{margin-top:1.5rem;font-size:.85rem}
+.legal>a{color:var(--muted)}
+main:has(>.prose){max-width:52rem}
+.prose h2{margin:1.5rem 0 .5rem}
+textarea.tall{min-height:min(60vh,40rem)}
+.message-text{white-space:pre-wrap;overflow-wrap:anywhere}
+main:has(>.halves){max-width:none}
+.halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.halves>.card{margin:0;min-width:0}
+input.short{width:8rem;margin:0}
+form.row{margin-top:.75rem}
+form.row>label,form.row>button{margin:0}
+
+main:has(>.chat){max-width:none;padding-bottom:1rem}
+.chat{clear:both;display:grid;grid-template-columns:20rem minmax(0,1fr);gap:1rem;height:calc(100dvh - 6rem);min-height:24rem}
+.chat>.card{margin:0;min-height:0}
+.chat-list{overflow-y:auto;padding:.5rem}
+.chat-list>h3{margin:1rem .5rem .25rem;font-size:.82rem;font-weight:500;color:var(--muted)}
+.chat-list>p{margin:.5rem}
+.chat:not(.open)>.chat-list{grid-column:1/-1}
+.chat-row,button.chat-row,button.chat-row:hover:not(:disabled){display:flex;align-items:center;justify-content:flex-start;gap:.6rem;width:100%;margin:0;padding:.45rem .5rem;border-radius:.4rem;color:var(--text);text-align:left;text-decoration:none;font-weight:400}
+a.chat-row:hover,button.chat-row:hover:not(:disabled){background:var(--hover)}
+.chat-row.active{background:color-mix(in srgb,var(--text) 8%,transparent)}
+.chat-about{display:flex;flex-direction:column;min-width:0;flex:1}
+.chat-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-last{font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-picker{margin-top:.75rem;max-height:50vh;overflow-y:auto}
+.chat-view{display:flex;flex-direction:column;padding:0;overflow:hidden}
+.chat-head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;padding:.6rem .75rem;border-bottom:1px solid var(--line)}
+.chat-head>*{margin:0}
+.chat-head>.back{display:none}
+.chat-head>.grow{flex:1;min-width:8rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chat-head .person-card{white-space:normal}
+.chat-messages{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:.6rem;padding:.75rem}
+.chat-messages>:first-child{margin-top:auto}
+.message{align-self:flex-start;max-width:min(40rem,85%);padding:.45rem .7rem;border-radius:.6rem;background:var(--sunken);border:1px solid var(--line)}
+.message.mine{align-self:flex-end;background:color-mix(in srgb,var(--accent) 12%,var(--card))}
+.message-file{display:flex;align-items:center;gap:.4rem;overflow-wrap:anywhere}
+.message-foot{display:flex;gap:.75rem;justify-content:flex-end;font-size:.78rem}
+.chat-compose{margin:0;padding:.6rem .75rem;border-top:1px solid var(--line)}
+.chat-compose textarea{min-height:3rem}
+.chat-compose .row{margin-top:.4rem}
+.chat-compose button,.chat-compose .button{margin:0}
+.chat-compose label.button{margin:0}
+.chat-compose .badge button{font-size:1rem;line-height:1}
+.button.off{opacity:.5;cursor:default}
+
+main:has(.dialog) pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.with-side{display:grid;grid-template-columns:minmax(0,1fr) 24rem;gap:1rem;align-items:start}
+.with-side>aside>h2{line-height:2.1rem}
+
+@media (max-width:63.99rem){
+.halves{grid-template-columns:1fr}
+.with-side{grid-template-columns:1fr}
+.with-side>aside{order:-1}
+}
+@media (max-width:47.99rem){
+.chat{grid-template-columns:1fr;height:auto;min-height:0}
+.chat.open>.chat-list{display:none}
+.chat.open>.chat-view{height:calc(100dvh - 7rem)}
+.chat-head>.back{display:inline-flex}
+.chat-head>.grow{min-width:60%}
+.chat-head>button{margin-left:auto}
+.chat-head>button~button{margin-left:0}
+.chat-list{min-height:12rem}
+main:has(>.corner .note)>.tabbar{clear:both}
+}

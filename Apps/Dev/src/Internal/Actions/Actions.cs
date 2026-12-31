@@ -77,8 +77,8 @@ internal interface IActions
 /// <param name="access">The permissions.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="time">The clock.</param>
-/// <param name="people">The names of users.</param>
-internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifier, TimeProvider time, IPeople people) : IActions
+/// <param name="voices">Names people.</param>
+internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifier, TimeProvider time, IVoices voices) : IActions
 {
     private readonly int outputLimit = 200_000;
 
@@ -206,7 +206,7 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
     public void Stop(SuiteState suite, RunData run, string userId)
     {
         // The run's runner is refused from now on, which is how it hears of it.
-        End(run, false, $"Stopped by {people.Person(userId).Name}.");
+        End(run, false, $"Stopped by {voices.Mark(userId)}.");
         if (run.UserId != userId)
         {
             Notify(run, false);

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -52,11 +52,9 @@ jobs:
     needs: build-and-test
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
-      packages: write
-      id-token: write
     steps:
       # Dispatching this workflow already requires write access, but publishing is significant enough to
       # gate further: only proceed if whoever dispatched it has Admin permission on the repo. Org owners
@@ -107,78 +105,13 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "override=-p:Version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # The portal updates itself from this file, so its name has to stay as it is. It uses the .NET installed on
-      # the machine, as the apps do.
+      # The portal, with its modules, is this one file, which installed portals update themselves from, so its name has
+      # to stay as it is. It uses the .NET installed on the machine.
       - name: Publish the portal
-        run: dotnet publish App/App.csproj --configuration Release --runtime linux-x64 --output publish -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
-
-      # Publishing the library is off while modules are developed here, since nothing outside this repository needs
-      # it. The repository variable PUBLISH_LIBRARY set to "true" turns it back on.
-      - name: Pack the module libraries
-        if: vars.PUBLISH_LIBRARY == 'true'
-        # GeneratePackageOnBuild is meant for `dotnet build` only; with `dotnet pack` it upsets the order of
-        # building and packing.
-        run: |
-          dotnet pack Modules/Modules.csproj --configuration Release --output nupkgs -p:GeneratePackageOnBuild=false -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
-          dotnet pack Modules.Ui/Modules.Ui.csproj --configuration Release --output nupkgs -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
-
-      - name: Push to GitHub Packages
-        if: vars.PUBLISH_LIBRARY == 'true'
-        run: >
-          dotnet nuget push "nupkgs/*.nupkg"
-          --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
-          --api-key ${{ secrets.GITHUB_TOKEN }}
-          --skip-duplicate
-
-      # nuget.org Trusted Publishing: exchanges this job's GitHub OIDC token (hence id-token: write,
-      # above) for a short-lived (~1hr), single-use nuget.org API key - no long-lived secret to store
-      # or rotate. Requires a one-time manual policy set up on nuget.org (account -> Trusted Publishing
-      # -> Add policy) naming this repo and this workflow file; assumed already done by the time this
-      # job runs. NUGET_USER is just the nuget.org profile name of a member of the policy-owning
-      # account/org - not a secret, but kept as one here for convenience.
-      - name: NuGet.org login (OIDC)
-        if: vars.PUBLISH_LIBRARY == 'true'
-        id: nuget-login
-        uses: NuGet/login@v1
-        with:
-          user: ${{ secrets.NUGET_USER }}
-
-      - name: Push to NuGet.org
-        if: vars.PUBLISH_LIBRARY == 'true'
-        run: >
-          dotnet nuget push "nupkgs/*.nupkg"
-          --source "https://api.nuget.org/v3/index.json"
-          --api-key ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-          --skip-duplicate
-
-      # Every project under Apps/ is a module the portal can install: <id>.dll in the release, shown under its
-      # name. They go up before the portal, so that a portal that sees its own file there sees every module too.
-      - name: Publish the modules
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          shopt -s nullglob
-          mkdir -p modules
-          files=()
-          for project in Apps/*/*.csproj; do
-            folder=$(dirname "$project")
-            id=$(jq -r .id "$folder/portal-app.json")
-            name=$(jq -r .name "$folder/portal-app.json")
-            [[ "$id" =~ ^[a-z][a-z0-9-]{0,39}$ ]] || { echo "::error::$folder has no valid id"; exit 1; }
-            [ ! -e "modules/$id.dll" ] || { echo "::error::Two modules have the id $id"; exit 1; }
-            dotnet publish "$project" --configuration Release --output "module-output/$id" -p:Version="$VERSION" -p:UseAppHost=false -p:RestoreLockedMode=true
-            cp "module-output/$id/app.dll" "modules/$id.dll"
-            files+=("modules/$id.dll#${name//#/}")
-          done
-          if [ ${#files[@]} -gt 0 ]; then
-            gh release upload "$VERSION" "${files[@]}" --repo "${{ github.repository }}"
-          fi
+        run: dotnet publish App/App.csproj --configuration Release --output publish -p:RestoreLockedMode=true ${{ steps.version.outputs.override }}
 
       - name: Upload release assets
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          shopt -s nullglob
-          gh release upload "$VERSION" publish/Markwardt.Portal THIRD-PARTY-NOTICES.txt nupkgs/*.nupkg nupkgs/*.snupkg --repo "${{ github.repository }}"
+        run: gh release upload "$VERSION" publish/Markwardt.Portal THIRD-PARTY-NOTICES.txt --repo "${{ github.repository }}"

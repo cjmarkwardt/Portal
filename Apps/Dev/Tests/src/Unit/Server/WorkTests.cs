@@ -43,7 +43,7 @@ public sealed class WorkTests
 
         await rig.Send("developer", new ResumeWork { ChangeId = change });
 
-        Assert.Equal("Fix it.", rig.Job(change).Prompt);
+        Assert.Equal(Rig.Framed("Fix it."), rig.Job(change).Prompt);
         Assert.False(rig.Job(change).Continue);
         ChangeView view = await rig.Change(change);
         Assert.Equal("Also this.", Assert.Single(view.Queued).Text);
@@ -68,7 +68,7 @@ public sealed class WorkTests
         rig.Runner.IsHolding = false;
         await rig.Pump();
         Assert.Equal((rig.Job(other).JobId, true), Assert.Single(rig.Runner.Pauses));
-        Assert.Equal("Also this.", Assert.Single(rig.Runner.Sent).Prompt);
+        Assert.Equal(Rig.Framed("Also this."), Assert.Single(rig.Runner.Sent).Prompt);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class WorkTests
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Also this." });
         await rig.Complete(change);
 
-        Assert.Equal("Also this.", rig.Job(change).Prompt);
+        Assert.Equal(Rig.Framed("Also this."), rig.Job(change).Prompt);
         Assert.NotEqual(job.JobId, rig.Job(change).JobId);
         ChangeView view = await rig.Change(change);
         Assert.Equal(ChangeState.Working, view.Summary.State);

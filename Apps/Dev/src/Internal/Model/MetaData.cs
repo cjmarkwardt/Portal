@@ -12,6 +12,9 @@ internal sealed record MetaData
     /// <summary>The last handled event.</summary>
     public long EventsAfter { get; set; }
 
+    /// <summary>Hours between the backups of a suite; 0 for once a day.</summary>
+    public int BackupHours { get; set; }
+
     /// <summary>The order of the last queued request.</summary>
     public long NextOrder { get; set; }
 }

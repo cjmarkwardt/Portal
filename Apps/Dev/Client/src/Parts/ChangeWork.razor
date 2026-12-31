@@ -18,7 +18,7 @@
             <article class="@Style(entry.Kind)" @key="entry.Id">
                 @if (entry.Kind == ThreadEntryKind.Prompt)
                 {
-                    <Avatar Person="entry.Author" />
+                    <RoleAvatar Person="entry.Author" />
                 }
                 else
                 {
@@ -35,12 +35,16 @@
                             <span class="who-name">@(entry.AgentName ?? (entry.Kind == ThreadEntryKind.Summary ? "AI" : entry.Kind.ToString()))</span>
                             @if (entry.EngineOwner is { } owner)
                             {
-                                <span class="muted">@owner.Name's engine</span>
+                                <span class="muted"><Who Person="owner" />'s text engine</span>
                             }
                         }
                         <span class="muted"><When Time="entry.Time" /></span>
                     </div>
-                    <Markdown Text="@entry.Text" />
+                    <Quotes Items="entry.Quotes" />
+                    @if (entry.Text.Length > 0)
+                    {
+                        <Markdown Text="@entry.Text" />
+                    }
                     <Attached Files="entry.Attachments" />
                     @if (entry.Alterations.Count > 0)
                     {
@@ -78,7 +82,7 @@
 }
 @if (View.Prepared.Count > 0)
 {
-    <h3>Prepared <span class="count">@View.Prepared.Count</span></h3>
+    <h3>Saved <span class="count">@View.Prepared.Count</span></h3>
 }
 @foreach (Prompt prompt in View.Prepared)
 {
@@ -112,32 +116,46 @@
 {
     <div class="dock">
         <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
-                  OnEnter="@(CanSend ? () => Send(Paused || Later) : CanSave ? SaveForLater : null)">
+                  OnEnter="@(CanSend ? () => Send(Paused || Later) : SaveForLater)">
             <Options>
                 <ChangeModeSwitch View="View" Page="Page" />
                 <ChangeAgentButton @key="@($"agent-{View.Summary.Id}")" View="View" Page="Page" />
             </Options>
             <ChildContent>
-                @if (CanSend && View.Loop is null)
-                {
-                    <button type="button" class="ghost" title="Send the same prompt again and again" @onclick="Looping"><Icon Name="cycle" /><span class="wide-only">Loop</span></button>
-                }
-                @if (CanSave)
-                {
-                    <Act Text="Save" Class="@(CanSend ? "ghost" : null)" Title="Keep it as a prepared prompt" Run="SaveForLater" Disabled="@Empty" />
-                }
                 @if (CanSend)
                 {
-                    @if (Working || Paused || Later)
+                    @if (Paused || Later)
                     {
-                        <Act Text="Queue" Class="@(Paused || Later ? null : "quiet")" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
+                        <Act Text="Queue" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
                     }
-                    @if (!Paused && !Later)
+                    else
                     {
                         <Act Text="Send" Icon="up" Title="Ctrl+Enter" Run="@(() => Send(false))" Disabled="@Empty" />
                     }
                 }
+                else
+                {
+                    <Act Text="Save" Title="Keep it as a saved prompt" Run="SaveForLater" Disabled="@Empty" />
+                }
             </ChildContent>
+            <Actions>
+                @if (CanSend && Working && !Later)
+                {
+                    <Act Text="Queue" Icon="clock" Title="Send once the work before it is done" Run="@(() => Send(true))" Disabled="@Empty" />
+                }
+                @if (CanSend && Planning)
+                {
+                    <Act Text="Act" Icon="play" Title="Switch to Act and implement the plan, with what is written here" Run="Implement" />
+                }
+                @if (CanSend && CanSave)
+                {
+                    <Act Text="Save" Icon="copy" Title="Keep it as a saved prompt" Run="SaveForLater" Disabled="@Empty" />
+                }
+                @if (CanSend && View.Loop is null)
+                {
+                    <button type="button" title="Send the same prompt again and again" @onclick="Looping"><Icon Name="cycle" />Loop</button>
+                }
+            </Actions>
         </Composer>
     </div>
 }
@@ -201,6 +219,9 @@
 
     private bool Empty => text.Trim().Length == 0;
 
+    // Only then is there a plan to have implemented.
+    private bool Planning => View.CanSetMode && View.Summary.Mode == ChangeMode.Plan;
+
     // What the AI does is often what it said last, which needs no repeating.
     private string? LastStatus => View.Thread.LastOrDefault() is { Kind: ThreadEntryKind.Status } entry ? entry.Text : null;
 
@@ -218,6 +239,19 @@
             Text = text,
             AttachmentIds = [.. files.Select(file => file.Id)],
             Queue = queue,
+        });
+        Clear();
+    }
+
+    private async Task Implement()
+    {
+        await Page.Do(new SendPrompt
+        {
+            ChangeId = View.Summary.Id,
+            Text = text,
+            AttachmentIds = [.. files.Select(file => file.Id)],
+            Queue = Paused || Later,
+            Act = true,
         });
         Clear();
     }

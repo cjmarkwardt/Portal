@@ -3,16 +3,20 @@
     @if (Reported)
     {
         <article class="entry boxed">
-            <Avatar Person="View.Summary.Reporter" />
+            <RoleAvatar Person="Writer" />
             <div class="entry-body">
                 <div class="entry-head">
-                    <Who Person="View.Summary.Reporter" /> <span class="muted">reported this</span>
-                    @if ((CanPrompt && Report is { Length: > 0 }) || View.CanBanReporter)
+                    <Who Person="Writer" /> <span class="muted">reported this</span>
+                    @if (editingId != string.Empty && ((CanPrompt && Report is { Length: > 0 }) || View.CanEditReport || View.CanBanReporter))
                     {
                         <More Small="true">
                             @if (CanPrompt && Report is { Length: > 0 })
                             {
                                 <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
+                            }
+                            @if (View.CanEditReport)
+                            {
+                                <button type="button" @onclick="() => { editingId = string.Empty; edited = Report ?? string.Empty; }"><Icon Name="edit" />Edit</button>
                             }
                             @if (View.CanBanReporter)
                             {
@@ -21,7 +25,18 @@
                         </More>
                     }
                 </div>
-                <Markdown Text="@Report" />
+                @if (editingId == string.Empty)
+                {
+                    <textarea rows="4" aria-label="Report" @bind="edited" @bind:event="oninput"></textarea>
+                    <div class="row end">
+                        <button type="button" class="quiet" @onclick="() => editingId = null">Discard</button>
+                        <Act Text="Save" Run="SaveReport" />
+                    </div>
+                }
+                else
+                {
+                    <Markdown Text="@Report" />
+                }
                 <Attached Files="View.ReportAttachments" />
             </div>
         </article>
@@ -29,7 +44,7 @@
     @foreach (Comment comment in View.Comments)
     {
         <article class="entry boxed" @key="comment.Id">
-            <Avatar Person="comment.Author" />
+            <RoleAvatar Person="comment.Author" />
             <div class="entry-body">
                 <div class="entry-head">
                     <Who Person="comment.Author" />
@@ -133,12 +148,15 @@
 
     private bool Reported => Report is { Length: > 0 } || View.ReportAttachments.Count > 0;
 
+    // Whoever wrote the report, which on a replicated change is not who replicated it.
+    private Person Writer => View.ReportAuthor ?? View.Summary.Reporter;
+
     // The report as a comment, which is what a prompt is made from.
-    private Comment Reporting => new() { Id = string.Empty, Author = View.Summary.Reporter, Text = Report ?? string.Empty, Time = View.Summary.Updated, Attachments = View.ReportAttachments };
+    private Comment Reporting => new() { Id = string.Empty, Author = Writer, Text = Report ?? string.Empty, Time = View.Summary.Updated, Attachments = View.ReportAttachments };
 
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
-    private bool CanPrompt => View.Can.May(PermissionKeys.EditPrompts) && !Finished;
+    private bool CanPrompt => View.Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report;
 
     private async Task Send()
     {
@@ -150,6 +168,13 @@
         {
             await OnSent();
         }
+    }
+
+    private async Task SaveReport()
+    {
+        await Page.Do(new EditReport { ChangeId = View.Summary.Id, Text = edited });
+        editingId = null;
+        StateHasChanged();
     }
 
     private async Task SaveEdit()

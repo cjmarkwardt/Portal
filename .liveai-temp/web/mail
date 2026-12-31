@@ -1,0 +1,13 @@
+From: Portal <portal@example.test>
+Date: Wed, 30 Dec 2026 19:41:33 -0600
+Subject: Confirm your account
+Message-Id: <5T7CHUM38VU4.75WAOFOXS37H2@chris-desktop>
+To: kim@example.test
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+Open this link and enter the password you chose to finish making your account (it works for two days):
+
+http://portal.portal.test:35737/confirm?token=462d66b88b4bb9ffe018452b72c3041760f00964547fd1196e0093c2eba30224
+
+If you did not ask for an account, you can ignore it.

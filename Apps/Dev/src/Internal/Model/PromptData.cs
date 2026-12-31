@@ -12,8 +12,28 @@ internal sealed record PromptData
     /// <summary>Who wrote it last.</summary>
     public string AuthorId { get; set; } = "";
 
+    /// <summary>Gets or sets the role the author had when they wrote it.</summary>
+    public Role AuthorRole { get; set; }
+
+    /// <summary>Gets or sets the comments quoted in it, apart from its own text.</summary>
+    public List<QuoteData> Quotes { get; set; } = [];
+
     /// <summary>Files.</summary>
     public List<string> AttachmentIds { get; set; } = [];
+
+    /// <summary>Gets the files that go with it, those of what it quotes included.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> Files => AttachmentIds.Concat(Quotes.SelectMany(quote => quote.AttachmentIds)).Distinct();
+
+    /// <summary>Who saved it, or empty for one saved before that was kept, which its writer stands for.</summary>
+    public string OwnerId { get; set; } = "";
+
+    /// <summary>Whether it is a saved prompt that its owner alone is shown, until they share it.</summary>
+    public bool IsPrivate { get; set; }
+
+    /// <summary>Gets whose it is to share or to keep.</summary>
+    [JsonIgnore]
+    public string Owner => OwnerId.Length > 0 ? OwnerId : AuthorId;
 
     /// <summary>The first prepared prompt.</summary>
     public bool IsFirst { get; set; }
@@ -24,9 +44,6 @@ internal sealed record PromptData
     /// <summary>When the lock lapses.</summary>
     public DateTimeOffset LockedUntil { get; set; }
 
-    /// <summary>Users let edit it.</summary>
-    public HashSet<string> EditorIds { get; set; } = [];
-
     /// <summary>Who queued it.</summary>
     public string? UserId { get; set; }
 
@@ -35,4 +52,10 @@ internal sealed record PromptData
 
     /// <summary>Whether it is of work paused before the AI had it, which dropping the work abandons.</summary>
     public bool IsOfPausedWork { get; set; }
+
+    /// <summary>Whether someone is shown it: everyone who sees prompts, or for a private one its owner alone.</summary>
+    /// <param name="userId">Who looks, or null for a visitor.</param>
+    /// <returns>Whether so.</returns>
+    public bool IsSeenBy(string? userId)
+        => !IsPrivate || Owner == userId;
 }

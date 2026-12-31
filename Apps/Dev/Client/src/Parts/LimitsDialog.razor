@@ -1,0 +1,85 @@
+@* The limits of this computer's runner, each a slider with a number box, the computer's own default marked on it. *@
+@inject ILocalRunner Local
+<FormDialog Title="Limits" OnSubmit="Save" OnClose="OnClose">
+    @Row("runner-cpus", "CPUs", cpus, Machine.DefaultCpus, Machine.Cpus, value => cpus = value)
+    @Row("runner-memory", "Memory (GB)", memory, Machine.DefaultMemoryGb, Machine.MemoryGb, value => memory = value)
+    @Row("runner-disk", "Disk Per Suite (GB)", disk, Machine.DefaultSuiteDiskGb, Machine.DiskGb, value => disk = value)
+    <div class="row">
+        <button type="button" class="quiet small" @onclick="Reset">Use Defaults</button>
+    </div>
+    <p class="muted small">Shared by every account on this computer. Actions are not limited. A lower disk limit holds only for new suites.</p>
+</FormDialog>
+
+@code {
+    private int cpus;
+    private int memory;
+    private int disk;
+
+    /// <summary>Gets or sets what the computer has.</summary>
+    [Parameter, EditorRequired]
+    public MachineInfo Machine { get; set; } = default!;
+
+    /// <summary>Gets or sets the limits set, 0 following the computer.</summary>
+    [Parameter, EditorRequired]
+    public RunnerLimits Limits { get; set; } = default!;
+
+    /// <summary>Gets or sets what happens once they are saved.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Saved { get; set; } = default!;
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    // Only as it is opened: what is being set stays while the page reads the runner again.
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => (cpus, memory, disk) = (
+            Limits.Cpus > 0 ? Limits.Cpus : Machine.DefaultCpus,
+            Limits.MemoryGb > 0 ? Limits.MemoryGb : Machine.DefaultMemoryGb,
+            Limits.DiskGb > 0 ? Limits.DiskGb : Machine.DefaultSuiteDiskGb);
+
+    private void Reset()
+        => (cpus, memory, disk) = (Machine.DefaultCpus, Machine.DefaultMemoryGb, Machine.DefaultSuiteDiskGb);
+
+    // One left at its default is saved as none, so that it goes on following the computer.
+    private async Task Save()
+    {
+        await Local.Send(new LocalSetLimits
+        {
+            Limits = new()
+            {
+                Cpus = cpus == Machine.DefaultCpus ? 0 : cpus,
+                MemoryGb = memory == Machine.DefaultMemoryGb ? 0 : memory,
+                DiskGb = disk == Machine.DefaultSuiteDiskGb ? 0 : disk,
+            },
+        });
+        await Saved();
+    }
+
+    private RenderFragment Row(string id, string label, int value, int usual, int total, Action<int> set)
+    {
+        int most = Math.Max(total, Math.Max(value, usual));
+        double mark = most > 1 ? (usual - 1) / (double)(most - 1) : 0;
+        Action<ChangeEventArgs> take = args =>
+        {
+            if (int.TryParse(args.Value as string, out int given) && given > 0)
+            {
+                set(Math.Min(given, most));
+            }
+        };
+        return @<div class="limit-row">
+            <label for="@id">@label</label>
+            <div class="limit-controls">
+                <span class="limit-slider">
+                    <input type="range" min="1" max="@most" value="@value" aria-label="@label" @oninput="take" />
+                    @if (usual > 0)
+                    {
+                        <span class="limit-mark" style="left:calc(.55rem + (100% - 1.1rem) * @mark.ToString("0.###", CultureInfo.InvariantCulture))">Default</span>
+                    }
+                </span>
+                <input id="@id" type="number" min="1" max="@most" value="@value" @onchange="take" />
+            </div>
+        </div>;
+    }
+}

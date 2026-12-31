@@ -10,24 +10,21 @@ internal interface IModulePortals
 }
 
 /// <inheritdoc />
-internal sealed class ModulePortals(IAppStore apps, IUserStore users, IAccessService access, IMailService mail, IInviteService invites, PortalConfig config) : IModulePortals
+internal sealed class ModulePortals(IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, ISessionStore sessions, IPortalAddresses addresses, IPortalUpdater updater, ISpaces spaces, IMaintenance maintenance, PortalConfig config) : IModulePortals
 {
     /// <inheritdoc />
     public IPortal Create(string id, string dataFolder, string? workerSocket = null)
-        => new ModulePortal(id, dataFolder, workerSocket, apps, users, access, mail, invites, config);
+        => new ModulePortal(id, dataFolder, workerSocket, apps, users, access, invites, sessions, addresses, updater, spaces, maintenance, config);
 }
 
 /// <inheritdoc cref="IPortal" />
-internal sealed class ModulePortal(string id, string dataFolder, string? workerSocket, IAppStore apps, IUserStore users, IAccessService access, IMailService mail, IInviteService invites, PortalConfig config)
-    : IPortal, IPortalUsers, IPortalMail, IPortalInvites
+internal sealed class ModulePortal(string id, string dataFolder, string? workerSocket, IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, ISessionStore sessions, IPortalAddresses addresses, IPortalUpdater updater, ISpaces folders, IMaintenance maintenance, PortalConfig config)
+    : IPortal, IPortalUsers, IPortalInvites, IPortalSpaces, IPortalSessions, IPortalAddresses
 {
     private string AppId => id;
 
     /// <inheritdoc />
     public IPortalUsers Users => this;
-
-    /// <inheritdoc />
-    public IPortalMail Mail => this;
 
     /// <inheritdoc />
     public string DataFolder => dataFolder;
@@ -37,6 +34,48 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
 
     /// <inheritdoc />
     public string? WorkerSocket => workerSocket;
+
+    /// <inheritdoc />
+    public IPortalSpaces Spaces => this;
+
+    /// <inheritdoc />
+    public IPortalSessions Sessions => this;
+
+    /// <inheritdoc />
+    public IPortalAddresses Addresses => this;
+
+    /// <inheritdoc />
+    public bool InMaintenance => maintenance.IsOn;
+
+    /// <inheritdoc />
+    public bool IsSettled => !updater.IsUnconfirmed;
+
+    /// <inheritdoc />
+    public Task<string?> Folder(string group, string? item = null, CancellationToken cancellation = default)
+        => Task.FromResult(folders.Folder(new SpaceKey(AppId, group, item ?? string.Empty)));
+
+    /// <inheritdoc />
+    public Task CheckRoom(string group, string? item = null, CancellationToken cancellation = default)
+    {
+        folders.CheckRoom(new SpaceKey(AppId, group, item ?? string.Empty));
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> Items(string group, CancellationToken cancellation = default)
+        => folders.Items(AppId, group, cancellation);
+
+    /// <inheritdoc />
+    public Task<string?> Warning(string group, string? other = null, string? item = null, CancellationToken cancellation = default)
+        => Task.FromResult(folders.Warning(new SpaceKey(AppId, group, item ?? string.Empty), other is null ? null : new SpaceKey(AppId, other, item ?? string.Empty)));
+
+    /// <inheritdoc />
+    public Task<bool> IsSignedIn(string sessionId, CancellationToken cancellation = default)
+        => sessions.IsSignedIn(sessionId, cancellation);
+
+    /// <inheritdoc />
+    public string Hash(IPAddress address)
+        => addresses.Hash(address);
 
     /// <inheritdoc />
     public async Task<PortalAppDetails> App(CancellationToken cancellation = default)
@@ -62,35 +101,11 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
     public async Task<PortalUser?> Get(string id, CancellationToken cancellation = default)
     {
         AppRecord app = await Record(cancellation);
-        return await users.Find(id, cancellation) is { IsActive: true } user
+
+        // A disabled account is still shown by its name; it is described as having no roles.
+        return await users.Find(id, cancellation) is { } user
             ? (await access.For(user.Id, cancellation)).Describe(user, app.Manifest)
             : null;
-    }
-
-    /// <inheritdoc />
-    public async Task Send(MailMessage message, CancellationToken cancellation = default)
-    {
-        AppRecord app = await Record(cancellation);
-        try
-        {
-            await mail.Queue(
-                new OutgoingMail
-                {
-                    AppId = app.Id,
-                    SenderName = app.SenderName ?? app.Manifest.Name,
-                    SenderAddress = app.SenderAddress,
-                    To = message.To,
-                    ReplyTo = message.ReplyTo,
-                    Subject = message.Subject,
-                    Text = message.Text,
-                    Html = message.Html,
-                },
-                cancellation);
-        }
-        catch (PortalException exception)
-        {
-            throw new ArgumentException(exception.Message, nameof(message), exception);
-        }
     }
 
     /// <inheritdoc />
@@ -125,11 +140,10 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
             Url = invites.Url(invite),
             UsesLeft = invite.UsesLeft,
             Expires = invite.Expires,
-            NeedsApproval = invite.NeedsApproval,
             AllowsSignUp = invite.AllowsSignUp,
             Joined = joined,
         };
 
     private async Task<AppRecord> Record(CancellationToken cancellation)
-        => await apps.Find(id, cancellation) ?? throw new InvalidOperationException($"The module '{id}' is not installed.");
+        => await apps.Find(id, cancellation) ?? throw new InvalidOperationException($"The portal has no module '{id}'.");
 }

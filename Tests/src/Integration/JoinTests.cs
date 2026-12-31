@@ -1,178 +1,188 @@
 namespace Markwardt.Portal.Tests.Integration;
 
+/// <summary>
+/// Anyone signing up: what it gives, what it does not tell and how much of it there can be.
+/// </summary>
 public sealed class JoinTests
 {
     [Fact]
-    public async Task SignUpIsOffUntilMailIsSetUpAndItIsTurnedOn()
+    public async Task WithoutMailAnAdministratorConfirmsAnAccountByHand()
     {
         await using TestPortal portal = await TestPortal.Start();
         using Browser admin = await portal.Admin();
-        using Browser stranger = portal.Browser();
-        SignUpRequest request = new() { Name = "Kim", Email = "kim@example.test" };
+        using Browser kim = portal.Browser();
+        SignInRequest signIn = new() { Email = "kim@example.test", Password = portal.Password };
 
-        Assert.False((await stranger.Read<MeView>($"{portal.Url}/api/me")).SignUpOpen);
-        Assert.Contains("Sign-up is off", (await stranger.Post($"{portal.Url}/api/signup", request)).Message);
-        Assert.Contains("Set up mail first", (await admin.Post($"{portal.Url}/api/admin/signup", new SignUpView { IsOpen = true })).Message);
-
-        await portal.SetUpMail();
-        await admin.Do($"{portal.Url}/api/admin/signup", new SignUpView { IsOpen = true });
-        Assert.True((await stranger.Read<MeView>($"{portal.Url}/api/me")).SignUpOpen);
-        Assert.Contains("Check your mail", (await stranger.Do($"{portal.Url}/api/signup", request)).Message);
-
-        // Nothing is signed in before the address is confirmed.
-        Assert.Equal("Unconfirmed", (await Row(portal, admin, "kim@example.test")).State);
-        string link = Link(await portal.Smtp.Receive("kim@example.test", "/password?token="), "/password");
-        Reply confirmed = await stranger.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = link.Split("token=")[1], Password = portal.Password, Again = portal.Password });
-        Assert.Equal("/", confirmed.Url);
-        MeView me = await stranger.Read<MeView>($"{portal.Url}/api/me");
-        Assert.Equal(("kim@example.test", "Kim", false), (me.Email, me.Name, me.IsVerified));
-        Assert.Empty(me.Roles);
-
-        // The answer is the same for an address that has an account, which hears of it by mail.
-        using Browser other = portal.Browser();
-        Assert.Contains("Check your mail", (await other.Do($"{portal.Url}/api/signup", request)).Message);
-        await portal.Smtp.Receive("kim@example.test", "You already have an account");
-        Assert.Single((await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users, user => user.Email == "kim@example.test");
-    }
-
-    [Fact]
-    public async Task ASignUpCanWaitForApprovalAndAnUnconfirmedOneIsForgotten()
-    {
-        FakeTime time = new();
-        await using TestPortal portal = await TestPortal.Start(time);
-        using Browser admin = await portal.Admin();
-        await portal.SetUpMail();
-        await admin.Do($"{portal.Url}/api/admin/signup", new SignUpView { IsOpen = true, NeedsApproval = true });
-        using Browser stranger = portal.Browser();
-
-        await stranger.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Kim", Email = "kim@example.test" });
-        string token = Link(await portal.Smtp.Receive("kim@example.test", "/password?token="), "/password").Split("token=")[1];
-        Reply saved = await stranger.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = token, Password = portal.Password, Again = portal.Password });
-        Assert.Contains("waiting for approval", saved.Message);
-        Assert.Contains("waiting for approval", (await stranger.Post($"{portal.Url}/api/session", new SignInRequest { Email = "kim@example.test", Password = portal.Password })).Message);
+        Assert.Contains("at least 12", (await kim.Post($"{portal.Url}/api/signup", Request(portal, "kim") with { Password = "short" })).Message);
+        Assert.Contains("name", (await kim.Post($"{portal.Url}/api/signup", Request(portal, "kim") with { Name = " " })).Message);
+        Assert.Contains("administrator has to confirm", (await kim.Do($"{portal.Url}/api/signup", Request(portal, "kim"))).Message);
+        Assert.False((await kim.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
         Assert.Equal(1, (await admin.Read<MeView>($"{portal.Url}/api/me")).Waiting);
 
-        UserRow row = await Row(portal, admin, "kim@example.test");
-        Assert.Equal("Waiting", row.State);
-        await admin.Do($"{portal.Url}/api/admin/users/{row.Id}/approve");
-        await portal.Smtp.Receive("kim@example.test", "Your account was approved");
-        using Browser kim = await portal.SignedIn("kim@example.test");
+        // Signing in says no more of an account that waits than of one that is not there.
+        (HttpStatusCode waiting, string said) = await kim.Call($"{portal.Url}/api/session", signIn);
+        (HttpStatusCode unknown, string same) = await kim.Call($"{portal.Url}/api/session", signIn with { Email = "nobody@example.test" });
+        Assert.Equal((HttpStatusCode.Unauthorized, said), (waiting, same));
+        Assert.Equal(waiting, unknown);
 
-        await stranger.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Lee", Email = "lee@example.test" });
-        Assert.Equal("Unconfirmed", (await Row(portal, admin, "lee@example.test")).State);
-        time.Advance(TimeSpan.FromDays(3));
-        await portal.Services.GetRequiredService<IJoinService>().Cleanup();
-        Assert.Equal(["admin@example.test", "kim@example.test"], (await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users.Select(user => user.Email).Order());
+        UserRow row = await Row(portal, admin, "kim@example.test");
+        Assert.Equal(("Unconfirmed", "kim"), (row.State, row.Name));
+        Assert.Contains("confirmed account", (await admin.Post($"{portal.Url}/api/admin/users/{row.Id}/verify", new VerifyRequest { Verified = true, Name = "kim" })).Message);
+        await admin.Do($"{portal.Url}/api/admin/users/{row.Id}/confirm");
+        using Browser signedIn = await portal.SignedIn("kim@example.test");
+        Assert.Empty((await signedIn.Read<MeView>($"{portal.Url}/api/me")).Roles);
+        Assert.Equal(HttpStatusCode.Forbidden, (await signedIn.Call($"{portal.Url}/api/admin/users")).Status);
     }
 
     [Fact]
-    public async Task AnInviteLinkMakesAccountsWhileItLasts()
+    public async Task TheMailedLinkConfirmsWithTheChosenPasswordAndSignUpTellsNoAddresses()
+    {
+        await using TestPortal portal = await TestPortal.Start();
+        using Browser admin = await portal.Admin();
+        await portal.SetUpMail();
+        await portal.Account("taken@example.test", "Taken");
+        using Browser kim = portal.Browser();
+        using Browser other = portal.Browser();
+
+        Reply made = await kim.Do($"{portal.Url}/api/signup", Request(portal, "kim"));
+        Assert.Contains("Check your mail", made.Message);
+        Assert.False((await kim.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
+
+        // An address that has an account is answered the same, gets nothing, and holds the name as a new one would.
+        Reply answered = await other.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Lee", Email = "taken@example.test", Password = "another password 1" });
+        Assert.Equal((made.Message, made.Url), (answered.Message, answered.Url));
+        Assert.Contains("taken", (await other.Post($"{portal.Url}/api/signup", new SignUpRequest { Name = "lee", Email = "max@example.test", Password = portal.Password })).Message);
+        using Browser still = await portal.SignedIn("taken@example.test");
+
+        string token = await Token(portal, "kim@example.test");
+        Assert.DoesNotContain(portal.Smtp.Messages, message => message.Contains("To: taken@example.test", StringComparison.Ordinal));
+        Assert.Equal("kim@example.test", (await other.Read<LinkView>($"{portal.Url}/api/confirm?token={token}")).Email);
+
+        // The link alone is not enough, and it is not a way to choose a password.
+        Assert.Contains("not the password", (await other.Post($"{portal.Url}/api/confirm", new ConfirmRequest { Token = token, Password = "a wrong password" })).Message);
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.Call($"{portal.Url}/api/password?token={token}")).Status);
+        Assert.Contains("no longer works", (await other.Post($"{portal.Url}/api/password", new NewPasswordRequest { Token = token, Password = "a taken over one", Again = "a taken over one" })).Message);
+
+        Assert.Equal("/", (await kim.Do($"{portal.Url}/api/confirm", new ConfirmRequest { Token = token, Password = portal.Password })).Url);
+        MeView me = await kim.Read<MeView>($"{portal.Url}/api/me");
+        Assert.Equal((true, "kim@example.test", "kim"), (me.SignedIn, me.Email, me.Name));
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.Call($"{portal.Url}/api/confirm?token={token}")).Status);
+
+        // Signing up with the address of a confirmed account changes nothing of it.
+        await other.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Impostor", Email = "kim@example.test", Password = "another password 1" });
+        using Browser again = await portal.SignedIn("kim@example.test");
+        Assert.Equal("kim", (await again.Read<MeView>($"{portal.Url}/api/me")).Name);
+    }
+
+    [Fact]
+    public async Task AnUnconfirmedAccountIsReplacedBySigningUpAgainAndForgottenAfterTwoDays()
     {
         FakeTime time = new();
         await using TestPortal portal = await TestPortal.Start(time);
         using Browser admin = await portal.Admin();
-        string invites = $"{portal.Url}/api/admin/invites";
+        await portal.SetUpMail();
+        using Browser stranger = portal.Browser();
 
-        string twice = Code((await admin.Do(invites, new NewInviteRequest { Uses = 2, Days = 7 })).Link!);
-        using Browser first = portal.Browser();
-        InviteCheck check = await first.Read<InviteCheck>($"{portal.Url}/api/invite?code={twice}");
-        Assert.Equal((null, true, false, true), (check.Module, check.AllowsSignUp, check.NeedsApproval, check.AsksPassword));
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "kim") with { Password = "the first password" });
+        string first = await Token(portal, "kim@example.test");
+        UserRow before = await Row(portal, admin, "kim@example.test");
+        await admin.Do($"{portal.Url}/api/admin/users/{before.Id}/roles", new RolesRequest { Roles = [new HeldRoleView { Module = string.Empty, Id = "admin" }] });
 
-        // Without mail the account is made at once, with a password.
-        Assert.Contains("at least 12", (await first.Post($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = twice, Name = "Kim", Email = "kim@example.test", Password = "short" })).Message);
-        Assert.Equal("/", (await first.Do($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = twice, Name = "Kim", Email = "kim@example.test", Password = portal.Password })).Url);
-        Assert.Equal("kim@example.test", (await first.Read<MeView>($"{portal.Url}/api/me")).Email);
-        using Browser second = portal.Browser();
-        Assert.Contains("already an account", (await second.Post($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = twice, Name = "K", Email = "kim@example.test", Password = portal.Password })).Message);
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "kim"));
 
-        // Someone who already has an account does not use up an administrator's invite.
-        await admin.Do($"{portal.Url}/api/invite/accept", new TokenRequest { Token = twice });
-        await second.Do($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = twice, Name = "Lee", Email = "lee@example.test", Password = portal.Password });
-        using Browser third = portal.Browser();
-        Assert.Contains("no longer works", (await third.Post($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = twice, Name = "Max", Email = "max@example.test", Password = portal.Password })).Message);
-        InviteRow used = (await admin.Read<List<InviteRow>>(invites)).Single();
-        Assert.Equal((0, "Kim, Lee"), (used.UsesLeft, string.Join(", ", used.Joined.Order())));
+        // The later one is another account, with none of what the first was given.
+        UserRow after = await Row(portal, admin, "kim@example.test");
+        Assert.NotEqual(before.Id, after.Id);
+        Assert.Equal(string.Empty, after.Roles);
+        Assert.Equal(HttpStatusCode.BadRequest, (await stranger.Call($"{portal.Url}/api/confirm?token={first}")).Status);
+        Assert.Contains("no longer exists", (await admin.Post($"{portal.Url}/api/admin/users/{before.Id}/confirm")).Message);
 
-        string dated = Code((await admin.Do(invites, new NewInviteRequest { Days = 1, NeedsApproval = true })).Link!);
-        Reply waiting = await third.Do($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = dated, Name = "Max", Email = "max@example.test", Password = portal.Password });
-        Assert.Contains("waiting for approval", waiting.Message);
-        Assert.False((await third.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.Equal("Waiting", (await Row(portal, admin, "max@example.test")).State);
-        time.Advance(TimeSpan.FromDays(2));
-        Assert.Equal(HttpStatusCode.BadRequest, (await third.Call($"{portal.Url}/api/invite?code={dated}")).Status);
-
-        string revoked = Code((await admin.Do(invites, new NewInviteRequest())).Link!);
-        InviteRow open = (await admin.Read<List<InviteRow>>(invites)).Single(invite => invite.Url.EndsWith(revoked, StringComparison.Ordinal));
-        await admin.Do($"{invites}/{open.Id}/revoke");
-        Assert.Equal(HttpStatusCode.BadRequest, (await third.Call($"{portal.Url}/api/invite?code={revoked}")).Status);
-        Assert.Contains("1 to 3650", (await admin.Post(invites, new NewInviteRequest { Days = 0 })).Message);
-        Assert.Contains("at least one", (await admin.Post(invites, new NewInviteRequest { Uses = 0 })).Message);
+        time.Advance(TimeSpan.FromDays(3));
+        await portal.Services.GetRequiredService<IJoinService>().Cleanup();
+        using Browser later = await portal.SignedIn("admin@example.test");
+        Assert.Single((await later.Read<UsersView>($"{portal.Url}/api/admin/users")).Users);
     }
 
     [Fact]
-    public async Task WithMailAnInvitedAccountConfirmsItsAddressFirst()
+    public async Task WithConfirmationOffAnAccountSignsInAtOnce()
     {
         await using TestPortal portal = await TestPortal.Start();
         using Browser admin = await portal.Admin();
-        await portal.SetUpMail();
-        string code = Code((await admin.Do($"{portal.Url}/api/admin/invites", new NewInviteRequest { Uses = 1 })).Link!);
+        await admin.Do($"{portal.Url}/api/admin/signup", new SignUpView { ConfirmsEmail = false, MailLimit = 50, AddressLimit = 5 });
         using Browser kim = portal.Browser();
 
-        Assert.False((await kim.Read<InviteCheck>($"{portal.Url}/api/invite?code={code}")).AsksPassword);
-        Assert.Contains("Check your mail", (await kim.Do($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = code, Name = "Kim", Email = "kim@example.test" })).Message);
-        Assert.False((await kim.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        string token = Link(await portal.Smtp.Receive("kim@example.test", "/password?token="), "/password").Split("token=")[1];
-        Assert.Equal("/", (await kim.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = token, Password = portal.Password, Again = portal.Password })).Url);
+        Assert.Equal("/", (await kim.Do($"{portal.Url}/api/signup", Request(portal, "kim"))).Url);
         Assert.True((await kim.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
+        using Browser other = portal.Browser();
+        Assert.Contains("already an account", (await other.Post($"{portal.Url}/api/signup", Request(portal, "kim"))).Message);
+        Assert.False((await Row(portal, admin, "kim@example.test")).IsVerified);
+
+        // Turning confirmation on again leaves those made meanwhile as they are.
+        await admin.Do($"{portal.Url}/api/admin/signup", new SignUpView { ConfirmsEmail = true, MailLimit = 50, AddressLimit = 5 });
+        using Browser again = await portal.SignedIn("kim@example.test");
     }
 
     [Fact]
-    public async Task UsersLookAfterTheirOwnAccount()
+    public async Task SignUpsAreLimitedByAddressAndByMailInADay()
     {
-        await using TestPortal portal = await TestPortal.Start();
+        FakeTime time = new();
+        await using TestPortal portal = await TestPortal.Start(time);
         using Browser admin = await portal.Admin();
-        string link = await portal.Services.GetRequiredService<IAccountService>().Invite("sam@example.test", []);
-        await portal.Services.GetRequiredService<IAccountService>().UseLink(link.Split("token=")[1], portal.Password);
-        using Browser sam = await portal.SignedIn("sam@example.test");
-        UserRow row = await Row(portal, admin, "sam@example.test");
-        string page = $"{portal.Url}/api/admin/users/{row.Id}";
-        await admin.Do($"{page}/name", new NameRequest { Name = "Sam" });
-        await admin.Do($"{page}/verify");
+        string settings = $"{portal.Url}/api/admin/signup";
+        SignUpView standard = await admin.Read<SignUpView>(settings);
+        Assert.Equal((true, 50, 5), (standard.ConfirmsEmail, standard.MailLimit, standard.AddressLimit));
+        using Browser stranger = portal.Browser();
 
-        // A verification is of a name, so it goes when its owner changes that.
-        await sam.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Sam" });
-        Assert.True((await sam.Read<MeView>($"{portal.Url}/api/me")).IsVerified);
-        await sam.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Samantha" });
-        MeView renamed = await sam.Read<MeView>($"{portal.Url}/api/me");
-        Assert.Equal(("Samantha", false), (renamed.Name, renamed.IsVerified));
+        await admin.Do(settings, standard with { AddressLimit = 2 });
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "a"));
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "b"));
+        Assert.Contains("your network", (await stranger.Post($"{portal.Url}/api/signup", Request(portal, "c"))).Message);
+        time.Advance(TimeSpan.FromHours(25));
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "c"));
 
-        ChangeEmailRequest move = new() { Email = "new@example.test", Password = portal.Password };
-        Assert.Contains("Mail is not set up", (await sam.Post($"{portal.Url}/api/account/email", move)).Message);
+        // The limit on mail counts only where mail would be sent.
+        using Browser later = await portal.SignedIn("admin@example.test");
         await portal.SetUpMail();
-        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/api/account/email", move with { Password = "a wrong password" })).Message, StringComparison.OrdinalIgnoreCase);
-        await sam.Do($"{portal.Url}/api/account/email", move);
-        await portal.Smtp.Receive("sam@example.test", "Your address is being changed");
-        string token = Link(await portal.Smtp.Receive("new@example.test", "/email?token="), "/email").Split("token=")[1];
-
-        // The link is of no use to another account, and the address stays until it is followed.
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Call($"{portal.Url}/api/email?token={token}")).Status);
-        Assert.Equal("sam@example.test", (await sam.Read<MeView>($"{portal.Url}/api/me")).Email);
-        Assert.Equal("new@example.test", (await sam.Read<EmailChangeView>($"{portal.Url}/api/email?token={token}")).Email);
-        await sam.Do($"{portal.Url}/api/email", new TokenRequest { Token = token });
-        Assert.Equal("new@example.test", (await sam.Read<MeView>($"{portal.Url}/api/me")).Email);
-
-        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/api/account/delete", new PasswordRequest { Password = "a wrong password" })).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("/login", (await sam.Do($"{portal.Url}/api/account/delete", new PasswordRequest { Password = portal.Password })).Url);
-        Assert.False((await sam.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.Single((await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users);
+        await later.Do(settings, standard with { MailLimit = 1, AddressLimit = 0 });
+        await stranger.Do($"{portal.Url}/api/signup", Request(portal, "d"));
+        Assert.Contains("Too many sign-ups", (await stranger.Post($"{portal.Url}/api/signup", Request(portal, "e"))).Message);
+        await later.Do(settings, standard with { MailLimit = 0, AddressLimit = 0 });
+        foreach (string name in (string[])["e", "f", "g", "h", "i", "j"])
+        {
+            await stranger.Do($"{portal.Url}/api/signup", Request(portal, name));
+        }
     }
+
+    [Fact]
+    public async Task AModulesInviteHoldsAUseOnlyOnceTheAccountIsConfirmed()
+    {
+        FakeTime time = new();
+        await using TestPortal portal = await TestPortal.Start(time, modules: new ModuleCatalog([Published.Open()]));
+        using Browser admin = await portal.Admin();
+        IInviteService invites = portal.Services.GetRequiredService<IInviteService>();
+        Invite invite = await invites.Create("open", new PortalInviteOptions { Uses = 1, Expires = time.GetUtcNow().AddDays(1) });
+        using Browser kim = portal.Browser();
+        using Browser lee = portal.Browser();
+
+        await kim.Do($"{portal.Url}/api/signup", Request(portal, "kim") with { Code = invite.Code });
+        await lee.Do($"{portal.Url}/api/signup", Request(portal, "lee") with { Code = invite.Code });
+        Assert.Empty(await invites.Joined());
+
+        // Signed up in time, it may be confirmed after the link expired; whoever is confirmed first gets the last use.
+        time.Advance(TimeSpan.FromHours(30));
+        using Browser later = await portal.SignedIn("admin@example.test");
+        await later.Do($"{portal.Url}/api/admin/users/{(await Row(portal, later, "kim@example.test")).Id}/confirm");
+        await later.Do($"{portal.Url}/api/admin/users/{(await Row(portal, later, "lee@example.test")).Id}/confirm");
+        Assert.Equal((await Row(portal, later, "kim@example.test")).Id, Assert.Single((await invites.Joined())[invite.Id]));
+        Assert.Contains("no longer works", (await lee.Post($"{portal.Url}/api/signup", Request(portal, "max") with { Code = invite.Code })).Message);
+    }
+
+    private static SignUpRequest Request(TestPortal portal, string name)
+        => new() { Name = name, Email = $"{name}@example.test", Password = portal.Password };
 
     private static async Task<UserRow> Row(TestPortal portal, Browser admin, string email)
         => (await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users.Single(user => user.Email == email);
 
-    private static string Code(string link)
-        => link.Split("code=")[1];
-
-    private static string Link(string message, string path)
-        => Regex.Match(message, $"http://\\S+{path}\\?token=[0-9a-zA-Z_-]+").Value;
+    private static async Task<string> Token(TestPortal portal, string email)
+        => Regex.Match(await portal.Smtp.Receive(email, "/confirm?token="), "/confirm\\?token=([A-Za-z0-9_-]+)").Groups[1].Value;
 }

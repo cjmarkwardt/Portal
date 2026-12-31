@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// An installed module.
+/// A module of the portal.
 /// </summary>
 public sealed record ModuleRow
 {
@@ -19,15 +19,6 @@ public sealed record ModuleRow
 
     /// <summary>Gets what it is doing.</summary>
     public required string State { get; init; }
-
-    /// <summary>Gets the version.</summary>
-    public required string Version { get; init; }
-
-    /// <summary>Gets the newer version on offer.</summary>
-    public string? Update { get; init; }
-
-    /// <summary>Gets the version that waits.</summary>
-    public string? Pending { get; init; }
 
     /// <summary>Gets what last went wrong.</summary>
     public string? Error { get; init; }

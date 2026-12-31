@@ -18,7 +18,11 @@
                 {
                     <SuiteFind Url="@product.Address" />
                 }
-                @if (line.Can.May(PermissionKeys.Report) && Active)
+                @if (line.Can.May(PermissionKeys.AddChanges) && Active)
+                {
+                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Change</button>
+                }
+                else if (line.Can.May(PermissionKeys.Report) && Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
@@ -28,7 +32,7 @@
 
         @if (Sole)
         {
-            <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
+            <BackupWarning Text="@suite?.BackupWarning" />
         }
         @if (line.Kind == ProductKind.Rolling)
         {
@@ -87,9 +91,16 @@
     }
 </Loading>
 
-@if (reporting && product is not null)
+@if (reporting && line is not null && product is not null)
 {
-    <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" LineId="@Id" OnClose="() => reporting = false" />
+    @if (line.Can.May(PermissionKeys.AddChanges))
+    {
+        <ChangeDialog SuiteId="@product.SuiteId" Products="@([Summary])" LineId="@Id" OnClose="() => reporting = false" />
+    }
+    else
+    {
+        <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
+    }
 }
 @if (releasing)
 {

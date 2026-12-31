@@ -1,16 +1,16 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// The portal itself: its version and updates, local administration and the GitHub token.
+/// The portal itself: its version and updates, and local administration.
 /// </summary>
 internal sealed class SystemAdminApi(
     IPortalUpdater updater,
     IAppManager apps,
     IAccountService accounts,
-    ISettingsStore settings,
-    IWaitingUpdates waiting,
     IRestart restart,
     PortalInstance instance,
+    IStorageGate gate,
+    IMaintenance maintenance,
     PortalConfig config) : IEndpointGroup
 {
     /// <inheritdoc />
@@ -21,7 +21,6 @@ internal sealed class SystemAdminApi(
         endpoints.MapPost("/api/admin/system/update", Update);
         endpoints.MapPost("/api/admin/system/cancel", Cancel);
         endpoints.MapPost("/api/admin/system/restart", RestartPortal);
-        endpoints.MapPost("/api/admin/system/token", SetToken);
         endpoints.MapPost("/api/admin/system/local/on", (CancellationToken cancellation) => SetLocalAdmin(true, cancellation));
         endpoints.MapPost("/api/admin/system/local/off", (CancellationToken cancellation) => SetLocalAdmin(false, cancellation));
     }
@@ -37,10 +36,10 @@ internal sealed class SystemAdminApi(
             Update = updater.CanUpdate && ReleaseVersion.IsNewer(latest, updater.Version) && latest != updater.Queued ? latest : null,
             Queued = updater.Queued,
             Failure = await updater.Failure(cancellation),
-            HasToken = await settings.Get(ReleaseSource.TokenSetting, cancellation) is not null,
             LocalAdmin = await accounts.IsLocalAdminEnabled(cancellation),
             LocalUrl = config.LocalUrl,
-            Waiting = await waiting.List(cancellation),
+            InMaintenance = maintenance.IsClosed,
+            MaintenanceMessage = maintenance.Message,
         };
     }
 
@@ -52,20 +51,31 @@ internal sealed class SystemAdminApi(
 
     private async Task<IResult> Update(CancellationToken cancellation)
     {
-        IReadOnlyList<string> unqueued = await apps.UpdatePortal(cancellation);
-        List<string> problems = [.. unqueued, .. await Problems(cancellation)];
-        return Replies.Done(problems.Count == 0 ? "Queued. Restart to apply." : $"Queued, with problems. {string.Join(" ", problems.Distinct())}", problems.Count > 0);
+        await updater.Stage(cancellation);
+        IReadOnlyList<string> problems = await Problems(cancellation);
+        return Replies.Done(problems.Count == 0 ? "Queued. Restart to apply." : $"Queued, with problems. {string.Join(" ", problems)}", problems.Count > 0);
     }
 
     private async Task<IResult> Cancel(CancellationToken cancellation)
     {
-        await apps.CancelPortal(cancellation);
+        await updater.Cancel(cancellation);
         return Replies.Done("Cancelled.");
     }
 
     private async Task<RestartReply> RestartPortal(HttpContext context, RestartRequest request)
     {
-        // What does not load goes back to its old version after a restart, so it is still the administrator's call.
+        // Restarting now would undo the update that is still starting.
+        if (updater.IsUnconfirmed)
+        {
+            throw new PortalException("The last update is still starting.");
+        }
+
+        if (gate.Busy is { } busy)
+        {
+            throw new PortalException($"The portal is busy {busy}. Restart once that is done.");
+        }
+
+        // An update a module does not start with is undone after the restart, so it is still the administrator's call.
         if (!request.Anyway && await Problems(context.RequestAborted) is { Count: > 0 } problems)
         {
             return new RestartReply { Problems = problems };
@@ -89,21 +99,6 @@ internal sealed class SystemAdminApi(
         {
             return [exception.Message];
         }
-    }
-
-    private async Task<IResult> SetToken(TokenRequest request, CancellationToken cancellation)
-    {
-        string token = (request.Token ?? string.Empty).Trim();
-        if (request.Remove)
-        {
-            await settings.Set(ReleaseSource.TokenSetting, null, cancellation);
-        }
-        else if (token.Length > 0)
-        {
-            await settings.Set(ReleaseSource.TokenSetting, token.All(character => char.IsAsciiLetterOrDigit(character) || character == '_') ? token : throw new PortalException("That does not look like a token."), cancellation);
-        }
-
-        return Replies.Done("Saved.");
     }
 
     private async Task<IResult> SetLocalAdmin(bool enabled, CancellationToken cancellation)

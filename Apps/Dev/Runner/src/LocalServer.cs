@@ -33,6 +33,11 @@ internal interface ILocalDesk
     /// <returns>Once set.</returns>
     Task<Done> Limit(LocalSetLimits request, CancellationToken cancellation = default);
 
+    /// <summary>Says what of the computer local engines' work uses now.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>What is in use.</returns>
+    Task<LocalUse> Use(CancellationToken cancellation = default);
+
     /// <summary>Sets up what local engines are isolated by.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>How far it got.</returns>
@@ -50,15 +55,13 @@ internal interface ILocalServer
 }
 
 /// <inheritdoc />
-/// <param name="url">The address of Dev.</param>
+/// <param name="address">Where Dev is, whose pages alone are answered.</param>
 /// <param name="callers">Says who is connecting.</param>
 /// <param name="ports">The ports to try.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class LocalServer(string url, ILocalCallers callers, IReadOnlyList<int> ports, TextWriter log) : ILocalServer
+internal sealed class LocalServer(IDevAddress address, ILocalCallers callers, IReadOnlyList<int> ports, TextWriter log) : ILocalServer
 {
     private readonly long requestLimit = 64 * 1024;
-
-    private readonly string origin = new Uri(url).GetLeftPart(UriPartial.Authority);
 
     /// <inheritdoc />
     public async Task<IAsyncDisposable?> Start(ILocalDesk desk, CancellationToken cancellation = default)
@@ -96,7 +99,17 @@ internal sealed class LocalServer(string url, ILocalCallers callers, IReadOnlyLi
         HttpResponse response = context.Response;
 
         // Only Dev's own pages: the host keeps another name from being pointed here, the origin keeps other sites out.
-        if ((request.Host.Value != $"127.0.0.1:{port}" && request.Host.Value != $"localhost:{port}") || request.Headers.Origin.ToString() != origin)
+        bool isHere = request.Host.Value == $"127.0.0.1:{port}" || request.Host.Value == $"localhost:{port}";
+        string from = request.Headers.Origin.ToString();
+
+        // A page at an address not known may be Dev's new one, which only Dev, at the old one, can say.
+        if (isHere && from.Length > 0 && from != Origin())
+        {
+            await address.Ask(context.RequestAborted);
+        }
+
+        string origin = Origin();
+        if (!isHere || from != origin)
         {
             response.StatusCode = StatusCodes.Status403Forbidden;
             return;
@@ -137,6 +150,7 @@ internal sealed class LocalServer(string url, ILocalCallers callers, IReadOnlyLi
                 nameof(LocalRun) => await desk.Start(await Read<LocalRun>(request, cancellation), cancellation),
                 nameof(LocalStop) => await desk.Stop(await Read<LocalStop>(request, cancellation), cancellation),
                 nameof(LocalSetUp) => await desk.SetUp(cancellation),
+                nameof(GetLocalUse) => await desk.Use(cancellation),
                 nameof(LocalSetLimits) => await desk.Limit(await Read<LocalSetLimits>(request, cancellation), cancellation),
                 _ => throw new InvalidOperationException("The runner does not know that request. Update it.")
             };
@@ -147,6 +161,9 @@ internal sealed class LocalServer(string url, ILocalCallers callers, IReadOnlyLi
             await Refuse(response, StatusCodes.Status400BadRequest, exception.Message);
         }
     }
+
+    private string Origin()
+        => new Uri(address.Url).GetLeftPart(UriPartial.Authority);
 
     private async Task<T> Read<T>(HttpRequest request, CancellationToken cancellation = default)
         => await JsonSerializer.DeserializeAsync<T>(request.Body, DevJson.Options, cancellation) ?? throw new JsonException("The request is empty.");

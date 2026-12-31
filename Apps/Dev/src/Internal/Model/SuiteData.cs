@@ -18,37 +18,51 @@ internal sealed record SuiteData
     /// <summary>Minutes between status updates.</summary>
     public int StatusMinutes { get; set; }
 
-    /// <summary>Where backups go.</summary>
+    /// <summary>Where backups went before the portal had Spaces, only read to delete them.</summary>
     public string BackupLocation { get; set; } = "";
 
-    /// <summary>Hours between backups.</summary>
-    public int BackupHours { get; set; }
-
-    /// <summary>When the last good backup was made.</summary>
+    /// <summary>When a backup was last made then, only read to tell a drive that is away from one with no backups.</summary>
     public DateTimeOffset? LastBackup { get; set; }
 
-    /// <summary>When a backup was last tried.</summary>
-    public DateTimeOffset? LastBackupTry { get; set; }
+    /// <summary>Gets or sets who sees products that say nothing else.</summary>
+    public Visibility Visibility { get; set; }
 
-    /// <summary>What the last backup failed with.</summary>
-    public string? BackupError { get; set; }
+    /// <summary>Gets or sets who gets the source of products that say nothing else.</summary>
+    public Source Source { get; set; }
 
-    /// <summary>The lowest role that gets the source of products that say nothing else.</summary>
+    /// <summary>Gets or sets the reports a day by someone with no role, -1 for no limit.</summary>
+    public int ReportLimit { get; set; } = 5;
+
+    /// <summary>Gets or sets the comments a day by someone with no role, -1 for no limit.</summary>
+    public int CommentLimit { get; set; } = 20;
+
+    /// <summary>Gets or sets the reports and comments of the last day by those with no role, which the limits count.</summary>
+    public List<PostData> Posts { get; set; } = [];
+
+    /// <summary>Gets or sets the days after which a merged or cancelled change is compacted, 0 for never.</summary>
+    public int CompactDays { get; set; } = 30;
+
+    /// <summary>Gets or sets who tracks the suite.</summary>
+    public HashSet<string> TrackerIds { get; set; } = [];
+
+    /// <summary>The source role from before the settings, only read to carry the suite over.</summary>
     public Role SourceRole { get; set; } = Role.Developer;
 
-    /// <summary>Whether everyone gets the releases of products that say nothing else.</summary>
+    /// <summary>Whether releases were for everyone, only read to carry the suite over.</summary>
     public bool IsPublic { get; set; }
 
-    /// <summary>Gets or sets whether any signed-in user acts as a Reporter on products that say nothing else.</summary>
+    /// <summary>Whether anyone could report, only read to carry the suite over.</summary>
     public bool IsOpen { get; set; }
 
     /// <summary>Gets or sets the accounts banned from the suite.</summary>
     public HashSet<string> Banned { get; set; } = [];
 
-    /// <summary>Gets or sets the addresses refused to those with no role, each with the account that used it.</summary>
-    public Dictionary<string, string> BannedAddresses { get; set; } = new();
+    /// <summary>Gets or sets the addresses refused to those with no role, by the hash kept of each.</summary>
+    public Dictionary<string, AddressBanData> AddressBans { get; set; } = new();
 
-    /// <summary>Gets or sets the latest addresses each account used in the suite, and when, for a ban to refuse.</summary>
+    /// <summary>
+    /// Gets or sets the hashes of the addresses each account used in the suite lately, and when, for a ban to refuse.
+    /// </summary>
     public Dictionary<string, Dictionary<string, DateTimeOffset>> UsedAddresses { get; set; } = new();
 
     /// <summary>Which way of keeping access the suite is in: 0 for roles that could be edited.</summary>

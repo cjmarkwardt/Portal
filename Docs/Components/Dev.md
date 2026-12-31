@@ -7,12 +7,26 @@ and actions run on people's runners.
 ## Records
 
 Records are JSON documents in SQLite: `dev.db` in the module's data folder for what is for all of Dev, and a
-`suite.db` in each suite's own folder, so that a suite and everything of it sits on the drive chosen for it. They
+`suite.db` in each suite's repositories folder, so that a suite's records sit with what they are about. They
 are held in memory and changed one at a time. A change that throws is undone, and one that succeeds is saved
 whole. The schema is one table, so it only ever grows.
 
 Runners, engines, image engines and personal agents belong to people, so they are in `dev.db`. Secrets are
 stored as they are in the suite's records; engines' API keys and sign-ins stay on their runners.
+
+## Storage
+
+Nobody picks folders. A suite's large data is in the portal's Spaces, in a folder of its own for each of three data
+groups: repositories (with its records), release files and attachments. Suite backups are a fourth group, with no Space
+until a portal admin gives it one. The folders are asked of the portal whenever they are needed and never saved, since
+the portal moves them in maintenance. A suite whose Space cannot be reached is unavailable and nothing is made in its
+place, so it is whole again when the drive returns. What adds much (uploads, imports, new suites, releases) is refused
+where a Space lacks the free room admins ask for; text and what runners send back are still taken.
+
+Suites from before Spaces, which named folders of their own, are deleted with their files and backups once the update
+that brought Spaces is staying, since until then the previous version may need them. Only what is provably the suite's
+goes: a folder whose records name that suite, in it the entries named as Dev names what it writes, and backups named by
+their times. Runners are told to drop what they keep for it. Runner registrations, engines and personal agents stay.
 
 ## Addresses
 
@@ -169,10 +183,12 @@ One state machine moves changes, whether a person, a job's result or the schedul
 is due at a time: resuming paused work, loops, change cycles, queued merges, waiting releases, giving up lost jobs,
 releasing abandoned prompt locks and backups.
 
-A report is a discussion, a prompt or both, kept apart: the discussion is what people read, and the AI is sent only
-prompts. It can settle at once what its reporter's permissions would let them settle afterwards: agent, level,
-labels, auto complete, auto merge and starting the work on the prompt. All of it is checked before the change is made,
-so a refusal leaves none.
+A change is added or reported. A developer adds one open for work: a discussion, a prompt or both, kept apart, since
+the discussion is what people read and the AI is sent only prompts, and settles at once what could be settled
+afterwards. All of that is checked before the change is made, so a refusal leaves none. Anyone else who may report
+sends a title and discussion that make a change in Report. No AI runs for it, titling included, until a developer opens
+it, so that nothing a reporter does spends anyone's subscription. Reporting and commenting by someone with no role
+are limited per day, by account and by address.
 
 A change is in Plan or Act. The AI is told which in the instructions of every work job, read when its runner takes the
 job, and with a prompt that joins work under way; a switch during work is said to it the same way. That is instruction
@@ -188,6 +204,27 @@ labels there are.
 Labels change only by people. Asked for suggestions, the module puts one question to the Label Suggestions job (no
 files or kept conversation) with the titles and reports of the latest changes, and keeps only the lines of the answer
 that could be saved as they are. Nothing is stored: each one is approved by saving it.
+
+## Who said what
+
+Everything people wrote reaches the AI quoted line by line under a line only Dev writes, naming the writer by a mark,
+the role they had when writing and their display name, so that no text or name can pass for someone else's. Marks are
+stored and shown as current display names; email addresses never reach the AI, other people or commits. A comment made
+into a prompt is a quote apart from the prompt's own text, so it keeps its author and role: removable, not editable.
+
+## Saved prompts
+
+A prompt saved for later is private to whoever saved it until they share it, which only they can do or undo; a shared
+one is seen and edited by whoever may edit prompts. The server enforces it wherever prompts are read or changed,
+search and attached files included, moderators too. A private one gives its author no credit, disarms no auto merge and
+is unread by nobody until then. Sending or queueing a prompt shares it. The first prompt saved with a new change is
+private, though titling still reads it, and compaction removes private prompts like any other.
+
+## Compaction
+
+The scheduler compacts changes merged or cancelled longer ago than their product or suite says, replacing the AI
+conversation with a short summary and removing prompts and attached files for good. The same tick deletes attached files
+nothing uses any more, and those never sent once nearly a day old, and forgets expired addresses and limit counts.
 
 ## Behind and updating
 
@@ -224,7 +261,7 @@ role viewed as included: the server checks it, and the pages show others no micr
 
 ## Instructions
 
-A suite has one text of instructions for each kind of AI work (work, merge, update, release and reports), which a
+A suite has one text of instructions for each kind of AI work (work, merge, update, release, and titles and labels), which a
 product can add to. Work instructions also go to the other work that writes code. They are records, not files, so a
 change cannot alter the ones it is judged by. Where merge instructions exist, the merge AI may reject the change with a
 reason. That fails it without moving the line, and it stays rejected until a prompt's work alters its files, unless a
@@ -246,24 +283,29 @@ something more is merged.
 ## Permissions
 
 Roles are fixed (Reporter, Developer, Host, Manager, Owner), so what may be done is one map from each action to the
-lowest role that may do it. Host is what it takes to add, make and assign agents in a suite. Only three things
-are set per suite and product, the role that gets the source, whether releases are public and whether reporting is
-open, and a member's role can be set per product. Each request finds its suite, product or change through one guard, which answers for what a
-person may not see as though it were not there. Portal permissions cover only what no suite role can: creating
-suites, Dev's own settings and inviting people who have no account.
+lowest role that may do it. Host is what it takes to add, make and assign agents in a suite. Who gets what is two
+settings, on a suite and followed by each product unless it sets its own: Visibility (Private, Public, Open) and Source
+(Developers, Members, Everyone). A member's role can be set per product. Each request finds its suite, product or
+change through one guard, which answers for what a person may not see as though it were not there. Portal permissions
+cover only what no suite role can, which is creating suites. Whoever signs up through a suite's invite link joins once
+their account is confirmed.
 
-Open reporting makes any signed-in user at least a Reporter on a product, member or not, so that no request treats them
-apart. Such a Reporter gets the source where Reporters do, which the rule about what a product may use takes into
-account. It does nothing at suite level: the suite shows to them because a product in it does.
+An open product makes any signed-in user at least a Reporter on it, member or not, so that no request treats them
+apart. Such a Reporter gets the source where Members includes Reporters, which the rule about what a product may use
+takes into account. It does nothing at suite level: the suite shows to them because a product in it does.
+
+Reporters get a change's discussion and state, never its AI work, prompts or why it paused or failed. The views leave
+those out on the server, and searches and notices do the same.
 
 A ban is a suite's list of accounts and of addresses, and the same permission checks refuse both, so that no way in has
 to remember to: a banned account everything, and a banned address everything to whoever has no role there, public
-releases and download tokens included. Addresses are noted as requests are let into a suite, the latest few for each
-account, at most once an hour each, since a write makes every page read again. This computer's own address is never
-noted. A Manager bans only those below them, and a portal admin who takes a suite over is unbanned from it.
+releases and download tokens included. Addresses are held only as the portal's keyed hashes. The ones each account used
+are noted as requests are let into a suite, at most once an hour each, since a write makes every page read again, and
+kept a month; a banned one is kept three. This computer's own address is never noted. A Manager bans only those below
+them, and a portal admin who takes a suite over is unbanned from it.
 
-A suite whose roles could still be edited is carried over once, when loaded, to the nearest fixed roles and access
-that give nothing more. Its old tables stay in the records unread.
+A suite from before these settings is carried over once, when loaded, to the nearest roles and access that give
+nothing more. Old tables stay in the records unread.
 
 Viewing as a lower role is a cap that the browser keeps in a session cookie and sends with every request, downloads too. Trusting it is safe, as it can only take away, so the server keeps no state for it. The cap applies to the asking user's own roles for that request alone. Checks of what was saved earlier (queued prompts, loops, auto merge, invite links, who to notify, who gets a used product's source) go by the real role even when such a request runs them, or looking would cancel or revoke the user's work. It also sets aside what a portal admin may do around roles in that suite.
 
@@ -334,7 +376,7 @@ given, which Hosts are told where they share such agents.
 
 Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
 `<version>` and `<version>/files/<name>`. A product whose downloads are not public takes a download token, as a
-bearer token or `?token=`; only its hash is kept. A portal installs modules through this API.
+bearer token or `?token=`; only its hash is kept.
 
 ## Binary files
 
@@ -371,25 +413,45 @@ Git LFS goes past a proxy for addresses of its own computer.
 
 ## Backups
 
+Portal admins manage backups, since one holds everything of a suite: the time between them (daily unless set), leaving a
+suite out, backing one up and restoring. A failing backup warns admins and the suite's owners.
+
 A backup is a folder holding the suite's repositories as ordinary bare git repositories, each with its Git LFS
-content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments, run results and records, with a note on how to read it without Dev. The records are written
-last, so a folder that has them is whole. The newest seven are kept, and each links the large files that did not
-change from the one before where the drive allows. A suite without a backup folder has none.
+content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments,
+run results and records, with a note on how to read it without Dev. The records are written last, so a folder that has
+them is whole. The newest seven are kept, and each links the large files that did not change from the one before where
+the drive allows. Those of a deleted suite are kept for 90 days.
 
 The values of secrets are not in a backup, so that whoever gets hold of one cannot use them. They are given again after
 a restore, except that restoring a suite in place keeps those it has. Engines and personal agents belong to people, so
 a backup holds neither.
 
-Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup gets a new
-URL ID, with a notice, if another suite has its old one.
+Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup, deleted or lost,
+gets a new URL ID, with a notice, if another suite has its old one.
 
-## Choosing folders
+The portal's own backup holds `dev.db`. After restoring an older one, suites made since are found in their Spaces and
+listed again.
 
-Browsers give a page neither the server's folders nor the path of anything picked in their own dialog, so the
-web app has a dialog of its own, listing folders over the API. Dev runs as the portal's account and cannot give
-itself access to another's files, so instead of failing when something is created it asks the kernel up front
-(which counts access lists) and shows the commands an administrator of the computer runs. Those open as little
-as they can: folders on the way only for passing through, and nothing recursive where Dev is to write.
+## Accounts
+
+Deleting an account deletes what is its own: engines, agents, runner registrations and names, Help conversations,
+memberships and follows, its invite links and the prompts it never shared. With its content, its comments, prompts,
+attachments, quoted words and what AI conversations and summaries say of it go too, as do reports nobody else built on.
+A change that was worked on, that others wrote in or that something depends on stays without those words, and an
+engine conversation that held them is dropped, so the next turn is briefed from what is left. Deletions are noted,
+beside the suite backups too, and done again to whatever is restored.
+
+A disabled account keeps its name and roles but is offered in no list of people to pick. Its engines are not used,
+and what it set to happen later (queued prompts, loops, timed resumes, auto complete and merge) is stopped. A suite
+with no owner who can sign in is marked for portal admins.
+
+A person's name and avatar ring take the color of their role in the suite, and the portal's card on the name says the
+role. Commits credit accounts by identifier; Dev uses no email address.
+
+## Maintenance
+
+While the portal is in maintenance Dev does no background work, writes nothing and refuses requests. Entering it pauses
+AI work so that it goes on by itself afterwards. A runner holds what it has to send and tries again.
 
 ## Help chat
 
@@ -415,20 +477,29 @@ again. Every rule is enforced by the module.
 The addresses of suites and what is in them all lead to one page (`Entity`), which asks the module what the
 address names and shows that, at its readable address.
 
-Agents and engines are a person's own, so they are beside the suites, not inside one: one Agents page holds the
-personal agents, the registered runners with their engines, and This Computer. Notices are part of the Suites page. On
-a wide window each of the two fills the width with its sections side by side, and on a narrow one the sections are
-tabs (`?tab=`), laid out by style alone. The addresses of the pages they replaced lead there (`Moved`). A change's
-Plan or Act switch and the one button of its agent and level, which switches them and shows their usage, are in the
-box prompts are written in, where the next prompt is decided; a prompt has no choice of its own. A new suite can start with agents of its creator's, one of them its default; without any that may be used,
-its page says so to those who cannot add one.
+Agents and engines are a person's own, so they are beside the suites, not inside one. Suites, Agents (the personal
+agents), Runners and Notices are each a page of their own with an entry in the frame's account menu; a visitor has
+only Suites. The unread notice count shows on the menu's icon and on Notices, and old addresses lead to the pages that
+replaced them (`Moved`). Runners and agents are bars of which one is open at a time, each saying while closed what it
+holds and what needs attention. The runner of the computer one is at comes first, tagged Local, with its setup and
+install command there, before there is one too. A runner can be renamed by its owner, and keeps the name when it
+registers again. Users are shown engines as text engines, beside image engines.
 
-The account menu of the frame has Suites and Agents wherever one is, and the unread notice count shows on its icon,
-on Suites and on the Notices tab. Dev is no level of its own: nothing stands for it, not in that menu
-either, and the suite is the top of a page's path, with the list of suites reached through the account menu. Each page's own navigation is what fits it. Where the viewer is (suite,
-unless a single product suite, product, line of a maintained product, change, each inside the one before) and what the
-page's menu offers are worked out from the address alone (`Places`), apart from the page. Releases and runs are shown
-inside the level they belong to.
+Dev is no level of its own: nothing stands for it, and the suite is the top of a page's path, with the list of suites
+reached through the account menu. Each page's own navigation is what fits it. Where the viewer is (suite, unless a
+single product suite, product, line of a maintained product, change, each inside the one before) and what the page's
+menu offers are worked out from the address alone (`Places`), apart from the page. Releases and runs are shown inside
+the level they belong to.
+
+A change's Plan or Act switch and the one button of its agent and level, which switches them and shows their usage, are
+in the box prompts are written in, where the next prompt is decided; a prompt has no choice of its own. A button that
+sends a prompt or posts a comment has an arrow beside it (`SplitButton`) with the box's other actions, so only those two
+controls stand apart from it. While the change is in Plan the arrow also has Act, which in one request switches the
+change and sends the AI a prompt to implement the plan, with what is written added. A switch between two things shows
+only the one that is on, and pressing it changes to the other (`StateSwitch`).
+
+A new suite can start with agents of its creator's, one of them its default; without any that may be used, its page
+says so to those who cannot add one.
 
 A window from 48rem wide has the room to show a suite, product or line at once, so their pages are full width, with
 what belongs together side by side: a suite its products and changes; a maintained product its lines, changes and
@@ -461,7 +532,7 @@ suite's is its name alone. Elsewhere it is an arrow to the level above. Only wha
 is a component of its own, because the place changes before a page has read what it shows, and the rest of the head
 must not render between.
 
-A change is worked on with its files, discussion and AI work together, so a wide window shows them as panes
+A change is worked on with its files, AI work and discussion, in that order, together, so a wide window shows them as panes
 filling it, each scrolling on its own, with what is written next at the foot of its pane and separators to drag
 between them, whose widths the browser keeps as shares of the window. Each pane can be collapsed to a bar, at least one
 staying open, which the browser keeps too; what needs a collapsed one opens it. The files pane lists what was altered,
@@ -483,7 +554,7 @@ stays a link, since loading it would tell its host who reads the page.
 A line, and so a rolling product, starts with its board, since that is what it is opened for; a suite and a maintained
 product start with the list.
 
-The popups that make something with many settings (a suite, a report) lay them out in groups, keep their buttons in
+The popups that make something with many settings (a suite, a change) lay them out in groups, keep their buttons in
 reach while the fields scroll, and once something is written close only by their buttons.
 
 Notifications use browser push, so they arrive with the page closed.

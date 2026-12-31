@@ -19,10 +19,4 @@ public sealed record SuiteInvite
 
     /// <summary>When it stops.</summary>
     public DateTimeOffset? Expires { get; init; }
-
-    /// <summary>Whether new accounts need approval.</summary>
-    public bool NeedsApproval { get; init; } = false;
-
-    /// <summary>Whether people without an account can use it.</summary>
-    public bool AllowsNewAccounts { get; init; } = false;
 }

@@ -2,12 +2,13 @@ namespace Markwardt.Portal.Dev.Tests;
 
 /// <summary>
 /// The real runner against the server, both with real workers, without isolation and with the stand-in engine: what a
-/// developer does from registering it to removing the engine, asking the runner the way Dev's pages do.
+/// developer does from registering it to removing the engine, running an action while a queued prompt waits its turn,
+/// asking the runner the way Dev's pages do.
 /// </summary>
 public sealed class RunnerFlowTests
 {
     [Fact]
-    public async Task ARunnerIsRegisteredGivenAnEngineThatWorksOnAChangeRunsAnActionAndLosesTheEngine()
+    public async Task ARunnerIsRegisteredGivenAnEngineThatWorksOnAChangeRunsAnActionBetweenPromptsAndLosesTheEngine()
     {
         string root = Directory.CreateTempSubdirectory("devr-").FullName;
         await using WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "s.sock"), Data = Path.Combine(root, "server"), IsDirect = true, IsStandIn = true });
@@ -17,7 +18,7 @@ public sealed class RunnerFlowTests
         try
         {
             await using Rig rig = await Rig.Create(listen: true, socket: Path.Combine(root, "s.sock"));
-            using CancellationTokenSource stop = new(TimeSpan.FromSeconds(100));
+            using CancellationTokenSource stop = new(TimeSpan.FromSeconds(150));
             Task events = Follow(rig, stop.Token);
             string url = rig.App.Urls.First();
 
@@ -40,6 +41,7 @@ public sealed class RunnerFlowTests
             CopyStore copies = new(paths);
             WorkerFeed feed = new(localWorker);
             int port = FreePort();
+            DevAddress address = new(url, at => new DevClient(http, at, string.Empty), configs, TimeProvider.System, TextWriter.Null);
             Agent agent = new(
                 paths,
                 configs,
@@ -54,7 +56,8 @@ public sealed class RunnerFlowTests
                 localWorker,
                 updater.Object,
                 Mock.Of<IAutostart>(),
-                new LocalServer(url, new LocalCallers(), [port], TextWriter.Null),
+                new LocalServer(address, new LocalCallers(), [port], TextWriter.Null),
+                address,
                 TextWriter.Null);
             Task running = agent.Run(stop.Token);
             Page page = new(http, $"http://127.0.0.1:{port}/", new Uri(url).GetLeftPart(UriPartial.Authority));
@@ -78,21 +81,27 @@ public sealed class RunnerFlowTests
             await rig.Send("developer", new SendPrompt
             {
                 ChangeId = change,
-                Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), \"made\");\n"
+                Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), System.IO.File.Exists(\"second.txt\") ? \"both\" : \"first\");\n"
                     + "write Slow.cs Console.WriteLine(\"started\"); Thread.Sleep(TimeSpan.FromMinutes(5));\n"
-                    + "write actions.json {\"actions\":{\"Play\":\"Play.cs\",\"Slow\":\"Slow.cs\"}}",
+                    + "write actions.json {\"actions\":{\"Play\":\"Play.cs\",\"Slow\":\"Slow.cs\"}}\n"
+                    + "sleep 3",
             });
-            await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
-            ChangeView view = await rig.Change(change);
-            Assert.True(view.Summary.State == ChangeState.Ready, view.Pause?.Reason);
-            Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "Play.cs");
+            await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "sleep 20\nwrite second.txt 2", Queue = true });
+            Assert.Single((await rig.Change(change)).Queued);
 
+            // The action runs from the checkpoint of the first prompt while the second is still to be done.
+            await Until(async () => (await rig.Change(change)).CheckpointTime is not null, stop.Token);
             RunStarted run = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", ChangeId = change });
             await page.Ask(new LocalRun { RunId = run.Id, Ticket = run.Ticket! }, stop.Token);
             await Until(async () => (await rig.Send("developer", new GetRun { RunId = run.Id })).State is RunState.Succeeded or RunState.Failed, stop.Token);
             RunInfo info = await rig.Send("developer", new GetRun { RunId = run.Id });
             Assert.True(info.State == RunState.Succeeded, info.Output);
-            Assert.Equal("made", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "made.txt")));
+            Assert.Equal("first", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "made.txt")));
+            await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
+            ChangeView view = await rig.Change(change);
+            Assert.True(view.Summary.State == ChangeState.Ready, view.Pause?.Reason);
+            Assert.Empty(view.Queued);
+            Assert.Contains((await rig.Send("developer", new GetChangedFiles { ChangeId = change })).Files, file => file.Path == "second.txt");
 
             // On Dev's own computer the runner is shown the proof, and fetches the files directly.
             Assert.Contains(asked.Answered, request => request.Path.EndsWith(nameof(ProveServer), StringComparison.Ordinal) && request.Status == HttpStatusCode.OK);

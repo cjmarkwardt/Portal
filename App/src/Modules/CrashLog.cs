@@ -5,13 +5,13 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface ICrashLog
 {
-    /// <summary>Notes that a module is being started, until <see cref="Started" />.</summary>
+    /// <summary>Notes that a portal of a version is starting a module, until <see cref="Started" />.</summary>
     Task Starting(string id, string version, CancellationToken cancellation = default);
 
     /// <summary>Notes that starting a module came to an end, well or not.</summary>
     void Started(string id);
 
-    /// <summary>Gets the version of a module whose start the portal did not survive.</summary>
+    /// <summary>Gets the version of the portal that did not survive starting a module.</summary>
     Task<string?> Interrupted(string id, CancellationToken cancellation = default);
 
     /// <summary>Records an exception of a module that is ending the process. Returns only once it is on disk.</summary>
@@ -33,7 +33,7 @@ internal sealed class CrashLog(PortalConfig config, TimeProvider time) : ICrashL
 
     private readonly Lock writing = new();
 
-    private string Folder => Path.Combine(config.DataFolder, "crashes");
+    private string Folder => Path.Combine(config.DataFolder, "module-crashes");
 
     /// <inheritdoc />
     public async Task Starting(string id, string version, CancellationToken cancellation = default)

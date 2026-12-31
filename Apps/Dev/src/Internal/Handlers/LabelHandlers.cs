@@ -124,7 +124,7 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
             ?? throw new DevException(agents.Why(suite, picks.SelectMany(group => group).First(), use));
         EngineData engine = choice.Leaf.Engine;
         IEnumerable<ChangeData> changes = suite.Changes
-            .Where(change => (product is null || change.ProductId == product.Id) && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId)))
+            .Where(change => change.State != ChangeState.Report && (product is null || change.ProductId == product.Id) && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId)))
             .OrderByDescending(change => change.Updated);
         return (engine.ComputerId!, new()
         {

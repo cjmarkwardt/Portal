@@ -1,12 +1,12 @@
 # Workers
 
 `WorkerHost` runs the program a module brings beside itself. `ModuleHost` starts it after the module's web app,
-stops it when the module is stopped or turned off, and removes it when the module is uninstalled.
+stops it when the module is disabled, and removes it when a new version of the module has none.
 
 ## Under systemd
 
 Each is a user unit, `portal-worker-<id>.service`, restarted whenever it ends. The unit names the version's
-own files, so it is rewritten and restarted only when something in it changed or it is not running: a portal
+own unpacked files, so it is rewritten and restarted only when something in it changed or it is not running: a portal
 restart alone leaves the worker running. It is enabled, so it also starts with the machine.
 
 ## Without systemd

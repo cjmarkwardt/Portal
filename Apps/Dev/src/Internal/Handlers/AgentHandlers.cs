@@ -117,7 +117,7 @@ internal sealed class AgentHandlers(IStore store, IGuard guard, IAccess access, 
         return new()
         {
             Agent = Info(agent, isSuite ? manages : isOwn),
-            Owner = isSuite ? null : people.Person(agent.OwnerId),
+            Owner = isSuite ? null : people.Person(agent.OwnerId, suite.Data),
             IsSuite = isSuite,
             IsShared = added?.IsShared ?? isSuite,
             OthersCanUse = added?.OthersCanUse ?? isSuite,

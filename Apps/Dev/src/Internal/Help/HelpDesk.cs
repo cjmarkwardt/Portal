@@ -22,6 +22,9 @@ internal interface IHelpDesk
     /// <param name="userId">The user.</param>
     void Stop(string suiteId, string userId);
 
+    /// <summary>Stops every answer under way.</summary>
+    void StopAll();
+
     /// <summary>Waits for the answers under way.</summary>
     /// <returns>A task that ends once they are kept.</returns>
     Task Settle();
@@ -82,6 +85,15 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
         {
             asking.Cancel();
             asking.Dispose();
+        }
+    }
+
+    /// <inheritdoc />
+    public void StopAll()
+    {
+        foreach ((string suiteId, string userId) in asked.Keys.ToList())
+        {
+            Stop(suiteId, userId);
         }
     }
 

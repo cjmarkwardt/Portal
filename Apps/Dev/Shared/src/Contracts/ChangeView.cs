@@ -94,6 +94,21 @@ public sealed record ChangeView
     /// </summary>
     public string? Report { get; init; }
 
+    /// <summary>Who wrote what was reported.</summary>
+    public Person? ReportAuthor { get; init; }
+
+    /// <summary>Whether the viewer may edit what was reported.</summary>
+    public bool CanEditReport { get; init; } = false;
+
+    /// <summary>Whether the viewer may cancel it.</summary>
+    public bool CanCancel { get; init; } = false;
+
+    /// <summary>Whether it is kept whole rather than compacted.</summary>
+    public bool IsKept { get; init; } = false;
+
+    /// <summary>Whether its AI conversation, prompts and files were removed for good.</summary>
+    public bool IsCompacted { get; init; } = false;
+
     /// <summary>Gets the files attached to what was reported.</summary>
     public IReadOnlyList<Attachment> ReportAttachments { get; init; } = [];
 

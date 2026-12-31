@@ -18,7 +18,8 @@ internal interface IChangeDescriber
 }
 
 /// <inheritdoc />
-internal sealed class ChangeDescriber : IChangeDescriber
+/// <param name="voices">Keeps people out of titles.</param>
+internal sealed class ChangeDescriber(IVoices voices) : IChangeDescriber
 {
     private readonly Regex titles = new(@"^[ \t*_`]*CHANGE-TITLE:[*_`]*(.*?)\r?$\n?", RegexOptions.Multiline);
     private readonly Regex labels = new(@"^[ \t*_`]*CHANGE-LABELS:[*_`]*(.*?)\r?$\n?", RegexOptions.Multiline);
@@ -60,7 +61,7 @@ internal sealed class ChangeDescriber : IChangeDescriber
         }
 
         bool titled = false;
-        if (title is not null && !change.HasOwnTitle && Bare(title.Groups[1].Value) is { Length: > 0 } text)
+        if (title is not null && !change.HasOwnTitle && voices.Unnamed(Bare(title.Groups[1].Value)) is { Length: > 0 } text)
         {
             change.Title = text.Length <= 100 ? text : text[..100];
             titled = true;

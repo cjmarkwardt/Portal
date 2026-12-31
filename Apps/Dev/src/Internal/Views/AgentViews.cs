@@ -47,7 +47,7 @@ internal sealed class AgentViews(IStore store, IPeople people, IAgents agents) :
         {
             Id = agent.Id,
             Name = agent.Name,
-            Owner = agent.OwnerId.Length == 0 ? null : people.Person(agent.OwnerId),
+            Owner = agent.OwnerId.Length == 0 ? null : people.Person(agent.OwnerId, suite.Data),
             DefaultLevelId = agent.DefaultLevelId,
             Levels = [.. agent.Levels.Select(level => new LevelChoice { Id = level.Id, Name = level.Name, Usage = agents.Usage(suite, new() { AgentId = agent.Id, LevelId = level.Id }, use) })],
         };

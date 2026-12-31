@@ -27,18 +27,19 @@ internal interface IMailStore
 /// <inheritdoc />
 internal sealed class MailStore(IDatabase database, TimeProvider time) : IMailStore
 {
-    private readonly string columns = "SELECT id, app_id, sender_name, sender_address, recipient, reply_to, subject, text, html, status, attempts, error, created FROM mail";
+    private readonly string columns = "SELECT id, recipient, reply_to, subject, text, html, status, attempts, error, created FROM mail";
 
     /// <inheritdoc />
     public async Task Add(OutgoingMail mail, CancellationToken cancellation = default)
         => await database.Execute(
-            "INSERT INTO mail(app_id, sender_name, sender_address, recipient, reply_to, subject, text, html, status, next_attempt, created) VALUES($app, $name, $address, $to, $reply, $subject, $text, $html, 'queued', $now, $now)",
-            [("$app", mail.AppId), ("$name", mail.SenderName), ("$address", mail.SenderAddress), ("$to", mail.To), ("$reply", mail.ReplyTo), ("$subject", mail.Subject), ("$text", mail.Text), ("$html", mail.Html), ("$now", Now())],
+            "INSERT INTO mail(recipient, reply_to, subject, text, html, status, next_attempt, created, user_id) VALUES($to, $reply, $subject, $text, $html, 'queued', $now, $now, $user)",
+            [("$user", mail.UserId), ("$to", mail.To), ("$reply", mail.ReplyTo), ("$subject", mail.Subject), ("$text", mail.Text), ("$html", mail.Html), ("$now", Now())],
             cancellation);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<MailEntry>> Due(int most, CancellationToken cancellation = default)
-        => database.Query($"{columns} WHERE status = 'queued' AND next_attempt <= $now ORDER BY next_attempt, id LIMIT $most", Read, [("$now", Now()), ("$most", most)], cancellation);
+        // An earlier portal queued mail of modules too, which the portal no longer sends.
+        => database.Query($"{columns} WHERE app_id IS NULL AND status = 'queued' AND next_attempt <= $now ORDER BY next_attempt, id LIMIT $most", Read, [("$now", Now()), ("$most", most)], cancellation);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<MailEntry>> Recent(int most, CancellationToken cancellation = default)
@@ -68,11 +69,11 @@ internal sealed class MailStore(IDatabase database, TimeProvider time) : IMailSt
         return new MailEntry
         {
             Id = row.GetInt64(0),
-            Mail = new OutgoingMail { AppId = Text(1), SenderName = Text(2), SenderAddress = Text(3), To = row.GetString(4), ReplyTo = Text(5), Subject = row.GetString(6), Text = Text(7), Html = Text(8) },
-            Status = row.GetString(9),
-            Attempts = row.GetInt32(10),
-            Error = Text(11),
-            Created = DateTimeOffset.FromUnixTimeSeconds(row.GetInt64(12)),
+            Mail = new OutgoingMail { To = row.GetString(1), ReplyTo = Text(2), Subject = row.GetString(3), Text = Text(4), Html = Text(5) },
+            Status = row.GetString(6),
+            Attempts = row.GetInt32(7),
+            Error = Text(8),
+            Created = DateTimeOffset.FromUnixTimeSeconds(row.GetInt64(9)),
         };
     }
 }

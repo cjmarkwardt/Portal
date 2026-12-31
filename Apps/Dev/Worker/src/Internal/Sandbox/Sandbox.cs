@@ -52,6 +52,12 @@ internal interface ISandbox : IAsyncDisposable
     /// <returns>The use, without the counts of work.</returns>
     Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default);
 
+    /// <summary>Gets the disk a suite takes, without starting anything.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>The bytes.</returns>
+    Task<long> DiskUsed(SuiteRef suite, CancellationToken cancellation = default);
+
     /// <summary>Gets how full a suite's disk is.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="cancellation">Cancels the request.</param>

@@ -7,7 +7,7 @@
 @inject IWordWrap Wrap
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
-@* Dev is no level of its own, so its name leads nowhere: the account menu has its two places. *@
+@* Dev is no level of its own, so its name leads nowhere: the account menu has its places. *@
 <PortalShell Title="Dev" Icon="terminal" HomeUrl="" PortalUrl="@(session?.PortalUrl is { Length: > 0 } portal ? portal : null)" Apps="@Modules" Menu="@Sections" Current="@Current"
              Unread="@session?.Unread"
              UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
@@ -63,7 +63,7 @@
 
     private IReadOnlyList<HeaderLink> Modules => session is null ? [] : [.. session.Apps.Select(app => new HeaderLink(app.Name, app.Url))];
 
-    // Offered wherever one is in Dev. A visitor may see public suites, and has no agents.
+    // Offered wherever one is in Dev. A visitor may see public suites, and has no agents, runners or notices.
     private IReadOnlyList<HeaderLink> Sections
     {
         get
@@ -73,8 +73,10 @@
                 return [];
             }
 
-            HeaderLink suites = new("Suites", "./") { Icon = "suite", Count = session.Unread };
-            return session.User is null ? [suites] : [suites, new("Agents", "agents") { Icon = "spark" }];
+            HeaderLink suites = new("Suites", "./") { Icon = "suite" };
+            return session.User is null
+                ? [suites]
+                : [suites, new("Agents", "agents") { Icon = "spark" }, new("Runners", "runners") { Icon = "computer" }, new("Notices", "notices") { Icon = "bell", Count = session.Unread }];
         }
     }
 
@@ -83,6 +85,8 @@
         {
             "" => "./",
             "agents" => "agents",
+            "runners" => "runners",
+            "notices" => "notices",
             _ => null,
         };
 

@@ -5,10 +5,8 @@ public sealed class ClientTests
     [Fact]
     public async Task TheWebAppIsServedFromThePortalAndItsModules()
     {
-        await using TestPortal portal = await TestPortal.Start();
-        await portal.Release("v1.0.0");
+        await using TestPortal portal = await TestPortal.Start(modules: ModuleCatalog.BuiltIn());
         using Browser admin = await portal.Admin();
-        await portal.Services.GetRequiredService<IAppManager>().Add("owner/sample", "sample");
         using Browser visitor = portal.Browser();
 
         using HttpResponseMessage page = await visitor.Http.GetAsync($"{portal.Url}/login");
@@ -20,7 +18,7 @@ public sealed class ClientTests
         Assert.Contains("_framework/blazor.webassembly.js", html);
         Assert.DoesNotContain("importmap", html);
 
-        foreach (string origin in (string[])[portal.Url, portal.AppUrl("sample")])
+        foreach (string origin in (string[])[portal.Url, portal.AppUrl("dev")])
         {
             Browser browser = origin == portal.Url ? visitor : admin;
             await browser.Get($"{origin}/");

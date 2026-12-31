@@ -1,0 +1,346 @@
+@* A new change, open for work, with all that a developer may settle about it at once. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+<FormDialog Title="@(Follows is null ? "New Change" : "Add Follow-Up")" SubmitText="@(Starting ? "Add And Start" : "Add")" Wide="true" Disabled="@(!Filled)"
+            Kept="@Filled" Note="@Missing" OnSubmit="Submit" OnClose="OnClose">
+    <div class="report">
+        <div class="report-main">
+            @if (Products.Count > 1)
+            {
+                <label for="report-product">Product</label>
+                <select id="report-product" value="@productId" @onchange="Chosen">
+                    @foreach (ProductSummary product in Products)
+                    {
+                        <option value="@product.Id">@product.Name</option>
+                    }
+                </select>
+            }
+            <div class="field-head">
+                <span class="field-name">Discussion</span>
+                <span class="muted small">For people</span>
+            </div>
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="discussion" Files="discussionFiles" Placeholder="Bug, idea or task" Rows="4" OnEnter="Send" />
+            <div class="field-head">
+                <span class="field-name">Prompt</span>
+                <span class="muted small">For the AI</span>
+            </div>
+            <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="4" OnEnter="Send" />
+        </div>
+        @if (HasSide)
+        {
+            <div class="report-side">
+                @if (Product is { Kind: ProductKind.Maintained } maintained)
+                {
+                    <section class="group">
+                        <label for="report-line">Line</label>
+                        <select id="report-line" @bind="lineId">
+                            <option value="">Decide Later</option>
+                            @foreach (LineSummary line in maintained.Lines.InUse)
+                            {
+                                <option value="@line.Id">@line.Name</option>
+                            }
+                        </select>
+                        <label for="report-version">Seen In Version (Optional)</label>
+                        <input id="report-version" type="text" value="@version" @onchange="Seen" />
+                        @if (suggested.Count > 0)
+                        {
+                            <div class="chips">
+                                <span class="muted small">Likely Lines</span>
+                                @foreach (LineSummary line in suggested)
+                                {
+                                    <button type="button" class="quiet small" aria-pressed="@(lineId == line.Id ? "true" : "false")" @onclick="() => lineId = line.Id">@line.Name</button>
+                                }
+                            </div>
+                        }
+                    </section>
+                }
+                @if (HasAgents || options.CanRun || options.CanMerge)
+                {
+                    <section class="group">
+                        <h3>AI</h3>
+                        @if (HasAgents)
+                        {
+                            <AgentLevelPicker @key="productId" Agents="options.Agents" @bind-Value="pick" SuiteId="@SuiteId" Fallback="options.Default"
+                                              EmptyText="@(options.Default is null ? null : options.Agents.Named(options.Default) is { } usual ? $"Default ({usual})" : "Default")" />
+                        }
+                        @if (options.CanRun)
+                        {
+                            <div class="option">
+                                <span>Mode</span>
+                                <StateSwitch Label="Mode" Text="@Mode.ToString()" Other="@(Mode == ChangeMode.Plan ? "Act" : "Plan")" Glyph="@(Mode == ChangeMode.Plan ? "list" : "play")"
+                                             OnSwitch="() => mode = Mode == ChangeMode.Plan ? ChangeMode.Act : ChangeMode.Plan" />
+                            </div>
+                        }
+                        @if (HasAgents)
+                        {
+                            <label class="option">
+                                <span>
+                                    Start Now
+                                    @if (!Lined)
+                                    {
+                                        <small>Needs a line</small>
+                                    }
+                                    else if (!Prompted)
+                                    {
+                                        <small>Needs a prompt</small>
+                                    }
+                                </span>
+                                <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (pick ?? options.Default) is null)" @onchange="args => start = args.Value is true" />
+                            </label>
+                        }
+                        @if (options.CanRun)
+                        {
+                            <label class="option">
+                                <span>Auto Complete</span>
+                                <input type="checkbox" class="switch" @bind="autoComplete" />
+                            </label>
+                        }
+                        @if (options.CanMerge)
+                        {
+                            <label class="option">
+                                <span>Auto Merge</span>
+                                <input type="checkbox" class="switch" @bind="autoMerge" />
+                            </label>
+                        }
+                        @if (options.CanRun && Mode == ChangeMode.Plan && (autoComplete || autoMerge))
+                        {
+                            <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
+                        }
+                    </section>
+                }
+                @if (options.Labels.Count > 0)
+                {
+                    <section class="group">
+                        <h3>Labels</h3>
+                        <div class="chips">
+                            @foreach (Label label in options.Labels)
+                            {
+                                <label class="chip-check" @key="label.Id">
+                                    <input type="checkbox" checked="@labelIds.Contains(label.Id)" @onchange="args => Toggle(label.Id, args.Value is true)" />
+                                    <span class="dot" style="background:@label.Color"></span>@label.Name
+                                </label>
+                            }
+                        </div>
+                    </section>
+                }
+                @if (depends.Count > 0 || (options.CanDepend && Candidates.Count > 0))
+                {
+                    <section class="group">
+                        <h3>Depends On</h3>
+                        <DependencyList Items="depends" Candidates="Candidates" ProductId="@productId"
+                                        OnSet="@(EventCallback.Factory.Create<DependencyChoice>(this, Depend))"
+                                        OnRemove="@(EventCallback.Factory.Create<string>(this, Undepend))" />
+                        @if (Starting && depends.Any(item => item.Strict && !item.IsMet))
+                        {
+                            <p class="muted small">Starts once it is no longer blocked.</p>
+                        }
+                    </section>
+                }
+            </div>
+        }
+    </div>
+</FormDialog>
+
+@code {
+    private readonly List<Attachment> discussionFiles = [];
+    private readonly List<Attachment> promptFiles = [];
+    private readonly HashSet<string> labelIds = [];
+    private string productId = string.Empty;
+    private string lineId = string.Empty;
+    private string discussion = string.Empty;
+    private string prompt = string.Empty;
+    private string version = string.Empty;
+    private AgentPick? pick;
+    private ChangeMode? mode;
+    private bool start;
+    private bool autoComplete;
+    private bool autoMerge;
+    private IReadOnlyList<LineSummary> suggested = [];
+    private ReportOptions options = new();
+    private IReadOnlyList<ChangeSummary> changes = [];
+    private List<ChangeDependency> depends = [];
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the products to choose among.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ProductSummary> Products { get; set; } = [];
+
+    /// <summary>Gets or sets the line chosen to start with.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <summary>Gets or sets a change the one added is to depend on, whose product and line it starts with.</summary>
+    [Parameter]
+    public string? Follows { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private ProductSummary? Product => Products.FirstOrDefault(product => product.Id == productId);
+
+    private bool HasAgents => options.CanRun && (options.Agents.Count > 0 || options.Default is not null);
+
+    private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || (options.CanDepend && Candidates.Count > 0) || depends.Count > 0 || options.Labels.Count > 0;
+
+    private string? Missing => Filled ? null : "Write a discussion, a prompt or both.";
+
+    private IReadOnlyList<ChangeSummary> Candidates
+        => [.. changes
+            .Where(change => !change.State.IsOver && (change.ProductId != productId || lineId.Length == 0 || change.LineId is null || change.LineId == lineId))
+            .OrderBy(change => change.ProductName).ThenByDescending(change => change.Number)];
+
+    // A rolling product has only the one line, so only a maintained one can lack a line to work on.
+    private bool Lined => Product?.Kind != ProductKind.Maintained || lineId.Length > 0;
+
+    private bool Prompted => !string.IsNullOrWhiteSpace(prompt);
+
+    private bool Filled => Prompted || !string.IsNullOrWhiteSpace(discussion);
+
+    private bool Startable => Lined && Prompted;
+
+    private bool Starting => start && HasAgents && Startable && (pick ?? options.Default) is not null;
+
+    // One set by hand stays as set, whatever is then turned on or off.
+    private ChangeMode Mode => mode ?? (Starting ? ChangeMode.Act : ChangeMode.Plan);
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        productId = Products.Count > 0 ? Products[0].Id : string.Empty;
+        lineId = LineId ?? string.Empty;
+        try
+        {
+            changes = (await Api.Send(new ListChanges { SuiteId = SuiteId })).Changes;
+        }
+        catch (DevError)
+        {
+            changes = [];
+        }
+
+        if (changes.FirstOrDefault(change => change.Id == Follows) is { } followed)
+        {
+            productId = followed.ProductId;
+            lineId = followed.LineId ?? string.Empty;
+            Depend(new() { ChangeId = followed.Id, Strict = true });
+        }
+
+        await LoadOptions();
+    }
+
+    private void Undepend(string changeId)
+        => depends = [.. depends.Where(item => item.ChangeId != changeId)];
+
+    private void Depend(DependencyChoice choice)
+    {
+        if (changes.FirstOrDefault(change => change.Id == choice.ChangeId) is not { } on)
+        {
+            return;
+        }
+
+        ChangeDependency item = new()
+        {
+            ChangeId = on.Id,
+            Strict = choice.Strict,
+            IsMet = on.State is ChangeState.Merged or ChangeState.Released,
+            Link = new() { ChangeId = on.Id, Number = on.Number, Title = on.Title, Address = on.Address },
+            ProductName = on.ProductId == productId ? null : on.ProductName,
+            State = on.State,
+        };
+        depends = depends.Any(held => held.ChangeId == on.Id) ? [.. depends.Select(held => held.ChangeId == on.Id ? item : held)] : [.. depends, item];
+    }
+
+    private async Task Chosen(ChangeEventArgs args)
+    {
+        productId = args.Value?.ToString() ?? string.Empty;
+        suggested = [];
+        lineId = string.Empty;
+        version = string.Empty;
+        await LoadOptions();
+    }
+
+    private async Task LoadOptions()
+    {
+        options = new();
+        labelIds.Clear();
+        pick = null;
+        mode = null;
+        string asked = productId;
+        ReportOptions answer;
+        try
+        {
+            answer = await Api.Send(new GetReportOptions { ProductId = asked });
+        }
+        catch (DevError)
+        {
+            return;
+        }
+
+        // Another product may have been chosen while it was asked.
+        if (asked == productId)
+        {
+            options = answer;
+
+            // Without a default, one of those the reporter may use is chosen.
+            pick = answer.Default is null ? answer.Agents.Select(agent => agent.DefaultPick).FirstOrDefault(item => item is not null) : null;
+        }
+    }
+
+    private void Toggle(string id, bool on)
+    {
+        if (on)
+        {
+            labelIds.Add(id);
+        }
+        else
+        {
+            labelIds.Remove(id);
+        }
+    }
+
+    private async Task Seen(ChangeEventArgs args)
+    {
+        version = args.Value?.ToString() ?? string.Empty;
+        try
+        {
+            suggested = version.Trim().Length == 0 ? [] : (await Api.Send(new SuggestLines { ProductId = productId, Version = version.Trim() })).Lines;
+        }
+        catch (DevError)
+        {
+            suggested = [];
+        }
+    }
+
+    // Ctrl+Enter in either text adds it, as the button does.
+    private async Task Send()
+    {
+        await Submit();
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Submit()
+    {
+        IdResult made = await Api.Send(new AddChange
+        {
+            ProductId = productId,
+            LineId = lineId.Length == 0 ? null : lineId,
+            Discussion = discussion,
+            DiscussionAttachmentIds = [.. discussionFiles.Select(file => file.Id)],
+            Prompt = prompt,
+            PromptAttachmentIds = [.. promptFiles.Select(file => file.Id)],
+            SeenInVersion = version.Trim().Length == 0 ? null : version.Trim(),
+            AgentId = HasAgents ? pick?.AgentId : null,
+            LevelId = HasAgents ? pick?.LevelId : null,
+            Start = Starting,
+            Mode = options.CanRun ? mode : null,
+            AutoComplete = options.CanRun && autoComplete,
+            AutoMerge = options.CanMerge && autoMerge,
+            LabelIds = [.. labelIds],
+            Dependencies = [.. depends.Select(item => new DependencyChoice { ChangeId = item.ChangeId, Strict = item.Strict })],
+        });
+        Navigation.NavigateTo($"changes/{made.Id}");
+    }
+}

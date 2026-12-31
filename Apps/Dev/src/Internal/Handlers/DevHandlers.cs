@@ -5,8 +5,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="access">The permissions.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="worker">The worker.</param>
-/// <param name="folders">The folders of the computer.</param>
-internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IWorkerClient worker, IFolderBrowser folders) : IHandlers
+/// <param name="voices">Names people in notices.</param>
+internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IWorkerClient worker, IVoices voices) : IHandlers
 {
     // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
     private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
@@ -21,21 +21,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         rpc.Add<GetHostProblem, TextResult>(async (_, caller, cancellation) => caller.Require().Can("create-suites")
             ? await worker.Send(new CheckHost(), cancellation)
             : throw DevException.Forbidden());
-        rpc.Run<ListFolders, FolderListing>((request, caller) =>
-        {
-            RequireFolders(caller);
-            return folders.List(request.Path, request.ShowHidden);
-        });
-        rpc.Run<CheckFolder, FolderCheck>((request, caller) =>
-        {
-            RequireFolders(caller);
-            return folders.Check(request.Path, request.Writes);
-        });
-        rpc.Run<CreateFolder, TextResult>((request, caller) =>
-        {
-            RequireFolders(caller);
-            return new() { Text = folders.Create(request.Parent, request.Name) };
-        });
         rpc.Add<DrawDiagram, TextResult>((request, _, _) => Task.FromResult(Draw(request.Source)));
         rpc.Run<GetNotifications, NotificationList>((_, caller) =>
         {
@@ -43,7 +28,7 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             return new()
             {
                 Notifications = [.. store.Global.Notifications.Where(item => item.UserId == userId).OrderByDescending(item => item.Time)
-                    .Select(item => new Notification { Id = item.Id, Title = item.Title, Text = item.Text, Url = item.Url, Time = item.Time, IsRead = item.IsRead })],
+                    .Select(item => new Notification { Id = item.Id, Title = item.Title, Text = voices.Named(item.Text), Url = item.Url, Time = item.Time, IsRead = item.IsRead })],
             };
         });
         rpc.Do<ReadNotifications>((_, caller) =>
@@ -73,8 +58,7 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             User = user is null ? null : new()
             {
                 Id = user.Id,
-                Name = user.Name.Length > 0 ? user.Name : user.Email,
-                Email = user.Email,
+                Name = user.Name.Length > 0 ? user.Name : "Unnamed User",
                 IsVerified = user.IsVerified,
                 IsPortalAdmin = user.IsAdmin,
             },
@@ -82,7 +66,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             SignInUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.SignIn}",
             Apps = [.. caller.Apps.Select(app => new AppLink { Name = app.Name, Url = app.Url })],
             CanCreateSuites = user?.Can("create-suites") == true,
-            CanInviteAccounts = user?.Can("invite") == true,
             PushKey = user is null ? null : notifier.PushKey(),
             Unread = user is null ? 0 : store.Global.Notifications.Count(item => item.UserId == user.Id && !item.IsRead),
             Assumed = Assumed(caller),
@@ -95,15 +78,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             : null;
 
     // Choosing where suites and backups go is what lets someone see the computer's folders.
-    private void RequireFolders(Caller caller)
-    {
-        PortalUser user = caller.Require();
-        if (!user.Can("create-suites") && !store.Suites.Any(suite => access.IsOwner(suite.Data, user.Id)))
-        {
-            throw DevException.Forbidden();
-        }
-    }
-
     private TextResult Draw(string source)
     {
         if (source.Length > 20_000)
@@ -136,6 +110,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             store.Global.Subscriptions.Remove(old.Id);
         }
 
-        store.Global.Subscriptions.Add(new() { Id = Ids.New(), UserId = userId, Endpoint = request.Endpoint, P256dh = request.P256dh, Auth = request.Auth });
+        store.Global.Subscriptions.Add(new() { Id = Ids.New(), UserId = userId, Endpoint = request.Endpoint, P256dh = request.P256dh, Auth = request.Auth, SessionId = caller.SessionId ?? "" });
     }
 }

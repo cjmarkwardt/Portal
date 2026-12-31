@@ -19,6 +19,17 @@ internal interface IViewChoices
     /// <returns>A task that completes once it is kept.</returns>
     Task Keep(string list, bool isBoard, CancellationToken cancellation = default);
 
+    /// <summary>Finds whether the suites list was last showing all of them.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>Whether it was, which it is not until chosen.</returns>
+    Task<bool> FindAllSuites(CancellationToken cancellation = default);
+
+    /// <summary>Keeps whether the suites list shows all of them.</summary>
+    /// <param name="isAll">Whether it does.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>A task that completes once it is kept.</returns>
+    Task KeepAllSuites(bool isAll, CancellationToken cancellation = default);
+
     /// <summary>Finds the sections of a change collapsed last.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>Their names.</returns>
@@ -52,6 +63,8 @@ internal sealed class ViewChoices(IJSRuntime script) : IViewChoices
 
     private readonly string wrap = "word-wrap";
 
+    private readonly string suites = "suites-listed";
+
     /// <inheritdoc />
     public async Task<bool?> Find(string list, CancellationToken cancellation = default)
         => await script.InvokeAsync<string?>("localStorage.getItem", cancellation, Name(list)) is { } kept ? kept == board : null;
@@ -59,6 +72,14 @@ internal sealed class ViewChoices(IJSRuntime script) : IViewChoices
     /// <inheritdoc />
     public async Task Keep(string list, bool isBoard, CancellationToken cancellation = default)
         => await script.InvokeVoidAsync("localStorage.setItem", cancellation, Name(list), isBoard ? board : "list");
+
+    /// <inheritdoc />
+    public async Task<bool> FindAllSuites(CancellationToken cancellation = default)
+        => await script.InvokeAsync<string?>("localStorage.getItem", cancellation, suites) == "all";
+
+    /// <inheritdoc />
+    public async Task KeepAllSuites(bool isAll, CancellationToken cancellation = default)
+        => await script.InvokeVoidAsync("localStorage.setItem", cancellation, suites, isAll ? "all" : "tracked");
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> FindCollapsed(CancellationToken cancellation = default)

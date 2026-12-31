@@ -27,7 +27,7 @@ public sealed class DescriptionTests
 
         Assert.Contains("CHANGE-TITLE:", asked.Prompt, StringComparison.Ordinal);
         Assert.Contains("The labels there are: Bug.", asked.Prompt, StringComparison.Ordinal);
-        Assert.EndsWith("\n\nThe list does not sort.", asked.Prompt, StringComparison.Ordinal);
+        Assert.EndsWith(":\n> The list does not sort.", asked.Prompt, StringComparison.Ordinal);
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("Sort the list", title);
         Assert.Equal(["Bug"], labels);
@@ -129,7 +129,7 @@ public sealed class DescriptionTests
     public async Task AnAutoMergeGoesUnderTheRevisedTitleAndItsReplyRevisesAgain()
     {
         await using Rig rig = await Rig.Create();
-        string id = (await rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
+        string id = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
 
         await rig.Complete(id, summary: "Done.\nCHANGE-TITLE: Sorting works");
         string merging = rig.Worker.Of<PrepareUpdate>()[^1].Title;

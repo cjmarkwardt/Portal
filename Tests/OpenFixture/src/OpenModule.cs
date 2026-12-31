@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.OpenFixture;
 
 /// <summary>
-/// An open module with a worker: it tells who it sees, asks its worker, makes invites and serves releases.
+/// An open module with a worker: it tells who it sees, asks its worker and makes invites.
 /// </summary>
 internal sealed class OpenModule : IPortalModule
 {
@@ -25,20 +25,6 @@ internal sealed class OpenModule : IPortalModule
             await portal.Invites.Revoke(id, cancellation);
             return Results.Ok();
         }).RequirePermission("manage");
-
-        // A release API such as one a module serves to the portal it runs in, with the token it asks for.
-        app.MapGet("/api/releases/{suite}/{product}/latest", (HttpContext context, IPortal portal) =>
-        {
-            if (context.Request.Headers.Authorization != "Bearer open-sesame")
-            {
-                return Results.Unauthorized();
-            }
-
-            string file = Path.Combine(portal.DataFolder, "latest.json");
-            return File.Exists(file) ? Results.Text(File.ReadAllText(file), "application/json") : Results.NotFound();
-        });
-        app.MapGet("/files/{name}", (HttpContext context, IPortal portal, string name) =>
-            context.Request.Headers.Authorization == "Bearer open-sesame" ? Results.File(Path.Combine(portal.DataFolder, Path.GetFileName(name))) : Results.Unauthorized());
     }
 
     private async Task<IResult> Ask(IPortal portal, CancellationToken cancellation)

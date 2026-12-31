@@ -1,5 +1,9 @@
 @* What can be done next with a change, by its state. *@
-@if (Can(PermissionKeys.RunAi))
+@if (Can(PermissionKeys.AddChanges) && State == ChangeState.Report)
+{
+    <Act Text="Open" Icon="check" Run="@(() => Page.Do(new OpenChange { ChangeId = Id }))" />
+}
+@if (Can(PermissionKeys.RunAi) && State != ChangeState.Report)
 {
     if (View.Summary.IsUpdating)
     {

@@ -24,6 +24,21 @@ internal interface IAttachments
     /// <param name="cancellation">Cancels the operation.</param>
     /// <returns>The result.</returns>
     Task<(string Path, string Name)> Find(string id, Caller caller, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Deletes a file its uploader took off before sending it; one something uses is left; only within
+    /// <see cref="IStore.Run{T}" />.
+    /// </summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    void Discard(string id, Caller caller);
+
+    /// <summary>
+    /// Deletes what nothing uses any more, and what was uploaded and never sent once it is nearly a day old; only
+    /// within <see cref="IStore.Run{T}" />.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    void Sweep(SuiteState suite);
 }
 
 /// <inheritdoc />
@@ -31,9 +46,12 @@ internal interface IAttachments
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Attachments(IStore store, IGuard guard, IAccess access, TimeProvider time) : IAttachments
+/// <param name="limits">What may still be attached by those below Developer.</param>
+/// <param name="folders">Checks for room.</param>
+internal sealed class Attachments(IStore store, IGuard guard, IAccess access, TimeProvider time, IUploadLimits limits, ISuiteFolders folders) : IAttachments
 {
-    private readonly long limit = 100L * 1024 * 1024;
+    private readonly long largest = 100L * 1024 * 1024;
+    private readonly TimeSpan abandoned = TimeSpan.FromHours(23);
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
     /// <inheritdoc />
@@ -55,14 +73,20 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
             throw new DevException("The file needs a name.");
         }
 
-        string folder = await store.Run(
+        await folders.CheckRoom(DataGroups.Attachments, suiteId, cancellation);
+
+        (string folder, bool isLimited, long left) = await store.Run(
             () =>
             {
                 SuiteState suite = guard.Suite(suiteId, caller);
                 guard.Active(suite);
-                return access.HasAnywhere(suite, user.Id, PermissionKeys.Report) || access.HasAnywhere(suite, user.Id, PermissionKeys.EditPrompts)
-                    ? Path.Combine(suite.Location, "attachments")
-                    : throw DevException.Forbidden();
+                if (!access.HasAnywhere(suite, user.Id, PermissionKeys.Report) && !access.HasAnywhere(suite, user.Id, PermissionKeys.EditPrompts))
+                {
+                    throw DevException.Forbidden();
+                }
+
+                bool limited = !user.IsAdmin && !access.HasAnywhere(suite, user.Id, PermissionKeys.SeeWork);
+                return (suite.AttachmentFolder, limited, limited ? limits.Left(user.Id, caller.Address) : long.MaxValue);
             },
             cancellation);
         Directory.CreateDirectory(folder);
@@ -78,16 +102,39 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
                 while ((read = await content.ReadAsync(buffer, cancellation)) > 0)
                 {
                     size += read;
-                    if (size > limit)
+                    if (size > largest && !user.IsAdmin)
                     {
                         throw new DevException("A file can have up to 100 MB.");
+                    }
+
+                    if (size > left)
+                    {
+                        throw OverLimit();
                     }
 
                     await target.WriteAsync(buffer.AsMemory(0, read), cancellation);
                 }
             }
 
-            await store.Run(() => guard.Suite(suiteId, caller).Attachments.Add(new() { Id = id, Name = name, Size = size, UserId = user.Id, Time = time.GetUtcNow() }), cancellation);
+            await store.Run(
+                () =>
+                {
+                    SuiteState suite = guard.Suite(suiteId, caller);
+
+                    // Others may have been uploaded meanwhile.
+                    if (isLimited)
+                    {
+                        if (size > limits.Left(user.Id, caller.Address))
+                        {
+                            throw OverLimit();
+                        }
+
+                        limits.Count(user.Id, caller.Address, size);
+                    }
+
+                    suite.Attachments.Add(new() { Id = id, Name = name, Size = size, UserId = user.Id, Time = time.GetUtcNow() });
+                },
+                cancellation);
         }
         catch
         {
@@ -114,7 +161,7 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
                 {
                     if (suite.Attachments.Find(id) is { } file && MayRead(suite, file, caller.Id))
                     {
-                        return (Path.Combine(suite.Location, "attachments", file.Id), file.Name);
+                        return (Path.Combine(suite.AttachmentFolder, file.Id), file.Name);
                     }
                 }
 
@@ -122,11 +169,86 @@ internal sealed class Attachments(IStore store, IGuard guard, IAccess access, Ti
             },
             cancellation);
 
+    /// <inheritdoc />
+    public void Discard(string id, Caller caller)
+    {
+        string userId = caller.Require().Id;
+        SuiteState suite = store.Suites.FirstOrDefault(suite => suite.Attachments.Find(id)?.UserId == userId) ?? throw DevException.Missing("The file");
+        if (!Used(suite).Contains(id))
+        {
+            Delete(suite, id);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Sweep(SuiteState suite)
+    {
+        if (!suite.Attachments.Any())
+        {
+            return;
+        }
+
+        HashSet<string> used = Used(suite);
+        DateTimeOffset before = time.GetUtcNow() - abandoned;
+        foreach (AttachmentData file in suite.Attachments.ToList())
+        {
+            if (used.Contains(file.Id))
+            {
+                file.IsUsed = true;
+            }
+            else if (file.IsUsed || file.Time <= before)
+            {
+                Delete(suite, file.Id);
+            }
+        }
+    }
+
+    private DevException OverLimit()
+        => new("The limit of what you may attach for now is reached. Try again later.");
+
+    private HashSet<string> Used(SuiteState suite)
+        => [.. suite.Changes.SelectMany(change => change.ReportAttachmentIds
+                .Concat(change.Comments.SelectMany(comment => comment.AttachmentIds))
+                .Concat(change.Prepared.Concat(change.Queued).SelectMany(prompt => prompt.Files))
+                .Concat(change.Retry?.Files ?? [])
+                .Concat(change.Thread.SelectMany(entry => entry.AttachmentIds.Concat(entry.Quotes.SelectMany(quote => quote.AttachmentIds)))))
+            .Concat(suite.Jobs.SelectMany(job => job.AttachmentIds.Concat(job.Asked.Concat(job.Joined).SelectMany(prompt => prompt.Files))))];
+
+    private void Delete(SuiteState suite, string id)
+    {
+        // Where that cannot be reached, the file is kept, and tried again later.
+        if (suite.AttachmentRoot is not { } folder)
+        {
+            return;
+        }
+
+        string file = Path.Combine(folder, id);
+        suite.Attachments.Remove(id);
+        store.Defer(_ =>
+        {
+            File.Delete(file);
+            return Task.CompletedTask;
+        });
+    }
+
     private bool MayRead(SuiteState suite, AttachmentData file, string? userId)
         => !access.IsRefused(suite.Data, userId)
-            && ((userId is not null && file.UserId == userId) || suite.Changes.Any(change => access.Has(suite.Data, userId, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId))
-                && (change.ReportAttachmentIds.Contains(file.Id)
-                    || change.Comments.Any(comment => comment.AttachmentIds.Contains(file.Id))
-                    || change.Prepared.Concat(change.Queued).Any(prompt => prompt.AttachmentIds.Contains(file.Id))
-                    || change.Thread.Any(entry => entry.AttachmentIds.Contains(file.Id)))));
+            && ((userId is not null && file.UserId == userId) || suite.Changes.Any(change => IsShown(suite, change, file.Id, userId)));
+
+    // Files of a discussion go to those who see the change, and files of prompts and AI work to those who see that.
+    private bool IsShown(SuiteState suite, ChangeData change, string fileId, string? userId)
+    {
+        ProductData? product = suite.Products.Find(change.ProductId);
+        if (!access.Has(suite.Data, userId, PermissionKeys.SeeChanges, product))
+        {
+            return false;
+        }
+
+        return change.ReportAttachmentIds.Contains(fileId)
+            || change.Comments.Any(comment => comment.AttachmentIds.Contains(fileId))
+            || (access.Has(suite.Data, userId, PermissionKeys.SeeWork, product)
+                && (change.Prepared.Concat(change.Queued).Any(prompt => prompt.IsSeenBy(userId) && prompt.Files.Contains(fileId))
+                    || (change.Retry?.Files.Contains(fileId) ?? false)
+                    || change.Thread.Any(entry => entry.AttachmentIds.Contains(fileId) || entry.Quotes.Any(quote => quote.AttachmentIds.Contains(fileId)))));
+    }
 }

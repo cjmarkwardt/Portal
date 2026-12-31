@@ -1,12 +1,12 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// Makes and takes back invite links, an administrator's and those of modules.
+/// The invite links of modules.
 /// </summary>
 internal interface IInviteService
 {
-    /// <summary>Makes an invite; with no module it is an administrator's.</summary>
-    Task<Invite> Create(string? appId, PortalInviteOptions options, CancellationToken cancellation = default);
+    /// <summary>Makes an invite for a module.</summary>
+    Task<Invite> Create(string appId, PortalInviteOptions options, CancellationToken cancellation = default);
 
     /// <summary>Lists the invites that were not taken back, the newest first.</summary>
     Task<IReadOnlyList<Invite>> List(CancellationToken cancellation = default);
@@ -14,8 +14,8 @@ internal interface IInviteService
     /// <summary>Lists who joined by each invite and can sign in.</summary>
     Task<ILookup<string, string>> Joined(CancellationToken cancellation = default);
 
-    /// <summary>Takes an invite back; with a module, only when it is that module's.</summary>
-    Task Revoke(string id, string? appId, CancellationToken cancellation = default);
+    /// <summary>Takes a module's invite back.</summary>
+    Task Revoke(string id, string appId, CancellationToken cancellation = default);
 
     /// <summary>Finds the invite of a code, when another may still join by it.</summary>
     Task<Invite?> Find(string code, CancellationToken cancellation = default);
@@ -23,6 +23,12 @@ internal interface IInviteService
     /// <summary>Lets a signed-in user join by an invite.</summary>
     /// <exception cref="PortalException">The link no longer works.</exception>
     Task<Invite> Accept(string code, string userId, CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Lets a new account, now confirmed, join by the invite it signed up through, and returns the invite that says
+    /// where it goes, when there is one.
+    /// </summary>
+    Task<Invite?> Confirmed(string userId, CancellationToken cancellation = default);
 
     /// <summary>Gets the link of an invite.</summary>
     string Url(Invite invite);
@@ -32,7 +38,7 @@ internal interface IInviteService
 internal sealed class InviteService(IInviteStore invites, TimeProvider time, PortalConfig config) : IInviteService
 {
     /// <inheritdoc />
-    public async Task<Invite> Create(string? appId, PortalInviteOptions options, CancellationToken cancellation = default)
+    public async Task<Invite> Create(string appId, PortalInviteOptions options, CancellationToken cancellation = default)
     {
         if (options.Uses is <= 0)
         {
@@ -51,7 +57,6 @@ internal sealed class InviteService(IInviteStore invites, TimeProvider time, Por
             AppId = appId,
             Uses = options.Uses,
             Expires = options.Expires,
-            NeedsApproval = options.NeedsApproval,
             AllowsSignUp = options.AllowsSignUp,
             ReturnPath = LocalPath.Of(options.ReturnPath),
             Created = time.GetUtcNow(),
@@ -69,17 +74,17 @@ internal sealed class InviteService(IInviteStore invites, TimeProvider time, Por
         => invites.Joined(cancellation);
 
     /// <inheritdoc />
-    public Task Revoke(string id, string? appId, CancellationToken cancellation = default)
+    public Task Revoke(string id, string appId, CancellationToken cancellation = default)
         => invites.Revoke(id, appId, cancellation);
 
     /// <inheritdoc />
     public async Task<Invite?> Find(string code, CancellationToken cancellation = default)
-        => await invites.Find(code, cancellation) is { } invite && invite.IsUsable(time.GetUtcNow()) ? invite : null;
+        => await invites.Find(code, cancellation) is { AppId: not null } invite && invite.IsUsable(time.GetUtcNow()) ? invite : null;
 
     /// <inheritdoc />
     public async Task<Invite> Accept(string code, string userId, CancellationToken cancellation = default)
     {
-        Invite invite = await invites.Find(code, cancellation) ?? throw Gone();
+        Invite invite = await invites.Find(code, cancellation) is { AppId: not null } found ? found : throw Gone();
 
         // Following a link again after joining by it still leads to the module, even when its uses are gone.
         if (await invites.Has(invite.Id, userId, cancellation))
@@ -87,13 +92,18 @@ internal sealed class InviteService(IInviteStore invites, TimeProvider time, Por
             return invite;
         }
 
-        // An administrator's invite only makes accounts, so it is not used up by those who have one.
-        if (invite.AppId is null)
+        return await invites.Use(invite.Id, userId, cancellation: cancellation) ? invite : throw Gone();
+    }
+
+    /// <inheritdoc />
+    public async Task<Invite?> Confirmed(string userId, CancellationToken cancellation = default)
+    {
+        if (await invites.Pending(userId, cancellation) is { AppId: not null } pending && await invites.Use(pending.Id, userId, true, cancellation))
         {
-            return invite.IsUsable(time.GetUtcNow()) ? invite : throw Gone();
+            return pending;
         }
 
-        return await invites.Use(invite.Id, userId, cancellation) ? invite : throw Gone();
+        return await invites.Last(userId, cancellation) is { AppId: not null } last ? last : null;
     }
 
     /// <inheritdoc />

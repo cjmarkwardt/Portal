@@ -1,22 +1,19 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// A module whose assembly is loaded.
+/// A module whose files are in place.
 /// </summary>
 internal sealed record LoadedModule
 {
-    /// <summary>Gets the context its assemblies are in.</summary>
-    public required ModuleContext Context { get; init; }
+    /// <summary>Gets the module.</summary>
+    public required BuiltInModule Module { get; init; }
 
-    /// <summary>Gets the assembly of the module.</summary>
-    public required Assembly Assembly { get; init; }
-
-    /// <summary>Gets the class that is the module.</summary>
-    public required Type Type { get; init; }
+    /// <summary>Gets the folder its files were written to.</summary>
+    public required string Folder { get; init; }
 
     /// <summary>Gets the folder of its files, such as settings and static files.</summary>
-    public required string Files { get; init; }
+    public string Files => Path.Combine(Folder, "files");
 
     /// <summary>Gets the folder of its worker's program, when it has one.</summary>
-    public required string Worker { get; init; }
+    public string Worker => Path.Combine(Folder, "worker");
 }

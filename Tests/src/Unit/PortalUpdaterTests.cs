@@ -94,12 +94,35 @@ public sealed class PortalUpdaterTests : IDisposable
     public async Task StartingRecordsATakenBackUpdate()
     {
         File.WriteAllText(folder.File("update.failed"), "2.0.0\n");
-        File.WriteAllText(folder.File("update.pending"), "");
-
         await Updater().Started();
 
         settings.Verify(s => s.Set("update.failure", It.Is<string>(text => text.Contains("2.0.0")), default));
         Assert.False(File.Exists(folder.File("update.failed")));
+    }
+
+    [Fact]
+    public async Task AnUpdateCanBeUndoneUntilItIsConfirmed()
+    {
+        Release("3.0.0");
+        PortalUpdater updater = Updater();
+        Assert.False(updater.IsUnconfirmed);
+        await updater.Note("nothing to note");
+        Assert.False(File.Exists(folder.File("update.pending")));
+
+        // As the recovery script leaves it before the new version starts for the first time.
+        File.WriteAllText(folder.File("update.pending"), "1.0.0");
+        File.WriteAllText(folder.File("update.attempted"), string.Empty);
+        Assert.Equal((true, true), (updater.IsUnconfirmed, updater.CanUndo));
+        await Assert.ThrowsAsync<PortalException>(() => updater.Stage());
+        await updater.Note("Dev did not start:\nbroken.");
+        Assert.Equal("1.0.0 (Dev did not start: broken)", File.ReadAllText(folder.File("update.pending")));
+
+        // Stopped by hand before it was confirmed, the version is not held to have failed.
+        updater.Interrupted();
+        Assert.Equal((true, false), (updater.IsUnconfirmed, updater.CanUndo));
+
+        updater.Confirm();
+        Assert.False(updater.IsUnconfirmed);
         Assert.False(File.Exists(folder.File("update.pending")));
     }
 
@@ -149,5 +172,5 @@ public sealed class PortalUpdaterTests : IDisposable
 
     private void Release(string version)
         => releases.Setup(r => r.Latest("cjmarkwardt/Portal", default))
-            .ReturnsAsync(new ReleaseInfo { Version = version, Assets = [new ReleaseAsset { Name = "Markwardt.Portal", Url = "u", ApiUrl = "a", Size = 3 }] });
+            .ReturnsAsync(new ReleaseInfo { Version = version, Assets = [new ReleaseAsset { Name = "Markwardt.Portal", Url = "u", Size = 3 }] });
 }

@@ -9,5 +9,8 @@ public sealed record ChangeEmailRequest
     public required string Email { get; init; }
 
     /// <summary>Gets the password.</summary>
-    public required string Password { get; init; }
+    public string Password { get; init; } = string.Empty;
+
+    /// <summary>Gets the answer of a passkey, in place of the password.</summary>
+    public PasskeyAnswer? Passkey { get; init; }
 }

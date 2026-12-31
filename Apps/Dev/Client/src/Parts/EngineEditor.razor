@@ -1,6 +1,6 @@
 @* The options of one engine on a registered runner. It holds no choice of model: agent levels do. *@
 @inject IDevApi Api
-<FormDialog Title="@(editing.Id.Length == 0 ? "Add Engine" : "Engine")" OnSubmit="Save" OnClose="OnClose">
+<FormDialog Title="@(editing.Id.Length == 0 ? "Add Text Engine" : "Text Engine")" OnSubmit="Save" OnClose="OnClose">
     <label for="engine-name">Name</label>
     <input id="engine-name" type="text" @bind="name" maxlength="40" required />
     <label for="engine-provider">Provider</label>

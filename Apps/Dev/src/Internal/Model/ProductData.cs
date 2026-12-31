@@ -31,13 +31,31 @@ internal sealed record ProductData
     /// <summary>Whether in use.</summary>
     public LifeState State { get; set; }
 
-    /// <summary>The lowest role that gets the source, or null for the suite's.</summary>
+    /// <summary>Gets or sets who sees it, or null for the suite's.</summary>
+    public Visibility? Visibility { get; set; }
+
+    /// <summary>Gets or sets who gets its source, or null for the suite's.</summary>
+    public Source? Source { get; set; }
+
+    /// <summary>
+    /// Gets or sets its own limit of reports a day by someone with no role, -1 for none. With either limit of its
+    /// own, a product is counted by itself.
+    /// </summary>
+    public int? ReportLimit { get; set; }
+
+    /// <summary>Gets or sets its own limit of comments a day by someone with no role, -1 for none.</summary>
+    public int? CommentLimit { get; set; }
+
+    /// <summary>Gets or sets its own days to compaction, 0 for never, or null for the suite's.</summary>
+    public int? CompactDays { get; set; }
+
+    /// <summary>The source role from before the settings, only read to carry the suite over.</summary>
     public Role? SourceRole { get; set; }
 
-    /// <summary>Whether everyone gets the releases, or null for the suite's.</summary>
+    /// <summary>Whether releases were for everyone, only read to carry the suite over.</summary>
     public bool? IsPublic { get; set; }
 
-    /// <summary>Gets or sets whether any signed-in user acts as a Reporter on it, or null for the suite's.</summary>
+    /// <summary>Whether anyone could report, only read to carry the suite over.</summary>
     public bool? IsOpen { get; set; }
 
     /// <summary>The product's table from before roles were fixed, only read to carry the suite over.</summary>

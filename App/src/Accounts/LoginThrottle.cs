@@ -8,6 +8,13 @@ internal interface ILoginThrottle
     /// <summary>Tells whether an attempt may be made.</summary>
     bool IsAllowed(string email, string address);
 
+    /// <summary>
+    /// Takes one of the attempts left for as long as it is being checked, so that many made at once cannot all pass.
+    /// Disposing the result, after any failure was counted, gives it back.
+    /// </summary>
+    /// <returns>The attempt, or <see langword="null" /> when none is left.</returns>
+    IDisposable? Begin(string email, string address);
+
     /// <summary>Counts a failed attempt.</summary>
     void Fail(string email, string address);
 
@@ -24,15 +31,39 @@ internal sealed class LoginThrottle(TimeProvider time) : ILoginThrottle
 
     private readonly TimeSpan window = TimeSpan.FromMinutes(15);
 
+    private readonly Lock counting = new();
+
+    private readonly Dictionary<string, int> pending = [];
+
     private DateTimeOffset pruned = time.GetUtcNow();
 
     /// <inheritdoc />
     public bool IsAllowed(string email, string address)
     {
-        (string Key, int Most)[] limits = Limits(email, address);
+        lock (counting)
+        {
+            return Allows(Limits(email, address));
+        }
+    }
 
-        // An address that has signed in to the account before is not held up by what strangers elsewhere try.
-        return limits.Take(familiar.ContainsKey(limits[0].Key) ? 2 : 3).All(limit => Count(limit.Key) < limit.Most);
+    /// <inheritdoc />
+    public IDisposable? Begin(string email, string address)
+    {
+        (string Key, int Most)[] limits = Limits(email, address);
+        lock (counting)
+        {
+            if (!Allows(limits))
+            {
+                return null;
+            }
+
+            foreach ((string key, _) in limits)
+            {
+                pending[key] = pending.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        return new Attempt(this, limits);
     }
 
     /// <inheritdoc />
@@ -57,6 +88,24 @@ internal sealed class LoginThrottle(TimeProvider time) : ILoginThrottle
         failures.TryRemove(key, out _);
     }
 
+    // An address that has signed in to the account before is not held up by what strangers elsewhere try.
+    private bool Allows((string Key, int Most)[] limits)
+        => limits.Take(familiar.ContainsKey(limits[0].Key) ? 2 : 3).All(limit => Count(limit.Key) + pending.GetValueOrDefault(limit.Key) < limit.Most);
+
+    private void End((string Key, int Most)[] limits)
+    {
+        lock (counting)
+        {
+            foreach ((string key, _) in limits)
+            {
+                if (--pending[key] == 0)
+                {
+                    pending.Remove(key);
+                }
+            }
+        }
+    }
+
     // The tight limit is per account and address together, so a stranger guessing cannot lock the owner out.
     // Accounts are kept as hashes, so that what a stranger types takes no more memory than it should.
     private (string Key, int Most)[] Limits(string email, string address)
@@ -68,9 +117,21 @@ internal sealed class LoginThrottle(TimeProvider time) : ILoginThrottle
 
     // One subscriber commonly holds a whole /64 of IPv6 addresses.
     private string Network(string address)
-        => IPAddress.TryParse(address, out IPAddress? parsed) && parsed.AddressFamily == AddressFamily.InterNetworkV6 && !parsed.IsIPv4MappedToIPv6
-            ? Convert.ToHexString(parsed.GetAddressBytes(), 0, 8)
-            : address;
+    {
+        // What is in front of a bar says what is counted, apart from the address.
+        int bar = address.IndexOf('|');
+        if (bar >= 0)
+        {
+            return address[..(bar + 1)] + Network(address[(bar + 1)..]);
+        }
+
+        if (!IPAddress.TryParse(address, out IPAddress? parsed) || parsed.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            return address;
+        }
+
+        return parsed.IsIPv4MappedToIPv6 ? parsed.MapToIPv4().ToString() : Convert.ToHexString(parsed.GetAddressBytes(), 0, 8);
+    }
 
     private void Prune()
     {
@@ -98,5 +159,11 @@ internal sealed class LoginThrottle(TimeProvider time) : ILoginThrottle
             times.RemoveAll(at => time.GetUtcNow() - at > window);
             return times.Count;
         }
+    }
+
+    private sealed class Attempt(LoginThrottle throttle, (string Key, int Most)[] limits) : IDisposable
+    {
+        public void Dispose()
+            => throttle.End(limits);
     }
 }

@@ -5,12 +5,11 @@
 [![Build](https://github.com/cjmarkwardt/Portal/actions/workflows/build.yml/badge.svg)](https://github.com/cjmarkwardt/Portal/actions/workflows/build.yml)
 ![Coverage](.github/badges/badge_linecoverage.svg)
 
-A self-hosted front door for your own web apps. It signs users in once, with sign-up and invite links when
-you want them, gives each app its own subdomain, controls who may do what with roles, installs and updates
-apps from their releases, and sends mail for them. Apps are ASP.NET Core apps built with the `Markwardt.Portal.Modules` library,
-each packed into one file that the portal loads and runs inside itself. Those in this repository are released
-with the portal and installed from it. The first is **Dev**, where people collaborate on a suite of products:
-they discuss work, have AI do it and release it.
+A self-hosted portal of web apps. Anyone can sign up and signs in once; the portal gives each of its modules its
+own subdomain, controls who may do what with roles, keeps messages, storage and backups, and updates itself from
+its releases. Its modules are ASP.NET Core apps built with the `Markwardt.Portal.Modules` library that are part of
+the portal and run inside it. The first is **Dev**, where people collaborate on a suite of products: they discuss
+work, have AI do it and release it.
 Built on ASP.NET Core, SQLite and MailKit (see [third-party notices](THIRD-PARTY-NOTICES.txt)).
 
 ## Requirements
@@ -32,35 +31,12 @@ chmod +x Markwardt.Portal
 
 Then manage it at `http://localhost:5081` in a browser on that computer.
 
-## Writing an app
-
-```sh
-dotnet new install ./Template
-dotnet new portal-app -n Notes -o Apps/Notes --inRepo
-dotnet sln Portal.slnx add Apps/Notes/Notes.csproj Apps/Notes/Client/Notes.Client.csproj
-```
-
-The pages are a Blazor WebAssembly project beside the module, served by the module itself:
-
-```csharp
-await PortalModule.Run<AppModule>(args);
-
-internal sealed class AppModule : IPortalModule
-{
-    public void Use(WebApplication app)
-    {
-        app.MapPortalClient();
-        app.MapGet("/api/hello", (PortalUser user) => $"Hello, {user.Email}");
-    }
-}
-```
-
 ## Documentation
 
 | File | Covers |
 | --- | --- |
-| [Docs/Api.md](Docs/Api.md) | The app side: modules, manifest, packaging and what the portal provides. |
-| [Docs/Usage.md](Docs/Usage.md) | Installing and running the portal, and writing apps. |
+| [Docs/Api.md](Docs/Api.md) | The module side: writing one, its manifest and what the portal provides. |
+| [Docs/Usage.md](Docs/Usage.md) | Installing, running and using the portal. |
 | [Docs/Architecture.md](Docs/Architecture.md) | Why it is built the way it is. |
 | [Docs/Project.md](Docs/Project.md) | Scripts, publishing and workflows. |
 | [Docs/Components/](Docs/Components) | How the parts inside work. |

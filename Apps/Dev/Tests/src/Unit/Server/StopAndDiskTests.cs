@@ -86,7 +86,7 @@ public sealed class StopAndDiskTests
             await rig.Ran();
         }
 
-        string[] files = Directory.GetFiles(Path.Combine(rig.Folder, "suite"), "app.dll", SearchOption.AllDirectories);
+        string[] files = Directory.GetFiles(rig.Spaces.At("releases", rig.SuiteId), "app.dll", SearchOption.AllDirectories);
 
         Assert.Equal(2, files.Length);
         Assert.Equal(await Inode(files[0]), await Inode(files[1]));
@@ -97,9 +97,9 @@ public sealed class StopAndDiskTests
     {
         await using Rig rig = await Create();
 
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
+        await rig.Admin(new BackupNow { SuiteId = rig.SuiteId });
         rig.Time.Pass(TimeSpan.FromMinutes(5));
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
+        await rig.Admin(new BackupNow { SuiteId = rig.SuiteId });
 
         IReadOnlyList<BackUpSuite> made = rig.Worker.Of<BackUpSuite>();
         Assert.Equal(2, made.Count);

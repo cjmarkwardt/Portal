@@ -39,7 +39,7 @@ internal sealed class IsolationState(ILocalWorker worker) : IIsolationState
 
     private readonly TimeSpan followedEvery = TimeSpan.FromSeconds(2);
 
-    private readonly string unsupported = "Local engines run on Linux only.";
+    private readonly string unsupported = "Local text engines run on Linux only.";
 
     private readonly SemaphoreSlim gate = new(1, 1);
 

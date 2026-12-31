@@ -106,7 +106,7 @@ internal sealed class ReleaseScripts(IStore store, IOutbox outbox, IBriefs brief
 
     /// <inheritdoc />
     public string Folder(SuiteState suite, string releaseId)
-        => Path.Combine(suite.Location, "releases", releaseId);
+        => Path.Combine(suite.ReleaseFolder, releaseId);
 
     /// <inheritdoc />
     public bool Start(SuiteState suite, ReleaseData release, ReleaseStep step)

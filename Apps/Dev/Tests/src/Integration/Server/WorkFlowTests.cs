@@ -175,7 +175,7 @@ public sealed class WorkFlowTests
         await live.Merge(copy);
 
         Assert.Contains("+fixed", history, StringComparison.Ordinal);
-        Assert.Contains("Asked: write fix.txt fixed", history, StringComparison.Ordinal);
+        Assert.Contains("\n> write fix.txt fixed", history, StringComparison.Ordinal);
         Assert.Equal("fixed", await live.Read("fix.txt", line: next));
         Assert.Null(await live.Read("fix.txt"));
         ChangeView replica = await rig.Send("developer", new GetChange { ChangeId = copy });

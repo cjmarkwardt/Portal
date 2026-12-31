@@ -26,7 +26,8 @@ internal interface INotifier
 /// <param name="portal">The portal.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, TimeProvider time, ILogger<Notifier> logger) : INotifier
+/// <param name="voices">Puts current names in place of marks.</param>
+internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, TimeProvider time, ILogger<Notifier> logger, IVoices voices) : INotifier
 {
     /// <inheritdoc />
     public string PushKey()
@@ -59,7 +60,7 @@ internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, T
         }
 
         string key = Key();
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new { title, text, url }, DevJson.Options);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new { title = voices.Named(title), text = voices.Named(text), url }, DevJson.Options);
         store.Defer(deferred =>
         {
             // Push services can be slow, and nobody waits for them.
@@ -98,6 +99,13 @@ internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, T
             {
                 try
                 {
+                    // Push stops when the sign-in it was turned on in ends.
+                    if (target.SessionId.Length > 0 && !await portal.Sessions.IsSignedIn(target.SessionId, cancellation))
+                    {
+                        await store.Run(() => store.Global.Subscriptions.Remove(target.Id), cancellation);
+                        continue;
+                    }
+
                     if (await push.Send(target, payload, key, subject, cancellation))
                     {
                         await store.Run(() => store.Global.Subscriptions.Remove(target.Id), cancellation);

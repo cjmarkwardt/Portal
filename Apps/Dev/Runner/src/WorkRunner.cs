@@ -41,7 +41,7 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
     {
         if (OperatingSystem.IsWindows())
         {
-            await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = "Engines run on Linux only.", IsUnprompted = true }, cancellation);
+            await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = "Text engines run on Linux only.", IsUnprompted = true }, cancellation);
             return;
         }
 

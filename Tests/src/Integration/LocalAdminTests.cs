@@ -3,6 +3,24 @@ namespace Markwardt.Portal.Tests.Integration;
 public sealed class LocalAdminTests
 {
     [Fact]
+    public async Task TheAdminCommandMakesAnAdministratorAndSetsItsPasswordAgain()
+    {
+        using TempFolder folder = new();
+        string config = folder.File("config.json");
+        await File.WriteAllTextAsync(config, JsonSerializer.Serialize(new { domain = "example.test", dataFolder = folder.File("data") }));
+        StringWriter output = new();
+
+        foreach (string password in (string[])["the first password", "the second password"])
+        {
+            int code = await new Cli(new StringReader(password), output, false).Run(["admin", "admin@example.test", "--config", config]);
+
+            Assert.True(code == 0, output.ToString());
+        }
+
+        Assert.Contains("admin@example.test is an administrator", output.ToString());
+    }
+
+    [Fact]
     public async Task ANewPortalIsSetUpFromTheComputerItself()
     {
         await using TestPortal portal = await TestPortal.Start();
@@ -14,28 +32,36 @@ public sealed class LocalAdminTests
         Assert.Contains("blazor.webassembly.js", home);
         MeView me = await local.Read<MeView>($"{here}/api/me");
         Assert.Equal((false, true, true), (me.SignedIn, me.Local, me.IsAdmin));
-        foreach (string page in (string[])["/admin/modules", "/admin/users", "/admin/roles", "/admin/mail", "/admin/system"])
+        foreach (string page in (string[])["/admin/modules", "/admin/users", "/admin/settings"])
         {
             Assert.Equal(HttpStatusCode.OK, (await local.Get($"{here}{page}")).Status);
-            Assert.Equal(HttpStatusCode.OK, (await local.Call($"{here}/api{page}")).Status);
+        }
+
+        foreach (string read in (string[])["modules", "users", "signup", "mail", "system"])
+        {
+            Assert.Equal(HttpStatusCode.OK, (await local.Call($"{here}/api/admin/{read}")).Status);
         }
 
         // Pages of an account are not here, nor is what they ask for.
-        foreach (string page in (string[])["/login", "/account", "/authorize", "/password", "/api/session", "/api/invite"])
+        foreach (string page in (string[])["/login", "/account", "/authorize", "/password", "/signup", "/confirm", "/api/session", "/api/signup", "/api/invite"])
         {
             Assert.Equal("/", (await local.Get($"{here}{page}")).Address.AbsolutePath);
         }
 
         // Turning it off needs another way in first.
-        Assert.Contains("First create an administrator", (await local.Post($"{here}/api/admin/system/local/off")).Message);
+        Assert.Contains("First make an administrator", (await local.Post($"{here}/api/admin/system/local/off")).Message);
 
-        Reply invited = await local.Do($"{here}/api/admin/users", new UserInviteRequest { Email = "admin@example.test", Roles = [1] });
+        // The first administrator signs up like anyone, and is confirmed and given the role from the computer.
         using Browser admin = portal.Browser();
-        await admin.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = invited.Link!.Split("token=")[1], Password = portal.Password, Again = portal.Password });
+        Assert.Contains("administrator has to confirm", (await admin.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Ada", Email = "admin@example.test", Password = portal.Password })).Message);
+        string id = (await local.Read<UsersView>($"{here}/api/admin/users")).Users.Single().Id;
+        await local.Do($"{here}/api/admin/users/{id}/confirm");
+        await local.Do($"{here}/api/admin/users/{id}/roles", new RolesRequest { Roles = [new HeldRoleView { Module = string.Empty, Id = "admin" }] });
         using Browser signedIn = await portal.SignedIn("admin@example.test");
 
         // An administrator account makes others.
-        Assert.Contains("/password?token=", (await signedIn.Do($"{portal.Url}/api/admin/users", new UserInviteRequest { Email = "second@example.test", Roles = [1] })).Link);
+        string second = await portal.Account("second@example.test");
+        await signedIn.Do($"{portal.Url}/api/admin/users/{second}/roles", new RolesRequest { Roles = [new HeldRoleView { Module = string.Empty, Id = "admin" }] });
 
         await local.Do($"{here}/api/admin/system/local/off");
         (HttpStatusCode off, string message, _) = await local.Get($"{here}/admin/users");
@@ -74,7 +100,7 @@ public sealed class LocalAdminTests
         // A change asked for by another page, such as another program's on this computer.
         foreach (string? origin in (string?[])[null, "null", "http://evil.test", "http://localhost:1"])
         {
-            using HttpRequestMessage forged = new(HttpMethod.Post, $"{here}/api/admin/roles") { Content = JsonContent.Create(new NameRequest { Name = "Sneaky" }) };
+            using HttpRequestMessage forged = new(HttpMethod.Post, $"{here}/api/admin/signup") { Content = JsonContent.Create(new SignUpView { ConfirmsEmail = false, MailLimit = 0, AddressLimit = 0 }) };
             forged.Headers.Add("X-Portal", "1");
             if (origin is not null)
             {
@@ -84,7 +110,8 @@ public sealed class LocalAdminTests
             Assert.Equal(HttpStatusCode.BadRequest, (await local.Send(forged)).Status);
         }
 
-        Assert.DoesNotContain(await local.Read<List<RoleView>>($"{here}/api/admin/roles"), role => role.Name == "Sneaky");
-        Assert.Contains("Role added", (await local.Do($"{here}/api/admin/roles", new NameRequest { Name = "Editors" })).Message);
+        Assert.True((await local.Read<SignUpView>($"{here}/api/admin/signup")).ConfirmsEmail);
+        await local.Do($"{here}/api/admin/signup", new SignUpView { ConfirmsEmail = false, MailLimit = 0, AddressLimit = 0 });
+        Assert.False((await local.Read<SignUpView>($"{here}/api/admin/signup")).ConfirmsEmail);
     }
 }

@@ -98,67 +98,19 @@ public sealed class SuiteTests
     {
         await using Rig rig = await Rig.Create();
         await rig.Send("owner", new SaveSecret { ProductId = rig.ProductId, Name = "TOKEN", Value = "secret-to-keep-out" });
-        string location = Path.Combine(rig.Folder, "backups");
-        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", SourceRole = Role.Developer, IsPublic = false, StatusMinutes = 5, BackupHours = 24, BackupLocation = location });
+        string backup = await rig.BackUp();
 
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-
-        string records = Directory.GetFiles(Path.Combine(location, rig.SuiteId), "suite.db", SearchOption.AllDirectories).Single();
+        string records = Directory.GetFiles(rig.Spaces.At("backups", rig.SuiteId), "suite.db", SearchOption.AllDirectories).Single();
         string content = Encoding.Latin1.GetString(await File.ReadAllBytesAsync(records));
         Assert.DoesNotContain("secret-to-keep-out", content, StringComparison.Ordinal);
         Assert.Contains("TOKEN", content, StringComparison.Ordinal);
 
-        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups.Single();
-        await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
 
         SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
         Assert.Equal(rig.Agent, suite.Data.DefaultAgent);
         Assert.NotNull(rig.Store.Global.Engines.Find(rig.EngineId));
         Assert.Equal("secret-to-keep-out", suite.Products.Find(rig.ProductId)!.Secrets.Single().Value);
-    }
-
-    [Fact]
-    public async Task ASuiteNeedsNoBackupFolder()
-    {
-        await using Rig rig = await Rig.Create();
-        string id = (await rig.Send("owner", new CreateSuite { Name = "Plain", Location = Path.Combine(rig.Folder, "plain") })).Id;
-
-        await rig.Tick();
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new BackupNow { SuiteId = id }));
-        SuiteSettings settings = await rig.Send("owner", new GetSuiteSettings { SuiteId = id });
-        Assert.Equal(("", 0), (settings.BackupLocation, settings.Backups.Count));
-        Assert.DoesNotContain(rig.Worker.Of<BackUpSuite>(), request => request.Suite.Id == id);
-
-        SaveSuiteSettings save = new() { SuiteId = id, Name = "Plain", SourceRole = Role.Developer, IsPublic = false, StatusMinutes = 5, BackupHours = 24, BackupLocation = Path.Combine(rig.Folder, "later") };
-        await rig.Send("owner", save);
-        await rig.Send("owner", new BackupNow { SuiteId = id });
-        await rig.Send("owner", save with { BackupLocation = "" });
-        Assert.Equal("", (await rig.Send("owner", new GetSuiteSettings { SuiteId = id })).BackupLocation);
-    }
-
-    [Fact]
-    public async Task AFolderDevMayNotUseIsRefusedNamingItsAccount()
-    {
-        // Folder modes are how this is made to happen, and Dev's server only runs on Linux.
-        if (!OperatingSystem.IsLinux())
-        {
-            return;
-        }
-
-        await using Rig rig = await Rig.Create();
-        string closed = Directory.CreateDirectory(Path.Combine(rig.Folder, "closed")).FullName;
-        File.SetUnixFileMode(closed, UnixFileMode.None);
-
-        try
-        {
-            DevException refused = await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Shut", Location = Path.Combine(closed, "suite") }));
-
-            Assert.Contains($"the account {Environment.UserName}", refused.Message, StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
     }
 
     [Fact]
@@ -184,19 +136,15 @@ public sealed class SuiteTests
     public async Task ASuiteWhoseDriveIsLostIsNotHeldBackByWhatIsRememberedOfIt()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups[0];
-        string lost = Path.Combine(rig.Folder, "suite");
-        Directory.Delete(lost, true);
+        string backup = await rig.BackUp();
+        Directory.Delete(rig.SuiteFolder(), true);
         await rig.Restart();
         Assert.Empty((await rig.Send("owner", new ListSuites())).Suites);
 
         // The fake worker writes no backup of its own, so the records and folders are all there is.
-        string id = (await rig.Send("owner", new RestoreBackup { BackupFolder = Path.Combine(rig.Folder, "backup", rig.SuiteId, backup), Location = lost })).Id;
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
 
-        Assert.Equal(rig.SuiteId, id);
-        Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
-        Assert.Equal(Path.Combine(lost), (await rig.Send("owner", new GetSuiteSettings { SuiteId = id })).Location);
+        Assert.Equal(rig.SuiteId, Assert.Single((await rig.Send("owner", new ListSuites())).Suites).Id);
     }
 
     [Fact]

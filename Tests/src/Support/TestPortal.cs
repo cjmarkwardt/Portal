@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Tests;
 
 /// <summary>
-/// A real portal running apps as child processes, with stand-ins for GitHub and the mail server.
+/// A real portal with the modules a test gives it, and stand-ins for GitHub and the mail server.
 /// </summary>
 internal sealed class TestPortal : IAsyncDisposable
 {
@@ -16,6 +16,9 @@ internal sealed class TestPortal : IAsyncDisposable
 
     public PortalConfig Config { get; private set; } = null!;
 
+    /// <summary>Gets what says which addresses arrive at the portal, which all do unless a test says otherwise.</summary>
+    public Mock<IReachability> Reachability { get; private set; } = null!;
+
     public IServiceProvider Services => app.Services;
 
     public string Url => Config.PortalUrl;
@@ -28,7 +31,7 @@ internal sealed class TestPortal : IAsyncDisposable
     /// </summary>
     public byte[] Executable { get; } = Encoding.UTF8.GetBytes($"#!/bin/sh\nexec dotnet \"{Path.Combine(AppContext.BaseDirectory, "Markwardt.Portal.dll")}\" \"$@\"\n");
 
-    public static async Task<TestPortal> Start(TimeProvider? time = null, bool installed = false)
+    public static async Task<TestPortal> Start(TimeProvider? time = null, bool installed = false, IModuleCatalog? modules = null, Func<PortalConfig, Task>? seed = null, Action<IServiceCollection>? also = null)
     {
         TestPortal portal = new();
         await portal.GitHub.Start();
@@ -36,17 +39,25 @@ internal sealed class TestPortal : IAsyncDisposable
         Mock<IReachability> reachability = new();
         reachability.Setup(r => r.Reaches(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         portal.Choose();
+        if (seed is not null)
+        {
+            await seed(portal.Config);
+        }
+
+        portal.Reachability = reachability;
         portal.configure = services =>
         {
             services.AddSingleton(reachability.Object);
+            services.AddSingleton(modules ?? new ModuleCatalog([]));
 
-            // The portal finds its own names on this machine too, as when a module is installed from another one.
+            // The portal finds its own names on this machine too.
             services.AddSingleton(new HttpClient(Handler(portal.Config.Port)) { Timeout = TimeSpan.FromMinutes(10) });
 
             // Never systemd's, even when the tests run below a portal that is.
             services.AddSingleton<IWorkerHost, ProcessWorkerHost>();
             services.AddSingleton(time ?? TimeProvider.System);
             services.AddLogging(logging => logging.ClearProviders());
+            also?.Invoke(services);
             if (installed)
             {
                 services.AddSingleton(portal.Install());
@@ -69,11 +80,16 @@ internal sealed class TestPortal : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops the portal and starts it again, as systemd does after <c>Restart</c>.</summary>
-    public async Task Restart()
+    /// <summary>Stops the portal and starts it again, as systemd does after <c>Restart</c>, doing something in between.</summary>
+    public async Task Restart(Func<Task>? meanwhile = null)
     {
         await app.StopAsync();
         await app.DisposeAsync();
+        if (meanwhile is not null)
+        {
+            await meanwhile();
+        }
+
         await Run();
     }
 
@@ -106,6 +122,19 @@ internal sealed class TestPortal : IAsyncDisposable
         return await SignedIn(email);
     }
 
+    /// <summary>Makes an account that can sign in, holding the roles given, and returns its identifier.</summary>
+    public async Task<string> Account(string email, string? name = null, params HeldRole[] roles)
+    {
+        string id = Guid.NewGuid().ToString("N");
+        await Services.GetRequiredService<IUserStore>().Add(new User { Id = id, Email = email, Name = name ?? email.Split('@')[0], PasswordHash = Services.GetRequiredService<IPasswords>().Hash(Password) });
+        if (roles.Length > 0)
+        {
+            await Services.GetRequiredService<IRoleStore>().Set(id, roles, [.. roles.Select(role => role.Module)]);
+        }
+
+        return id;
+    }
+
     public async Task<Browser> SignedIn(string email, string? password = null)
     {
         Browser browser = Browser();
@@ -124,14 +153,6 @@ internal sealed class TestPortal : IAsyncDisposable
             User = string.Empty,
             FromAddress = "portal@example.test",
         });
-
-    /// <summary>Publishes a release of the open fixture module.</summary>
-    public async Task ReleaseOpen(string tag)
-        => GitHub.Publish("owner/open", tag, await Published.Open());
-
-    /// <summary>Publishes a release of the sample module.</summary>
-    public async Task Release(string tag)
-        => GitHub.Publish("owner/sample", tag, await Published.Sample());
 
     private void Choose()
     {

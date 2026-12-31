@@ -40,6 +40,8 @@ internal sealed class Browser(IGuard guard) : IBrowser
         }
         else
         {
+            // Getting the source gives no sight of changes to those who may not see them.
+            guard.Require(suite, caller, PermissionKeys.SeeChanges, product);
             ChangeData change = suite.Changes.Find(target.ChangeId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The change");
             LineData line = suite.Lines.Find(change.LineId) ?? throw new DevException("It has no line yet.");
 

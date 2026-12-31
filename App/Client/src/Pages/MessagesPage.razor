@@ -1,0 +1,552 @@
+@page "/messages"
+@inherits PortalPage
+@implements IAsyncDisposable
+@inject IMessaging Device
+
+<div class="page-head">
+    <h1>Messages</h1>
+    @if (Loaded && !Me.Local)
+    {
+        <button type="button" @onclick="OpenPicker">New Message</button>
+        @if (canPush)
+        {
+            <button type="button" class="quiet" disabled="@switching" @onclick="TogglePush">@(pushOn ? "Turn Off Notifications" : "Turn On Notifications")</button>
+        }
+    }
+</div>
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p><p><a href="messages">Messages</a></p></div>
+}
+else if (view is not null)
+{
+    <div class="chat@(Open is null ? string.Empty : " open")">
+        <div class="card chat-list">
+            @if (view.Conversations.Count == 0 && view.Contacts.Count == 0 && view.Blocked.Count == 0)
+            {
+                <p class="muted">No messages.</p>
+            }
+            @foreach (ConversationRow row in view.Conversations)
+            {
+                <a class="chat-row@(row.Person.Id == To ? " active" : string.Empty)" href="@Link(row.Person.Id)" @key="row.Person.Id">
+                    <AccountAvatar Id="@row.Person.Id" Name="@row.Person.Name" Version="@row.Person.Avatar" />
+                    <span class="chat-about">
+                        <span class="chat-name">@row.Person.Name @if (row.Person.IsVerified) { <Verified /> }</span>
+                        <span class="muted chat-last">@row.Text</span>
+                    </span>
+                    @if (row.Unread > 0)
+                    {
+                        <span class="badge accent">@row.Unread</span>
+                    }
+                </a>
+            }
+            @foreach ((string heading, IReadOnlyList<MessagePerson> people) in Lists)
+            {
+                <h3 @key="heading">@heading</h3>
+                @foreach (MessagePerson person in people)
+                {
+                    <a class="chat-row@(person.Id == To ? " active" : string.Empty)" href="@Link(person.Id)" @key="@($"{heading} {person.Id}")">
+                        <AccountAvatar Id="@person.Id" Name="@person.Name" Version="@person.Avatar" />
+                        <span class="chat-name">@person.Name @if (person.IsVerified) { <Verified /> }</span>
+                    </a>
+                }
+            }
+        </div>
+        @if (Open is { } open)
+        {
+            <div class="card chat-view">
+                <div class="chat-head">
+                    <a class="button ghost back" href="messages" aria-label="Back" title="Back"><Icon Name="back" /></a>
+                    <span class="grow">
+                        @if (open.Person.IsDeleted)
+                        {
+                            <span class="chat-name">@open.Person.Name</span>
+                        }
+                        else
+                        {
+                            <PersonLink Id="@open.Person.Id" Name="@open.Person.Name" ShowAvatar="true" @key="open.Person.Id" />
+                        }
+                    </span>
+                    @if (!open.Person.IsDeleted)
+                    {
+                        <button type="button" class="quiet" disabled="@Busy" @onclick="ToggleContact">@(open.Person.IsContact ? "Remove Contact" : "Save Contact")</button>
+                        <button type="button" class="quiet" disabled="@Busy" @onclick="ToggleBlock">@(open.IsBlocked ? "Unblock" : "Block")</button>
+                    }
+                </div>
+                <div class="chat-messages" @ref="scroller">
+                    @if (open.Earlier || before is not null)
+                    {
+                        <p class="row">
+                            @if (open.Earlier)
+                            {
+                                <button type="button" class="quiet" @onclick="() => Page(open.Messages[0].Id)">Earlier</button>
+                            }
+                            @if (before is not null)
+                            {
+                                <button type="button" class="quiet" @onclick="() => Page(null)">Latest</button>
+                            }
+                        </p>
+                    }
+                    @foreach (MessageRow message in open.Messages)
+                    {
+                        <div class="message@(message.Mine ? " mine" : string.Empty)" @key="message.Id">
+                            @if (message.Text.Length > 0)
+                            {
+                                <div class="message-text">@message.Text</div>
+                            }
+                            @foreach (MessageFileRow attached in message.Files)
+                            {
+                                <div class="message-file" @key="attached.Id">
+                                    <Icon Name="file" />
+                                    @if (attached.Expired)
+                                    {
+                                        <span class="muted">@attached.Name (Expired)</span>
+                                    }
+                                    else
+                                    {
+                                        <a href="api/messages/files/@attached.Id" download="@attached.Name">@attached.Name</a>
+                                        <span class="muted">@Size(attached.Size)</span>
+                                    }
+                                </div>
+                            }
+                            <div class="message-foot">
+                                <span class="muted">@message.Time.ToLocalTime().ToString("MMM d, HH:mm")</span>
+                                @if (message.Mine)
+                                {
+                                    <button type="button" class="link" disabled="@Busy" @onclick="() => Delete(message.Id)">@(deleting == message.Id ? "Delete For Both" : "Delete")</button>
+                                }
+                                else if (message.Reported)
+                                {
+                                    <span class="muted">Reported</span>
+                                }
+                                else
+                                {
+                                    <button type="button" class="link" disabled="@Busy" @onclick="() => Report(message.Id)">@(reporting == message.Id ? "Report To Admins" : "Report")</button>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+                @if (open.CanSend)
+                {
+                    <form class="chat-compose" @onsubmit="Send">
+                        @if (attachments.Count > 0)
+                        {
+                            <div class="row">
+                                @foreach (MessageFileRow waiting in attachments)
+                                {
+                                    <span class="badge" @key="waiting.Id">
+                                        @waiting.Name
+                                        <button type="button" class="link" aria-label="@($"Remove {waiting.Name}")" @onclick="() => Detach(waiting)">&times;</button>
+                                    </span>
+                                }
+                            </div>
+                        }
+                        @if (refusal is not null)
+                        {
+                            <p class="bad" role="alert">@refusal</p>
+                        }
+                        <textarea aria-label="Message" rows="2" maxlength="8000" @bind="draft" @bind:event="oninput" @onkeydown="Key"></textarea>
+                        <div class="row">
+                            <label class="button quiet@(open.CanAttach && !uploading ? string.Empty : " off")" title="@(open.CanAttach ? "Attach Files" : "Files can be sent once they write back or save you")">
+                                <Icon Name="attach" />@(uploading ? "Uploading..." : "Attach")
+                                <input class="sr-only" type="file" multiple disabled="@(!open.CanAttach || uploading)" @ref="file" @onchange="Attach" />
+                            </label>
+                            <span class="grow"></span>
+                            <button disabled="@(Busy || uploading)">Send</button>
+                        </div>
+                    </form>
+                }
+                else
+                {
+                    <p class="muted chat-compose">@(open.IsBlocked ? "Blocked." : "This account cannot be messaged.")</p>
+                }
+            </div>
+        }
+    </div>
+}
+
+@if (picking)
+{
+    <Dialog Title="New Message" OnClose="() => picking = false">
+        <input type="search" aria-label="Name" placeholder="Name" autocomplete="off" @bind="query" @bind:event="oninput" @bind:after="Search" />
+        <div class="chat-picker">
+            @foreach (MessagePerson person in found)
+            {
+                <button type="button" class="ghost chat-row" @key="person.Id" @onclick="() => Pick(person.Id)">
+                    <AccountAvatar Id="@person.Id" Name="@person.Name" Version="@person.Avatar" />
+                    <span class="chat-name grow">@person.Name @if (person.IsVerified) { <Verified /> }</span>
+                    @if (person.IsContact)
+                    {
+                        <span class="badge">Contact</span>
+                    }
+                </button>
+            }
+            @if (found.Count == 0 && searched)
+            {
+                <p class="muted">Nobody.</p>
+            }
+        </div>
+    </Dialog>
+}
+
+@code {
+    private readonly TimeSpan every = TimeSpan.FromSeconds(10);
+    private readonly CancellationTokenSource stop = new();
+    private readonly List<MessageFileRow> attachments = [];
+
+    private MessagesView? view;
+    private ConversationView? conversation;
+    private IReadOnlyList<MessagePerson> found = [];
+    private ElementReference scroller;
+    private ElementReference file;
+    private PushRequest? subscription;
+    private string? with;
+    private string query = string.Empty;
+    private string draft = string.Empty;
+    private string? refusal;
+    private long? before;
+    private long? deleting;
+    private long? reporting;
+    private long shownLast;
+    private bool picking;
+    private bool searched;
+    private bool uploading;
+    private bool canPush;
+    private bool pushOn;
+    private bool switching;
+    private bool scroll;
+    private bool polling;
+
+    /// <summary>Gets or sets whom the open conversation is with.</summary>
+    [Parameter]
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? To { get; set; }
+
+    private ConversationView? Open => conversation is not null && conversation.Person.Id == To ? conversation : null;
+
+    private IEnumerable<(string, IReadOnlyList<MessagePerson>)> Lists
+        => new (string, IReadOnlyList<MessagePerson>)[] { ("Contacts", view!.Contacts), ("Blocked", view.Blocked) }.Where(list => list.Item2.Count > 0);
+
+    private string Path => $"api/messages/with/{Uri.EscapeDataString(To ?? string.Empty)}";
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+        await Discard();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if (Me.Local)
+        {
+            throw new ApiException("Sign in with an account for messages.");
+        }
+
+        // A draft belongs to the conversation it was written in.
+        if (with != To)
+        {
+            with = To;
+            draft = string.Empty;
+            refusal = null;
+            before = deleting = reporting = null;
+            shownLast = 0;
+            picking = false;
+            await Discard();
+        }
+
+        await Fetch();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (scroll && Open is not null)
+        {
+            scroll = false;
+            await Device.ToEnd(scroller);
+        }
+
+        if (!polling && view is not null)
+        {
+            polling = true;
+            _ = Poll(stop.Token);
+            canPush = await Device.CanPush();
+            if (canPush)
+            {
+                subscription = await Device.Subscription();
+                pushOn = subscription is not null && (await Api.Post<PushStateView>("api/messages/push/state", subscription)).On;
+            }
+
+            StateHasChanged();
+        }
+    }
+
+    private async Task Fetch()
+    {
+        MessagesView overview = await Api.Get<MessagesView>("api/messages");
+        if (To is { } to)
+        {
+            ConversationView shown = await Api.Get<ConversationView>(before is null ? Path : $"{Path}?before={before}");
+            if (to != To)
+            {
+                return;
+            }
+
+            long last = shown.Messages.Count > 0 ? shown.Messages[^1].Id : 0;
+            scroll |= last != shownLast;
+            shownLast = last;
+            conversation = shown;
+            if (overview.Conversations.Any(row => row.Person.Id == to && row.Unread > 0))
+            {
+                await Api.Post($"{Path}/read");
+                overview = await Api.Get<MessagesView>("api/messages");
+                await Account.Refresh();
+            }
+        }
+
+        // The account menu's count goes by what is unread here.
+        else if (view is not null && overview.Conversations.Sum(row => row.Unread) != view.Conversations.Sum(row => row.Unread))
+        {
+            await Account.Refresh();
+        }
+
+        view = overview;
+    }
+
+    private async Task Poll(CancellationToken cancellation)
+    {
+        using PeriodicTimer timer = new(every);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation))
+            {
+                await InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await Fetch();
+                        StateHasChanged();
+                    }
+                    catch (ApiException)
+                    {
+                        // Tried again at the next tick.
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string Link(string id)
+        => $"messages?to={Uri.EscapeDataString(id)}";
+
+    private async Task OpenPicker()
+    {
+        picking = true;
+        query = string.Empty;
+        await Search();
+    }
+
+    private async Task Search()
+    {
+        string asked = query;
+        try
+        {
+            IReadOnlyList<MessagePerson> answer = await Api.Get<IReadOnlyList<MessagePerson>>($"api/messages/people?query={Uri.EscapeDataString(asked)}");
+            if (asked == query)
+            {
+                found = answer;
+                searched = true;
+            }
+        }
+        catch (ApiException exception)
+        {
+            Notices.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+    }
+
+    private void Pick(string id)
+    {
+        picking = false;
+        Navigation.NavigateTo(Link(id));
+    }
+
+    private async Task Page(long? earlier)
+    {
+        before = earlier;
+        shownLast = 0;
+        await Reload();
+    }
+
+    private async Task Key(KeyboardEventArgs arguments)
+    {
+        if (arguments is { Key: "Enter", CtrlKey: true } or { Key: "Enter", MetaKey: true })
+        {
+            await Send();
+        }
+    }
+
+    private async Task Send()
+    {
+        if (uploading || (draft.Trim().Length == 0 && attachments.Count == 0))
+        {
+            return;
+        }
+
+        refusal = null;
+        string sent = draft;
+        List<string> files = [.. attachments.Select(one => one.Id)];
+        before = null;
+        if (await Do(Path, new SendMessageRequest { Text = sent, Files = files }) is { } reply)
+        {
+            if (reply.IsError)
+            {
+                refusal = reply.Message;
+                Notices.Show(null);
+            }
+            else
+            {
+                draft = string.Empty;
+                attachments.RemoveAll(one => files.Contains(one.Id));
+            }
+        }
+    }
+
+    private async Task Attach()
+    {
+        if (To is not { } to)
+        {
+            return;
+        }
+
+        uploading = true;
+        refusal = null;
+        StateHasChanged();
+        UploadOutcome outcome = await Device.Upload(file, to, conversation?.FileLimit ?? 0);
+        uploading = false;
+        if (to == To)
+        {
+            attachments.AddRange(outcome.Files);
+            refusal = outcome.Error;
+        }
+        else
+        {
+            foreach (MessageFileRow late in outcome.Files)
+            {
+                await Api.Delete($"api/messages/files/{late.Id}");
+            }
+        }
+    }
+
+    private async Task Detach(MessageFileRow waiting)
+    {
+        attachments.Remove(waiting);
+        await Api.Delete($"api/messages/files/{waiting.Id}");
+    }
+
+    // Files taken off before sending go at once.
+    private async Task Discard()
+    {
+        List<MessageFileRow> left = [.. attachments];
+        attachments.Clear();
+        foreach (MessageFileRow one in left)
+        {
+            await Api.Delete($"api/messages/files/{one.Id}");
+        }
+    }
+
+    private async Task Delete(long id)
+    {
+        if (deleting != id)
+        {
+            deleting = id;
+            return;
+        }
+
+        deleting = null;
+        await Finish(await Api.Delete($"api/messages/{id}"), leave: false);
+    }
+
+    private async Task Report(long id)
+    {
+        if (reporting != id)
+        {
+            reporting = id;
+            return;
+        }
+
+        reporting = null;
+        await Do($"api/messages/{id}/report");
+    }
+
+    private Task ToggleContact()
+        => Mark("contacts", !conversation!.Person.IsContact);
+
+    private Task ToggleBlock()
+        => Mark("blocks", !conversation!.IsBlocked);
+
+    private async Task Mark(string kind, bool set)
+    {
+        string path = $"api/messages/{kind}/{Uri.EscapeDataString(To!)}";
+        if (set)
+        {
+            await Do(path);
+        }
+        else
+        {
+            await Finish(await Api.Delete(path), leave: false);
+        }
+    }
+
+    private async Task TogglePush()
+    {
+        switching = true;
+        Notices.Show(null);
+        try
+        {
+            if (pushOn)
+            {
+                if (subscription is not null)
+                {
+                    await Api.Post("api/messages/push/off", subscription);
+                }
+
+                await Device.Unsubscribe();
+                subscription = null;
+                pushOn = false;
+            }
+            else
+            {
+                PushKeyView key = await Api.Get<PushKeyView>("api/messages/push");
+                subscription = await Device.Subscribe(key.Key);
+                if (subscription is null)
+                {
+                    Notices.Show(new Reply { Message = "The browser does not allow notifications for this site.", IsError = true });
+                }
+                else
+                {
+                    Reply reply = await Api.Post("api/messages/push", subscription);
+                    pushOn = !reply.IsError;
+                    Notices.Show(reply);
+                }
+            }
+        }
+        catch (ApiException exception)
+        {
+            Notices.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+        finally
+        {
+            switching = false;
+        }
+    }
+
+    private string Size(long bytes)
+        => bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024.0:0} KB" : $"{bytes} B";
+}

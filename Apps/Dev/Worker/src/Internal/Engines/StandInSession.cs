@@ -38,7 +38,7 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
             case EngineTaskKind.Title:
                 return Completed(Title(prompt));
             case EngineTaskKind.Summary:
-                IEnumerable<string> earlier = Conversation().Select(item => item.Split('\n')[0]);
+                IEnumerable<string> earlier = Conversation().Select(First);
                 return Completed($"Summary of the conversation: {string.Join("; ", earlier)}");
             case EngineTaskKind.Highlights:
                 return Completed(Highlights(prompt));
@@ -122,8 +122,19 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
     private string Title(string prompt)
     {
         string report = prompt.Split("\n\n", 2) is [_, string rest] && rest.Trim().Length > 0 ? rest : prompt;
-        string first = report.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? "";
+        string first = First(report);
         return first.Length > 60 ? first[..60] : first;
+    }
+
+    // What people wrote reaches it quoted, under lines that say who did.
+    private string Unquoted(string line)
+        => line.Trim() is var text && text.StartsWith("> ", StringComparison.Ordinal) ? text[2..].Trim() : text;
+
+    private string First(string text)
+    {
+        string[] lines = text.Split('\n');
+        string[] quoted = [.. lines.Where(line => line.StartsWith("> ", StringComparison.Ordinal))];
+        return (quoted.Length > 0 ? quoted : lines).Select(Unquoted).FirstOrDefault(line => line.Length > 0) ?? "";
     }
 
     private string Highlights(string prompt)
@@ -133,7 +144,7 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
         => new() { Kind = EngineOutcomeKind.Completed, Text = text };
 
     private List<string> Parse(string prompt)
-        => [.. prompt.Split('\n').Select(line => line.Trim()).Where(line => directives.Contains(line.Split(' ')[0]))];
+        => [.. prompt.Split('\n').Select(Unquoted).Where(line => directives.Contains(line.Split(' ')[0]))];
 
     // A merge has a conversation of its own, apart from the change's, which is what is judged.
     private IEnumerable<string> Conversation()
@@ -167,14 +178,14 @@ internal sealed class StandInSession(EngineTask task, IEngineSink sink, IDataFil
 
     private async Task<EngineOutcome> Merge(string prompt, CancellationToken cancellation)
     {
-        if (Conversation().SelectMany(prompt => prompt.Split('\n')).Any(line => line.Trim() == "unresolvable"))
+        if (Conversation().SelectMany(prompt => prompt.Split('\n')).Any(line => Unquoted(line) == "unresolvable"))
         {
             return new EngineOutcome { Kind = EngineOutcomeKind.Failed, Text = "The conflict cannot be resolved.", IsRefusal = true };
         }
 
         // Instructions for merging such as "reject secret" turn away a change whose conversation has that line.
         string[] banned = [.. task.Instructions.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("reject ", StringComparison.Ordinal)).Select(line => line["reject ".Length..])];
-        if (Conversation().SelectMany(prompt => prompt.Split('\n')).Select(line => line.Trim()).FirstOrDefault(line => banned.Any(word => line.Contains(word, StringComparison.Ordinal))) is { } found)
+        if (Conversation().SelectMany(prompt => prompt.Split('\n')).Select(Unquoted).FirstOrDefault(line => banned.Any(word => line.Contains(word, StringComparison.Ordinal))) is { } found)
         {
             return Completed($"REJECT: It has the line \"{found}\".");
         }

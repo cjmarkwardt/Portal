@@ -13,24 +13,26 @@ public sealed class OpenReportingTests
         {
             SuiteId = rig.SuiteId,
             Name = settings.Name,
-            SourceRole = settings.SourceRole,
-            IsPublic = settings.IsPublic,
-            IsOpen = isOpen,
+            Source = settings.Source,
+            Visibility = isOpen ? Visibility.Open : Visibility.Private,
             StatusMinutes = settings.StatusMinutes,
-            BackupLocation = settings.BackupLocation,
-            BackupHours = settings.BackupHours,
         };
 
-    private static Task<Done> Product(Rig rig, bool? isOpen, string user = "owner", Role? source = null)
-        => rig.Send(user, new SetProductAccess { ProductId = rig.ProductId, SourceRole = source, IsOpen = isOpen });
+    private static Task<Done> Product(Rig rig, bool? isOpen, string user = "owner", Source? source = null)
+        => rig.Send(user, new SetProductAccess
+        {
+            ProductId = rig.ProductId,
+            Source = source,
+            Visibility = isOpen is null ? null : isOpen.Value ? Visibility.Open : Visibility.Private,
+        });
 
     [Fact]
     public async Task ItIsOffToBeginWith()
     {
         await using Rig rig = await Rig.Create();
 
-        Assert.False((await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).IsOpen);
-        await Assert.ThrowsAsync<DevException>(() => rig.Report("outsider"));
+        Assert.Equal(Visibility.Private, (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Visibility);
+        await Assert.ThrowsAsync<DevException>(() => rig.Reported("outsider"));
         Assert.Empty((await rig.Send("outsider", new ListSuites())).Suites);
     }
 
@@ -40,7 +42,7 @@ public sealed class OpenReportingTests
         await using Rig rig = await Rig.Create();
         await Open(rig);
 
-        string change = await rig.Report("outsider");
+        string change = await rig.Reported("outsider");
         await rig.Send("outsider", new AddComment { ChangeId = change, Text = "More." });
 
         ChangeView view = await rig.Change(change, "outsider");
@@ -57,7 +59,7 @@ public sealed class OpenReportingTests
     {
         await using Rig rig = await Rig.Create();
         await Open(rig);
-        await rig.Report("outsider");
+        await rig.Reported("outsider");
 
         MembersView members = await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId });
 
@@ -82,12 +84,12 @@ public sealed class OpenReportingTests
     {
         await using Rig rig = await Rig.Create();
         await Product(rig, true);
-        await rig.Report("outsider");
+        await rig.Reported("outsider");
 
         await Open(rig);
         await Product(rig, false);
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Report("outsider"));
+        await Assert.ThrowsAsync<DevException>(() => rig.Reported("outsider"));
     }
 
     [Fact]
@@ -113,13 +115,13 @@ public sealed class OpenReportingTests
     public async Task AProductAnyoneMayReportOnOnlyUsesWhatTheyAllGetTheSourceOf()
     {
         await using Rig rig = await Rig.Create();
-        await Product(rig, null, source: Role.Reporter);
+        await Product(rig, null, source: Source.Members);
         string library = (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Library", Kind = ProductKind.Maintained })).Id;
-        await rig.Send("owner", new SetProductAccess { ProductId = library, SourceRole = Role.Reporter });
+        await rig.Send("owner", new SetProductAccess { ProductId = library, Source = Source.Members });
         string used = (await rig.Send("owner", new GetProduct { ProductId = library })).Lines[0].Id;
         await rig.Send("owner", new SetLineUses { LineId = rig.LineId, UsedLineIds = [used] });
 
-        await Assert.ThrowsAsync<DevException>(() => Product(rig, true, source: Role.Reporter));
+        await Assert.ThrowsAsync<DevException>(() => Product(rig, true, source: Source.Members));
     }
 
     [Fact]
@@ -130,7 +132,7 @@ public sealed class OpenReportingTests
 
         await rig.Send("owner", new SetSingleProduct { SuiteId = rig.SuiteId, IsSingle = true });
 
-        Assert.True((await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).IsOpen);
-        await rig.Report("outsider");
+        Assert.Equal(Visibility.Open, (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Visibility);
+        await rig.Reported("outsider");
     }
 }

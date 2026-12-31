@@ -11,6 +11,12 @@ public static class PermissionKeys
     /// <summary>The key report.</summary>
     public static readonly string Report = "report";
 
+    /// <summary>Adding a change open for work, and opening a report.</summary>
+    public static readonly string AddChanges = "add-changes";
+
+    /// <summary>Seeing a change's AI work, its prompts, and why it paused or failed.</summary>
+    public static readonly string SeeWork = "see-work";
+
     /// <summary>The key download.</summary>
     public static readonly string Download = "download";
 

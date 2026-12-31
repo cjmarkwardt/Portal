@@ -56,7 +56,7 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
         try
         {
             answer = OperatingSystem.IsWindows()
-                ? new() { QueryId = query.Id, Problem = "Engines run on Linux only." }
+                ? new() { QueryId = query.Id, Problem = "Text engines run on Linux only." }
                 : await Ask(registrationId, query, cancellation);
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or JsonException or System.ComponentModel.Win32Exception)

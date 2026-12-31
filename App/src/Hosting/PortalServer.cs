@@ -45,30 +45,27 @@ internal static class PortalServer
         services.AddSingleton(new HttpClient { Timeout = TimeSpan.FromMinutes(10) });
         services.AddSingleton<IDatabase>(new Database(Path.Combine(config.DataFolder, "portal.db")));
         services.AddSingleton<ISettingsStore, SettingsStore>();
-        services.AddSingleton<IUserStore, UserStore>();
-        services.AddSingleton<IRoleStore, RoleStore>();
-        services.AddSingleton<ISessionStore, SessionStore>();
-        services.AddSingleton<ITokenStore, TokenStore>();
-        services.AddSingleton<IPasswords, Passwords>();
-        services.AddSingleton<ILoginThrottle, LoginThrottle>();
-        services.AddSingleton<IAccessService, AccessService>();
-        services.AddSingleton<IAccountGate, AccountGate>();
-        services.AddSingleton<IEmailChangeStore, EmailChangeStore>();
-        services.AddSingleton<IInviteStore, InviteStore>();
-        services.AddSingleton<IAccountService, AccountService>();
-        services.AddSingleton<IInviteService, InviteService>();
-        services.AddSingleton<IJoinService, JoinService>();
+        services.AddAccounts();
         services.AddSingleton<IMailStore, MailStore>();
         services.AddSingleton<IMailTransport, MailTransport>();
         services.AddSingleton<IMailService, MailService>();
         services.AddSingleton<IReleaseSource, ReleaseSource>();
         services.AddSingleton<IAppStore, AppStore>();
-        services.AddSingleton<IBundle, Bundle>();
         services.AddSingleton<ICommandRunner, CommandRunner>();
-        services.AddSingleton<IModuleFile, ModuleFile>();
-        services.AddSingleton<IModulePackage, ModulePackage>();
+        services.AddSingleton<IModuleCatalog>(_ => ModuleCatalog.BuiltIn());
+        services.AddSingleton<IModuleFiles, ModuleFiles>();
         services.AddSingleton<IModuleLoader, ModuleLoader>();
         services.AddSingleton<IModuleRequests, ModuleRequests>();
+        services.AddSingleton<IDrives, Drives>();
+        services.AddSingleton<IFolderAccess, FolderAccess>();
+        services.AddSingleton<IFileTree, FileTree>();
+        services.AddSingleton<ISpaces, Spaces>();
+        services.AddSingleton<ISpaceMover, SpaceMover>();
+        services.AddSingleton<IStorageGate, StorageGate>();
+        services.AddSingleton<IMaintenance, Maintenance>();
+        services.AddSingleton<IMaintenanceControl, MaintenanceControl>();
+        services.AddSingleton<IPortalBackups, PortalBackups>();
+        services.AddSingleton<IEndpointGroup, StorageAdminApi>();
         services.AddSingleton<IModulePortals, ModulePortals>();
         services.AddSingleton<ICrashLog, CrashLog>();
 
@@ -82,7 +79,16 @@ internal static class PortalServer
             services.AddSingleton<IWorkerHost, ProcessWorkerHost>();
         }
 
+        services.AddSingleton<IMessagePolicy, MessagePolicy>();
+        services.AddSingleton<IMessageService, MessageService>();
+        services.AddSingleton<IUploadService, UploadService>();
+        services.AddSingleton<IPushSender, PushSender>();
+        services.AddSingleton<IPushService, PushService>();
+        services.AddSingleton<IDataExport, DataExport>();
+        services.AddSingleton<ILegalPages, LegalPages>();
         services.AddSingleton<IModuleHost, ModuleHost>();
+        services.AddSingleton<IAccountHooks>(provider => provider.GetRequiredService<IModuleHost>());
+        services.AddSingleton<IReservedApi, ReservedApi>();
         services.AddSingleton<IModuleCheck, ModuleCheck>();
         services.AddSingleton<IAppManager, AppManager>();
         services.AddSingleton<IRestart, Restart>();
@@ -92,7 +98,6 @@ internal static class PortalServer
         services.AddSingleton<IAuthorizationCodes, AuthorizationCodes>();
         services.AddSingleton<IPortalCookies, PortalCookies>();
         services.AddSingleton<IAppGateway, AppGateway>();
-        services.AddSingleton<IWaitingUpdates, WaitingUpdates>();
         services.AddSingleton<IClientFiles, ClientFiles>();
         services.AddSingleton<IPortalSite, PortalSite>();
         services.AddSingleton<IEndpointGroup, AuthorizeEndpoint>();
@@ -101,15 +106,22 @@ internal static class PortalServer
         services.AddSingleton<IEndpointGroup, AccountApi>();
         services.AddSingleton<IEndpointGroup, ModuleAdminApi>();
         services.AddSingleton<IEndpointGroup, UserAdminApi>();
-        services.AddSingleton<IEndpointGroup, RoleAdminApi>();
         services.AddSingleton<IEndpointGroup, MailAdminApi>();
         services.AddSingleton<IEndpointGroup, SystemAdminApi>();
+        services.AddSingleton<IEndpointGroup, MessageApi>();
+        services.AddSingleton<IEndpointGroup, MessageAdminApi>();
+        services.AddSingleton<IEndpointGroup, LegalApi>();
         services.AddHostedService<MailDelivery>();
         services.AddHostedService<PeriodicTasks>();
+        services.AddHostedService<PushDelivery>();
         configure?.Invoke(services);
 
         WebApplication app = builder.Build();
         await app.Services.GetRequiredService<IDatabase>().Initialize(cancellation);
+        await app.Services.GetRequiredService<IAddressHasher>().Load(cancellation);
+        await app.Services.GetRequiredService<IMaintenance>().Load(cancellation);
+        await app.Services.GetRequiredService<ISpaces>().Load(cancellation);
+        await app.Services.GetRequiredService<IAccountUpgrade>().Prepare(cancellation);
         Route(app, config);
         app.Lifetime.ApplicationStopping.Register(app.Services.GetRequiredService<IModuleHost>().Stopping);
         return app;
@@ -164,11 +176,12 @@ internal static class PortalServer
 
             if (host.EndsWith($".{config.Domain}", StringComparison.Ordinal))
             {
-                // While the portal is still starting the apps, requests for them wait, as they do while it is restarting.
+                // While the portal is still starting the modules, requests for them wait, as they do while it is restarting.
                 await manager.Ready.WaitAsync(context.RequestAborted);
-                if (await apps.FindBySubdomain(host[..^(config.Domain.Length + 1)], context.RequestAborted) is { } found)
+                string subdomain = host[..^(config.Domain.Length + 1)];
+                if (await apps.FindBySubdomain(subdomain, context.RequestAborted) is { } found)
                 {
-                    await gateway.Handle(context, found);
+                    await gateway.Handle(context, found, subdomain);
                     return;
                 }
             }
@@ -180,6 +193,26 @@ internal static class PortalServer
         {
             group.Map(app);
         }
+
+        // On the portal's own host; a module's gateway answers the same on its host.
+        IReservedApi reserved = app.Services.GetRequiredService<IReservedApi>();
+        app.Map($"{PortalProtocol.ReservedPath}/{{**rest}}", (RequestDelegate)(async context =>
+        {
+            Viewer? viewer = Viewer.Of(context);
+            bool local = context.Connection.LocalPort == config.LocalPort;
+            PortalCaller caller = new()
+            {
+                User = viewer?.User,
+                Access = viewer?.Access ?? new Access(),
+                Origin = local ? $"http://{context.Request.Host.Value}" : config.PortalUrl,
+                IsLocal = local,
+            };
+            context.Request.Path.StartsWithSegments(PortalProtocol.ReservedPath, out PathString rest);
+            if (!await reserved.Handle(context, rest, caller))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
+        }));
 
         // An address of the API that does not exist is not a page of the web app.
         app.Map("/api/{**rest}", () => Results.NotFound());

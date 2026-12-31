@@ -13,4 +13,10 @@ public sealed record Person
 
     /// <summary>Whether verified.</summary>
     public bool IsVerified { get; init; } = false;
+
+    /// <summary>Their role in the product or suite being shown, or <see cref="Role.None" /> where they have none.</summary>
+    public Role Role { get; init; }
+
+    /// <summary>The version of their picture, or null for initials.</summary>
+    public string? Avatar { get; init; }
 }

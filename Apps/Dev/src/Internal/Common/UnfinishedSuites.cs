@@ -25,7 +25,8 @@ internal interface IUnfinishedSuites
 /// <param name="store">The state.</param>
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="folders">The suite folders.</param>
-internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolders folders) : IUnfinishedSuites
+/// <param name="time">The clock.</param>
+internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolders folders, TimeProvider time) : IUnfinishedSuites
 {
     private readonly ConcurrentDictionary<string, bool> making = new();
 
@@ -49,7 +50,8 @@ internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolde
     /// <inheritdoc />
     public void Discard(SuiteState suite)
     {
-        string location = suite.Location;
+        string id = suite.Id;
+        string name = suite.Data.Name;
         outbox.Add(new DeleteSuiteData { Suite = suite.Ref });
 
         foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"suites/{suite.Id}").ToList())
@@ -57,12 +59,16 @@ internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolde
             store.Global.Notifications.Remove(notification.Id);
         }
 
-        store.Remove(suite.Id);
+        store.Remove(id);
+
+        // Noted, so that backups made of it meanwhile are removed in time.
+        store.Global.DeletedSuites.Remove(id);
+        store.Global.DeletedSuites.Add(new() { Id = id, Name = name, Time = time.GetUtcNow() });
         store.Defer(async cancellation =>
         {
             // The worker's data goes first, so that the folder is empty.
             await outbox.Flush(cancellation);
-            folders.Delete(location);
+            await folders.Delete(id, cancellation);
         });
     }
 }

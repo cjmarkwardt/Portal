@@ -1,4 +1,5 @@
 @* The frame of a page of the portal or a module: the account menu to get about, in the page's top right corner. There is no bar: each page has navigation of its own, and the corner sits at the end of its first row. *@
+@* The account menu asks the portal who is looking, so a module has nothing to do for it. The parameters about the viewer stand in where there is no portal to ask. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
 @inject NavigationManager Navigation
@@ -11,44 +12,33 @@
                 @Extra
                 @if (HasMenu)
                 {
-                    <button type="button" class="account-button me" popovertarget="account-menu" title="@(UserName ?? "Menu")"
-                            aria-label="@(Unread > 0 ? $"{UserName ?? "Menu"}, {Unread} unread" : UserName ?? "Menu")">
-                        @if (UserName is { Length: > 0 })
+                    <button type="button" class="account-button me" popovertarget="account-menu" title="@(Display ?? "Menu")"
+                            aria-label="@(Badge > 0 ? $"{Display ?? "Menu"}, {Badge} unread" : Display ?? "Menu")">
+                        @if (me is { SignedIn: true, Id: { } id })
                         {
-                            <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(UserName[0])</span>
+                            <AccountAvatar Id="@id" Name="@Display" Version="@me.Avatar" />
+                        }
+                        else if (Display is { Length: > 0 })
+                        {
+                            <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(Display[0])</span>
                         }
                         else
                         {
                             <Icon Name="person" />
                         }
-                        @if (Unread > 0)
+                        @if (Badge > 0)
                         {
-                            <span class="count" aria-hidden="true">@Unread</span>
+                            <span class="count" aria-hidden="true">@Badge</span>
                         }
                     </button>
                     <nav id="account-menu" class="popup" popover="auto" aria-label="Account Menu">
-                        @if (PortalUrl is not null || UserName is not null || SignInUrl is not null)
+                        @if (Display is not null)
                         {
                             <div class="menu-part">
-                                @if (UserName is not null)
+                                <span class="menu-name">@Display</span>
+                                @if (Email is { } email && email != Display)
                                 {
-                                    <span class="menu-group">@UserName</span>
-                                }
-                                @if (PortalUrl is not null)
-                                {
-                                    <a href="@PortalUrl" target="@(PortalUrl == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
-                                }
-                                @if (UserName is not null)
-                                {
-                                    <a href="@UserUrl" target="@Target"><Icon Name="person" />Account</a>
-                                    @if (SignOutUrl is not null)
-                                    {
-                                        <a href="@SignOutUrl" target="@Target"><Icon Name="exit" />Sign Out</a>
-                                    }
-                                }
-                                else if (SignInUrl is not null)
-                                {
-                                    <a href="@SignInUrl" target="@Target"><Icon Name="enter" />Sign In</a>
+                                    <span class="menu-group">@email</span>
                                 }
                             </div>
                         }
@@ -83,6 +73,40 @@
                                 }
                             </div>
                         }
+                        @if (PortalLink is not null || Display is not null || SignIn is not null)
+                        {
+                            <div class="menu-part">
+                                @if (PortalLink is not null)
+                                {
+                                    <a href="@PortalLink" target="@(PortalLink == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
+                                }
+                                @if (Display is not null)
+                                {
+                                    @if (me?.MessagesUrl is { } messages)
+                                    {
+                                        <a href="@messages" target="@Target">
+                                            <Icon Name="message" /><span class="text">Messages</span>
+                                            @if (me.Messages > 0)
+                                            {
+                                                <span class="count">@me.Messages</span>
+                                            }
+                                        </a>
+                                    }
+                                    @if (AccountLink is not null)
+                                    {
+                                        <a href="@AccountLink" target="@Target"><Icon Name="person" />Account</a>
+                                    }
+                                    @if (SignOutLink is not null)
+                                    {
+                                        <a href="@SignOutLink" target="@Target"><Icon Name="exit" />Sign Out</a>
+                                    }
+                                }
+                                else if (SignIn is not null)
+                                {
+                                    <a href="@SignIn" target="@Target"><Icon Name="enter" />Sign In</a>
+                                }
+                            </div>
+                        }
                     </nav>
                 }
             </div>
@@ -97,14 +121,37 @@
 
 @code {
     private IJSObjectReference? script;
+    private AccountData? me;
+    private object? stamp;
 
-    private bool HasMenu => UserName is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
+    private bool HasMenu => Display is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
+
+    private string? Display => me is null ? UserName : me.SignedIn ? me.Name.Length > 0 ? me.Name : me.Email : null;
+
+    private string? Email => me is { SignedIn: true } ? me.Email : null;
+
+    private int Badge => (Unread ?? 0) + (me?.Messages ?? 0);
+
+    private string? PortalLink => PortalUrl ?? (Display is null && SignInUrl is null ? null : me?.PortalUrl);
+
+    private string? AccountLink => UserUrl ?? me?.AccountUrl;
+
+    private string? SignOutLink => SignOutUrl ?? me?.SignOutUrl;
+
+    // Signing in on a module comes back to the page it was asked on.
+    private string? SignIn => SignInUrl ?? (me is { SignedIn: false, SignInUrl: { } url }
+        ? $"{url}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}"
+        : null);
 
     // A module without places of its own still needs a way to its start: its own entry among the modules.
     private IReadOnlyList<HeaderLink> Home => Menu.Count == 0 ? [.. Apps.Where(app => IsHere(app.Url))] : [];
 
     // The levels above that the menu does not already lead to.
     private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => link.Url != PortalUrl && Menu.All(entry => entry.Url != link.Url))];
+
+    /// <summary>Gets or sets anything that changes when who is looking may have, so that the portal is asked again.</summary>
+    [Parameter]
+    public object? Stamp { get; set; }
 
     /// <summary>Gets or sets the site's name. Not shown, as there is no bar: kept so that modules built against it still work.</summary>
     [Parameter]
@@ -184,16 +231,52 @@
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        Navigation.LocationChanged -= Moved;
         if (script is not null)
         {
-            await script.DisposeAsync();
+            try
+            {
+                await script.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
         }
     }
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
-        // Loaded for what it does by itself: it places the menu by its button, and closes it once something in it is followed.
-        => script = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+    {
+        stamp = Stamp;
+        Navigation.LocationChanged += Moved;
+
+        // The script also places the menu by its button, and closes it once something in it is followed.
+        script = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+        await Ask();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!ReferenceEquals(stamp, Stamp))
+        {
+            stamp = Stamp;
+            await Ask();
+        }
+    }
+
+    private async Task Ask()
+    {
+        if (script is not null)
+        {
+            me = await script.InvokeAsync<AccountData?>("me");
+            StateHasChanged();
+        }
+    }
+
+    // Counts of what is unread are as fresh as the page shown.
+    private void Moved(object? sender, LocationChangedEventArgs arguments)
+        => _ = InvokeAsync(Ask);
 
     // Every module has an address of its own.
     private bool IsHere(string url)

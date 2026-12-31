@@ -41,17 +41,20 @@ internal sealed class Rpc : IRpc
     private readonly IStore store;
     private readonly IPeople people;
     private readonly IAccess access;
+    private readonly IMaintenance maintenance;
 
     /// <summary>Collects the handlers.</summary>
     /// <param name="store">The state.</param>
     /// <param name="people">The users.</param>
     /// <param name="access">Takes on the role the caller asks to be seen with.</param>
     /// <param name="groups">The handlers.</param>
-    public Rpc(IStore store, IPeople people, IAccess access, IEnumerable<IHandlers> groups)
+    /// <param name="maintenance">Says when nothing is to be read or changed.</param>
+    public Rpc(IStore store, IPeople people, IAccess access, IEnumerable<IHandlers> groups, IMaintenance maintenance)
     {
         this.store = store;
         this.people = people;
         this.access = access;
+        this.maintenance = maintenance;
         foreach (IHandlers group in groups)
         {
             group.Register(this);
@@ -87,6 +90,11 @@ internal sealed class Rpc : IRpc
         if (!handlers.TryGetValue(name, out Func<string, Caller, CancellationToken, Task<object>>? handler))
         {
             throw DevException.Missing("The request");
+        }
+
+        if (maintenance.IsOn)
+        {
+            throw new DevException("The portal is in maintenance. Try again shortly.", 503);
         }
 
         await people.Refresh(caller.User, cancellation);

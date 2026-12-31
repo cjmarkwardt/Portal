@@ -88,7 +88,7 @@ else
                 Dictionary<string, string>? ping = await Http.GetFromJsonAsync<Dictionary<string, string>>("_portal/ping", cancellation);
                 if (ping is not null && ping["instance"] != ended)
                 {
-                    Navigation.NavigateTo("admin/system", forceLoad: true);
+                    Navigation.NavigateTo("admin/settings", forceLoad: true);
                     return;
                 }
             }

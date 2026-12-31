@@ -9,6 +9,6 @@
     protected override void OnInitialized()
     {
         string path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
-        Navigation.NavigateTo(path == "notifications" ? "./?tab=notices" : "agents?tab=computer", replace: true);
+        Navigation.NavigateTo(path == "notifications" ? "notices" : "runners", replace: true);
     }
 }

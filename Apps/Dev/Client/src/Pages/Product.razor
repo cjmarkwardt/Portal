@@ -19,7 +19,11 @@
                 {
                     <SuiteFind Url="@product.Address" />
                 }
-                @if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
+                @if (product.Can.May(PermissionKeys.AddChanges) && product.State == LifeState.Active)
+                {
+                    <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Change</button>
+                }
+                else if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
@@ -28,7 +32,7 @@
         </PageHead>
         @if (Sole)
         {
-            <BackupWarning Text="@suite?.BackupWarning" Url="@product.Address" />
+            <BackupWarning Text="@suite?.BackupWarning" />
         }
         <NoAgent Shown="product.HasNoAgent" />
 
@@ -153,8 +157,7 @@
                     }
                     @if (product.Can.May(PermissionKeys.ProductAccess))
                     {
-                        <AccessEditor @key="@($"access-{Id}")" SourceRole="product.SourceRole" IsPublic="product.IsPublic" IsOpen="product.IsOpen" SuiteSource="product.SuiteSourceRole" SuitePublic="product.SuiteIsPublic" SuiteOpen="product.SuiteIsOpen"
-                                      Save="@((source, isPublic, isOpen) => Do(new SetProductAccess { ProductId = Id, SourceRole = source, IsPublic = isPublic, IsOpen = isOpen }))" />
+                        <AccessEditor @key="@($"access-{Id}")" Product="product" Save="@(access => Do(access))" />
                     }
                     <div>
                         <LabelEditor Heading="Labels" SuiteId="@product.SuiteId" ProductId="@product.Id" Labels="labels"
@@ -209,7 +212,14 @@
 
 @if (reporting && product is not null)
 {
-    <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
+    @if (product.Can.May(PermissionKeys.AddChanges))
+    {
+        <ChangeDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
+    }
+    else
+    {
+        <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
+    }
 }
 
 @code {
@@ -305,10 +315,7 @@
             <div class="lines-controls">
                 @if (product!.Kind == ProductKind.Maintained)
                 {
-                    <div class="segmented" role="group" aria-label="Lines Listed">
-                        <button type="button" aria-pressed="@(retired ? "false" : "true")" @onclick="() => retired = false">Active</button>
-                        <button type="button" aria-pressed="@(retired ? "true" : "false")" @onclick="() => retired = true">Retired</button>
-                    </div>
+                    <StateSwitch Label="Lines Listed" Text="@(retired ? "Retired" : "Active")" Other="@(retired ? "Active" : "Retired")" Glyph="@(retired ? "clock" : "line")" OnSwitch="() => retired = !retired" />
                 }
                 @if (CanMakeLines)
                 {

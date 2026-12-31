@@ -21,6 +21,21 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
             return CanRegister(userId) ? new() { Code = pairing.Create(userId) } : throw DevException.Forbidden("Registering a runner takes being a developer of a suite.");
         });
         rpc.Do<RemoveRunner>((request, caller) => runners.Remove(Own(request.RunnerId, caller).Id));
+        rpc.Do<RenameRunner>(Rename);
+    }
+
+    private void Rename(RenameRunner request, Caller caller)
+    {
+        RunnerData runner = Own(request.RunnerId, caller);
+        string name = request.Name.Trim();
+        if (name.Length is 0 or > 80)
+        {
+            throw new DevException("Give the runner a name of at most 80 characters.");
+        }
+
+        runner.Name = name;
+        string key = RunnerNameData.Key(runner.UserId, runner.MachineId);
+        (store.Global.RunnerNames.Find(key) ?? store.Global.RunnerNames.Add(new() { Id = key })).Name = name;
     }
 
     private bool CanRegister(string userId)

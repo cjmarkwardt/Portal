@@ -34,7 +34,7 @@ public sealed class ActionRunTests
     public async Task TheSourceIsAllItTakesToRunAnAction()
     {
         await using Rig rig = await Create();
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.None });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Everyone, Visibility = Visibility.Public });
         GetActions get = new() { ProductId = rig.ProductId, LineId = rig.LineId };
 
         ActionList listed = await rig.Send("reporter", get);
@@ -73,7 +73,7 @@ public sealed class ActionRunTests
         await rig.Tick();
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new GetRun { RunId = run }));
-        Assert.False(Directory.Exists(Path.Combine(rig.Folder, "suite", "runs", run)));
+        Assert.False(Directory.Exists(Path.Combine(rig.SuiteFolder(), "runs", run)));
     }
 
     [Fact]

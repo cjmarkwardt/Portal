@@ -9,6 +9,7 @@
     private string Mark
         => State switch
         {
+            ChangeState.Report => "M8 5v3.5M8 10.8v.1",
             ChangeState.Working => "M8 4.5a3.5 3.5 0 0 1 0 7z",
             ChangeState.Paused => "M6.5 5.8v4.4M9.5 5.8v4.4",
             ChangeState.Ready or ChangeState.Complete => "M5.3 8.2l1.9 1.9 3.6-3.9",

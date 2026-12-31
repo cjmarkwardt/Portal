@@ -12,7 +12,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="addresses">The readable addresses.</param>
 /// <param name="store">The state.</param>
 /// <param name="worker">Reads what actions files define.</param>
-internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IDeployments deployments, IReleaseScripts scripts, IPeople people, IViews views, TimeProvider time, IAddresses addresses, IStore store, IWorkerClient worker) : IHandlers
+/// <param name="folders">Checks for room.</param>
+internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases releases, IDeployments deployments, IReleaseScripts scripts, IPeople people, IViews views, TimeProvider time, IAddresses addresses, IStore store, IWorkerClient worker, ISuiteFolders folders) : IHandlers
 {
     private readonly TimeSpan readLimit = TimeSpan.FromSeconds(10);
 
@@ -20,14 +21,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
     public void Register(IRpc rpc)
     {
         rpc.Add<PreviewRelease, ReleasePreview>(Preview);
-        rpc.Run<MakeRelease, IdResult>((request, caller) =>
-        {
-            LineRef item = guard.Line(request.LineId, caller);
-            guard.Require(item.Suite, caller, PermissionKeys.ManageReleases, item.Product);
-            guard.Active(item.Suite, item.Product, item.Line);
-            RequireSeen(item.Suite, caller, request.Links);
-            return new() { Id = releases.Make(item.Suite, item.Line, caller.Require().Id, request.Notes, request.Links).Id };
-        });
+        rpc.Add<MakeRelease, IdResult>(Make);
         rpc.Run<GetRelease, ReleaseView>(Page);
         rpc.Do<EditRelease>((request, caller) =>
         {
@@ -41,19 +35,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
             release.Notes = request.Notes;
             release.Links = [.. release.Links.Where(link => !Sees(suite, caller, link.ProductId)), .. releases.Links(suite, product.Id, request.Links)];
         });
-        rpc.Do<SetReleaseState>((request, caller) =>
-        {
-            (SuiteState suite, ProductData product, ReleaseData release) = Managed(request.ReleaseId, caller);
-            if (request.Retired)
-            {
-                releases.Retire(suite, release);
-            }
-            else
-            {
-                guard.Active(suite, product, suite.Lines.Find(release.LineId));
-                releases.Restore(suite, release, caller.Require().Id);
-            }
-        });
+        rpc.Add<SetReleaseState, Done>(SetState);
         rpc.Do<ApproveDeploy>((request, caller) =>
         {
             (SuiteState suite, ProductData product, ReleaseData release) = guard.Release(request.ReleaseId, caller);
@@ -89,6 +71,55 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
                 throw DevException.Missing("The token");
             }
         });
+    }
+
+    private async Task<IdResult> Make(MakeRelease request, Caller caller, CancellationToken cancellation = default)
+    {
+        LineRef Releasing()
+        {
+            LineRef item = guard.Line(request.LineId, caller);
+            guard.Require(item.Suite, caller, PermissionKeys.ManageReleases, item.Product);
+            guard.Active(item.Suite, item.Product, item.Line);
+            RequireSeen(item.Suite, caller, request.Links);
+            return item;
+        }
+
+        // Permission first, so that only those who may release learn of the room.
+        string suiteId = await store.Run(() => Releasing().Suite.Id, cancellation);
+        await folders.CheckRoom(DataGroups.Releases, suiteId, cancellation);
+        return await store.Run(
+            () =>
+            {
+                LineRef item = Releasing();
+                return new IdResult { Id = releases.Make(item.Suite, item.Line, caller.Require().Id, request.Notes, request.Links).Id };
+            },
+            cancellation);
+    }
+
+    private async Task<Done> SetState(SetReleaseState request, Caller caller, CancellationToken cancellation = default)
+    {
+        if (!request.Retired)
+        {
+            string suiteId = await store.Run(() => Managed(request.ReleaseId, caller).Suite.Id, cancellation);
+            await folders.CheckRoom(DataGroups.Releases, suiteId, cancellation);
+        }
+
+        await store.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, ReleaseData release) = Managed(request.ReleaseId, caller);
+                if (request.Retired)
+                {
+                    releases.Retire(suite, release);
+                }
+                else
+                {
+                    guard.Active(suite, product, suite.Lines.Find(release.LineId));
+                    releases.Restore(suite, release, caller.Require().Id);
+                }
+            },
+            cancellation);
+        return new();
     }
 
     private async Task<ReleasePreview> Preview(PreviewRelease request, Caller caller, CancellationToken cancellation = default)
@@ -212,7 +243,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
                 // What the line's releases were approved with, else what was approved last, shows what changed.
                 Approved = (product.Approvals.GetValueOrDefault(release.LineId) ?? product.Approvals.Values.MaxBy(approval => approval.Time))?.Content,
             } : null,
-            Runs = !sees ? [] : [.. release.Runs.Select(run => new ReleaseRunInfo { Step = run.Step, User = people.Person(run.UserId), Commit = run.Commit, Time = run.Time, IsSuccess = run.IsSuccess })],
+            Runs = !sees ? [] : [.. release.Runs.Select(run => new ReleaseRunInfo { Step = run.Step, User = people.Person(run.UserId, suite.Data, product), Commit = run.Commit, Time = run.Time, IsSuccess = run.IsSuccess })],
         };
     }
 }

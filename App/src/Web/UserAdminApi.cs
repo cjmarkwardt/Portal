@@ -1,55 +1,67 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// What an administrator does with users and who may join.
+/// What an administrator does with users and signing up.
 /// </summary>
-internal sealed class UserAdminApi(IAccountService accounts, IJoinService joins, IInviteService invites, IUserStore users, IRoleStore roles, IAppStore apps) : IEndpointGroup
+internal sealed class UserAdminApi(
+    IAccountService accounts,
+    ISignUpPolicy signUp,
+    IUserStore users,
+    IRoleStore roles,
+    IAvatarStore avatars,
+    IModuleCatalog catalog,
+    IAccountDeletion deletion) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/admin/users", List);
-        endpoints.MapPost("/api/admin/users", Invite);
+        endpoints.MapGet("/api/admin/signup", ShowSignUp);
         endpoints.MapPost("/api/admin/signup", Configure);
         endpoints.MapGet("/api/admin/users/{id}", Show);
         endpoints.MapPost("/api/admin/users/{id}/email", (string id, EmailRequest request, CancellationToken cancellation) => Change(accounts.SetEmail(id, request.Email, cancellation), "Email saved."));
-        endpoints.MapPost("/api/admin/users/{id}/name", (string id, NameRequest request, CancellationToken cancellation) => Change(accounts.SetName(id, request.Name, false, cancellation), "Name saved."));
-        endpoints.MapPost("/api/admin/users/{id}/roles", (string id, RolesRequest request, CancellationToken cancellation) => Change(accounts.SetRoles(id, request.Roles, cancellation), "Roles saved."));
+        endpoints.MapPost("/api/admin/users/{id}/name", (string id, NameRequest request, CancellationToken cancellation) => Change(accounts.SetName(id, request.Name, cancellation), "Name saved."));
+        endpoints.MapPost("/api/admin/users/{id}/roles", SetRoles);
         endpoints.MapPost("/api/admin/users/{id}/disable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, true, cancellation), "Disabled."));
         endpoints.MapPost("/api/admin/users/{id}/enable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, false, cancellation), "Enabled."));
-        endpoints.MapPost("/api/admin/users/{id}/approve", (string id, CancellationToken cancellation) => Change(accounts.Approve(id, cancellation), "Approved."));
-        endpoints.MapPost("/api/admin/users/{id}/verify", (string id, CancellationToken cancellation) => Change(accounts.SetVerified(id, true, cancellation), "Verified."));
-        endpoints.MapPost("/api/admin/users/{id}/unverify", (string id, CancellationToken cancellation) => Change(accounts.SetVerified(id, false, cancellation), "Verification removed."));
-        endpoints.MapPost("/api/admin/users/{id}/link", SendLink);
+        endpoints.MapPost("/api/admin/users/{id}/confirm", (string id, CancellationToken cancellation) => Change(accounts.Confirm(id, cancellation), "Confirmed."));
+        endpoints.MapPost("/api/admin/users/{id}/verify", (string id, VerifyRequest request, CancellationToken cancellation) => Change(accounts.SetVerified(id, request.Verified, request.Name, cancellation), request.Verified ? "Verified." : "Verification removed."));
+        endpoints.MapPost("/api/admin/users/{id}/avatar/remove", (string id, CancellationToken cancellation) => Change(avatars.Remove(id, cancellation), "Avatar removed."));
+        endpoints.MapPost("/api/admin/users/{id}/link", MakeLink);
         endpoints.MapPost("/api/admin/users/{id}/delete", Delete);
-        endpoints.MapGet("/api/admin/invites", Invites);
-        endpoints.MapPost("/api/admin/invites", CreateInvite);
-        endpoints.MapPost("/api/admin/invites/{id}/revoke", (string id, CancellationToken cancellation) => Change(invites.Revoke(id, null, cancellation), "Revoked."));
+        endpoints.MapGet("/api/admin/users/{id}/deletion", Warnings);
     }
 
     private async Task<UsersView> List(CancellationToken cancellation)
     {
-        List<UserRow> rows = [];
-        foreach (User user in await users.List(cancellation))
+        ILookup<string, HeldRole> held = await roles.All(cancellation);
+        return new UsersView
         {
-            string held = string.Join(", ", (await users.Roles(user.Id, cancellation)).Select(role => role.Name));
-            rows.Add(new UserRow { Id = user.Id, Email = user.Email, Name = user.Name, Roles = held, State = State(user), IsVerified = user.IsVerified });
-        }
-
-        SignUpSettings signUp = await joins.Settings(cancellation);
-        return new UsersView { Users = rows, Roles = await Roles(cancellation), SignUp = new SignUpView { IsOpen = signUp.IsOpen, NeedsApproval = signUp.NeedsApproval } };
+            Users =
+            [
+                .. (await users.List(cancellation)).Select(user => new UserRow
+                {
+                    Id = user.Id,
+                    Email = user.Email,
+                    Name = user.Name,
+                    Avatar = user.AvatarVersion,
+                    Roles = string.Join(", ", Offered().SelectMany(group => group.Roles.Where(role => held[user.Id].Contains(new HeldRole(group.Module, role.Id))).Select(role => role.Name))),
+                    State = State(user),
+                    IsVerified = user.IsVerified,
+                }),
+            ],
+        };
     }
 
-    // The link is shown once, for passing on by hand when mail is not set up or does not arrive.
-    private async Task<IResult> Invite(UserInviteRequest request, CancellationToken cancellation)
+    private async Task<SignUpView> ShowSignUp(CancellationToken cancellation)
     {
-        string link = await accounts.Invite(request.Email, request.Roles, request.Name, cancellation);
-        return Replies.Done($"Link for {request.Email.Trim()}:", link: link);
+        SignUpSettings current = await signUp.Settings(cancellation);
+        return new SignUpView { ConfirmsEmail = current.ConfirmsEmail, MailLimit = current.MailLimit, AddressLimit = current.AddressLimit };
     }
 
     private async Task<IResult> Configure(SignUpView request, CancellationToken cancellation)
     {
-        await joins.Configure(new SignUpSettings { IsOpen = request.IsOpen, NeedsApproval = request.NeedsApproval }, cancellation);
+        await signUp.Configure(new SignUpSettings { ConfirmsEmail = request.ConfirmsEmail, MailLimit = request.MailLimit, AddressLimit = request.AddressLimit }, cancellation);
         return Replies.Done("Saved.");
     }
 
@@ -60,15 +72,21 @@ internal sealed class UserAdminApi(IAccountService accounts, IJoinService joins,
                 Id = user.Id,
                 Email = user.Email,
                 Name = user.Name,
+                Avatar = user.AvatarVersion,
                 State = State(user),
                 IsVerified = user.IsVerified,
-                IsPending = user.IsPending && user.PasswordHash is not null,
                 IsDisabled = user.IsDisabled,
-                HasPassword = user.PasswordHash is not null,
-                Roles = [.. (await users.Roles(user.Id, cancellation)).Select(role => role.Id)],
-                AllRoles = await Roles(cancellation),
+                IsConfirmed = user.IsConfirmed,
+                Held = [.. (await roles.Held(user.Id, cancellation)).Select(role => new HeldRoleView { Module = role.Module, Id = role.Id })],
+                Offered = Offered(),
             })
             : Replies.Refused("That account does not exist.", StatusCodes.Status404NotFound);
+
+    private async Task<IResult> SetRoles(string id, RolesRequest request, CancellationToken cancellation)
+    {
+        await accounts.SetRoles(id, [.. request.Roles.Select(role => new HeldRole(role.Module, role.Id))], cancellation);
+        return Replies.Done("Roles saved.");
+    }
 
     private async Task<IResult> Change(Task change, string done)
     {
@@ -76,66 +94,46 @@ internal sealed class UserAdminApi(IAccountService accounts, IJoinService joins,
         return Replies.Done(done);
     }
 
-    private async Task<IResult> SendLink(string id, CancellationToken cancellation)
+    // The link is shown, for passing on by hand, such as where mail is not set up.
+    private async Task<IResult> MakeLink(string id, CancellationToken cancellation)
     {
-        string link = await accounts.SendLink(id, cancellation);
-        return Replies.Done($"Link for {(await users.Find(id, cancellation))!.Email}:", link: link);
+        string link = await accounts.MakeLink(id, cancellation);
+        return Replies.Done("Password link, good for one day:", link: link);
     }
 
-    private async Task<IResult> Delete(string id, CancellationToken cancellation)
+    private async Task<DeletionView> Warnings(string id, CancellationToken cancellation)
+        => new() { Warnings = await deletion.Warnings(id, cancellation) };
+
+    private async Task<IResult> Delete(string id, DeleteAccountRequest request, CancellationToken cancellation)
     {
-        await accounts.Delete(id, cancellation);
+        await accounts.Delete(id, request.WithContent, cancellation);
         return Replies.Done("Deleted.", url: "/admin/users");
     }
 
-    private async Task<IReadOnlyList<InviteRow>> Invites(CancellationToken cancellation)
-    {
-        ILookup<string, string> joined = await invites.Joined(cancellation);
-        Dictionary<string, string> names = (await users.List(cancellation)).ToDictionary(user => user.Id, user => user.Display);
-        Dictionary<string, string> modules = (await apps.List(cancellation)).ToDictionary(app => app.Id, app => app.Manifest.Name);
-        return
+    private IReadOnlyList<RoleGroupView> Offered()
+        =>
         [
-            .. (await invites.List(cancellation)).Select(invite => new InviteRow
+            new RoleGroupView
             {
-                Id = invite.Id,
-                Url = invites.Url(invite),
-                Module = invite.AppId is null ? null : modules.GetValueOrDefault(invite.AppId, invite.AppId),
-                UsesLeft = invite.UsesLeft,
-                Expires = invite.Expires,
-                NeedsApproval = invite.NeedsApproval,
-                AllowsSignUp = invite.AllowsSignUp,
-                Joined = [.. joined[invite.Id].Select(user => names.GetValueOrDefault(user, user))],
+                Module = string.Empty,
+                Name = "Portal",
+                Roles =
+                [
+                    new RoleOptionView { Id = HeldRole.Admin.Id, Name = "Admin", Description = "Can do anything." },
+                    new RoleOptionView { Id = HeldRole.Verifier.Id, Name = "Verifier", Description = "Gives and removes checkmarks." },
+                ],
+            },
+            .. catalog.Modules.Where(module => module.Manifest.OfferedRoles.Count > 0).Select(module => new RoleGroupView
+            {
+                Module = module.Id,
+                Name = module.Manifest.Name,
+                Roles = [.. module.Manifest.OfferedRoles.Select(role => new RoleOptionView { Id = role.Id, Name = role.Name, Description = role.Description })],
             }),
         ];
-    }
-
-    private async Task<IResult> CreateInvite(NewInviteRequest request, TimeProvider time, CancellationToken cancellation)
-    {
-        if (request.Days is < 1 or > 3650)
-        {
-            throw new PortalException("An invite works for 1 to 3650 days.");
-        }
-
-        Invite invite = await invites.Create(
-            null,
-            new PortalInviteOptions
-            {
-                Uses = request.Uses,
-                Expires = request.Days is { } days ? time.GetUtcNow().AddDays(days) : null,
-                NeedsApproval = request.NeedsApproval,
-                AllowsSignUp = true,
-            },
-            cancellation);
-        return Replies.Done("Invite link:", link: invites.Url(invite));
-    }
-
-    private async Task<IReadOnlyList<RoleView>> Roles(CancellationToken cancellation)
-        => [.. (await roles.List(cancellation)).Select(role => new RoleView { Id = role.Id, Name = role.Name, IsAdmin = role.IsAdmin })];
 
     private string State(User user)
-        => user.IsPending && user.PasswordHash is not null ? "Waiting"
-            : user.IsDisabled ? "Disabled"
+        => user.IsDisabled ? "Disabled"
             : user.IsUnconfirmed ? "Unconfirmed"
-            : user.PasswordHash is null ? "Invited"
+            : user.PasswordHash is null ? "No Password"
             : "Active";
 }

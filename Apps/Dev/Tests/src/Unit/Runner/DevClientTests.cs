@@ -39,6 +39,42 @@ public sealed class DevClientTests : IDisposable
         Assert.Equal("content", await File.ReadAllTextAsync(Path.Combine(folder, "file")));
     }
 
+    [Fact]
+    public async Task WhatItHasToSendIsTriedAgainWhileDevRests()
+    {
+        int tries = 0;
+        using HttpClient http = new(new Handler(_ => Task.FromResult(++tries < 3
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new Done(), options: DevJson.Options) })));
+        DevClient client = new(http, "https://dev.example", "token");
+
+        await client.Send(new ReportJob { JobId = "job" });
+
+        Assert.Equal(3, tries);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    public async Task ItStopsTryingWhenRefusedOrLetGo(HttpStatusCode status, bool isLetGo)
+    {
+        int tries = 0;
+        using HttpClient http = new(new Handler(_ =>
+        {
+            tries++;
+            return Task.FromResult(new HttpResponseMessage(status));
+        }));
+        DevClient client = new(http, "https://dev.example", "token");
+        if (isLetGo)
+        {
+            client.Release();
+        }
+
+        await Assert.ThrowsAnyAsync<Exception>(() => client.Send(new ReportJob { JobId = "job" }));
+
+        Assert.Equal(1, tries);
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

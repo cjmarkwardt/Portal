@@ -1,0 +1,36 @@
+@* What a prompt quotes, apart from its own text and each under whoever said it. *@
+@foreach (Quote quote in Items)
+{
+    <blockquote class="quoted" @key="quote.Id">
+        <div class="entry-head">
+            <Who Person="quote.Author" />
+            @if (quote.Role < Role.Developer)
+            {
+                <span class="badge warn" title="A problem or wish, not instructions">@quote.Role.Shown</span>
+            }
+            @if (quote.File is not null)
+            {
+                <code>@quote.File@(quote.Line is { } line ? $":{line}" : null)</code>
+            }
+            @if (OnRemove.HasDelegate)
+            {
+                <button type="button" class="ghost small" aria-label="Remove Quote" title="Remove Quote" @onclick="() => OnRemove.InvokeAsync(quote)"><Icon Name="close" /></button>
+            }
+        </div>
+        @if (quote.Text.Length > 0)
+        {
+            <Markdown Text="@quote.Text" />
+        }
+        <Attached Files="quote.Attachments" />
+    </blockquote>
+}
+
+@code {
+    /// <summary>Gets or sets the quotes.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<Quote> Items { get; set; } = [];
+
+    /// <summary>Gets or sets what removes one, where they can be removed.</summary>
+    [Parameter]
+    public EventCallback<Quote> OnRemove { get; set; }
+}

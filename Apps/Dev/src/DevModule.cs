@@ -35,6 +35,10 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRunnerAsks, RunnerAsks>();
         services.AddSingleton<IEngineRules, EngineRules>();
         services.AddSingleton<IEngines, Engines>();
+        services.AddSingleton<IVoices, Voices>();
+        services.AddSingleton<IPostLimits, PostLimits>();
+        services.AddSingleton<IUploadLimits, UploadLimits>();
+        services.AddSingleton<ICompactor, Compactor>();
         services.AddSingleton<IBriefs, Briefs>();
         services.AddSingleton<IChangeDescriber, ChangeDescriber>();
         services.AddSingleton<ILabelAdviser, LabelAdviser>();
@@ -58,10 +62,15 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IReleases, Releases>();
         services.AddSingleton<IActions, Actions>();
         services.AddSingleton<IViews, Views>();
-        services.AddSingleton<IFolderAccess, FolderAccess>();
-        services.AddSingleton<IFolderBrowser, FolderBrowser>();
         services.AddSingleton<ISuiteFolders, SuiteFolders>();
         services.AddSingleton<IBackups, Backups>();
+        services.AddSingleton<IMaintenance, Maintenance>();
+        services.AddSingleton<IAccountRemoval, AccountRemoval>();
+        services.AddSingleton<ILegacyUpgrade, LegacyUpgrade>();
+        services.AddSingleton<IAccountStop, AccountStop>();
+        services.AddSingleton<IAccountExport, AccountExport>();
+        services.AddSingleton<IPausing, Pausing>();
+        services.AddSingleton<IPortalModuleHooks, DevHooks>();
         services.AddSingleton<IBrowser, Browser>();
         services.AddSingleton<IPairing, Pairing>();
         services.AddSingleton<IRunnerDownloads, RunnerDownloads>();
@@ -72,6 +81,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IRpc, Rpc>();
         services.AddSingleton<IHandlers, DevHandlers>();
         services.AddSingleton<IHandlers, SuiteHandlers>();
+        services.AddSingleton<IHandlers, BackupHandlers>();
         services.AddSingleton<IHandlers, AddressHandlers>();
         services.AddSingleton<IHandlers, SingleHandlers>();
         services.AddSingleton<IHandlers, MemberHandlers>();

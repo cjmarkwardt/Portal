@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// One user.
+/// One account, as an administrator sees it.
 /// </summary>
 public sealed record UserView
 {
@@ -14,24 +14,24 @@ public sealed record UserView
     /// <summary>Gets the name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Gets the version of the avatar, when one was uploaded.</summary>
+    public string? Avatar { get; init; }
+
     /// <summary>Gets what the account can do.</summary>
     public required string State { get; init; }
 
     /// <summary>Gets a value indicating whether it is verified.</summary>
     public bool IsVerified { get; init; }
 
-    /// <summary>Gets a value indicating whether it waits for approval.</summary>
-    public bool IsPending { get; init; }
-
     /// <summary>Gets a value indicating whether it is disabled.</summary>
     public bool IsDisabled { get; init; }
 
-    /// <summary>Gets a value indicating whether a password was chosen.</summary>
-    public bool HasPassword { get; init; }
+    /// <summary>Gets a value indicating whether its address is confirmed.</summary>
+    public bool IsConfirmed { get; init; }
 
     /// <summary>Gets the roles held.</summary>
-    public required IReadOnlyList<long> Roles { get; init; }
+    public required IReadOnlyList<HeldRoleView> Held { get; init; }
 
-    /// <summary>Gets every role.</summary>
-    public required IReadOnlyList<RoleView> AllRoles { get; init; }
+    /// <summary>Gets the roles there are, by the portal and each module.</summary>
+    public required IReadOnlyList<RoleGroupView> Offered { get; init; }
 }

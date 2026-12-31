@@ -8,20 +8,22 @@
 else if (Loaded)
 {
     <h1>Modules</h1>
-    @if (Me.Waiting > 0)
+    @if (Me.InMaintenance)
     {
-        <div class="card waiting"><a href="admin/users">@Me.Waiting @(Me.Waiting == 1 ? "account waits" : "accounts wait") for approval</a></div>
+        <div class="card">
+            <p class="warn">Modules are closed during maintenance.</p>
+        </div>
     }
-    @if (Me.Modules.Count == 0)
+    else if (Me.Modules.Count == 0)
     {
         <div class="card">
             @if (Me.IsAdmin)
             {
-                <p>No modules. <a href="admin/modules">Add One</a>.</p>
+                <p>No modules. <a href="admin/modules">Enable One</a>.</p>
             }
             else
             {
-                <p>No modules. Ask an administrator for access.</p>
+                <p>No modules.</p>
             }
         </div>
     }
@@ -37,6 +39,7 @@ else if (Loaded)
             }
         </div>
     }
+    <Legal />
 }
 
 @code {

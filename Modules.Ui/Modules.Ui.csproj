@@ -10,12 +10,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- The portal is published for this runtime, which restores this project for it too. -->
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
-    <PackageId>Markwardt.Portal.Modules.Ui</PackageId>
-    <Description>The Blazor WebAssembly components and styles that Markwardt Portal and its modules share.</Description>
-    <PackageTags>portal;blazor;webassembly;components</PackageTags>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <IncludeSymbols>true</IncludeSymbols>
-    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>

@@ -8,14 +8,8 @@ internal interface IAppFolders
     /// <summary>Gets the folder of an app.</summary>
     string Root(string id);
 
-    /// <summary>Gets the folder of the releases of an app.</summary>
-    string Releases(string id);
-
-    /// <summary>Gets the folder of one release.</summary>
-    string Release(string id, string version);
-
-    /// <summary>Gets the module file of one release.</summary>
-    string Module(string id, string version);
+    /// <summary>Gets the folder the files packed into a module are written to.</summary>
+    string Built(string id);
 
     /// <summary>Gets the folder of an app's own data, which updates never touch.</summary>
     string Data(string id);
@@ -40,13 +34,7 @@ internal sealed class AppFolders(PortalConfig config) : IAppFolders
     public string Root(string id) => Path.Combine(config.DataFolder, "apps", id);
 
     /// <inheritdoc />
-    public string Releases(string id) => Path.Combine(Root(id), "releases");
-
-    /// <inheritdoc />
-    public string Release(string id, string version) => Path.Combine(Releases(id), version);
-
-    /// <inheritdoc />
-    public string Module(string id, string version) => Path.Combine(Release(id, version), PortalProtocol.PackageAsset);
+    public string Built(string id) => Path.Combine(Root(id), "built");
 
     /// <inheritdoc />
     public string Data(string id) => Path.Combine(Root(id), "data");

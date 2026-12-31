@@ -1,0 +1,145 @@
+@* The backups of all suites, which portal admins manage. *@
+@inherits LiveView
+<Dialog Title="Backups" Wide="true" OnClose="OnClose">
+    <Loading Loaded="Loaded" Problem="@Problem">
+        @if (view is not null)
+        {
+            @if (!view.IsAvailable)
+            {
+                <div class="card notice waiting"><Icon Name="alert" /><span class="grow">Off until Suite Backups have a Space, set under Storage in the portal's administration.</span></div>
+            }
+            <label for="backup-hours">Interval (Hours)</label>
+            <input id="backup-hours" type="number" min="1" max="720" @bind="hours" />
+            @if (saveError is not null)
+            {
+                <p class="bad" role="alert">@saveError</p>
+            }
+            @if (view.Suites.Count > 0)
+            {
+                <ul class="list big">
+                    @foreach (SuiteBackups suite in view.Suites)
+                    {
+                        <li class="backup-suite pad" @key="suite.Id">
+                            <div class="spread">
+                                <strong>@suite.Name</strong>
+                                <span class="muted small">
+                                    @if (suite.LastBackup is { } last)
+                                    {
+                                        <text>Last <When Time="last" /></text>
+                                    }
+                                    else
+                                    {
+                                        <text>None Yet</text>
+                                    }
+                                </span>
+                            </div>
+                            @if (suite.Error is not null)
+                            {
+                                <p class="bad">@suite.Error</p>
+                            }
+                            @if (suite.Warning is not null)
+                            {
+                                <p class="warn small">@suite.Warning</p>
+                            }
+                            <div class="row">
+                                <label class="check"><input type="checkbox" checked="@suite.IsLeftOut" @onchange="args => LeaveOut(suite.Id, args.Value is true)" /> Leave Out</label>
+                                @if (view.IsAvailable)
+                                {
+                                    <Act Text="Back Up Now" Class="quiet small" Run="@(() => Do(new BackupNow { SuiteId = suite.Id }))" />
+                                }
+                            </div>
+                            @Kept(suite.Id, suite.Name, suite.Backups)
+                        </li>
+                    }
+                </ul>
+            }
+            @if (view.Deleted.Count > 0)
+            {
+                <h3>Deleted Suites</h3>
+                <ul class="list big">
+                    @foreach (DeletedBackups suite in view.Deleted)
+                    {
+                        <li class="backup-suite pad" @key="suite.Id">
+                            <div class="spread">
+                                <strong>@suite.Name</strong>
+                                <span class="muted small">Kept Until @suite.Until.ToLocalTime().ToString("d MMM yyyy")</span>
+                            </div>
+                            @Kept(suite.Id, suite.Name, suite.Backups)
+                        </li>
+                    }
+                </ul>
+            }
+        }
+    </Loading>
+    <div class="row end">
+        <button type="button" class="quiet" @onclick="OnClose">Close</button>
+        <button type="button" disabled="@(view is null)" @onclick="Save">Save</button>
+    </div>
+</Dialog>
+
+@code {
+    private BackupsView? view;
+    private int hours;
+    private bool edited;
+    private string? saveError;
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Send(new GetBackups());
+
+        // What is being typed stays.
+        if (!edited)
+        {
+            hours = view.Hours;
+            edited = true;
+        }
+    }
+
+    private RenderFragment Kept(string suiteId, string name, IReadOnlyList<string> backups)
+        => @<text>
+            @if (backups.Count > 0)
+            {
+                <details>
+                    <summary class="muted small">@(backups.Count == 1 ? "1 Backup" : $"{backups.Count} Backups")</summary>
+                    <ul class="plain">
+                        @foreach (string backup in backups)
+                        {
+                            <li class="spread" @key="backup">
+                                <span>@Shown(backup)</span>
+                                <Act Text="Restore" Class="ghost small danger" Confirm="@($"Put {name} back as it was at {Shown(backup)}? What happened since is lost.")"
+                                     Run="@(() => Do(new RestoreSuiteBackup { SuiteId = suiteId, Backup = backup }))" />
+                            </li>
+                        }
+                    </ul>
+                </details>
+            }
+        </text>;
+
+    // A backup is named by the time it was made, in UTC.
+    private string Shown(string backup)
+        => backup.Length >= 15 && DateTime.TryParseExact(backup[..15], "yyyyMMdd-HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out DateTime time)
+            ? time.ToString("d MMM yyyy HH:mm", CultureInfo.CurrentCulture)
+            : backup;
+
+    private async Task LeaveOut(string suiteId, bool isLeftOut)
+        => await Do(new SetBackupLeftOut { SuiteId = suiteId, IsLeftOut = isLeftOut });
+
+    private async Task Save()
+    {
+        saveError = null;
+        try
+        {
+            await Api.Send(new SetBackupHours { Hours = hours });
+            await OnClose.InvokeAsync();
+        }
+        catch (DevError error)
+        {
+            saveError = error.Message;
+        }
+    }
+}

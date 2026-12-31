@@ -29,6 +29,15 @@ public sealed class SecurityTests
     }
 
     [Fact]
+    public async Task AnyoneMayAskWhereDevIs()
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        using HttpClient client = Client(rig, null, false);
+
+        Assert.Equal(Rig.AppUrl, (await Runner(client, new GetAddress())).Url);
+    }
+
+    [Fact]
     public async Task ARequestWithoutDevsHeaderIsRefused()
     {
         await using Rig rig = await Rig.Create(listen: true);
@@ -75,17 +84,25 @@ public sealed class SecurityTests
     public async Task AnAttachmentIsOnlyForThoseWhoSeeWhatItIsOn(bool onPrompt)
     {
         await using Rig rig = await Rig.Create(listen: true);
-        using HttpClient reporter = Client(rig, "reporter");
-        using HttpResponseMessage uploaded = await reporter.PostAsync($"{DevRoutes.Attachments}?suite={rig.SuiteId}&name=shot.png", new ByteArrayContent([1, 2, 3]));
+        string writer = onPrompt ? "developer" : "reporter";
+        using HttpClient uploader = Client(rig, writer);
+        using HttpResponseMessage uploaded = await uploader.PostAsync($"{DevRoutes.Attachments}?suite={rig.SuiteId}&name=shot.png", new ByteArrayContent([1, 2, 3]));
         Attachment file = (await uploaded.Content.ReadFromJsonAsync<Attachment>(DevJson.Options))!;
-        ReportChange report = new() { ProductId = rig.ProductId, LineId = rig.LineId };
-        await rig.Send("reporter", onPrompt
-            ? report with { Prompt = "See the picture.", PromptAttachmentIds = [file.Id] }
-            : report with { Discussion = "See the picture.", DiscussionAttachmentIds = [file.Id] });
+        if (onPrompt)
+        {
+            await rig.Send(writer, new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "See the picture.", PromptAttachmentIds = [file.Id] });
+        }
+        else
+        {
+            await rig.Send(writer, new SendReport { ProductId = rig.ProductId, Discussion = "See the picture.", DiscussionAttachmentIds = [file.Id] });
+        }
+
         using HttpClient developer = Client(rig, "developer");
+        using HttpClient reporter = Client(rig, "reporter");
         using HttpClient outsider = Client(rig, "outsider");
 
         Assert.Equal(HttpStatusCode.OK, (await developer.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
+        Assert.Equal(onPrompt ? HttpStatusCode.NotFound : HttpStatusCode.OK, (await reporter.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
     }
 
@@ -126,7 +143,7 @@ public sealed class SecurityTests
         await rig.Merged();
         await rig.Send("manager", new MakeRelease { LineId = rig.LineId });
         await rig.Ran();
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, IsPublic = true });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public });
         string latest = $"{DevRoutes.Releases}{rig.SuiteId}/{rig.ProductId}/latest";
         string token = (await rig.Send("manager", new CreateToken { ProductId = rig.ProductId, Name = "Server" })).Text;
         using HttpClient banned = Client(rig, "outsider");

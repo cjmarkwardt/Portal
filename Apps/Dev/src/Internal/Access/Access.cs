@@ -73,11 +73,26 @@ internal interface IAccess
     /// <returns>Whether they are.</returns>
     bool IsOwner(SuiteData suite, string? userId);
 
-    /// <summary>Returns the lowest role that gets the source.</summary>
+    /// <summary>Returns who sees a product.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product, or null for what the suite says.</param>
-    /// <returns>The role.</returns>
-    Role SourceRole(SuiteData suite, ProductData? product);
+    /// <returns>The setting.</returns>
+    Visibility VisibilityOf(SuiteData suite, ProductData? product);
+
+    /// <summary>Returns who gets a product's source, which is never anyone at all while it is private.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product, or null for what the suite says.</param>
+    /// <returns>The setting.</returns>
+    Source SourceOf(SuiteData suite, ProductData? product);
+
+    /// <summary>
+    /// Whether someone has a role as a member, rather than none or only what an open product gives everyone.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="userId">The user.</param>
+    /// <param name="product">The product, or null for the suite itself.</param>
+    /// <returns>Whether they have.</returns>
+    bool HasOwnRole(SuiteData suite, string? userId, ProductData? product = null);
 
     /// <summary>Returns whether someone may do something.</summary>
     /// <param name="suite">The suite.</param>
@@ -131,6 +146,8 @@ internal sealed class Access : IAccess
         [PermissionKeys.SeeChanges] = Role.Reporter,
         [PermissionKeys.Report] = Role.Reporter,
         [PermissionKeys.Download] = Role.Reporter,
+        [PermissionKeys.AddChanges] = Role.Developer,
+        [PermissionKeys.SeeWork] = Role.Developer,
         [PermissionKeys.EditPrompts] = Role.Developer,
         [PermissionKeys.RunAi] = Role.Developer,
         [PermissionKeys.Merge] = Role.Developer,
@@ -186,11 +203,11 @@ internal sealed class Access : IAccess
     public bool IsRefused(SuiteData suite, string? userId)
         => (userId is not null && suite.Banned.Contains(userId))
             // An address is that of whoever asks, not of others whose rights their request looks at.
-            || (visitor.Value is (var asking, { } address) && asking == userId && suite.BannedAddresses.ContainsKey(address) && Top(suite, userId) == Role.None);
+            || (visitor.Value is (var asking, { } address) && asking == userId && suite.AddressBans.ContainsKey(address) && Top(suite, userId) == Role.None);
 
     /// <inheritdoc />
     public bool IsOpen(SuiteData suite, ProductData product)
-        => product.IsOpen ?? suite.IsOpen;
+        => VisibilityOf(suite, product) == Visibility.Open;
 
     /// <inheritdoc />
     public T Actual<T>(Func<T> check)
@@ -244,8 +261,20 @@ internal sealed class Access : IAccess
         => RoleOf(suite, userId) == Role.Owner;
 
     /// <inheritdoc />
-    public Role SourceRole(SuiteData suite, ProductData? product)
-        => product?.SourceRole ?? suite.SourceRole;
+    public Visibility VisibilityOf(SuiteData suite, ProductData? product)
+        => product?.Visibility ?? suite.Visibility;
+
+    /// <inheritdoc />
+    public Source SourceOf(SuiteData suite, ProductData? product)
+    {
+        Source source = product?.Source ?? suite.Source;
+        return source == Source.Everyone && VisibilityOf(suite, product) == Visibility.Private ? Source.Members : source;
+    }
+
+    /// <inheritdoc />
+    public bool HasOwnRole(SuiteData suite, string? userId, ProductData? product = null)
+        => userId is not null && !IsRefused(suite, userId) && suite.Members.TryGetValue(userId, out MemberData? member)
+            && Capped(suite, userId, product is not null && member.ProductRoles.TryGetValue(product.Id, out Role own) ? own : member.Role) >= Role.Reporter;
 
     /// <inheritdoc />
     public bool Has(SuiteData suite, string? userId, string key, ProductData? product = null)
@@ -264,10 +293,11 @@ internal sealed class Access : IAccess
 
         if (key == PermissionKeys.SeeFiles)
         {
-            return RoleOf(suite, userId, product) >= SourceRole(suite, product);
+            Source source = SourceOf(suite, product);
+            return source == Source.Everyone || RoleOf(suite, userId, product) >= (source == Source.Members ? Role.Reporter : Role.Developer);
         }
 
-        if (key == PermissionKeys.Download && (product?.IsPublic ?? suite.IsPublic))
+        if (key == PermissionKeys.Download && VisibilityOf(suite, product) != Visibility.Private)
         {
             return true;
         }
@@ -298,6 +328,8 @@ internal sealed class Access : IAccess
     /// <inheritdoc />
     public bool SeesSuite(SuiteState suite, string? userId)
         => IsMember(suite.Data, userId)
+            // A suite that is public or open is listed and opened even before it has a product everyone sees.
+            || (suite.Data.Visibility != Visibility.Private && !IsRefused(suite.Data, userId))
             || suite.Products.Any(product => Sees(suite.Data, userId, product));
 
     /// <inheritdoc />

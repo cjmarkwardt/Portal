@@ -83,6 +83,24 @@ public sealed class ProductImportTests
     }
 
     [Fact]
+    public async Task AnImportNeedsRoomAlsoWhenTriedAgain()
+    {
+        await using Rig rig = await Rig.Create();
+        Fails(rig);
+        string id = await Import(rig, "Thing");
+        await Failed(rig);
+        rig.Spaces.Full.Add("repositories");
+
+        DevException refused = await Assert.ThrowsAsync<DevException>(() => Import(rig, "Other"));
+        Assert.Equal("There is no room left.", refused.Message);
+        refused = await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RetryProductImport { SuiteId = rig.SuiteId, ProductId = id, Import = source }));
+
+        Assert.Equal("There is no room left.", refused.Message);
+        Assert.Equal(id, Assert.Single((await Suite(rig)).Imports).Id);
+        Assert.Equal(403, (await Assert.ThrowsAsync<DevException>(() => Import(rig, "Other", user: "manager"))).Status);
+    }
+
+    [Fact]
     public async Task AFailedImportIsDeleted()
     {
         await using Rig rig = await Rig.Create();
@@ -176,18 +194,17 @@ public sealed class ProductImportTests
         await using Rig rig = await Rig.Create();
         Hold(rig);
         string id = await Import(rig, "Thing");
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
-        string backup = (await rig.Send("owner", new GetSuiteSettings { SuiteId = rig.SuiteId })).Backups[0];
+        string backup = await rig.BackUp();
         RestoreSuiteBackup restore = new() { SuiteId = rig.SuiteId, Backup = backup };
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", restore));
+        await Assert.ThrowsAsync<DevException>(() => rig.Admin(restore));
         await rig.Send("owner", new CancelProductImport { SuiteId = rig.SuiteId, ProductId = id });
 
-        await rig.Send("owner", restore);
+        await rig.Admin(restore);
 
         Assert.Contains("backup", Assert.Single((await Suite(rig)).Imports).Problem);
 
         // One that failed does not hold a restore back.
-        await rig.Send("owner", restore);
+        await rig.Admin(restore);
     }
 
     [Theory]
@@ -226,8 +243,8 @@ public sealed class ProductImportTests
         Assert.Contains("filter=lfs", rig.Job(change).Instructions);
     }
 
-    private static async Task<string> Import(Rig rig, string name, ImportSource? from = null)
-        => (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = name, Kind = ProductKind.Rolling, Import = from ?? source })).Id;
+    private static async Task<string> Import(Rig rig, string name, ImportSource? from = null, string user = "owner")
+        => (await rig.Send(user, new CreateProduct { SuiteId = rig.SuiteId, Name = name, Kind = ProductKind.Rolling, Import = from ?? source })).Id;
 
     private static void Fails(Rig rig)
         => rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");

@@ -1,7 +1,7 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// An invite link: an administrator's, or one a module asked for.
+/// An invite link a module asked for. Earlier portals also had their administrators', which no longer work.
 /// </summary>
 internal sealed record Invite
 {
@@ -11,7 +11,7 @@ internal sealed record Invite
     /// <summary>Gets the secret part of the link.</summary>
     public required string Code { get; init; }
 
-    /// <summary>Gets the module that asked for it, or <see langword="null" /> for an administrator's.</summary>
+    /// <summary>Gets the module that asked for it, or <see langword="null" /> for one an earlier portal's administrator made.</summary>
     public string? AppId { get; init; }
 
     /// <summary>Gets how many may join by it in all, or <see langword="null" /> for any number.</summary>
@@ -23,10 +23,7 @@ internal sealed record Invite
     /// <summary>Gets when it stops working.</summary>
     public DateTimeOffset? Expires { get; init; }
 
-    /// <summary>Gets a value indicating whether accounts made with it wait for approval.</summary>
-    public bool NeedsApproval { get; init; }
-
-    /// <summary>Gets a value indicating whether people without an account can make one with it.</summary>
+    /// <summary>Gets what the module said of new accounts, which anyone can make whatever it said.</summary>
     public bool AllowsSignUp { get; init; }
 
     /// <summary>Gets the path within the module that whoever joins is sent to.</summary>

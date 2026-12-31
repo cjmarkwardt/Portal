@@ -36,14 +36,14 @@ public sealed class UpdateTests
         string other = (await rig.Send("manager", new CreateLine { ProductId = rig.ProductId, Major = 0 })).Id;
 
         string change = await rig.Report();
-        string later = (await rig.Send("reporter", new ReportChange { ProductId = rig.ProductId, Discussion = "Somewhere." })).Id;
+        string later = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, Discussion = "Somewhere." })).Id;
 
         PinChange first = Assert.Single(rig.Worker.Of<PinChange>());
         Assert.Equal((change, rig.LineId, false), (first.ChangeId, first.LineId, first.Moves));
 
-        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = rig.LineId });
-        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = rig.LineId });
-        await rig.Send("reporter", new SetLine { ChangeId = later, LineId = other });
+        await rig.Send("developer", new SetLine { ChangeId = later, LineId = rig.LineId });
+        await rig.Send("developer", new SetLine { ChangeId = later, LineId = rig.LineId });
+        await rig.Send("developer", new SetLine { ChangeId = later, LineId = other });
 
         Assert.Equal([(rig.LineId, false), (other, true)], rig.Worker.Of<PinChange>().Where(pin => pin.ChangeId == later).Select(pin => (pin.LineId, pin.Moves)));
 
@@ -214,7 +214,7 @@ public sealed class UpdateTests
         Assert.Single((await rig.Change(change)).Queued);
         await rig.Complete(change, JobKind.Update);
 
-        Assert.Equal("And this.", rig.Job(change).Prompt);
+        Assert.Equal(Rig.Framed("And this."), rig.Job(change).Prompt);
         Assert.Equal(ChangeState.Working, (await rig.Change(change)).Summary.State);
     }
 

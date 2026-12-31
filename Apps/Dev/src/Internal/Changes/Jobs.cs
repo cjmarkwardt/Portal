@@ -79,7 +79,8 @@ internal interface IJobs
 /// <param name="engines">The engines.</param>
 /// <param name="link">Wakes runners.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IEngines engines, IRunnerLink link, TimeProvider time) : IJobs
+/// <param name="voices">Says who wrote what.</param>
+internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRules lines, IEngines engines, IRunnerLink link, TimeProvider time, IVoices voices) : IJobs
 {
     /// <inheritdoc />
     public JobData Create(JobKind kind, Assignment choice)
@@ -113,14 +114,21 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     {
         if (job.Delivered is null)
         {
+            // What the job was asked for so far stays first, a job from before writers were kept included.
+            if (job.Asked.Count == 0)
+            {
+                job.Asked.Add(new() { Id = Ids.New(), Text = job.Prompt ?? "" });
+            }
+
+            job.Asked.Add(prompt);
             job.Prompt = $"{job.Prompt}\n\n{prompt.Text}";
-            job.AttachmentIds.AddRange(prompt.AttachmentIds);
+            job.AttachmentIds.AddRange(prompt.Files.Except(job.AttachmentIds));
         }
         else
         {
             job.Joined.Add(prompt);
             // Known by the prompt's identifier, by which its runner says whether the work took it.
-            Control(suite, job, RunnerJobKind.Send, prompt.Text, prompt.Id, [.. prompt.AttachmentIds
+            Control(suite, job, RunnerJobKind.Send, voices.Prompt(prompt), prompt.Id, [.. prompt.Files
                 .Select(suite.Attachments.Find)
                 .OfType<AttachmentData>()
                 .Select(file => new RunnerAttachment { Id = file.Id, Name = file.Name })]);
@@ -230,7 +238,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
     /// <inheritdoc />
     public RunnerJob ForRunner(SuiteState suite, JobData job)
     {
-        EngineData engine = engines.Find(job.EngineId) ?? throw new DevException("Its engine is gone.");
+        EngineData engine = engines.Find(job.EngineId) ?? throw new DevException("Its text engine is gone.");
         RunnerJob given = new()
         {
             Id = job.Id,
@@ -239,7 +247,7 @@ internal sealed class Jobs(IStore store, IOutbox outbox, IBriefs briefs, ILineRu
             ProductId = "",
             ProductFolder = "",
             CopyKey = "",
-            Prompt = job.Prompt,
+            Prompt = job.Asked.Count == 0 ? job.Prompt : string.Join("\n\n", job.Asked.Select(voices.Prompt)),
             Instructions = job.Kind == JobKind.Work && suite.Changes.Find(job.ChangeId) is { } worked
                 ? $"{job.Instructions}\n\n## Mode\n{briefs.Mode(worked.Mode)}"
                 : job.Instructions,

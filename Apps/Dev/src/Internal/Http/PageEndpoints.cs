@@ -10,7 +10,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="browser">Finds states of files.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IBrowser browser, IPeople people, IWorkerClient worker) : IEndpoints
+/// <param name="maintenance">Says when nothing is written.</param>
+internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IBrowser browser, IPeople people, IWorkerClient worker, IMaintenance maintenance) : IEndpoints
 {
     private readonly long requestLimit = 4L * 1024 * 1024;
     private readonly long attachmentLimit = 101L * 1024 * 1024;
@@ -44,11 +45,22 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
         return Results.Json<object>(response, DevJson.Options);
     }
 
+    private void RequireRunning()
+    {
+        if (maintenance.IsOn)
+        {
+            throw new DevException("The portal is in maintenance. Try again shortly.", 503);
+        }
+    }
+
     private async Task<IResult> Upload(HttpContext context, string suiteId, string name)
     {
         web.RequireOwnPage(context);
-        web.Allow(context, attachmentLimit);
+        RequireRunning();
         Caller caller = web.Caller(context);
+
+        // A portal admin has no limit on a file's size.
+        web.Allow(context, caller.User?.IsAdmin == true ? long.MaxValue : attachmentLimit);
         await people.Refresh(caller.User, context.RequestAborted);
         return Results.Json(await attachments.Upload(suiteId, name, context.Request.Body, caller, context.RequestAborted), DevJson.Options);
     }
@@ -74,6 +86,7 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
     private async Task<IResult> Dictate(HttpContext context, string suiteId, string productId)
     {
         web.RequireOwnPage(context);
+        RequireRunning();
         web.Allow(context, audioLimit);
         Caller caller = web.Caller(context);
         string userId = caller.Require().Id;
@@ -111,6 +124,7 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
 
     private async Task<IResult> Zip(HttpContext context, FileTarget target)
     {
+        RequireRunning();
         Caller caller = web.Caller(context);
         await people.Refresh(caller.User, context.RequestAborted);
         Browsed found = await store.Run(() => browser.Find(target, caller), context.RequestAborted);

@@ -67,16 +67,14 @@ internal sealed class LineRules(IAccess access, IPeople people) : ILineRules
 
     private void CheckSight(SuiteState suite, ProductData user, ProductData used)
     {
-        Role needed = access.SourceRole(suite.Data, used);
-        if (needed > access.SourceRole(suite.Data, user))
+        if (Width(suite, used) < Width(suite, user))
         {
-            throw Refused(user, used, needed == Role.Owner ? "only owners get it" : $"it takes the {needed.ToString().ToLowerInvariant()} role");
-        }
-
-        // Open reporting gives any signed-in user what a reporter gets, the source included.
-        if (needed == Role.Reporter && access.SourceRole(suite.Data, user) == Role.Reporter && access.IsOpen(suite.Data, user) && !access.IsOpen(suite.Data, used))
-        {
-            throw Refused(user, used, "not every signed-in user does");
+            throw Refused(user, used, access.SourceOf(suite.Data, user) switch
+            {
+                Source.Everyone => "not everyone does",
+                Source.Members when access.IsOpen(suite.Data, user) && access.SourceOf(suite.Data, used) == Source.Members => "not every signed-in user does",
+                _ => "not every reporter does",
+            });
         }
 
         // A role set on one of the two products can part them for that member alone.
@@ -87,6 +85,15 @@ internal sealed class LineRules(IAccess access, IPeople people) : ILineRules
             throw Refused(user, used, $"{people.Person(without).Name} could not");
         }
     }
+
+    // How many get a product's source: developers, then reporters, then any signed-in user, then anyone at all.
+    private int Width(SuiteState suite, ProductData product)
+        => access.SourceOf(suite.Data, product) switch
+        {
+            Source.Everyone => 3,
+            Source.Members => access.IsOpen(suite.Data, product) ? 2 : 1,
+            _ => 0,
+        };
 
     private DevException Refused(ProductData user, ProductData used, string why)
         => new($"{user.Name} uses {used.Name}, so everyone who gets the source of {user.Name} must get that of {used.Name}, and {why}.");

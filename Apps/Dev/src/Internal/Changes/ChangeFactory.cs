@@ -3,7 +3,10 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Makes new changes; only within <see cref="IStore.Run{T}" />.</summary>
 internal interface IChangeFactory
 {
-    /// <summary>Makes an open change with what its discussion starts with and its first prepared prompt.</summary>
+    /// <summary>
+    /// Makes a change with what its discussion starts with and its first prepared prompt: open, or in Report, which
+    /// nothing is done with until a developer opens it.
+    /// </summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
     /// <param name="lineId">The line, or null to decide later, which a rolling product has nothing to decide about.</param>
@@ -12,21 +15,26 @@ internal interface IChangeFactory
     /// <param name="reportAttachmentIds">The files attached to it.</param>
     /// <param name="prompt">The first prompt, or empty for none.</param>
     /// <param name="promptAttachmentIds">The files attached to it.</param>
+    /// <param name="isReport">Whether it is only reported, so that it is made in Report.</param>
     /// <returns>The result.</returns>
-    ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds);
+    ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds, bool isReport = false);
 }
 
 /// <inheritdoc />
 /// <param name="time">The clock.</param>
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="pins">Records where each change starts.</param>
-internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IPins pins) : IChangeFactory
+/// <param name="access">Says what role whoever adds it has.</param>
+internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IPins pins, IAccess access) : IChangeFactory
 {
     /// <inheritdoc />
-    public ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds)
+    public ChangeData Create(SuiteState suite, ProductData product, string? lineId, string reporterId, string report, IReadOnlyList<string> reportAttachmentIds, string prompt, IReadOnlyList<string> promptAttachmentIds, bool isReport = false)
     {
         DateTimeOffset now = time.GetUtcNow();
-        string title = (report.Length > 0 ? report : prompt).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Change";
+        Role role = access.Actual(() => access.RoleOf(suite.Data, reporterId, product));
+
+        // A title is seen by those who may not see prompts, so none is taken from one.
+        string title = report.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "New Change";
         ChangeData change = new()
         {
             Id = Ids.New(),
@@ -37,16 +45,24 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IP
             Report = report,
             ReportAttachmentIds = [.. reportAttachmentIds],
             ReporterId = reporterId,
-            State = ChangeState.Open,
+            ReporterRole = role,
+            State = isReport ? ChangeState.Report : ChangeState.Open,
+            IsUnopened = isReport,
             Created = now,
             Updated = now,
             CreditIds = [reporterId],
-            TrackerIds = [reporterId],
+            FollowerIds = [reporterId],
             Seen = { [reporterId] = now },
-            Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
+            Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, AuthorRole = role, OwnerId = reporterId, IsPrivate = true, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };
         suite.Changes.Add(change);
-        pins.Pin(suite, change);
+
+        // A report starts from its line as it is when it is opened.
+        if (!isReport)
+        {
+            pins.Pin(suite, change);
+        }
+
         return change;
     }
 }

@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Requests about suites: their pages, settings, life, labels, search and backups.</summary>
+/// <summary>Requests about suites: their pages, settings, life, labels and search.</summary>
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
@@ -19,7 +19,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="unfinished">Removes a suite left without its product.</param>
 /// <param name="agentViews">Says what is missing for AI work.</param>
 /// <param name="visits">Notes where accounts ask from.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits) : IHandlers
+/// <param name="people">Who can sign in.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits, IPeople people) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -32,7 +33,14 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         rpc.Add<GetSuite, SuiteView>(async (request, caller, cancellation) =>
         {
             await invites.Sync(cancellation);
-            return await store.Run(() => Page(request.SuiteId, caller), cancellation);
+            (SuiteView view, bool isWarned) = await store.Run(
+                () =>
+                {
+                    SuiteView found = Page(request.SuiteId, caller);
+                    return (found, caller.User is { } user && (user.IsAdmin || access.IsOwner(store.Suite(request.SuiteId)!.Data, user.Id)));
+                },
+                cancellation);
+            return isWarned ? view with { BackupWarning = await backups.Warning(view.Id, cancellation) } : view;
         });
         rpc.Add<CreateSuite, IdResult>(Create);
         rpc.Do<SetSuiteState>(SetState);
@@ -40,10 +48,17 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         rpc.Add<DeleteSuite, Done>(Delete);
         rpc.Run<GetSuiteSettings, SuiteSettings>(Settings);
         rpc.Do<SaveSuiteSettings>(SaveSettings);
+        rpc.Do<SetSuiteTracked>(Track);
         rpc.Run<Search, SearchResults>(Search);
         rpc.Add<GetResources, ResourceUse>(async (request, caller, cancellation) =>
         {
-            SuiteRef suite = await store.Run(() => Permitted(request.SuiteId, caller, PermissionKeys.Resources).Ref, cancellation);
+            (SuiteRef suite, string? releaseFiles, string? attached) = await store.Run(
+                () =>
+                {
+                    SuiteState found = Permitted(request.SuiteId, caller, PermissionKeys.Resources);
+                    return (found.Ref, found.ReleaseRoot, found.AttachmentRoot);
+                },
+                cancellation);
             ResourceUse use = await worker.Send(new GetSuiteResources { Suite = suite }, cancellation);
 
             // What is on the computer beside the suite's disk is counted here.
@@ -52,37 +67,11 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 DiskParts =
                 [
                     .. use.DiskParts,
-                    new DiskPart { Name = "Releases", Bytes = Size(Path.Combine(suite.Location, "releases")) },
+                    new DiskPart { Name = "Releases", Bytes = releaseFiles is null ? 0 : Size(releaseFiles) },
                     new DiskPart { Name = "Being Staged", Bytes = Size(Path.Combine(suite.Location, "runner")) + Size(Path.Combine(suite.Location, "runs")) },
-                    new DiskPart { Name = "Attachments", Bytes = Size(Path.Combine(suite.Location, "attachments")) },
+                    new DiskPart { Name = "Attachments", Bytes = attached is null ? 0 : Size(attached) },
                 ],
             };
-        });
-        rpc.Add<BackupNow, Done>(async (request, caller, cancellation) =>
-        {
-            await store.Run(
-                () =>
-                {
-                    if (Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings).Data.BackupLocation.Length == 0)
-                    {
-                        throw new DevException("Set a backup folder first.");
-                    }
-                },
-                cancellation);
-            await backups.Make(request.SuiteId, cancellation);
-            string? error = await store.Run(() => store.Suite(request.SuiteId)?.Data.BackupError, cancellation);
-            return error is null ? new Done() : throw new DevException($"The backup failed: {error}");
-        });
-        rpc.Add<RestoreSuiteBackup, Done>(async (request, caller, cancellation) =>
-        {
-            await store.Run(() => Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings), cancellation);
-            await backups.Restore(request.SuiteId, request.Backup, cancellation);
-            return new Done();
-        });
-        rpc.Add<RestoreBackup, IdResult>(async (request, caller, cancellation) =>
-        {
-            RequireCreator(caller);
-            return new IdResult { Id = await backups.Recreate(request.BackupFolder, request.Location, caller, cancellation) };
         });
     }
 
@@ -107,6 +96,9 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         }
     }
 
+    private bool IsOwnerless(SuiteState suite)
+        => !suite.Data.Members.Any(member => member.Value.Role == Role.Owner && people.Find(member.Key) is not null);
+
     private SuiteState Permitted(string suiteId, Caller caller, string key)
     {
         SuiteState suite = guard.Suite(suiteId, caller);
@@ -120,8 +112,23 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         {
             Suites = [.. store.Suites.Where(suite => access.MayOpen(suite, caller.User))
                 .OrderBy(suite => suite.Data.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(suite => Summary(suite, caller.Id))],
+                .Select(suite => Summary(suite, caller.Id) with { IsOwnerless = caller.User?.IsAdmin == true && IsOwnerless(suite) })],
         };
+
+    // A portal admin tracks what they are listed too, roles in it or not.
+    private void Track(SetSuiteTracked request, Caller caller)
+    {
+        string userId = caller.Require().Id;
+        SuiteState suite = store.Suite(request.SuiteId) is { } found && access.MayOpen(found, caller.User) ? found : throw DevException.Missing("The suite");
+        if (request.Tracked)
+        {
+            suite.Data.TrackerIds.Add(userId);
+        }
+        else
+        {
+            suite.Data.TrackerIds.Remove(userId);
+        }
+    }
 
     private SuiteSummary Summary(SuiteState suite, string? viewer)
     {
@@ -132,6 +139,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             Name = suite.Data.Name,
             Address = addresses.Suite(suite),
             State = suite.Data.State,
+            Tracked = viewer is not null && suite.Data.TrackerIds.Contains(viewer),
             IsSingle = suite.Data.IsSingle,
             IsImporting = suite.Data.IsSingle && suite.Imports.Any(import => import.Problem is null),
             HasFailedImport = suite.Data.IsSingle && suite.Imports.Any(import => import.Problem is not null),
@@ -177,6 +185,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 Kind = product.Kind,
                 State = product.State,
                 CanReport = access.Has(data, viewer, PermissionKeys.Report, product),
+                CanAdd = access.Has(data, viewer, PermissionKeys.AddChanges, product),
                 LatestVersion = releases.Latest(suite, product.Id)?.Version,
                 OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
@@ -186,7 +195,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 .OrderBy(import => import.Name, StringComparer.OrdinalIgnoreCase)],
             Can = access.Can(data, viewer),
             Labels = views.Labels(suite, [.. seen.Select(product => product.Id)]),
-            BackupWarning = data.BackupError is { } error && access.Has(data, viewer, PermissionKeys.SuiteSettings) ? $"Backups are failing: {error}" : null,
+            IsOwnerless = caller.User?.IsAdmin == true && IsOwnerless(suite),
             RoleName = access.RoleOf(data, viewer) is Role own and not Role.None ? own.ToString() : null,
             IsMember = isMember,
             CanTakeOwnership = caller.User?.IsAdmin == true && !access.IsOwner(data, viewer) && access.Assumed(data, viewer) is null,
@@ -202,8 +211,9 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             => access.Has(suite.Data, viewer, key, product);
         return viewer is not null && product.State == LifeState.Active && suite.Lines.Find(change.LineId)?.State != LifeState.Retired && change.State switch
         {
-            ChangeState.Paused => change.Pause is not { } pause || (!pause.IsLimit && pause.ResumeAt is null && pause.BelowUsage is null) ? Has(PermissionKeys.RunAi) : false,
+            ChangeState.Paused => change.Pause is not { } pause || (!pause.IsLimit && !pause.IsMaintenance && pause.ResumeAt is null && pause.BelowUsage is null) ? Has(PermissionKeys.RunAi) : false,
             ChangeState.Ready => change.Loop is null && Has(PermissionKeys.RunAi),
+            ChangeState.Report => Has(PermissionKeys.AddChanges),
             ChangeState.Failed => Has(PermissionKeys.RunAi) || Has(PermissionKeys.Merge),
             ChangeState.Complete => Has(PermissionKeys.Merge),
             _ => false,
@@ -222,50 +232,63 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
 
         if (request.Single is { } first)
         {
-            // Before the folder is made, which a refusal would leave behind.
+            // Before anything is made, which a refusal would leave behind.
             maker.Check(first.Kind, first.StartingVersion, first.Import);
         }
 
-        string id = await store.Run(
-            () =>
+        string id = Ids.New();
+        await folders.CheckRoom(DataGroups.Repositories, id, cancellation);
+        SuiteState space = new(id, "");
+        try
+        {
+            if (!await folders.Resolve(space, cancellation))
             {
-                string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value || other.Id == value));
-                List<AgentData> added = [.. request.AgentIds.Distinct().Select(agentId => store.Global.Agents.Find(agentId) is { } own && own.OwnerId == user.Id ? own : throw DevException.Missing("The agent"))];
-                AgentPick? chosen = request.DefaultAgent;
-                if (chosen is not null && !(request.ShareAgents && added.Any(agent => agent.Id == chosen.AgentId && agent.Levels.Any(level => level.Id == chosen.LevelId))))
-                {
-                    throw new DevException("Choose an agent that everyone who runs AI work may use.");
-                }
+                throw new DevException("Where the suite would be stored cannot be reached.", 503);
+            }
 
-                string location = folders.Prepare(request.Location, name);
-                SuiteState suite = store.Create(Ids.New(), location);
-                SuiteData data = suite.Data;
-                data.Name = name;
-                data.UrlId = urlId;
-                data.IsSingle = request.Single is not null;
-                data.StatusMinutes = 5;
-                data.BackupHours = 24;
-                data.BackupLocation = folders.Backup(request.BackupLocation, location);
-                data.AccessVersion = 1;
-                data.Members[user.Id] = new() { Role = Role.Owner };
-                foreach (AgentData agent in added)
+            await store.Run(
+                () =>
                 {
-                    data.Added[agent.Id] = new() { IsShared = request.ShareAgents, OthersCanUse = true };
-                }
+                    string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value || other.Id == value));
+                    List<AgentData> added = [.. request.AgentIds.Distinct().Select(agentId => store.Global.Agents.Find(agentId) is { } own && own.OwnerId == user.Id ? own : throw DevException.Missing("The agent"))];
+                    AgentPick? chosen = request.DefaultAgent;
+                    if (chosen is not null && !(request.ShareAgents && added.Any(agent => agent.Id == chosen.AgentId && agent.Levels.Any(level => level.Id == chosen.LevelId))))
+                    {
+                        throw new DevException("Choose an agent that everyone who runs AI work may use.");
+                    }
 
-                if (request.ShareAgents && added.Count > 0)
-                {
-                    data.DefaultAgent = chosen ?? new() { AgentId = added[0].Id, LevelId = added[0].DefaultLevelId };
-                }
+                    SuiteState suite = store.Create(id, space.Location);
+                    SuiteData data = suite.Data;
+                    data.Name = name;
+                    data.UrlId = urlId;
+                    data.IsSingle = request.Single is not null;
+                    data.StatusMinutes = 5;
+                    data.AccessVersion = 2;
+                    data.Members[user.Id] = new() { Role = Role.Owner };
+                    data.TrackerIds.Add(user.Id);
+                    foreach (AgentData agent in added)
+                    {
+                        data.Added[agent.Id] = new() { IsShared = request.ShareAgents, OthersCanUse = true };
+                    }
 
-                if (data.IsSingle)
-                {
-                    unfinished.Begin(suite.Id);
-                }
+                    if (request.ShareAgents && added.Count > 0)
+                    {
+                        data.DefaultAgent = chosen ?? new() { AgentId = added[0].Id, LevelId = added[0].DefaultLevelId };
+                    }
 
-                return suite.Id;
-            },
-            cancellation);
+                    if (data.IsSingle)
+                    {
+                        unfinished.Begin(suite.Id);
+                    }
+                },
+                cancellation);
+        }
+        catch
+        {
+            // The identifier is new, so what is in its folders is what was just made for it.
+            await folders.Delete(id, CancellationToken.None);
+            throw;
+        }
 
         if (request.Single is { } only)
         {
@@ -341,11 +364,11 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
 
     private async Task<Done> Delete(DeleteSuite request, Caller caller, CancellationToken cancellation = default)
     {
-        SuiteRef reference = await store.Run(
+        (SuiteRef reference, string name) = await store.Run(
             () =>
             {
                 SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.DeleteSuite);
-                return suite.Data.State == LifeState.Retired ? suite.Ref : throw new DevException("Retire it first.");
+                return suite.Data.State == LifeState.Retired ? (suite.Ref, suite.Data.Name) : throw new DevException("Retire it first.");
             },
             cancellation);
         await worker.Send(new DeleteSuiteData { Suite = reference }, cancellation);
@@ -359,13 +382,10 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 }
 
                 store.Remove(request.SuiteId);
-                store.Defer(_ =>
-                {
-                    folders.Delete(reference.Location);
-                    return Task.CompletedTask;
-                });
             },
             cancellation);
+        await backups.Forget(request.SuiteId, name, CancellationToken.None);
+        await folders.Delete(request.SuiteId, CancellationToken.None);
         return new();
     }
 
@@ -376,16 +396,12 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         return new()
         {
             Name = data.Name,
-            SourceRole = data.SourceRole,
-            IsPublic = data.IsPublic,
-            IsOpen = data.IsOpen,
+            Visibility = data.Visibility,
+            Source = data.Source,
+            ReportLimit = data.ReportLimit,
+            CommentLimit = data.CommentLimit,
+            CompactDays = data.CompactDays,
             StatusMinutes = data.StatusMinutes,
-            Location = suite.Location,
-            BackupLocation = data.BackupLocation,
-            BackupHours = data.BackupHours,
-            LastBackup = data.LastBackup,
-            BackupError = data.BackupError,
-            Backups = backups.List(data.BackupLocation, suite.Id),
         };
     }
 
@@ -394,14 +410,19 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
         SuiteData data = suite.Data;
         string name = request.Name.Trim();
-        if (name.Length is 0 or > 80 || request.StatusMinutes is < 1 or > 1440 || request.BackupHours is < 1 or > 24 * 30)
+        if (name.Length is 0 or > 80 || request.StatusMinutes is < 1 or > 1440)
         {
-            throw new DevException("Give a name, status updates of 1 to 1440 minutes and backups every 1 to 720 hours.");
+            throw new DevException("Give a name and status updates of 1 to 1440 minutes.");
         }
 
-        if (!Enum.IsDefined(request.SourceRole))
+        if (!Enum.IsDefined(request.Visibility) || !Enum.IsDefined(request.Source))
         {
-            throw new DevException("Choose who gets the source.");
+            throw new DevException("Choose who sees the products and who gets their source.");
+        }
+
+        if (request.ReportLimit is < -1 or > 10_000 || request.CommentLimit is < -1 or > 10_000 || request.CompactDays is < 0 or > 3650)
+        {
+            throw new DevException("A limit is up to 10000 a day, and compacting takes up to 3650 days.");
         }
 
         if (data.IsSingle)
@@ -422,20 +443,38 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         }
 
         data.Name = name;
-        data.SourceRole = request.SourceRole;
-        data.IsPublic = request.IsPublic;
-        data.IsOpen = request.IsOpen;
+        SetAccess(suite, request.Visibility, request.Source);
         lines.Check(suite);
+        data.ReportLimit = request.ReportLimit;
+        data.CommentLimit = request.CommentLimit;
+        data.CompactDays = request.CompactDays;
         data.StatusMinutes = request.StatusMinutes;
-        data.BackupHours = request.BackupHours;
-        string backup = folders.Backup(request.BackupLocation, suite.Location);
-        if (backup != data.BackupLocation)
+    }
+
+    // Making something private narrows everyone to members, and only what was made private.
+    private void SetAccess(SuiteState suite, Visibility visibility, Source source)
+    {
+        SuiteData data = suite.Data;
+        if (visibility == Visibility.Private)
         {
-            data.BackupLocation = backup;
-            data.LastBackup = null;
-            data.LastBackupTry = null;
-            data.BackupError = null;
+            if (data.Visibility != Visibility.Private && data.Source == Source.Everyone)
+            {
+                foreach (ProductData product in suite.Products.Where(product => product.Source is null && product.Visibility is not (null or Visibility.Private)))
+                {
+                    product.Source = Source.Everyone;
+                }
+            }
+
+            foreach (ProductData product in suite.Products.Where(product => product.Visibility is null && product.Source == Source.Everyone))
+            {
+                product.Source = Source.Members;
+            }
+
+            source = source == Source.Everyone ? Source.Members : source;
         }
+
+        data.Visibility = visibility;
+        data.Source = source;
     }
 
     private TextResult SetUrlId(SetSuiteUrlId request, Caller caller)
@@ -508,10 +547,13 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 continue;
             }
 
+            bool seesWork = access.Has(suite.Data, caller.Id, PermissionKeys.SeeWork, product);
             foreach (ChangeData change in suite.Changes.Where(change => change.ProductId == product.Id).OrderByDescending(change => change.Updated))
             {
-                string? snippet = change.Comments.Select(comment => comment.Text).Concat(change.Thread.Select(entry => entry.Text))
-                    .Concat(change.Prepared.Concat(change.Queued).Select(prompt => prompt.Text)).Prepend(change.Report)
+                List<PromptData> prompts = [.. change.Prepared.Concat(change.Queued).Where(prompt => prompt.IsSeenBy(caller.Id))];
+                IEnumerable<string> work = !seesWork ? [] : change.Thread.Select(entry => entry.Text).Concat(prompts.Select(prompt => prompt.Text))
+                    .Concat(change.Thread.SelectMany(entry => entry.Quotes).Concat(prompts.SelectMany(prompt => prompt.Quotes)).Select(quote => quote.Text));
+                string? snippet = change.Comments.Select(comment => comment.Text).Concat(work).Prepend(change.Report)
                     .Select(Snippet).FirstOrDefault(found => found is not null);
                 if (snippet is not null || Matches(change.Title) || text == $"#{change.Number}")
                 {

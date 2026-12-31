@@ -16,7 +16,4 @@ public sealed record CreateInvite : IRequest<TextResult>
 
     /// <summary>When it stops.</summary>
     public DateTimeOffset? Expires { get; init; }
-
-    /// <summary>Whether new accounts need approval.</summary>
-    public bool NeedsApproval { get; init; } = true;
 }

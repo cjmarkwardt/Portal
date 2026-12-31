@@ -33,5 +33,8 @@ public enum ChangeState
     Failed,
 
     /// <summary>Cancelled.</summary>
-    Cancelled
+    Cancelled,
+
+    /// <summary>Reported, and waiting for a developer to open it before any work.</summary>
+    Report
 }

@@ -11,12 +11,6 @@ public sealed record CreateSuite : IRequest<IdResult>
     /// <summary>The identifier for its address, or empty for a generated one.</summary>
     public string UrlId { get; init; } = "";
 
-    /// <summary>The folder to store it in.</summary>
-    public required string Location { get; init; }
-
-    /// <summary>The folder backups go to, or empty for none.</summary>
-    public string BackupLocation { get; init; } = "";
-
     /// <summary>Agents of the viewer's own that the suite starts with.</summary>
     public IReadOnlyList<string> AgentIds { get; init; } = [];
 

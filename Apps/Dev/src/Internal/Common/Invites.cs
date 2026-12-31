@@ -3,7 +3,7 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Brings those who joined by a suite's invite links into it.</summary>
 internal interface IInvites
 {
-    /// <summary>Adds new joiners, and revokes links whose maker may no longer invite.</summary>
+    /// <summary>Adds new joiners, and revokes links whose maker may no longer manage members.</summary>
     /// <param name="cancellation">Cancels the operation.</param>
     /// <returns>A task.</returns>
     Task<IReadOnlyList<PortalInvite>> Sync(CancellationToken cancellation = default);
@@ -39,8 +39,14 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
                             continue;
                         }
 
+                        // The links of one who is disabled wait with them.
+                        if (people.Find(invite.MakerId) is null && people.Known(invite.MakerId) is not null)
+                        {
+                            continue;
+                        }
+
                         if (people.Find(invite.MakerId) is not { } maker || !access.Has(suite.Data, maker.Id, PermissionKeys.ManageMembers)
-                            || !roles.MayGive(suite.Data, maker.Id, invite.Role) || (link.AllowsSignUp && !maker.Can("invite")))
+                            || !roles.MayGive(suite.Data, maker.Id, invite.Role))
                         {
                             suite.Data.Invites.Remove(invite);
                             store.Defer(token => portal.Invites.Revoke(invite.Id, token));
@@ -51,6 +57,7 @@ internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, I
                         foreach (string userId in link.Joined.Where(invite.Joined.Add).Where(id => !suite.Data.Banned.Contains(id)))
                         {
                             suite.Data.Members.TryAdd(userId, new() { Role = invite.Role });
+                            suite.Data.TrackerIds.Add(userId);
                         }
                     }
                 }

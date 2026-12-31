@@ -7,77 +7,137 @@ public sealed class AccountServiceTests
     private readonly Mock<ISessionStore> sessions = new();
     private readonly Mock<ITokenStore> tokens = new();
     private readonly Mock<IEmailChangeStore> emails = new();
-    private readonly Mock<IInviteStore> invites = new();
+    private readonly Mock<IInviteStore> members = new();
+    private readonly Mock<IInviteService> invites = new();
+    private readonly Mock<IPasskeyStore> passkeys = new();
+    private readonly Mock<INameRegistry> names = new();
+    private readonly Mock<ISignUpPolicy> signUp = new();
     private readonly Mock<IAccountGate> gate = new();
     private readonly Mock<IPasswords> passwords = new();
     private readonly Mock<ILoginThrottle> throttle = new();
     private readonly Mock<IMailService> mail = new();
     private readonly Mock<IConnectionRegistry> connections = new();
+    private readonly Mock<IAccountHooks> hooks = new();
+    private readonly Mock<IAccountDeletion> deletion = new();
     private readonly Mock<ISettingsStore> settings = new();
     private readonly AccountService accounts;
 
     public AccountServiceTests()
     {
         throttle.Setup(t => t.IsAllowed(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
-        users.Setup(u => u.Roles(It.IsAny<string>(), default)).ReturnsAsync([]);
-        roles.Setup(r => r.List(default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }, new Role { Id = 2, Name = "Editors" }]);
-        roles.Setup(r => r.Members(2, default)).ReturnsAsync(["u1"]);
+        throttle.Setup(t => t.Begin(It.IsAny<string>(), It.IsAny<string>())).Returns(Mock.Of<IDisposable>());
+        roles.Setup(r => r.Held(It.IsAny<string>(), default)).ReturnsAsync([]);
         gate.Setup(g => g.Enter(It.IsAny<CancellationToken>())).ReturnsAsync(Mock.Of<IDisposable>());
-        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, emails.Object, invites.Object, gate.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, settings.Object, Make.Config());
+        signUp.Setup(s => s.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new SignUpSettings());
+        signUp.Setup(s => s.AllowsAddressChange(It.IsAny<string>())).Returns(true);
+        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
+        passwords.Setup(p => p.Hash("new password 123")).Returns("new");
+        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, emails.Object, members.Object, invites.Object, passkeys.Object, names.Object, signUp.Object, gate.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, hooks.Object, deletion.Object, new ModuleCatalog([]), settings.Object, Mock.Of<IMaintenance>(), Make.Config());
     }
 
     [Fact]
-    public async Task SigningInNeedsTheRightPasswordAndAnActiveAccount()
+    public async Task SigningInNeedsTheRightPasswordAndAConfirmedAccountThatIsEnabled()
     {
         User user = Make.User();
         users.Setup(u => u.FindByEmail(user.Email, default)).ReturnsAsync(user);
-        passwords.Setup(p => p.Verify("hash", "right")).Returns(true);
         sessions.Setup(s => s.Create(user.Id, default)).ReturnsAsync("cookie");
 
-        Assert.Equal("cookie", await accounts.SignIn(user.Email, "right", "1.1.1.1"));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(user.Email, "wrong", "1.1.1.1"));
-        users.Setup(u => u.FindByEmail(user.Email, default)).ReturnsAsync(user with { IsDisabled = true });
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(user.Email, "right", "1.1.1.1"));
-        throttle.Verify(t => t.Fail(user.Email, "1.1.1.1"), Times.Exactly(2));
+        Assert.Equal("cookie", await accounts.SignIn(user.Email, "current", "1.1.1.1"));
+        PortalException wrong = await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(user.Email, "wrong", "1.1.1.1"));
+
+        // Nothing tells a wrong password from an account that is disabled, unconfirmed or not there at all.
+        foreach (User? other in new User?[] { user with { IsDisabled = true }, user with { IsUnconfirmed = true }, null })
+        {
+            users.Setup(u => u.FindByEmail(user.Email, default)).ReturnsAsync(other);
+            Assert.Equal(wrong.Message, (await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(user.Email, "current", "1.1.1.1"))).Message);
+        }
+
+        sessions.Verify(s => s.Create(user.Id, default), Times.Once);
     }
 
     [Fact]
-    public async Task ThrottledSignInIsNotEvenTried()
+    public async Task ThrottledOrOversizedSignInIsNotEvenTried()
     {
-        throttle.Setup(t => t.IsAllowed(It.IsAny<string>(), It.IsAny<string>())).Returns(false);
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(new string('a', 1000), "x", "1.1.1.1"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn("a@b.com", new string('x', 1000), "1.1.1.1"));
+        throttle.VerifyNoOtherCalls();
 
+        throttle.Setup(t => t.Begin(It.IsAny<string>(), It.IsAny<string>())).Returns((IDisposable?)null);
         await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn("a@b.com", "x", "1.1.1.1"));
         passwords.Verify(p => p.Verify(It.IsAny<string?>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
-    public async Task InvitingMailsALinkAndReturnsIt()
-    {
-        tokens.Setup(t => t.Create(It.IsAny<string>(), TimeSpan.FromDays(7), default)).ReturnsAsync("abc");
-
-        string link = await accounts.Invite(" new@example.test ", [2]);
-
-        Assert.Equal("https://portal.example.test/password?token=abc", link);
-        users.Verify(u => u.Add(It.Is<User>(user => user.Email == "new@example.test" && user.PasswordHash == null), default));
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains(link)), default));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.Invite("not an address", []));
-    }
-
-    [Fact]
-    public async Task ResetByMailIsNotForAdministratorsOrStrangers()
+    public async Task ResetByMailIsNotForAdministratorsDisabledAccountsOrStrangers()
     {
         User admin = Make.User("admin");
+        User disabled = Make.User("disabled") with { IsDisabled = true };
         User member = Make.User("member");
-        users.Setup(u => u.FindByEmail(admin.Email, default)).ReturnsAsync(admin);
-        users.Setup(u => u.FindByEmail(member.Email, default)).ReturnsAsync(member);
-        users.Setup(u => u.Roles("admin", default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }]);
-        tokens.Setup(t => t.Create(It.IsAny<string>(), TimeSpan.FromHours(1), default)).ReturnsAsync("abc");
+        foreach (User user in new[] { admin, disabled, member })
+        {
+            users.Setup(u => u.FindByEmail(user.Email, default)).ReturnsAsync(user);
+        }
+
+        roles.Setup(r => r.Held("admin", default)).ReturnsAsync([HeldRole.Admin]);
+        mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(Mail());
+        tokens.Setup(t => t.Create("member", TokenKind.Password, TimeSpan.FromHours(1), default)).ReturnsAsync("abc");
 
         await accounts.RequestReset(admin.Email);
+        await accounts.RequestReset(disabled.Email);
         await accounts.RequestReset("who@example.test");
         mail.Verify(m => m.Queue(It.IsAny<OutgoingMail>(), default), Times.Never);
         await accounts.RequestReset(member.Email);
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == member.Email), default), Times.Once);
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == member.Email && message.Text!.Contains("/password?token=abc")), default), Times.Once);
+
+        users.Setup(u => u.Find("disabled", default)).ReturnsAsync(disabled);
+        await Assert.ThrowsAsync<PortalException>(() => accounts.MakeLink("disabled"));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task APasswordLinkTakesPasskeysFromAnAccountThatWasNotConfirmed(bool unconfirmed, bool unproven, bool removed)
+    {
+        tokens.Setup(t => t.Find("abc", TokenKind.Password, default)).ReturnsAsync("u1");
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsUnconfirmed = unconfirmed, IsUnproven = unproven });
+
+        await accounts.UseLink("abc", "new password 123");
+
+        users.Verify(u => u.Save(It.Is<User>(user => user.PasswordHash == "new" && user.IsConfirmed), default));
+        passkeys.Verify(p => p.DeleteAll("u1", default), removed ? Times.Once : Times.Never);
+        hooks.Verify(h => h.ForgetDevices("u1", default), removed ? Times.Once : Times.Never);
+        tokens.Verify(t => t.Delete("u1", null, default));
+        sessions.Verify(s => s.DeleteAll("u1", null, default));
+    }
+
+    [Fact]
+    public async Task ALinkThatIsNotOneSetsNothing()
+    {
+        passwords.Setup(p => p.Problem("short")).Returns("Too short.");
+        tokens.Setup(t => t.Find("abc", TokenKind.Password, default)).ReturnsAsync("u1");
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("abc", "short"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("other", "new password 123"));
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsDisabled = true });
+        await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("abc", "new password 123"));
+
+        users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task TheMailedLinkConfirmsOnlyWithThePassword()
+    {
+        tokens.Setup(t => t.Find("abc", TokenKind.Confirm, default)).ReturnsAsync("u1");
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsUnconfirmed = true });
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.ConfirmByLink("abc", "guess", "1.1.1.1"));
+        users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
+        throttle.Verify(t => t.Fail("confirm:u1", "1.1.1.1"));
+
+        await accounts.ConfirmByLink("abc", "current", "1.1.1.1");
+        users.Verify(u => u.Save(It.Is<User>(user => !user.IsUnconfirmed), default));
+        invites.Verify(i => i.Confirmed("u1", default));
     }
 
     [Fact]
@@ -85,29 +145,44 @@ public sealed class AccountServiceTests
     {
         settings.Setup(s => s.Get("local_admin", default)).ReturnsAsync("off");
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        users.Setup(u => u.Roles("u1", default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }]);
+        roles.Setup(r => r.Held("u1", default)).ReturnsAsync([HeldRole.Admin]);
         users.Setup(u => u.CountOtherAdmins("u1", default)).ReturnsAsync(0);
 
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SetRoles("u1", [2]));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SetRoles("u1", [HeldRole.Verifier]));
         await Assert.ThrowsAsync<PortalException>(() => accounts.SetDisabled("u1", true));
         await Assert.ThrowsAsync<PortalException>(() => accounts.Delete("u1"));
+        hooks.Verify(h => h.SetDisabled(It.IsAny<string>(), It.IsAny<bool>(), default), Times.Never);
 
         users.Setup(u => u.CountOtherAdmins("u1", default)).ReturnsAsync(1);
         await accounts.Delete("u1");
-        users.Verify(u => u.Delete("u1", default), Times.Once);
+        deletion.Verify(d => d.Erase("u1", false, default), Times.Once);
+        deletion.Verify(d => d.Tell(CancellationToken.None), Times.Once);
         connections.Verify(c => c.RevokeUser("u1", null));
     }
 
     [Fact]
-    public async Task WithLocalAdminOnNoAccountHasToBeAnAdministrator()
+    public async Task DisablingSignsOutEverywhereAndTellsTheModules()
     {
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        users.Setup(u => u.Roles("u1", default)).ReturnsAsync([new Role { Id = 1, Name = "Admin" }]);
 
-        await accounts.Delete("u1");
+        await accounts.SetDisabled("u1", true);
 
-        Assert.True(await accounts.IsLocalAdminEnabled());
-        users.Verify(u => u.Delete("u1", default), Times.Once);
+        users.Verify(u => u.Save(It.Is<User>(user => user.IsDisabled), default));
+        tokens.Verify(t => t.Delete("u1", null, default));
+        sessions.Verify(s => s.DeleteAll("u1", null, default));
+        connections.Verify(c => c.RevokeUser("u1", null));
+        hooks.Verify(h => h.SetDisabled("u1", true, default));
+    }
+
+    [Fact]
+    public async Task OnlyRolesThereAreCanBeGiven()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SetRoles("u1", [new HeldRole("nothing", "boss")]));
+        await accounts.SetRoles("u1", [HeldRole.Verifier]);
+
+        roles.Verify(r => r.Set("u1", It.Is<IReadOnlyCollection<HeldRole>>(held => held.Single() == HeldRole.Verifier), It.IsAny<IReadOnlyCollection<string>>(), default), Times.Once);
     }
 
     [Fact]
@@ -124,43 +199,14 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task TheAdminRoleCannotBeChanged()
-    {
-        await Assert.ThrowsAsync<PortalException>(() => accounts.RenameRole(1, "x"));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.DeleteRole(1));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SetGrants(1, []));
-    }
-
-    [Fact]
-    public async Task RolesNeedDistinctNames()
-    {
-        await Assert.ThrowsAsync<PortalException>(() => accounts.AddRole("editors"));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.AddRole("a,b"));
-        await accounts.RenameRole(2, "editors");
-        await accounts.AddRole(" Readers ");
-
-        roles.Verify(r => r.Add("Readers", default));
-        roles.Verify(r => r.Rename(2, "editors", default));
-    }
-
-    [Fact]
-    public async Task ChangingRightsEndsOpenConnectionsOfMembers()
-    {
-        await accounts.SetGrants(2, []);
-        await accounts.DeleteRole(2);
-
-        connections.Verify(c => c.RevokeUser("u1", null), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task ChangingThePasswordKeepsOnlyThisSession()
+    public async Task ChangingThePasswordTakesProofAndKeepsOnlyThisSession()
     {
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
-        passwords.Setup(p => p.Hash("new password 123")).Returns("new");
 
-        await Assert.ThrowsAsync<PortalException>(() => accounts.ChangePassword("u1", "wrong", "new password 123", "s1"));
-        await accounts.ChangePassword("u1", "current", "new password 123", "s1");
+        await Assert.ThrowsAsync<PortalException>(() => accounts.ChangePassword("u1", new Proof { Password = "wrong" }, "new password 123", "s1"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.ChangePassword("u1", new Proof { PasskeyOwner = "u2" }, "new password 123", "s1"));
+        users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
+        await accounts.ChangePassword("u1", new Proof { PasskeyOwner = "u1" }, "new password 123", "s1");
 
         users.Verify(u => u.Save(It.Is<User>(user => user.PasswordHash == "new"), default));
         sessions.Verify(s => s.DeleteAll("u1", "s1", default));
@@ -168,113 +214,98 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task OversizedInputIsNotRememberedOrHashed()
-    {
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn(new string('a', 1000), "x", "1.1.1.1"));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.SignIn("a@b.com", new string('x', 1000), "1.1.1.1"));
-
-        throttle.VerifyNoOtherCalls();
-        passwords.VerifyNoOtherCalls();
-    }
-
-    [Fact]
     public async Task GuessingTheCurrentPasswordIsLimited()
     {
-        throttle.Setup(t => t.IsAllowed("change:u1", "s1")).Returns(false);
+        throttle.Setup(t => t.Begin("change:u1", "s1")).Returns((IDisposable?)null);
 
-        PortalException refused = await Assert.ThrowsAsync<PortalException>(() => accounts.ChangePassword("u1", "current", "new password 123", "s1"));
+        PortalException refused = await Assert.ThrowsAsync<PortalException>(() => accounts.ChangePassword("u1", new Proof { Password = "current" }, "new password 123", "s1"));
 
         Assert.Contains("Too many", refused.Message);
         users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
     }
 
-    [Fact]
-    public async Task ALinkSetsThePasswordOnce()
-    {
-        tokens.Setup(t => t.Find("abc", default)).ReturnsAsync("u1");
-        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User(password: null));
-        passwords.Setup(p => p.Hash("new password 123")).Returns("new");
-        passwords.Setup(p => p.Problem("short")).Returns("Too short.");
-
-        await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("abc", "short"));
-        await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("other", "new password 123"));
-        await accounts.UseLink("abc", "new password 123");
-
-        tokens.Verify(t => t.Delete("u1", default), Times.Once);
-        sessions.Verify(s => s.DeleteAll("u1", null, default));
-    }
-
     [Theory]
-    [InlineData("Sam", true, "Sam", true)]
-    [InlineData("Samantha", true, "Samantha", false)]
-    [InlineData("Samantha", false, "Samantha", true)]
-    public async Task AVerificationIsOfTheNameItsOwnerHad(string name, bool own, string saved, bool verified)
+    [InlineData("Sam", true)]
+    [InlineData("Samantha", false)]
+    public async Task AVerificationIsOfTheNameItWasGivenTo(string name, bool verified)
     {
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { Name = "Sam", IsVerified = true });
 
-        await accounts.SetName("u1", $" {name} ", own);
+        await accounts.SetName("u1", $" {name} ");
 
-        users.Verify(u => u.Save(It.Is<User>(user => user.Name == saved && user.IsVerified == verified), default));
+        users.Verify(u => u.Save(It.Is<User>(user => user.Name == name && user.IsVerified == verified), default));
     }
 
     [Fact]
-    public async Task OnlyAWaitingAccountIsApproved()
+    public async Task ATakenNameIsRefusedAndAnotherNameIsNotVerifiedByMistake()
     {
-        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        await Assert.ThrowsAsync<PortalException>(() => accounts.Approve("u1"));
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { Name = "Sam" });
+        names.Setup(n => n.IsTaken("Lee", "u1", "u1@example.test", default)).ReturnsAsync(true);
 
-        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsPending = true, IsDisabled = true });
-        await accounts.Approve("u1");
-
-        users.Verify(u => u.Save(It.Is<User>(user => !user.IsPending && !user.IsDisabled), default), Times.Once);
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default));
-    }
-
-    [Fact]
-    public async Task ANewAddressIsConfirmedByMailAndAnothersIsNotGivenAway()
-    {
-        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
-        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "new@example.test", "current", "s1"));
-
-        mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new MailSettings { Host = "h", Port = 25, Security = "none", User = string.Empty, FromAddress = "portal@example.test" });
-        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "u1@example.test", "current", "s1"));
-        users.Setup(u => u.FindByEmail("taken@example.test", default)).ReturnsAsync(Make.User("u2"));
-        await accounts.RequestEmail("u1", "taken@example.test", "current", "s1");
-        mail.Verify(m => m.Queue(It.IsAny<OutgoingMail>(), default), Times.Never);
-
-        emails.Setup(e => e.Create("u1", "new@example.test", default)).ReturnsAsync("abc");
-        await accounts.RequestEmail("u1", "new@example.test", "current", "s1");
-
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains("/email?token=abc")), default));
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SetName("u1", "Lee"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.SetVerified("u1", true, "Sim"));
         users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
     }
 
     [Fact]
-    public async Task DeletingOnesOwnAccountNeedsThePasswordAndGivesUpInvites()
+    public async Task ANewAddressIsConfirmedByMailAndWhetherItIsTakenDoesNotShow()
     {
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
-        passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
+        Proof proof = new() { Password = "current" };
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "new@example.test", proof, "s1"));
 
-        await Assert.ThrowsAsync<PortalException>(() => accounts.DeleteOwn("u1", "wrong", "s1"));
-        users.Verify(u => u.Delete("u1", default), Times.Never);
-        await accounts.DeleteOwn("u1", "current", "s1");
+        mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(Mail());
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "u1@example.test", proof, "s1"));
+        users.Setup(u => u.FindByEmail("taken@example.test", default)).ReturnsAsync(Make.User("u2"));
+        Assert.False(await accounts.RequestEmail("u1", "taken@example.test", proof, "s1"));
 
-        invites.Verify(i => i.Release("u1", default));
-        users.Verify(u => u.Delete("u1", default), Times.Once);
+        // The old address is warned either way, and the taken one hears nothing.
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default), Times.Once);
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "taken@example.test"), default), Times.Never);
+
+        emails.Setup(e => e.Create("u1", "new@example.test", default)).ReturnsAsync("abc");
+        Assert.False(await accounts.RequestEmail("u1", "new@example.test", proof, "s1"));
+
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains("/email?token=abc")), default));
+        users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task WithoutConfirmationANewAddressIsTakenAtOnceAndShownAsUnproven()
+    {
+        signUp.Setup(s => s.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new SignUpSettings { ConfirmsEmail = false });
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { Name = "Sam", IsVerified = true });
+
+        Assert.True(await accounts.RequestEmail("u1", "new@example.test", new Proof { Password = "current" }, "s1"));
+
+        users.Verify(u => u.Save(It.Is<User>(user => user.Email == "new@example.test" && user.IsUnproven && !user.IsVerified), default));
+    }
+
+    [Fact]
+    public async Task DeletingOnesOwnAccountTakesProofAndGivesUpInvites()
+    {
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.DeleteOwn("u1", new Proof { Password = "wrong" }, "s1"));
+        deletion.Verify(d => d.Erase(It.IsAny<string>(), It.IsAny<bool>(), default), Times.Never);
+        await accounts.DeleteOwn("u1", new Proof { Password = "current" }, "s1", withContent: true);
+
+        members.Verify(i => i.Release("u1", default));
+        deletion.Verify(d => d.Erase("u1", true, default), Times.Once);
         connections.Verify(c => c.RevokeUser("u1", null));
     }
 
     [Fact]
-    public async Task MakingAnAdminResetsAnExistingAccount()
+    public async Task MakingAnAdministratorResetsAnExistingAccount()
     {
         users.Setup(u => u.FindByEmail("u1@example.test", default)).ReturnsAsync(Make.User() with { IsDisabled = true });
-        passwords.Setup(p => p.Hash("new password 123")).Returns("new");
 
         await accounts.MakeAdmin("u1@example.test", "new password 123");
 
         users.Verify(u => u.Save(It.Is<User>(user => !user.IsDisabled && user.PasswordHash == "new"), default));
-        users.Verify(u => u.SetRoles("u1", It.Is<IReadOnlyCollection<long>>(ids => ids.Contains(1)), default));
+        roles.Verify(r => r.Set("u1", It.Is<IReadOnlyCollection<HeldRole>>(held => held.Contains(HeldRole.Admin)), It.IsAny<IReadOnlyCollection<string>>(), default));
     }
+
+    private MailSettings Mail()
+        => new() { Host = "h", Port = 25, Security = "none", User = string.Empty, FromAddress = "portal@example.test" };
 }

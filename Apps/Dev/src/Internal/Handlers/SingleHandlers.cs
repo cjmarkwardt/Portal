@@ -32,7 +32,7 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
             NewAddress = $"{addresses.Suite(suite)}/products/{suite.Data.UrlId}",
             Roles = [.. suite.Data.Members
                 .Where(pair => pair.Value.ProductRoles.TryGetValue(product.Id, out Role own) && own != pair.Value.Role)
-                .Select(pair => new RoleChange { User = people.Person(pair.Key), From = pair.Value.Role, To = pair.Value.ProductRoles[product.Id] })
+                .Select(pair => new RoleChange { User = people.Person(pair.Key, suite.Data, product), From = pair.Value.Role, To = pair.Value.ProductRoles[product.Id] })
                 .OrderBy(change => change.User.Name)],
         };
     }
@@ -99,27 +99,41 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
             }
         }
 
-        if (product.SourceRole is { } source && source != data.SourceRole)
+        if (product.Visibility is { } visibility && visibility != data.Visibility)
         {
-            retired.ForEach(other => other.SourceRole ??= data.SourceRole);
-            data.SourceRole = source;
+            retired.ForEach(other => other.Visibility ??= data.Visibility);
+            data.Visibility = visibility;
         }
 
-        if (product.IsPublic is { } isPublic && isPublic != data.IsPublic)
+        if (product.Source is { } source && source != data.Source)
         {
-            retired.ForEach(other => other.IsPublic ??= data.IsPublic);
-            data.IsPublic = isPublic;
+            retired.ForEach(other => other.Source ??= data.Source);
+            data.Source = source;
         }
 
-        if (product.IsOpen is { } isOpen && isOpen != data.IsOpen)
+        if (product.ReportLimit is { } reports && reports != data.ReportLimit)
         {
-            retired.ForEach(other => other.IsOpen ??= data.IsOpen);
-            data.IsOpen = isOpen;
+            retired.ForEach(other => other.ReportLimit ??= data.ReportLimit);
+            data.ReportLimit = reports;
         }
 
-        product.SourceRole = null;
-        product.IsPublic = null;
-        product.IsOpen = null;
+        if (product.CommentLimit is { } comments && comments != data.CommentLimit)
+        {
+            retired.ForEach(other => other.CommentLimit ??= data.CommentLimit);
+            data.CommentLimit = comments;
+        }
+
+        if (product.CompactDays is { } days && days != data.CompactDays)
+        {
+            retired.ForEach(other => other.CompactDays ??= data.CompactDays);
+            data.CompactDays = days;
+        }
+
+        product.Visibility = null;
+        product.Source = null;
+        product.ReportLimit = null;
+        product.CommentLimit = null;
+        product.CompactDays = null;
         data.DefaultAgent = product.DefaultAgent ?? data.DefaultAgent;
         product.DefaultAgent = null;
         foreach (LabelData label in data.Labels.Where(label => label.ProductId == product.Id))

@@ -201,10 +201,10 @@
         string source = target.EngineId.Length > 0 ? $"engine:{target.EngineId}" : $"agent:{target.AgentId}";
         return @<text>
             <div class="agent-pick-fields">
-                <select aria-label="Engine Or Agent" value="@source" @onchange="args => SourceChosen(target, (string)args.Value!)">
+                <select aria-label="Text Engine Or Agent" value="@source" @onchange="args => SourceChosen(target, (string)args.Value!)">
                     @if (Engines.Count > 0)
                     {
-                        <optgroup label="Engines">
+                        <optgroup label="Text Engines">
                             @foreach (EngineChoice item in Engines)
                             {
                                 <option value="@($"engine:{item.Id}")" @key="item.Id">@item.Name · @item.RunnerName@(item.IsOnline ? null : " (Offline)")</option>

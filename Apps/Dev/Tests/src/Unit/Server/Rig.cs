@@ -13,6 +13,7 @@ internal sealed class Rig : IAsyncDisposable
     private Rig(string folder)
     {
         Folder = folder;
+        Spaces = new(Path.Combine(folder, "spaces"));
         Runner = new(this);
         Worker.Elsewhere = Runner.Keep;
 
@@ -27,7 +28,21 @@ internal sealed class Rig : IAsyncDisposable
 
     public string Folder { get; }
 
+    public FakeSpaces Spaces { get; }
+
+    /// <summary>Whether the portal is in maintenance.</summary>
+    public bool InMaintenance { get; set; }
+
+    /// <summary>Whether the version running is staying, or the update to it can still be undone.</summary>
+    public bool IsSettled { get; set; } = true;
+
+    /// <summary>The accounts that may not sign in: disabled, or not yet confirmed.</summary>
+    public HashSet<string> Disabled { get; } = [];
+
     public ManualTime Time { get; } = new();
+
+    /// <summary>The module's settings, taken in when it starts.</summary>
+    public Dictionary<string, string?> Settings { get; } = new();
 
     public FakeWorker Worker { get; } = new();
 
@@ -54,14 +69,14 @@ internal sealed class Rig : IAsyncDisposable
     public static async Task<Rig> Create(ProductKind kind = ProductKind.Maintained, bool listen = false, string? socket = null)
     {
         Rig rig = new(Directory.CreateTempSubdirectory("dev-server-test-").FullName);
-        rig.AddUser("owner", "create-suites", "invite");
+        rig.AddUser("owner", "create-suites");
         foreach (string id in (string[])["reporter", "developer", "manager", "outsider"])
         {
             rig.AddUser(id);
         }
 
         rig.Start(listen, socket);
-        rig.SuiteId = (await rig.Send("owner", new CreateSuite { Name = "Suite", Location = Path.Combine(rig.Folder, "suite"), BackupLocation = Path.Combine(rig.Folder, "backup") })).Id;
+        rig.SuiteId = (await rig.Send("owner", new CreateSuite { Name = "Suite" })).Id;
         foreach ((string user, Role role) in ((string, Role)[])[("reporter", Role.Reporter), ("developer", Role.Developer), ("manager", Role.Manager)])
         {
             await rig.Send("owner", new AddMember { SuiteId = rig.SuiteId, UserId = user, Role = role });
@@ -130,6 +145,39 @@ internal sealed class Rig : IAsyncDisposable
     public PortalUser AddUser(string id, params string[] permissions)
         => users[id] = new() { Id = id, Email = $"{id}@example.test", Name = id, IsVerified = true, Permissions = permissions };
 
+    /// <summary>Takes an account out of the portal, as deleting it does.</summary>
+    public void RemoveUser(string id)
+        => users.Remove(id);
+
+    /// <summary>The folder of a suite's records and repositories.</summary>
+    public string SuiteFolder(string? suiteId = null)
+        => Spaces.At("repositories", suiteId ?? SuiteId);
+
+    /// <summary>Sends a request as a portal admin.</summary>
+    public Task<T> Admin<T>(IRequest<T> request)
+    {
+        if (!users.ContainsKey("admin"))
+        {
+            AddUser("admin", true);
+        }
+
+        return Send("admin", request);
+    }
+
+    /// <summary>The backups of a suite, newest first.</summary>
+    public async Task<IReadOnlyList<string>> Backups(string? suiteId = null)
+        => (await Admin(new GetBackups())).Suites.Single(suite => suite.Id == (suiteId ?? SuiteId)).Backups;
+
+    /// <summary>Has a portal admin back a suite up, and gives that backup.</summary>
+    public async Task<string> BackUp(string? suiteId = null)
+    {
+        await Admin(new BackupNow { SuiteId = suiteId ?? SuiteId });
+        return (await Backups(suiteId))[0];
+    }
+
+    public void Rename(string id, string name)
+        => users[id] = users[id] with { Name = name };
+
     public PortalUser AddUser(string id, bool isAdmin)
         => users[id] = AddUser(id) with { IsAdmin = isAdmin };
 
@@ -140,7 +188,7 @@ internal sealed class Rig : IAsyncDisposable
     public async Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null, string? address = null)
     {
         await Runner.Take();
-        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption, Address = address });
+        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption, Address = address, SessionId = user is null ? null : $"session-{user}" });
         await Serve(sending);
         return await sending;
     }
@@ -189,8 +237,20 @@ internal sealed class Rig : IAsyncDisposable
     public Task<ChangeView> Change(string id, string user = "owner")
         => Send(user, new GetChange { ChangeId = id });
 
-    public async Task<string> Report(string user = "reporter", string text = "Something is wrong\nWith details.")
-        => (await Send(user, new ReportChange { ProductId = ProductId, LineId = LineId, Discussion = text, Prompt = text })).Id;
+    public async Task<string> Report(string user = "developer", string text = "Something is wrong\nWith details.")
+        => (await Send(user, new AddChange { ProductId = ProductId, LineId = LineId, Discussion = text, Prompt = text })).Id;
+
+    /// <summary>Adds a change with a discussion alone, so that it has no prompt.</summary>
+    public async Task<string> Discussed(string user = "developer")
+        => (await Send(user, new AddChange { ProductId = ProductId, LineId = LineId, Discussion = "Something is wrong." })).Id;
+
+    /// <summary>Sends a report, as those below Developer do, which makes a change in Report.</summary>
+    public async Task<string> Reported(string user = "reporter", string text = "Something is wrong\nWith details.")
+        => (await Send(user, new SendReport { ProductId = ProductId, Discussion = text })).Id;
+
+    /// <summary>A prompt as the AI is given it, where the writer's name is their identifier.</summary>
+    public static string Framed(string text, string user = "developer", Role role = Role.Developer)
+        => $"Prompt from [[person:{user}]], role {role}, name \"{user}\":\n> {text.Replace("\n", "\n> ", StringComparison.Ordinal)}";
 
     /// <summary>The job of a kind the runner last took for a change.</summary>
     public RigJob Job(string changeId, JobKind kind = JobKind.Work)
@@ -243,6 +303,12 @@ internal sealed class Rig : IAsyncDisposable
         return id;
     }
 
+    /// <summary>Gets what push messages are sent with.</summary>
+    public Mock<IPushSender> Push { get; } = new();
+
+    /// <summary>Gets the sign-ins that have ended.</summary>
+    public HashSet<string> SignedOut { get; } = [];
+
     public async ValueTask DisposeAsync()
     {
         await App.DisposeAsync();
@@ -258,19 +324,33 @@ internal sealed class Rig : IAsyncDisposable
     private void Start(bool listen, string? socket)
     {
         Mock<IPortalUsers> directory = new();
-        directory.Setup(item => item.List(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. users.Values]);
+        directory.Setup(item => item.List(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. users.Values.Where(user => !Disabled.Contains(user.Id))]);
+        directory.Setup(item => item.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => users.GetValueOrDefault(id) is { } user ? user with { IsDisabled = Disabled.Contains(id) } : null);
         Mock<IPortalInvites> invites = new();
         invites.Setup(item => item.List(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. Invites]);
         Mock<IPortal> portal = new();
         portal.Setup(item => item.Users).Returns(directory.Object);
         portal.Setup(item => item.Invites).Returns(invites.Object);
+        portal.Setup(item => item.Spaces).Returns(Spaces);
+        portal.Setup(item => item.InMaintenance).Returns(() => InMaintenance);
+        portal.Setup(item => item.IsSettled).Returns(() => IsSettled);
         portal.Setup(item => item.DataFolder).Returns(Path.Combine(Folder, "data"));
         portal.Setup(item => item.App(It.IsAny<CancellationToken>())).ReturnsAsync(new PortalAppDetails { Id = "dev", Name = "Dev", Url = AppUrl, PortalUrl = "https://portal.test/" });
 
         portal.Setup(item => item.WorkerSocket).Returns(socket);
+        Mock<IPortalAddresses> addresses = new();
+        addresses.Setup(item => item.Hash(It.IsAny<IPAddress>())).Returns((IPAddress address) => $"hashed {address}");
+        portal.Setup(item => item.Addresses).Returns(addresses.Object);
+
+        Mock<IPortalSessions> sessions = new();
+        sessions.Setup(item => item.IsSignedIn(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string id, CancellationToken _) => !SignedOut.Contains(id));
+        portal.Setup(item => item.Sessions).Returns(sessions.Object);
+        Push.Setup(item => item.CreateKey()).Returns("key");
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production", ContentRootPath = Folder });
         builder.Logging.ClearProviders();
+        builder.Configuration.AddInMemoryCollection(Settings);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton<IStartupFilter>(new Identity(users));
         App = PortalSetup.Build(
@@ -287,6 +367,7 @@ internal sealed class Rig : IAsyncDisposable
                 }
 
                 services.AddSingleton<TimeProvider>(Time);
+                services.AddSingleton(Push.Object);
 
                 // Tests drive the worker's events and what is due themselves.
                 foreach (ServiceDescriptor hosted in services.Where(item => item.ImplementationType == typeof(WorkerService) || item.ImplementationType == typeof(SchedulerService)).ToList())
@@ -317,7 +398,7 @@ internal sealed class Rig : IAsyncDisposable
                         context.Connection.RemoteIpAddress = address;
                     }
 
-                    context.Features.Set(new PortalIdentity { User = users.GetValueOrDefault(name), PortalUrl = "https://portal.test/", AppUrl = AppUrl });
+                    context.Features.Set(new PortalIdentity { User = users.GetValueOrDefault(name), PortalUrl = "https://portal.test/", AppUrl = AppUrl, SessionId = name.Length > 0 ? $"session-{name}" : null });
                     return proceed(context);
                 });
                 next(app);

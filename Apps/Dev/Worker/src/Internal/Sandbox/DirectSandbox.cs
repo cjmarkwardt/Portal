@@ -115,6 +115,10 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
         => disk.Delete(suite, cancellation);
 
     /// <inheritdoc />
+    public Task<long> DiskUsed(SuiteRef suite, CancellationToken cancellation = default)
+        => disk.Used(suite, cancellation);
+
+    /// <inheritdoc />
     public Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
         => disk.Measure(suite, cancellation);
 

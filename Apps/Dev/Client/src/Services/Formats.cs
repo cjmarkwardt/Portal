@@ -211,10 +211,11 @@ internal static class Formats
                 ChangeState.Complete => 3,
                 ChangeState.Working => 4,
                 ChangeState.Merging => 5,
-                ChangeState.Open => 6,
-                ChangeState.Merged => 7,
-                ChangeState.Released => 8,
-                _ => 9,
+                ChangeState.Report => 6,
+                ChangeState.Open => 7,
+                ChangeState.Merged => 8,
+                ChangeState.Released => 9,
+                _ => 10,
             };
 
         /// <summary>Gets a value indicating whether nothing more is done in the state.</summary>
@@ -238,9 +239,12 @@ internal static class Formats
     {
         /// <summary>Gets what the role is called.</summary>
         public string Shown => role == Role.None ? "No Role" : role.ToString();
+    }
 
-        /// <summary>Gets what those who have at least the role are called, where it sets who gets something.</summary>
-        public string Holders => role == Role.None ? "Anyone" : role.ToString();
+    extension(Person person)
+    {
+        /// <summary>Gets the class that colors the name and picture by role, or null for one without a role.</summary>
+        public string? RoleClass => person.Role == Role.None ? null : $"role-{person.Role.ToString().ToLowerInvariant()}";
     }
 
     extension(IReadOnlyList<string> can)

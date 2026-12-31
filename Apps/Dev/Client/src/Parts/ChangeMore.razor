@@ -5,7 +5,7 @@
 <More>
     @if (Session.User is not null)
     {
-        <Act Text="@(Summary.Tracked ? "Untrack" : "Track")" Icon="star" Run="@(() => Page.Do(new SetTracking { ChangeId = Summary.Id, Tracked = !Summary.Tracked }))" />
+        <Act Text="@(Summary.Followed ? "Unfollow" : "Follow")" Icon="star" Run="@(() => Page.Do(new SetFollowing { ChangeId = Summary.Id, Followed = !Summary.Followed }))" />
     }
     @if (CanRename)
     {
@@ -29,16 +29,16 @@
     {
         <button type="button" @onclick="Replicating"><Icon Name="copy" />Replicate</button>
     }
-    @if (CanLetEdit)
+    @if (Can(PermissionKeys.SeeWork) && !View.IsCompacted)
     {
-        <button type="button" @onclick="Letting"><Icon Name="people" />Prompt Editors</button>
+        <Act Text="Keep Whole" Icon="shield" Pressed="@(View.IsKept ? "true" : "false")" Run="@(() => Page.Do(new SetKeepWhole { ChangeId = Summary.Id, Keep = !View.IsKept }))" />
     }
     @if (Can(PermissionKeys.Moderate))
     {
         <Act Text="@(View.DiscussionLocked ? "Unlock Discussion" : "Lock Discussion")" Icon="shield"
              Run="@(() => Page.Do(new LockDiscussion { ChangeId = Summary.Id, Locked = !View.DiscussionLocked }))" />
     }
-    @if (CanCancel)
+    @if (View.CanCancel)
     {
         <button type="button" @onclick="AskCancel"><Icon Name="close" />Cancel</button>
     }
@@ -68,30 +68,6 @@
         </select>
     </FormDialog>
 }
-@if (letting)
-{
-    <Dialog Title="Prompt Editors" OnClose="() => letting = false">
-        <label for="editor-user">Person</label>
-        <select id="editor-user" @bind="editorId">
-            @foreach (Person person in Others)
-            {
-                <option value="@person.Id">@person.Name</option>
-            }
-        </select>
-        <label for="editor-prompt">Prompts</label>
-        <select id="editor-prompt" @bind="promptId">
-            <option value="">All</option>
-            @foreach (Prompt prompt in View.Prepared)
-            {
-                <option value="@prompt.Id">@(prompt.Text.Length > 50 ? $"{prompt.Text[..50]}..." : prompt.Text)</option>
-            }
-        </select>
-        <div class="row end">
-            <Act Text="Disallow" Class="quiet" Run="@(() => Let(false))" />
-            <Act Text="Allow" Run="@(() => Let(true))" />
-        </div>
-    </Dialog>
-}
 @if (cancelling)
 {
     <FormDialog Title="Cancel" SubmitText="Cancel" Danger="true" OnSubmit="Cancel" OnClose="() => cancelling = false">
@@ -114,14 +90,11 @@
 @code {
     private bool renaming;
     private bool replicating;
-    private bool letting;
     private bool cancelling;
     private IReadOnlyList<ChangeSummary> others = [];
     private string title = string.Empty;
     private string duplicate = string.Empty;
     private string lineId = string.Empty;
-    private string editorId = string.Empty;
-    private string promptId = string.Empty;
     private string reason = string.Empty;
 
     /// <summary>Gets or sets the change.</summary>
@@ -148,19 +121,14 @@
 
     private bool CanRename => Active && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
 
-    private bool CanAutomate => Active && !Finished;
+    private bool CanAutomate => Active && !Finished && Summary.State != ChangeState.Report;
 
     private bool CanDownload => Can(PermissionKeys.SeeFiles) && Summary.LineId is not null;
 
     private IEnumerable<LineSummary> OtherLines => Product.Lines.InUse.Where(line => line.Id != Summary.LineId);
 
-    private bool CanReplicate => Active && Can(PermissionKeys.Replicate) && Can(PermissionKeys.SeeFiles) && OtherLines.Any();
-
-    private IEnumerable<Person> Others => new[] { Summary.Reporter }.Concat(View.Comments.Select(comment => comment.Author)).DistinctBy(person => person.Id);
-
-    private bool CanLetEdit => Can(PermissionKeys.EditPrompts) && !Finished;
-
-    private bool CanCancel => Can(PermissionKeys.Cancel) && Summary.State is ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed;
+    private bool CanReplicate
+        => Active && Summary.State != ChangeState.Report && Can(PermissionKeys.Replicate) && Can(PermissionKeys.SeeFiles) && OtherLines.Any();
 
     private bool CanDelete
         => Can(PermissionKeys.DeleteChanges) && Summary.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Working or ChangeState.Merging);
@@ -188,20 +156,6 @@
     {
         IdResult made = await Api.Send(new Replicate { ChangeId = Summary.Id, LineId = lineId });
         Navigation.NavigateTo($"changes/{made.Id}");
-    }
-
-    private void Letting()
-    {
-        editorId = Summary.Reporter.Id;
-        promptId = string.Empty;
-        letting = true;
-    }
-
-    private async Task Let(bool allowed)
-    {
-        await Page.Do(new AllowPromptEditor { ChangeId = Summary.Id, UserId = editorId, PromptId = promptId.Length > 0 ? promptId : null, Allowed = allowed });
-        letting = false;
-        StateHasChanged();
     }
 
     private async Task AskCancel()

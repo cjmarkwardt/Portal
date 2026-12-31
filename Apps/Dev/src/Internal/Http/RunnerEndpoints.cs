@@ -5,7 +5,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="runners">The runners.</param>
 /// <param name="downloads">The runner packages.</param>
 /// <param name="asks">Takes the answers to what runners were asked.</param>
-internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks) : IEndpoints
+/// <param name="portal">Says where Dev is, and whether it is in maintenance.</param>
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks, IPortal portal) : IEndpoints
 {
     private readonly long requestLimit = 16L * 1024 * 1024;
     private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
@@ -18,6 +19,11 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
             => web.Answer(context, async () =>
             {
                 string computerId = await Require(context);
+                if (portal.InMaintenance)
+                {
+                    return Later();
+                }
+
                 if (await runners.Blob(computerId, jobId, sha256, context.RequestAborted) is not var (content, size))
                 {
                     throw DevException.Missing("The file");
@@ -30,6 +36,11 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
             => web.Answer(context, async () =>
             {
                 string computerId = await Require(context);
+                if (portal.InMaintenance)
+                {
+                    return Later();
+                }
+
                 web.Allow(context, uploadLimit);
                 await runners.Upload(computerId, jobId, name, context.Request.Body, context.RequestAborted);
                 return Results.Json(new Done(), DevJson.Options);
@@ -55,9 +66,22 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
             return await Prove(context);
         }
 
+        // Where Dev is, any visitor knows, and a runner registered nowhere has to learn it too.
+        if (name == nameof(GetAddress))
+        {
+            return Results.Json(new CurrentAddress { Url = (await portal.App(context.RequestAborted)).Url }, DevJson.Options);
+        }
+
         string computerId = name == nameof(PairRunner) ? "" : await Require(context);
         web.Allow(context, requestLimit);
         CancellationToken cancellation = context.RequestAborted;
+
+        // Only asking for what to stop goes on in maintenance; the rest is held by the runner and sent again.
+        if (portal.InMaintenance && name != nameof(PollJobs))
+        {
+            return Later();
+        }
+
         object response;
         switch (name)
         {
@@ -66,7 +90,7 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
                 break;
             case nameof(PollJobs):
                 RunnerJobs polled = await runners.Poll(computerId, web.Caller(context).AppUrl, await Read<PollJobs>(context), cancellation);
-                response = polled with { Jobs = [.. polled.Jobs.Select(job => Direct(context, job))] };
+                response = polled with { Jobs = [.. polled.Jobs.Select(job => Direct(context, job))], Url = (await portal.App(cancellation)).Url };
                 break;
             case nameof(GetSourceManifest):
                 response = await runners.Manifest(computerId, (await Read<GetSourceManifest>(context)).JobId, cancellation);
@@ -95,6 +119,9 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
 
         return Results.Json<object>(response, DevJson.Options);
     }
+
+    private IResult Later()
+        => Results.Json(new Dictionary<string, string> { ["error"] = "The portal is in maintenance." }, DevJson.Options, statusCode: StatusCodes.Status503ServiceUnavailable);
 
     // A runner on this computer may ask here rather than by the public address: the port this came in on, and the name asked for.
     private RunnerJob Direct(HttpContext context, RunnerJob job)

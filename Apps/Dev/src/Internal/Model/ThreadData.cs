@@ -12,6 +12,18 @@ internal sealed record ThreadData
     /// <summary>Who, empty for Dev.</summary>
     public string AuthorId { get; set; } = "";
 
+    /// <summary>Gets or sets the prompt a prompt entry is of.</summary>
+    public string? PromptId { get; set; }
+
+    /// <summary>Gets or sets who wrote a prompt, when that is not who sent it.</summary>
+    public string? WriterId { get; set; }
+
+    /// <summary>Gets or sets the role the writer of a prompt had when they wrote it.</summary>
+    public Role AuthorRole { get; set; }
+
+    /// <summary>Gets or sets the comments quoted in a prompt.</summary>
+    public List<QuoteData> Quotes { get; set; } = [];
+
     /// <summary>The text.</summary>
     public string Text { get; set; } = "";
 

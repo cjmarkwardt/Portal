@@ -35,8 +35,11 @@ public sealed record SuiteView
     /// <summary>All labels the viewer can see.</summary>
     public IReadOnlyList<Label> Labels { get; init; } = [];
 
-    /// <summary>What is wrong with backups, shown to those who can fix it.</summary>
+    /// <summary>What is wrong with backups, shown to its owners and portal admins.</summary>
     public string? BackupWarning { get; init; }
+
+    /// <summary>Whether it has no owner who can sign in, which portal admins are shown.</summary>
+    public bool IsOwnerless { get; init; }
 
     /// <summary>The viewer's role in the suite, when they have one.</summary>
     public string? RoleName { get; init; }

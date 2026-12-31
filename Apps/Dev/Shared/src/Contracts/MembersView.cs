@@ -20,6 +20,9 @@ public sealed record MembersView
     /// <summary>The banned accounts, for managers.</summary>
     public IReadOnlyList<Person> Banned { get; init; } = [];
 
+    /// <summary>Who tracks the suite, for managers.</summary>
+    public IReadOnlyList<Person> Trackers { get; init; } = [];
+
     /// <summary>The banned addresses, for managers.</summary>
     public IReadOnlyList<BannedAddress> BannedAddresses { get; init; } = [];
 

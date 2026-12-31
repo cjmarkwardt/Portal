@@ -5,6 +5,9 @@ namespace Markwardt.Portal.Dev.Shared;
 /// </summary>
 public sealed record LineChanges
 {
+    /// <summary>Reported and not yet opened.</summary>
+    public IReadOnlyList<ChangeSummary> Reports { get; init; } = [];
+
     /// <summary>Open.</summary>
     public IReadOnlyList<ChangeSummary> Open { get; init; } = [];
 

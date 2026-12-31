@@ -1,0 +1,54 @@
+# Storage
+
+`Spaces`, `SpaceMover`, `FileTree` and `Drives` in `App/src/Storage`, `Maintenance` and `MaintenanceControl` in
+`App/src/Maintenance`, and `PortalBackups` in `App/src/Backups`, served by `StorageAdminApi` to the Storage tab.
+
+## Spaces
+
+A Space is a folder with a name. Default is `spaces/` in the data folder. A group's data is at
+`<space>/<module>/<group>[/<item>]`, the portal's own under `portal`. The database records Spaces and what is
+assigned to them; "none" and "same as the group" are recorded as choices too, so that a restore cannot bring back
+an assignment that was taken away.
+
+Every Space but Default holds a marker file, `.portal-space`, with its identifier. A folder without the right
+marker counts as unreachable, so that the empty mount point of an unmounted drive is never written into, and
+nothing is ever created in place of what cannot be reached. A folder with a marker is taken up again, also at a
+new path, which is how a drive mounted elsewhere is pointed to. A Space cannot overlap the data folder or another
+Space.
+
+## Moving
+
+Assigning data that already exists elsewhere is a move. It needs maintenance, and holds the gate that keeps
+maintenance from being turned off and backups and restores from running. It is refused where the target already
+has files or too little room.
+
+A move is journaled in the database and goes through three phases, resumed or undone after a restart:
+
+1. **Copy** into a folder beside the target named for the move, with `cp -a`, which keeps modes, times, links and
+   hard links. The copy is then compared byte by byte, and every file recorded. A failure here removes only the
+   copy.
+2. **Place** renames the copies into position and records the new assignment.
+3. **Clean** removes from the old place only files that match the record. Anything added or changed since stays
+   and is reported.
+
+What a later move has made the data again is not deleted as the old copy of an earlier one. No link is ever
+followed when deleting.
+
+## Maintenance
+
+The setting lasts through restarts. It closes the portal and the modules at once, and only then tells the running
+modules, stops their workers and restarts them idle, so that nothing is writing when a move or restore starts.
+Turning it off restarts them again and passes on the accounts disabled meanwhile.
+
+## Portal backups
+
+A backup is a folder in the Space of the portal's backups, readable only by the portal's account: a consistent
+copy of the database (accounts, roles, settings, messages, avatars) and `modules/<id>/`, written by each module's
+`Backup` hook. It is written under another name and renamed when complete. One is made a day and seven are kept;
+a module that is disabled has its part carried over from the one before.
+
+A restore first checks the backup and makes a backup of what is there now (three of those are kept). The database
+is taken back in one transaction, then each module's `Restore`, then accounts deleted since are deleted again from
+the deletion list kept beside the backups, and the portal restarts. What describes this computer now rather than
+then is kept: where Spaces are, the deletion list, sessions, push subscriptions, recent mail and the settings of
+maintenance, local admin, updates and backups. Password and email links are dropped.

@@ -1,0 +1,97 @@
+@* What needs the viewer's attention, with browser push for when the page is closed. *@
+@page "/notices"
+@inherits LiveView
+@inject IDevScripts Scripts
+<Loading Loaded="Loaded" Problem="@Problem">
+    <header class="page-head">
+        <div class="page-title">
+            <h1>Notices</h1>
+            <div class="actions">
+                @if (items.Any(item => !item.IsRead))
+                {
+                    <Act Text="Mark All Read" Icon="check" Class="quiet small" Run="ReadAll" />
+                }
+                @if (subscribed)
+                {
+                    <Act Text="Turn Off Push" Class="quiet small" Run="TurnOff" />
+                }
+                else if (Session.PushKey is not null)
+                {
+                    <Act Text="Turn On Push" Icon="bell" Class="quiet small" Run="TurnOn" />
+                }
+            </div>
+        </div>
+    </header>
+    <div class="card flush notices">
+        @if (items.Count == 0)
+        {
+            <Blank Icon="bell" Text="Nothing new" />
+        }
+        <ul class="list">
+            @foreach (Notification item in items)
+            {
+                <li @key="item.Id">
+                    <a class="item@(item.IsRead ? string.Empty : " unread")" href="@item.Url">
+                        <span class="item-title" title="@item.Title">@item.Title</span>
+                        <span class="item-meta" title="@item.Text">@item.Text</span>
+                        <span class="item-end"><When Time="item.Time" /></span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </div>
+</Loading>
+
+@code {
+    private IReadOnlyList<Notification> items = [];
+    private bool subscribed;
+    private bool looked;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        items = (await Api.Send(new GetNotifications())).Notifications;
+        if (!looked)
+        {
+            looked = true;
+            try
+            {
+                Subscribe? current = await Scripts.Subscription();
+                subscribed = current is not null;
+                if (current is not null)
+                {
+                    // Sent again so that it belongs to this sign-in, and stops when it ends.
+                    await Api.Send(current);
+                }
+            }
+            catch (JSException)
+            {
+                subscribed = false;
+            }
+        }
+    }
+
+    private async Task TurnOn()
+    {
+        await Api.Send(await Scripts.Subscribe(Session.PushKey!));
+        subscribed = true;
+        StateHasChanged();
+    }
+
+    private async Task TurnOff()
+    {
+        if (await Scripts.Unsubscribe() is { } endpoint)
+        {
+            await Api.Send(new Unsubscribe { Endpoint = endpoint });
+        }
+
+        subscribed = false;
+        StateHasChanged();
+    }
+
+    private async Task ReadAll()
+    {
+        await Do(new ReadNotifications());
+        await State.Refresh();
+    }
+}

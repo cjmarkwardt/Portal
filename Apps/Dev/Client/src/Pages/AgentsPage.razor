@@ -1,57 +1,35 @@
 @page "/agents"
 @inherits LiveView
-@inject ILocalRunner Local
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (view is not null && runners is not null)
+    @if (view is not null)
     {
-        @* The sections' own headings, or their tabs, say where one is. *@
-        <h1 class="sr-only">Agents</h1>
-        <nav class="tabbar page-tabs trio-tabs" aria-label="Sections">
-            <a class="@(Section == "agents" ? "active" : null)" href="agents" aria-current="@(Section == "agents" ? "page" : null)">Agents</a>
-            <a class="@(Section == "runners" ? "active" : null)" href="agents?tab=runners" aria-current="@(Section == "runners" ? "page" : null)">Runners</a>
-            @if (HasComputer)
-            {
-                <a class="@(Section == "computer" ? "active" : null)" href="agents?tab=computer" aria-current="@(Section == "computer" ? "page" : null)">This Computer</a>
-            }
-        </nav>
-        <div class="sections trio">
-            <section class="@(Section == "agents" ? "shown" : null)" aria-label="Agents">
-                <div class="section-head">
-                    <h2>Agents</h2>
-                    <div class="actions">
-                        <button type="button" class="quiet small" @onclick="() => Edit(null)"><Icon Name="plus" />New</button>
-                    </div>
+        <header class="page-head">
+            <div class="page-title">
+                <h1>Agents</h1>
+                <div class="actions">
+                    <button type="button" class="quiet small" @onclick="() => Edit(null)"><Icon Name="plus" />New</button>
                 </div>
-                @if (view.Agents.Count == 0)
-                {
-                    <div class="card"><Blank Icon="spark" Text="No agents" /></div>
-                }
-                <div class="tiles wide">
-                    @foreach (AgentView agent in view.Agents)
-                    {
-                        <div class="card" @key="agent.Agent.Id">
-                            <div class="section-head">
-                                <h3><Icon Name="spark" />@agent.Agent.Name</h3>
-                                <More Small="true" Label="@agent.Agent.Name">
-                                    <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
-                                    <Act Text="Delete" Icon="close" Class="danger" Confirm="@($"Delete the agent {agent.Agent.Name}?")"
-                                         Run="@(() => Do(new RemoveAgent { AgentId = agent.Agent.Id }))" />
-                                </More>
-                            </div>
-                            <AgentLevels View="agent" />
-                        </div>
-                    }
-                </div>
-            </section>
-            <section class="@(Section == "runners" ? "shown" : null)" aria-label="Runners">
-                <RunnerList View="runners" RegisteredId="@Registered?.Id" Page="this" />
-            </section>
-            @* A phone or a Mac cannot have a runner. *@
-            @if (HasComputer)
+            </div>
+        </header>
+        @if (view.Agents.Count == 0)
+        {
+            <div class="card"><Blank Icon="spark" Text="No agents" /></div>
+        }
+        <div class="bars">
+            @foreach (AgentView agent in view.Agents)
             {
-                <section class="@(Section == "computer" ? "shown" : null)" aria-label="This Computer">
-                    <ThisComputer Platform="@here?.Platform" Status="here?.Status" IsBlocked="here?.IsBlocked == true" View="runners" Registered="Registered" Look="Look" Changed="Reload" />
-                </section>
+                string id = agent.Agent.Id;
+                <Bar @key="id" Title="@agent.Agent.Name" Glyph="spark" Open="open == id" OnToggle="() => open = open == id ? null : id">
+                    <Summary><AgentSummary View="agent" /></Summary>
+                    <Actions>
+                        <More Small="true" Label="@agent.Agent.Name">
+                            <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
+                            <Act Text="Delete" Icon="close" Class="danger" Confirm="@($"Delete the agent {agent.Agent.Name}?")"
+                                 Run="@(() => Do(new RemoveAgent { AgentId = agent.Agent.Id }))" />
+                        </More>
+                    </Actions>
+                    <ChildContent><AgentLevels View="agent" /></ChildContent>
+                </Bar>
             }
         </div>
     }
@@ -65,68 +43,27 @@
 
 @code {
     private AgentsView? view;
-    private RunnersView? runners;
-    private LocalRunnerState? here;
     private AgentInfo? edited;
     private bool editing;
-    private bool isLooking;
-    private bool isFollowing;
-    private bool isGone;
+    private string? open;
 
-    /// <summary>Gets or sets the section a narrow window shows.</summary>
+    /// <summary>Gets or sets what an older address asked for, which may be a page of its own now.</summary>
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
-    private bool HasComputer => here is null || here.Platform != "other";
-
-    private string Section => Tab == "runners" || (Tab == "computer" && !HasComputer) ? "runners" : Tab == "computer" ? "computer" : "agents";
-
-    // The registration of this computer under this account.
-    private Runner? Registered => here?.Status is { } status ? runners?.Runners.FirstOrDefault(runner => status.Registrations.Contains(runner.Id)) : null;
-
     /// <inheritdoc />
-    protected override async Task Load()
+    protected override void OnInitialized()
     {
-        view = await Api.Send(new GetAgents());
-        runners = await Api.Send(new GetRunners());
-        if (!isLooking && here is null)
+        base.OnInitialized();
+        if (Tab is "runners" or "computer")
         {
-            _ = Look();
+            Navigation.NavigateTo("runners", replace: true);
         }
     }
 
     /// <inheritdoc />
-    protected override void Disposing()
-        => isGone = true;
-
-    // Asking this computer can wait on the browser asking the person, which the page does not wait for.
-    private async Task Look()
-    {
-        isLooking = true;
-        here = await Local.Find(runners?.Version ?? string.Empty);
-        isLooking = false;
-        StateHasChanged();
-        await Follow();
-    }
-
-    // The virtual machine takes a while to prepare, which shows as it goes without touching what is being typed.
-    private async Task Follow()
-    {
-        if (isFollowing)
-        {
-            return;
-        }
-
-        isFollowing = true;
-        while (!isGone && here?.Status is { IsPreparing: true })
-        {
-            await Task.Delay(TimeSpan.FromSeconds(3));
-            here = await Local.Find(runners?.Version ?? string.Empty);
-            StateHasChanged();
-        }
-
-        isFollowing = false;
-    }
+    protected override async Task Load()
+        => view = await Api.Send(new GetAgents());
 
     private void Edit(AgentInfo? agent)
     {

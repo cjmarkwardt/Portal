@@ -17,12 +17,9 @@ public sealed record PortalInvite
     /// <summary>Gets when it stops working.</summary>
     public DateTimeOffset? Expires { get; init; }
 
-    /// <summary>Gets a value indicating whether accounts made with it wait for approval.</summary>
-    public bool NeedsApproval { get; init; }
-
-    /// <summary>Gets a value indicating whether people without an account can make one with it.</summary>
+    /// <summary>Gets what the invite was made with. Anyone can sign up, so it limits nothing.</summary>
     public bool AllowsSignUp { get; init; }
 
-    /// <summary>Gets the users who joined by it and can sign in: an account waiting for approval is not yet listed.</summary>
+    /// <summary>Gets the users who joined by it and can sign in: an account not yet confirmed is not listed.</summary>
     public IReadOnlyList<string> Joined { get; init; } = [];
 }

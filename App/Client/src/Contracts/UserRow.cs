@@ -14,6 +14,9 @@ public sealed record UserRow
     /// <summary>Gets the name.</summary>
     public required string Name { get; init; }
 
+    /// <summary>Gets the version of the avatar, when one was uploaded.</summary>
+    public string? Avatar { get; init; }
+
     /// <summary>Gets the names of the roles.</summary>
     public required string Roles { get; init; }
 

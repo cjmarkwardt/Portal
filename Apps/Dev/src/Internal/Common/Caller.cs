@@ -22,6 +22,9 @@ internal sealed record Caller
     public string? Address { get; init; }
 
     /// <summary>The user's identifier, or null for a visitor.</summary>
+    /// <summary>Gets the portal sign-in the request came with, or <see langword="null" /> for a visitor.</summary>
+    public string? SessionId { get; init; }
+
     public string? Id => User?.Id;
 
     /// <summary>The user, refusing visitors.</summary>

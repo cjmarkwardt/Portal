@@ -2,17 +2,32 @@
 @implements IDisposable
 @inject IAccount Account
 @inject INotices Notices
+@inject IPortalApi Api
 @inject NavigationManager Navigation
 
 <PageTitle>Portal</PageTitle>
 <PortalShell Title="Portal" Icon="module" HomeUrl="/" PortalUrl="@PortalUrl" Apps="@Apps" Menu="@Menu" Current="@Current" UserName="@UserName" UserUrl="account"
-             SignOutUrl="logout" SignInUrl="@SignInUrl" Target="_self" Narrow="@Narrow" Extra="@extra">
+             SignOutUrl="logout" SignInUrl="@SignInUrl" Target="_self" Narrow="@Narrow" Extra="@extra" Stamp="@Account.Me">
     @if (Current is not null)
     {
-        <nav class="tabbar" aria-label="Administration">
+        <nav class="tabbar even" aria-label="Administration">
             @foreach (HeaderLink area in sections)
             {
-                <a class="@(area.Url == Area ? "active" : null)" href="@area.Url" aria-current="@(area.Url == Area ? "page" : null)" @key="area.Url">@area.Text</a>
+                <a class="@(area.Url == Area ? "active" : null)" href="@area.Url" aria-current="@(area.Url == Area ? "page" : null)" @key="area.Url">
+                    @area.Text
+                    @if (area.Url == "admin/users" && Account.Me is { } me && me.Waiting + me.Reports > 0)
+                    {
+                        <span class="badge warn">@(me.Waiting + me.Reports)</span>
+                    }
+                    else if (area.Url == "admin/settings" && Account.Me is { UpdateWaiting: true })
+                    {
+                        <span class="badge accent">Update</span>
+                    }
+                    else if (area.Url == "admin/storage" && Account.Me is { StorageWarning: true })
+                    {
+                        <span class="badge warn" title="Storage Warning">!</span>
+                    }
+                </a>
             }
         </nav>
     }
@@ -29,22 +44,39 @@
     @Body
 </PortalShell>
 
+@if (AsksName)
+{
+    <Dialog Title="Choose A Name" OnClose="() => dismissed = Account.Me?.Id">
+        <form @onsubmit="SaveName">
+            <label for="asked-name">Display Name</label>
+            <input id="asked-name" type="text" autocomplete="nickname" maxlength="80" required @bind="name" />
+            @if (problem is not null)
+            {
+                <p class="bad" role="alert">@problem</p>
+            }
+            <button disabled="@saving">Save</button>
+        </form>
+    </Dialog>
+}
+
 @code {
     private readonly HeaderLink[] sections =
     [
         new("Modules", "admin/modules"),
         new("Users", "admin/users"),
-        new("Invites", "admin/invites"),
-        new("Roles", "admin/roles"),
-        new("Mail", "admin/mail"),
-        new("System", "admin/system"),
+        new("Settings", "admin/settings"),
+        new("Storage", "admin/storage"),
     ];
 
     private readonly HeaderLink[] places = [new("Admin", "admin/modules") { Icon = "shield" }];
 
-    private readonly string[] narrow = ["login", "logout", "forgot", "password", "signup", "invite", "email"];
+    private readonly string[] narrow = ["login", "logout", "forgot", "password", "signup", "confirm", "invite", "email"];
 
     private RenderFragment? extra;
+    private string name = string.Empty;
+    private string? problem;
+    private string? dismissed;
+    private bool saving;
 
     private string Path => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
 
@@ -69,6 +101,9 @@
 
     private string? UserName => Account.Me is { SignedIn: true } me ? me.Name.Length > 0 ? me.Name : me.Email : null;
 
+    // An account without a name of its own is asked for one, once per visit unless it is left for later.
+    private bool AsksName => Account.Me is { SignedIn: true, NeedsName: true } me && me.Id != dismissed;
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -87,11 +122,25 @@
 
     /// <inheritdoc />
     protected override void OnParametersSet()
-        => extra = Account.Me is { Local: true } ? @<span class="muted">Local Admin</span> : null;
+        => extra = Corner();
+
+    private RenderFragment? Corner()
+        => Account.Me is { } me && (me.Local || (me.InMaintenance && me.IsAdmin))
+            ? @<span class="note">
+                @if (me.InMaintenance)
+                {
+                    <span class="badge warn">Maintenance</span>
+                }
+                @if (me.Local)
+                {
+                    <span class="muted">Local Admin</span>
+                }
+            </span>
+            : null;
 
     private void Redraw()
     {
-        extra = Account.Me is { Local: true } ? @<span class="muted">Local Admin</span> : null;
+        extra = Corner();
         InvokeAsync(StateHasChanged);
     }
 
@@ -99,5 +148,18 @@
     {
         Notices.Show(null);
         Redraw();
+    }
+
+    private async Task SaveName()
+    {
+        saving = true;
+        Reply reply = await Api.Post("api/account/name", new NameRequest { Name = name });
+        problem = reply.IsError ? reply.Message : null;
+        if (!reply.IsError)
+        {
+            await Account.Refresh();
+        }
+
+        saving = false;
     }
 }

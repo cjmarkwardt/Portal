@@ -3,6 +3,8 @@
 `AppGateway`, `PortalCookies`, `PublicPaths`, `AuthorizationCodes` and `ConnectionRegistry` handle everything
 that arrives on an app's host.
 
+During maintenance every request on an app's host, an administrator's too, gets the maintenance page with `503`.
+
 ## Signing in on an app
 
 A visitor without an app session who asks for a page is redirected to `/authorize` on the portal, with a
@@ -20,8 +22,17 @@ minute, and when cookies are refused the address says so instead, so that it can
 ## What an app gets
 
 `X-Portal-*`, `X-Forwarded-*` and `Forwarded` from the visitor and the portal's cookies are removed. Who is
-signed in travels beside the request, not in it, so a visitor cannot claim it. An app's `Set-Cookie` loses any
+signed in travels beside the request, not in it, so a visitor cannot claim it; with it goes an opaque
+identifier of the sign-in, which a module can later ask about. An app's `Set-Cookie` loses any
 `Domain`, and may not use the portal's names.
+
+## The reserved path
+
+`/_portal/` on a module's host is the portal's, never the module's. Besides signing in, `ReservedApi` answers
+there and on the portal's host: who is looking (`me`), avatars (`avatar/{id}`), people by identifier
+(`people`, never an email address) and the checkmark (`people/{id}/verify`). So the shared components work in
+every module without code of its own. The viewer is whoever the host's own cookie says. A change needs
+`X-Portal: 1` and the host's own `Origin`, and responses may not be embedded by other origins.
 
 ## Other sites
 

@@ -35,7 +35,7 @@
                 <ChangeActions View="view" Page="this" />
                 @if (CanFollow)
                 {
-                    <button type="button" class="quiet" title="Report a change that depends on this one" @onclick="() => following = Id"><Icon Name="plus" />Follow-Up</button>
+                    <button type="button" class="quiet" title="Add a change that depends on this one" @onclick="() => following = Id"><Icon Name="plus" />Follow-Up</button>
                 }
                 @if (wide == true || !IsFileSection)
                 {
@@ -110,13 +110,16 @@
         @if (wide == false)
         {
             <nav class="tabbar page-tabs" aria-label="Sections">
-                <a class="@(Section == "discussion" ? "active" : null)" href="@($"{change.Address}?tab=discussion")" aria-current="@(Section == "discussion" ? "page" : null)">Discussion <span class="count">@view.Comments.Count</span></a>
-                <a class="@(Section == "work" ? "active" : null)" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "work" ? "page" : null)">Work</a>
-                @if (view.HasFiles)
+                @if (view.HasFiles && CanBrowse)
                 {
                     @* One tab for what was altered and for browsing all of it, which the section switches between. *@
                     <a class="@(IsFileSection ? "active" : null)" href="@($"{change.Address}?tab=files")" aria-current="@(IsFileSection ? "page" : null)">Files</a>
                 }
+                @if (Works)
+                {
+                    <a class="@(Section == "work" ? "active" : null)" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "work" ? "page" : null)">Work</a>
+                }
+                <a class="@(Section == "discussion" ? "active" : null)" href="@($"{change.Address}?tab=discussion")" aria-current="@(Section == "discussion" ? "page" : null)">Discussion <span class="count">@view.Comments.Count</span></a>
             </nav>
         }
         <div class="@Layout" @ref="layout">
@@ -132,6 +135,29 @@
                     </section>
                 }
                 @* Kept while another section shows, so that what is typed stays. *@
+                @if (Works)
+                {
+                    <section class="pane work-pane@(Collapsed("work"))" aria-label="Work" hidden="@(wide != true && Section != "work")">
+                        @if (wide == true)
+                        {
+                            @if (IsCollapsed("work"))
+                            {
+                                @Bar("work", "Work", "spark")
+                            }
+                            else if (CanBrowse && !IsCollapsed("files"))
+                            {
+                                @Separator("Resize Files And Work")
+                            }
+                            <header class="pane-head">
+                                <h2><Icon Name="spark" />Work</h2>
+                                @Collapser("work", "Work", "back")
+                            </header>
+                        }
+                        <div class="pane-body" @key="Id" @ref="conversation">
+                            <ChangeWork View="view" Page="this" />
+                        </div>
+                    </section>
+                }
                 <section class="pane talk-pane@(Collapsed("talk"))" aria-label="Discussion" hidden="@(wide != true && Section != "discussion")">
                     @if (wide == true)
                     {
@@ -139,13 +165,13 @@
                         {
                             @Bar("talk", "Discussion", "message")
                         }
-                        else if (CanBrowse && !IsCollapsed("files"))
+                        else if ((Works && !IsCollapsed("work")) || (CanBrowse && !IsCollapsed("files")))
                         {
-                            @Separator("Resize Files And Discussion")
+                            @Separator(Works ? "Resize Work And Discussion" : "Resize Files And Discussion")
                         }
                         <header class="pane-head">
                             <h2><Icon Name="message" />Discussion <span class="count">@view.Comments.Count</span></h2>
-                            @Collapser("talk", "Discussion", "back")
+                            @Collapser("talk", "Discussion", "forward")
                         </header>
                     }
                     <div class="pane-body" @key="Id" @ref="discussion">
@@ -153,31 +179,11 @@
                                     OnFile="@(wide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, ChooseFile) : default)" />
                     </div>
                 </section>
-                <section class="pane work-pane@(Collapsed("work"))" aria-label="Work" hidden="@(wide != true && Section != "work")">
-                    @if (wide == true)
-                    {
-                        @if (IsCollapsed("work"))
-                        {
-                            @Bar("work", "Work", "spark")
-                        }
-                        else if (!IsCollapsed("talk") || (CanBrowse && !IsCollapsed("files")))
-                        {
-                            @Separator("Resize Discussion And Work")
-                        }
-                        <header class="pane-head">
-                            <h2><Icon Name="spark" />Work</h2>
-                            @Collapser("work", "Work", "forward")
-                        </header>
-                    }
-                    <div class="pane-body" @key="Id" @ref="conversation">
-                        <ChangeWork View="view" Page="this" />
-                    </div>
-                </section>
                 @if (wide == false && IsFileSection && view.HasFiles && CanBrowse)
                 {
-                    <div class="segmented files-shown" role="group" aria-label="Files Shown">
-                        <a href="@($"{change.Address}?tab=files")" aria-current="@(Section == "files" ? "page" : null)">Changed</a>
-                        <a href="@($"{change.Address}/files")" aria-current="@(Section == "browse" ? "page" : null)">All</a>
+                    <div class="files-shown">
+                        <StateSwitch Label="Files Shown" Text="@(Section == "browse" ? "All" : "Changed")" Other="@(Section == "browse" ? "Changed" : "All")" Glyph="@(Section == "browse" ? "folder" : "diff")"
+                                     Href="@(Section == "browse" ? $"{change.Address}?tab=files" : $"{change.Address}/files")" />
                     </div>
                 }
                 @if (wide == false && Section == "files")
@@ -193,7 +199,7 @@
             {
                 <aside class="side">
                     <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="details"
-                                OnFollow="@(CanReport ? EventCallback.Factory.Create<string>(this, id => following = id) : default)" />
+                                OnFollow="@(CanAdd ? EventCallback.Factory.Create<string>(this, id => following = id) : default)" />
                 </aside>
             }
         </div>
@@ -204,7 +210,7 @@
         }
         @if (following is not null)
         {
-            <ReportDialog SuiteId="@change.SuiteId" Products="products" Follows="@following" OnClose="() => following = null" />
+            <ChangeDialog SuiteId="@change.SuiteId" Products="products" Follows="@following" OnClose="() => following = null" />
         }
     }
 </Loading>
@@ -245,18 +251,21 @@
     protected override string Key => Id;
 
     private string Layout => wide == true
-        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(details ? " shown" : string.Empty)}{string.Concat(Sections.Where(IsCollapsed).Select(section => $" collapsed-{section}"))}"
+        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(Works ? string.Empty : " no-work")}{(details ? " shown" : string.Empty)}{string.Concat(Sections.Where(IsCollapsed).Select(section => $" collapsed-{section}"))}"
         : IsFileSection ? "stacked" : details ? "with-side shown" : "with-side";
 
-    private IReadOnlyList<string> Sections => CanBrowse ? ["files", "talk", "work"] : ["talk", "work"];
+    private IReadOnlyList<string> Sections => [.. new[] { CanBrowse ? "files" : null, Works ? "work" : null, "talk" }.OfType<string>()];
+
+    // The AI's work is not shown to reporters.
+    private bool Works => view is not null && view.Can.May(PermissionKeys.SeeWork);
 
     private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
 
     // A follow-up waits on its change, which takes the permission that sets dependencies.
-    private bool CanReport
-        => view is not null && product is { State: LifeState.Active } && view.Can.May(PermissionKeys.Report) && view.Can.May(PermissionKeys.Triage);
+    private bool CanAdd
+        => view is not null && product is { State: LifeState.Active } && view.Can.May(PermissionKeys.AddChanges) && view.Can.May(PermissionKeys.Triage);
 
-    private bool CanFollow => CanReport && !view!.Summary.State.IsOver;
+    private bool CanFollow => CanAdd && !view!.Summary.State.IsOver;
 
     private string Waiting
     {
@@ -318,7 +327,9 @@
         => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
 
     // On a narrow window there is nothing to browse until something is changed.
-    private string Section => Files is not null && wide == false && view?.HasFiles == true ? "browse" : Tab is "work" or "files" ? Tab : "discussion";
+    private string Section
+        => Files is not null && wide == false && view?.HasFiles == true && CanBrowse ? "browse"
+            : (Tab == "work" && Works) || (Tab == "files" && CanBrowse) ? Tab : "discussion";
 
     private bool IsFileSection => Section is "files" or "browse";
 
@@ -349,7 +360,11 @@
         if (Loaded && view is not null && followed != Id)
         {
             followed = Id;
-            await Scripts.Follow(conversation, true);
+            if (Works)
+            {
+                await Scripts.Follow(conversation, true);
+            }
+
             await Scripts.Follow(discussion, false);
             await Scripts.Resizable(layout);
         }
@@ -374,7 +389,8 @@
         // The section to start on goes into the address, so that what arrives later does not move the viewer.
         if (Tab is null && Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0] == next.Summary.Address)
         {
-            string first = next.Comments.Count == 0 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
+            string first = next.Comments.Count == 0 && next.Summary.State != ChangeState.Report && next.Can.May(PermissionKeys.SeeWork)
+                && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
             Navigation.NavigateTo($"{next.Summary.Address}?tab={first}", replace: true);
         }
 
@@ -386,8 +402,8 @@
 
     private async Task MakePrompt(Comment comment)
     {
-        string where = comment.File is null ? string.Empty : $"On {comment.File}{(comment.Line is { } line ? $", line {line}" : string.Empty)}:\n\n";
-        await Do(new SavePrompt { ChangeId = Id, Text = where + comment.Text, AttachmentIds = [.. comment.Attachments.Select(file => file.Id)] });
+        // What a comment says stays apart from the prompt's own text, under its author.
+        await Do(new SavePrompt { ChangeId = Id, Text = string.Empty, QuoteIds = [comment.Id.Length == 0 ? Quote.ReportId : comment.Id] });
         await Collapse("work", false);
         Navigation.NavigateTo($"{view!.Summary.Address}?tab=work");
     }

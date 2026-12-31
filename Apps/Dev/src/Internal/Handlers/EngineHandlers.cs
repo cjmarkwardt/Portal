@@ -31,7 +31,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         => store.Global.Runners.Find(runnerId) is { IsRemoved: false } own && own.UserId == caller.Require().Id ? own : throw new DevException("Choose one of your runners.");
 
     private EngineData Mine(string engineId, Caller caller)
-        => store.Global.Engines.Find(engineId) is { } own && own.OwnerId == caller.Require().Id ? own : throw DevException.Missing("The engine");
+        => store.Global.Engines.Find(engineId) is { } own && own.OwnerId == caller.Require().Id ? own : throw DevException.Missing("The text engine");
 
     private ImageEngineData MineImages(string engineId, Caller caller)
         => store.Global.ImageEngines.Find(engineId) is { } own && own.OwnerId == caller.Require().Id ? own : throw DevException.Missing("The image engine");
@@ -43,7 +43,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
     {
         if (!store.Suites.Any(suite => access.HasAnywhere(suite, caller.Require().Id, PermissionKeys.Develop)))
         {
-            throw DevException.Forbidden("An engine takes being a developer of a suite.");
+            throw DevException.Forbidden("A text engine takes being a developer of a suite.");
         }
     }
 
@@ -106,7 +106,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
 
             if (!link.IsOnline(runner.Id))
             {
-                throw new DevException($"Turn the runner on {runner.Name} on to add an engine.");
+                throw new DevException($"Turn the runner on {runner.Name} on to add a text engine.");
             }
         }
         else if (saved.ComputerId != runner.Id)
@@ -115,7 +115,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         }
         else if (saved.Provider != info.Provider)
         {
-            throw new DevException("The provider of an engine cannot be changed. Add another engine.");
+            throw new DevException("The provider of a text engine cannot be changed. Add another one.");
         }
 
         EngineData engine = saved ?? new() { Id = Ids.New(), OwnerId = caller.Require().Id, ComputerId = runner.Id, Provider = info.Provider };
@@ -215,7 +215,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                 RunnerData runner = Own(engine.ComputerId!, caller);
                 if (!rules.SignsIn(engine) || request.Action is ProviderAction.Install or ProviderAction.Forget)
                 {
-                    throw new DevException("That engine does not sign in.");
+                    throw new DevException("That text engine does not sign in.");
                 }
 
                 return (runner.Id, Query(runner, RunnerQueryKind.Account, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId, Action = request.Action, Code = request.Code });

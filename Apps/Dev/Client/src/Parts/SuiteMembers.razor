@@ -28,10 +28,9 @@
                         {
                             <li class="with-links" @key="member.User.Id">
                                 <div class="item">
-                                    <Avatar Person="member.User" />
+                                    <RoleAvatar Person="member.User" />
                                     <span class="item-text">
                                         <span class="item-title"><Who Person="member.User" />@if (member.User.Id == Session.User?.Id) {<span class="muted small"> you</span>}</span>
-                                        <span class="item-meta">@member.Email</span>
                                     </span>
                                     @if (member.Overrides.Count > 0)
                                     {
@@ -104,25 +103,35 @@
                             {
                                 <li class="with-links" @key="person.Id">
                                     <div class="item">
-                                        <Avatar Person="person" />
+                                        <RoleAvatar Person="person" />
                                         <span class="item-text"><span class="item-title"><Who Person="person" /></span></span>
                                     </div>
                                     <span class="links"><Act Text="Unban" Class="ghost small" Run="@(() => Do(new UnbanUser { SuiteId = SuiteId, UserId = person.Id }))" /></span>
                                 </li>
                             }
-                            @foreach (BannedAddress item in view.BannedAddresses)
+                            @foreach (IGrouping<string, BannedAddress> group in view.BannedAddresses.GroupBy(item => item.User.Id))
                             {
-                                <li class="with-links" @key="item.Address">
+                                <li class="with-links" @key="group.Key">
                                     <div class="item">
                                         <span class="item-text">
-                                            <span class="item-title"><code>@item.Address</code></span>
-                                            <span class="item-meta">@item.User.Name</span>
+                                            <span class="item-title"><Who Person="group.First().User" Pictured="true" /></span>
+                                            <span class="item-meta">@(group.Count() == 1 ? "1 address" : $"{group.Count()} addresses") · last used @group.Max(item => item.LastUsed).Shown</span>
                                         </span>
                                     </div>
-                                    <span class="links"><Act Text="Unban" Class="ghost small" Run="@(() => Do(new UnbanAddress { SuiteId = SuiteId, Address = item.Address }))" /></span>
+                                    <span class="links"><Act Text="Unban Addresses" Class="ghost small" Run="@(() => UnbanAddresses(group))" /></span>
                                 </li>
                             }
                         </ul>
+                    </div>
+                }
+                @if (ProductId is null && view.Trackers.Count > 0)
+                {
+                    <h2>Tracked By <span class="count">@view.Trackers.Count</span></h2>
+                    <div class="card chips">
+                        @foreach (Person person in view.Trackers)
+                        {
+                            <Who Person="person" Pictured="true" @key="person.Id" />
+                        }
                     </div>
                 }
             </section>
@@ -141,8 +150,6 @@
                                             <span class="item-meta">
                                                 @invite.Role.Shown · @(invite.UsesLeft is { } left ? $"{left} left" : "any number")
                                                 @(invite.Expires is { } end ? $" · until {end.Shown}" : null)
-                                                @(invite.NeedsApproval ? " · needs approval" : null)
-                                                @(invite.AllowsNewAccounts ? " · new accounts" : null)
                                             </span>
                                         </span>
                                     </div>
@@ -164,9 +171,11 @@
         {
             <p>Everyone with an account is a member.</p>
         }
+        <label for="member-filter">Filter</label>
+        <input id="member-filter" type="search" placeholder="Name" value="@filter" @oninput="args => Filter((string)args.Value!)" />
         <label for="member-user">User</label>
         <select id="member-user" @bind="userId">
-            @foreach (Person person in view.Addable)
+            @foreach (Person person in Found)
             {
                 <option value="@person.Id">@person.Name</option>
             }
@@ -194,11 +203,6 @@
         <input id="invite-uses" type="number" min="1" @bind="uses" />
         <label for="invite-days">Days Valid (Empty For No Limit)</label>
         <input id="invite-days" type="number" min="1" @bind="days" />
-        <label class="check"><input type="checkbox" @bind="approval" /> Require Approval</label>
-        @if (!Session.CanInviteAccounts)
-        {
-            <p class="muted">Only people with an account can use it.</p>
-        }
     </FormDialog>
 }
 @if (link is not null)
@@ -211,8 +215,8 @@
     private MembersView? view;
     private bool adding;
     private bool inviting;
-    private bool approval;
     private string userId = string.Empty;
+    private string filter = string.Empty;
     private Role chosen;
     private int? uses = 1;
     private int? days = 7;
@@ -248,8 +252,33 @@
         }
     }
 
+    private IReadOnlyList<Person> Found
+        => [.. view!.Addable.Where(person => person.Name.Contains(filter.Trim(), StringComparison.CurrentCultureIgnoreCase))];
+
+    private void Filter(string text)
+    {
+        filter = text;
+
+        // What is chosen stays, unless it is no longer listed.
+        if (Found.All(person => person.Id != userId))
+        {
+            userId = Found.Count > 0 ? Found[0].Id : string.Empty;
+        }
+    }
+
+    private async Task UnbanAddresses(IEnumerable<BannedAddress> addresses)
+    {
+        foreach (BannedAddress address in addresses.ToList())
+        {
+            await Api.Send(new UnbanAddress { SuiteId = SuiteId, AddressId = address.Id });
+        }
+
+        await Reload();
+    }
+
     private void Adding()
     {
+        filter = string.Empty;
         userId = view!.Addable.Count > 0 ? view.Addable[0].Id : string.Empty;
         chosen = Usual;
         adding = true;
@@ -270,7 +299,6 @@
             Role = chosen,
             Uses = uses,
             Expires = days is { } length ? DateTimeOffset.UtcNow.AddDays(length) : null,
-            NeedsApproval = approval,
         })).Text;
 
     private async Task Leave(Member member)

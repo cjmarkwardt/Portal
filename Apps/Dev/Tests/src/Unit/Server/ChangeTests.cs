@@ -9,7 +9,7 @@ public sealed class ChangeTests
 
         string id = await rig.Report(text: "The button does nothing\nSince yesterday.");
 
-        ChangeView change = await rig.Change(id);
+        ChangeView change = await rig.Change(id, "developer");
         Assert.Equal(ChangeState.Open, change.Summary.State);
         Assert.Equal("The button does nothing\nSince yesterday.", Assert.Single(change.Prepared).Text);
         Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Title);
@@ -92,11 +92,11 @@ public sealed class ChangeTests
 
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Also this." });
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Then this.", Queue = true });
-        Assert.Equal("Also this.", Assert.Single(rig.Runner.Sent).Prompt);
+        Assert.Equal(Rig.Framed("Also this."), Assert.Single(rig.Runner.Sent).Prompt);
         Assert.Equal("Then this.", Assert.Single((await rig.Change(id)).Queued).Text);
         await rig.Complete(id);
 
-        Assert.Equal("Then this.", rig.Job(id).Prompt);
+        Assert.Equal(Rig.Framed("Then this."), rig.Job(id).Prompt);
         Assert.Equal(ChangeState.Working, (await rig.Change(id)).Summary.State);
     }
 
@@ -185,7 +185,7 @@ public sealed class ChangeTests
         await rig.Tick();
         await rig.Tick();
         RigJob first = Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
-        Assert.Equal("Tidy up.", first.Prompt);
+        Assert.Equal(Rig.Framed("Tidy up."), first.Prompt);
         await rig.Complete(first.ChangeId);
         rig.Time.Pass(TimeSpan.FromMinutes(61));
         await rig.Tick();
@@ -236,7 +236,8 @@ public sealed class ChangeTests
     {
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
-        string prompt = (await rig.Change(id)).Prepared[0].Id;
+        string prompt = (await rig.Change(id, "developer")).Prepared[0].Id;
+        await rig.Send("developer", new SharePrompt { ChangeId = id, PromptId = prompt, Shared = true });
         await rig.Send("developer", new LockPrompt { ChangeId = id, PromptId = prompt });
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SendPrompt { ChangeId = id, PromptId = prompt }));
 

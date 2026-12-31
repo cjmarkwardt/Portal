@@ -73,22 +73,6 @@ public sealed class RulesTests
     public void RepositoriesAreOwnerAndName(string repository, bool expected)
         => Assert.Equal(expected, ReleaseSource.IsRepository(repository));
 
-    [Theory]
-    [InlineData("https://github.com/owner/name", "owner/name")]
-    [InlineData(" https://www.GitHub.com/Owner/my.app.git ", "Owner/my.app")]
-    [InlineData("github.com/owner/name/", "owner/name")]
-    [InlineData("http://github.com/owner/name/releases/tag/v1.0.0", "owner/name")]
-    [InlineData("https://github.com/owner/name?tab=readme#top", "owner/name")]
-    [InlineData("owner/name", "owner/name")]
-    [InlineData("https://gitlab.com/owner/name", null)]
-    [InlineData("https://github.com.evil.test/owner/name", null)]
-    [InlineData("https://github.com/owner", null)]
-    [InlineData("github.com/owner", null)]
-    [InlineData("https://github.com/owner/..", null)]
-    [InlineData("", null)]
-    public void ARepositoryIsNamedByItsAddress(string entered, string? expected)
-        => Assert.Equal(expected, ReleaseSource.RepositoryOf(entered));
-
     [Fact]
     public void HtmlEncodesEverythingThatIsNotHtml()
     {
@@ -110,39 +94,100 @@ public sealed class RulesTests
     [Fact]
     public void AdministratorsPassEveryCheck()
     {
-        Access access = new() { IsAdmin = true };
+        Access access = new() { Held = [HeldRole.Admin] };
 
         Assert.True(access.CanOpen(Make.Manifest()));
+        Assert.True(access.CanVerify);
         Assert.Equal(["edit"], access.Permissions(Make.Manifest("notes", "edit")));
     }
 
     [Fact]
-    public void PermissionsOfOtherAppsDoNotCount()
+    public void ARoleOfAModuleCountsThereAlone()
     {
-        Access access = new() { Grants = [new Grant("notes", Grant.Access), new Grant("other", "edit")] };
+        PortalManifest notes = Make.Manifest("notes", "edit", "purge") with { Roles = [new ManifestRole { Id = "writer", Name = "Writer", Permissions = ["edit"] }] };
+        Access access = new() { Held = [new HeldRole("notes", "writer"), new HeldRole("other", "boss")] };
 
-        Assert.True(access.CanOpen(Make.Manifest()));
+        Assert.True(access.CanOpen(notes));
+        Assert.Equal(["edit"], access.Permissions(notes));
+        Assert.Equal(["Writer"], access.RoleNames(notes));
         Assert.False(access.CanOpen(Make.Manifest("other")));
+        Assert.False(access.IsAdmin);
+        Assert.False(access.CanVerify);
 
         // An open module is for every account.
         Assert.True(access.CanOpen(Make.Manifest("third") with { Open = true }));
-        Assert.Empty(access.Permissions(Make.Manifest("notes", "edit")));
     }
 
     [Fact]
-    public async Task AccessFollowsTheRolesHeld()
+    public void AClosedModuleThatDeclaresNoRolesHasOneForUsingIt()
     {
-        Mock<IUserStore> users = new();
-        Mock<IRoleStore> roles = new();
-        users.Setup(store => store.Roles("u1", default)).ReturnsAsync([new Role { Id = 5, Name = "Editors" }]);
-        roles.Setup(store => store.UserGrants("u1", default)).ReturnsAsync([new Grant("notes", "edit")]);
-
-        Access access = await new AccessService(users.Object, roles.Object).For("u1");
-
-        Assert.False(access.IsAdmin);
-        Assert.Equal(["Editors"], access.Roles);
-        Assert.Single(access.Grants);
+        Assert.Equal(["access"], Make.Manifest().OfferedRoles.Select(role => role.Id));
+        Assert.Empty((Make.Manifest() with { Open = true }).OfferedRoles);
+        Assert.True(new Access { Held = [new HeldRole("notes", "access")] }.CanOpen(Make.Manifest()));
+        Assert.Empty(new Access { Held = [new HeldRole("notes", "access")] }.Permissions(Make.Manifest("notes", "edit")));
     }
+
+    [Fact]
+    public void OneWhoCannotSignInIsDescribedWithoutRights()
+    {
+        Access access = new() { Held = [HeldRole.Admin] };
+
+        PortalUser disabled = access.Describe(Make.User() with { Name = "Sam", IsDisabled = true }, Make.Manifest("notes", "edit"));
+
+        Assert.Equal(("Sam", true, false), (disabled.Name, disabled.IsDisabled, disabled.IsAdmin));
+        Assert.Empty(disabled.Roles);
+        Assert.False(disabled.Can("edit"));
+    }
+
+    [Theory]
+    [InlineData("  Sam   Lee ", "Sam Lee")]
+    [InlineData("Zoe\u0308", "Zo\u00EB")]
+    public void NamesAreTidied(string given, string kept)
+        => Assert.Equal(kept, PersonName.Of(given));
+
+    [Theory]
+    [InlineData("a\nb")]
+    [InlineData("Sam\u200B")]
+    [InlineData("Sam\u202Emas")]
+    [InlineData("\u3164")]
+    [InlineData("\uE000")]
+    public void NamesThatShowOtherwiseThanTheyAreAreRefused(string given)
+        => Assert.Throws<PortalException>(() => PersonName.Of(given));
+
+    [Theory]
+    [InlineData("Sam", "sam", true)]
+    [InlineData("Sam", "\uFF33\uFF41\uFF4D", true)]
+    [InlineData("Sam", "Sam\uFE0F", true)]
+    [InlineData("Sam", "Sim", false)]
+    public void NamesThatLookTheSameAreOneName(string first, string second, bool same)
+        => Assert.Equal(same, PersonName.Key(first) == PersonName.Key(second));
+
+    [Fact]
+    public async Task AddressesAreHashedByTheNetworkTheyCome()
+    {
+        Mock<ISettingsStore> settings = new();
+        AddressHasher hasher = new(settings.Object);
+        await hasher.Load();
+
+        Assert.Equal(hasher.Hash(IPAddress.Parse("2001:db8:1:2::1")), hasher.Hash(IPAddress.Parse("2001:db8:1:2:ffff::9")));
+        Assert.NotEqual(hasher.Hash(IPAddress.Parse("2001:db8:1:2::1")), hasher.Hash(IPAddress.Parse("2001:db8:1:3::1")));
+        Assert.Equal(hasher.Hash(IPAddress.Parse("192.0.2.1")), hasher.Hash(IPAddress.Parse("::ffff:192.0.2.1")));
+        Assert.NotEqual(hasher.Hash(IPAddress.Parse("192.0.2.1")), hasher.Hash(IPAddress.Parse("192.0.2.2")));
+        settings.Verify(s => s.Set("address.key", It.IsAny<string>(), default), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(16, 16, "image/png")]
+    [InlineData(300, 200, "image/png")]
+    public void APictureSaysItsSize(int width, int height, string type)
+        => Assert.Equal(new Picture(type, width, height), Picture.Read(Pictures.Png(width, height)));
+
+    [Theory]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'/>")]
+    [InlineData("GIF89a........................................................")]
+    [InlineData("RIFF\u0016\0\0\0WEBPVP8X\n\0\0\0\u0002\0\0\0\u001F\0\0\u001F\0\0")]
+    public void OtherFilesAreNotPictures(string content)
+        => Assert.Null(Picture.Read(Encoding.ASCII.GetBytes(content)));
 
     [Fact]
     public void GuessingIsSlowedPerAccountAndAddress()

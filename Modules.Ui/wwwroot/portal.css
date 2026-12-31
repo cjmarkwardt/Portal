@@ -15,6 +15,7 @@ code{font-size:.92em}
 .card>:first-child:not(label,.row){margin-top:0}
 .card>:last-child{margin-bottom:0}
 .columns{columns:24rem 2;column-gap:1rem}.columns>.card{break-inside:avoid}
+.columns+.card{margin-top:1rem}.card>form+form{margin-top:1rem}
 label{display:block;margin:.85rem 0 .3rem;font-weight:500}
 form>label:first-child{margin-top:0}
 label.check{display:flex;gap:.55rem;align-items:center;font-weight:400;margin:.5rem 0}
@@ -61,6 +62,7 @@ tbody tr:last-child>*{border-bottom:0}
 .tabbar{display:flex;gap:.25rem;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);margin-bottom:1rem}
 .tabbar>button,.tabbar>a{margin:0;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--muted);padding:.5rem .75rem;white-space:nowrap;text-decoration:none}
 .tabbar>.active{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.tabbar.even>a{flex:1;display:flex;justify-content:center;align-items:center;gap:.4rem}
 pre{overflow:auto;max-height:32rem;margin:.5rem 0;background:var(--sunken);border:1px solid var(--line);padding:.75rem .9rem;border-radius:.5rem;font-size:12px;line-height:1.55}
 code.link{display:block;overflow-wrap:anywhere;background:var(--sunken);border:1px solid var(--line);padding:.55rem .75rem;border-radius:.4rem;font-size:12.5px;user-select:all}
 .tip{position:relative;cursor:help}
@@ -78,10 +80,25 @@ code.link{display:block;overflow-wrap:anywhere;background:var(--sunken);border:1
 .dialog-body>:last-child{margin-bottom:0}
 @keyframes fade{from{opacity:0}}
 .avatar{--tone:var(--muted);flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.4rem;height:1.4rem;border-radius:50%;background:color-mix(in srgb,var(--tone) 22%,var(--card));color:color-mix(in srgb,var(--tone) 80%,var(--text));font-size:.68rem;font-weight:650;line-height:1;text-transform:uppercase}
+img.avatar{object-fit:cover;padding:0}
+.avatar.big{width:3.5rem;height:3.5rem;font-size:1.25rem}
+.person{display:inline-flex;max-width:100%;vertical-align:middle}
+.who{display:inline-flex;align-items:center;gap:.4rem;vertical-align:middle}
+button.person-name,button.person-name:hover:not(:disabled){display:inline-flex;align-items:center;gap:.35rem;min-height:0;max-width:100%;margin:0;padding:0;border:0;border-radius:.25rem;background:none;color:inherit;font:inherit;font-weight:500;line-height:inherit;cursor:pointer}
+button.person-name:hover .person-text{text-decoration:underline}
+.person-card{position:fixed;inset:auto;margin:0;width:max-content;min-width:15rem;max-width:min(22rem,calc(100vw - 1rem));padding:.8rem;font-size:14px;font-weight:400;text-align:left;white-space:normal}
+.person-card:popover-open{display:flex;flex-direction:column;gap:.7rem}
+.person-head{display:flex;align-items:center;gap:.75rem;overflow-wrap:anywhere}
+.person-head>span:last-child{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.person-actions{display:flex;flex-wrap:wrap;gap:.4rem}
+.person-actions>*{margin:0;flex:1;white-space:nowrap}
+.popup .person-actions>a{display:inline-flex;justify-content:center;padding:.25rem .8rem}
 .count{color:var(--muted);font-size:.8rem;font-weight:400;font-variant-numeric:tabular-nums}
 .popup{border:0;border-radius:.6rem;padding:.35rem;background:var(--card);color:var(--text);box-shadow:var(--raised);min-width:13rem}
 .menu-group{display:block;padding:.35rem .6rem .25rem;font-size:.75rem;font-weight:500;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .popup>.menu-group:first-child{padding-top:.35rem}
+.menu-name{display:block;padding:.35rem .6rem 0;font-weight:600;overflow-wrap:anywhere}
+.menu-part>.menu-group{padding-top:0}
 /* The top right corner of a page: its first row makes way for it. A module whose first row is a grid places it itself. */
 main>.corner{float:right;position:relative;z-index:4;display:flex;align-items:center;gap:.25rem;margin:-.2rem 0 0 .75rem}
 .tools{max-width:22rem;margin-bottom:.75rem}

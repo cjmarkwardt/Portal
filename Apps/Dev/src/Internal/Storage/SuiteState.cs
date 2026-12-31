@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>A suite's records, kept in <c>suite.db</c> in its folder.</summary>
+/// <summary>A suite's records, kept in <c>suite.db</c> in its repositories' folder.</summary>
 internal sealed class SuiteState
 {
     /// <summary>Creates an empty state.</summary>
@@ -16,8 +16,22 @@ internal sealed class SuiteState
     /// <summary>The suite's identifier.</summary>
     public string Id { get; }
 
-    /// <summary>The suite's folder.</summary>
-    public string Location { get; }
+    /// <summary>The folder of its records and repositories, where the portal has it now.</summary>
+    public string Location { get; set; }
+
+    /// <summary>The folder of its release files, or null when that cannot be reached.</summary>
+    public string? ReleaseRoot { get; set; }
+
+    /// <summary>The folder of its attached files, or null when that cannot be reached.</summary>
+    public string? AttachmentRoot { get; set; }
+
+    /// <summary>The folder of its release files.</summary>
+    /// <exception cref="DevException">It cannot be reached.</exception>
+    public string ReleaseFolder => ReleaseRoot ?? throw new DevException("The release files cannot be reached just now.", 503);
+
+    /// <summary>The folder of its attached files.</summary>
+    /// <exception cref="DevException">It cannot be reached.</exception>
+    public string AttachmentFolder => AttachmentRoot ?? throw new DevException("The attached files cannot be reached just now.", 503);
 
     /// <summary>The database file.</summary>
     public string File => Path.Combine(Location, "suite.db");

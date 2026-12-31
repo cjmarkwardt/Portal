@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// The mail server, a test of it and what was sent.
 /// </summary>
-internal sealed class MailAdminApi(IMailService mail, IAppStore apps) : IEndpointGroup
+internal sealed class MailAdminApi(IMailService mail) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
@@ -18,7 +18,6 @@ internal sealed class MailAdminApi(IMailService mail, IAppStore apps) : IEndpoin
     {
         MailSettings? saved = await mail.Settings(cancellation);
         MailSettings settings = saved ?? new MailSettings();
-        Dictionary<string, string> names = (await apps.List(cancellation)).ToDictionary(app => app.Id, app => app.Manifest.Name);
         return new MailView
         {
             IsSetUp = saved is not null,
@@ -38,7 +37,6 @@ internal sealed class MailAdminApi(IMailService mail, IAppStore apps) : IEndpoin
                 {
                     Id = entry.Id,
                     Created = entry.Created,
-                    From = entry.Mail.AppId is null ? "Portal" : names.GetValueOrDefault(entry.Mail.AppId, entry.Mail.AppId),
                     To = entry.Mail.To,
                     Subject = entry.Mail.Subject,
                     Status = entry.Status,

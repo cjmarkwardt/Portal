@@ -11,11 +11,16 @@ internal interface IPortalSite
 }
 
 /// <inheritdoc />
-internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAccessService access, IAccountService accounts, IPortalCookies cookies, IClientFiles files, PortalConfig config) : IPortalSite
+internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAccessService access, IAccountService accounts, IAvatarStore avatars, IPortalCookies cookies, IClientFiles files, IMaintenance maintenance, PortalConfig config) : IPortalSite
 {
-    private readonly string[] openPages = ["/login", "/logout", "/forgot", "/password", "/signup", "/invite"];
+    private readonly string[] openPages = ["/login", "/logout", "/forgot", "/password", "/signup", "/confirm", "/invite", "/privacy", "/terms"];
 
-    private readonly string[] openApis = ["/api/me", "/api/session", "/api/forgot", "/api/password", "/api/signup", "/api/invite", "/api/invite/signup"];
+    private readonly string[] openApis = ["/api/me", "/api/session", "/api/session/passkey", "/api/passkey/options", "/api/forgot", "/api/password", "/api/confirm", "/api/signup", "/api/invite", "/api/pages/privacy", "/api/pages/terms"];
+
+    // What an admin needs to sign in and out while the portal is in maintenance.
+    private readonly string[] maintenancePages = ["/login", "/logout"];
+
+    private readonly string[] maintenanceApis = ["/api/me", "/api/session", "/api/session/passkey", "/api/passkey/options"];
 
     private readonly string[] localNames = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -30,7 +35,7 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         // What the portal is sent is small, and much of it can be sent by anyone.
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
-            size.MaxRequestBodySize = 64 * 1024;
+            size.MaxRequestBodySize = context.Request.Path == "/api/account/avatar" ? avatars.MaximumBytes : 64 * 1024;
         }
 
         bool local = context.Connection.LocalPort == config.LocalPort;
@@ -95,13 +100,14 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         }
 
         // Accounts sign in and open apps at the portal's public address, not here.
-        if (request.Path != "/" && !request.Path.StartsWithSegments("/admin") && request.Path != "/api/me" && !request.Path.StartsWithSegments("/api/admin"))
+        if (request.Path != "/" && !request.Path.StartsWithSegments("/admin") && request.Path != "/api/me" && !request.Path.StartsWithSegments("/api/admin")
+            && !request.Path.StartsWithSegments(PortalProtocol.ReservedPath))
         {
             context.Response.Redirect("/");
             return false;
         }
 
-        context.Items[typeof(Viewer)] = new Viewer(null, null, new Access { IsAdmin = true });
+        context.Items[typeof(Viewer)] = new Viewer(null, null, new Access { Held = [HeldRole.Admin] });
         if (IsChange(request) && !IsFromWebApp(request, $"http://{request.Host.Value}"))
         {
             await Refuse(context);
@@ -130,6 +136,18 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
 
         Viewer? viewer = Viewer.Of(context);
         bool isAdmin = viewer?.Access.IsAdmin == true;
+        if (maintenance.IsClosed && !isAdmin && !IsOpenInMaintenance(context))
+        {
+            if (request.Path.StartsWithSegments("/api") || request.Path.StartsWithSegments(PortalProtocol.ReservedPath))
+            {
+                await Replies.Refused(maintenance.Notice, StatusCodes.Status503ServiceUnavailable).ExecuteAsync(context);
+                return false;
+            }
+
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Maintenance", maintenance.Notice, ("/login", "Admin Sign In"));
+            return false;
+        }
+
         if (request.Path.StartsWithSegments("/api"))
         {
             if (IsChange(request) && !IsFromWebApp(request, config.PortalUrl))
@@ -150,6 +168,12 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
                 return false;
             }
 
+            return true;
+        }
+
+        // These answer a visitor too, and check a change themselves.
+        if (request.Path.StartsWithSegments(PortalProtocol.ReservedPath))
+        {
             return true;
         }
 
@@ -174,6 +198,19 @@ internal sealed class PortalSite(ISessionStore sessions, IUserStore users, IAcce
         }
 
         return true;
+    }
+
+    private bool IsOpenInMaintenance(HttpContext context)
+    {
+        PathString path = context.Request.Path;
+        if (path.StartsWithSegments("/api"))
+        {
+            // A change still has to come from the portal's own pages.
+            return maintenanceApis.Any(open => path == open) && (!IsChange(context.Request) || IsFromWebApp(context.Request, config.PortalUrl));
+        }
+
+        // The frame of the sign-in page asks who is looking.
+        return maintenancePages.Any(open => path.StartsWithSegments(open)) || (path == $"{PortalProtocol.ReservedPath}/me" && !IsChange(context.Request));
     }
 
     private bool IsChange(HttpRequest request)

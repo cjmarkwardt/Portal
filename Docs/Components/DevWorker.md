@@ -5,7 +5,7 @@ the Dev module, so that none of this shares the portal's process and it carries 
 runner runs one for its engines, which `DEV_RUNNER=1` tells it. It is talked to in HTTP over a Unix socket, with the
 records of `Protocol/`.
 
-The server's keeps each suite as plain folders (repositories with their Git LFS content) in the suite's location, keeps
+The server's keeps each suite as plain folders (repositories with their Git LFS content) in the Space of its repositories, keeps
 no working copy of anything and runs nothing of a product, so it needs no virtual machine, only `git` and `git-lfs`,
 whose absence it reports. A runner's has a virtual machine and works on copies of changes.
 

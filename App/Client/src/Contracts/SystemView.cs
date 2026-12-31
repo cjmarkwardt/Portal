@@ -23,15 +23,15 @@ public sealed record SystemView
     /// <summary>Gets why the last update was taken back.</summary>
     public string? Failure { get; init; }
 
-    /// <summary>Gets a value indicating whether a GitHub token is saved.</summary>
-    public bool HasToken { get; init; }
-
     /// <summary>Gets a value indicating whether local administration is on.</summary>
     public bool LocalAdmin { get; init; }
 
     /// <summary>Gets its address.</summary>
     public required string LocalUrl { get; init; }
 
-    /// <summary>Gets the updates that wait for a restart.</summary>
-    public required IReadOnlyList<WaitingUpdate> Waiting { get; init; }
+    /// <summary>Gets a value indicating whether maintenance mode is on.</summary>
+    public bool InMaintenance { get; init; }
+
+    /// <summary>Gets the message of maintenance mode.</summary>
+    public string MaintenanceMessage { get; init; } = string.Empty;
 }

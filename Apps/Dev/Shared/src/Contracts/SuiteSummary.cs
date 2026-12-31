@@ -17,6 +17,9 @@ public sealed record SuiteSummary
     /// <summary>Whether in use.</summary>
     public required LifeState State { get; init; }
 
+    /// <summary>Whether the viewer tracks it.</summary>
+    public bool Tracked { get; init; } = false;
+
     /// <summary>Whether it shows only its one product.</summary>
     public bool IsSingle { get; init; } = false;
 
@@ -34,4 +37,7 @@ public sealed record SuiteSummary
 
     /// <summary>How many of those wait for the viewer.</summary>
     public int Waiting { get; init; } = 0;
+
+    /// <summary>Whether it has no owner who can sign in, which portal admins are shown.</summary>
+    public bool IsOwnerless { get; init; }
 }

@@ -1,0 +1,146 @@
+@* How much of this computer's limits is in use now, a line to each, read again every few seconds while shown. *@
+@implements IDisposable
+@inject IDevApi Api
+@inject ILocalRunner Local
+@inject IDevScripts Scripts
+<div class="limit-head">
+    <h4>Limits</h4>
+    <button type="button" class="quiet small" aria-label="Edit Limits" @onclick="() => editing = true"><Icon Name="edit" />Edit</button>
+</div>
+<div class="limit-lines">
+    @Line("CPUs", use?.Cpus, Limit(Limits.Cpus, Machine.DefaultCpus), Machine.Cpus, string.Empty)
+    @Line("Memory", use is null ? null : Gigabytes(use.MemoryBytes), Limit(Limits.MemoryGb, Machine.DefaultMemoryGb), Machine.MemoryGb, " GB")
+    @Line("Disk Per Suite", use is null ? null : use.Disks.Count > 0 ? Gigabytes(use.Disks[0].Bytes) : 0, Limit(Limits.DiskGb, Machine.DefaultSuiteDiskGb), Machine.DiskGb, " GB")
+    @if (use?.Disks.Count > 0)
+    {
+        <button type="button" class="link small" aria-expanded="@(listing ? "true" : "false")" @onclick="() => listing = !listing">Suites<Icon Name="@(listing ? "up" : "down")" /></button>
+        @if (listing)
+        {
+            <ul class="plain suite-disks">
+                @foreach (SuiteDiskUse disk in use.Disks)
+                {
+                    <li @key="disk.SuiteId">
+                        <span>@Named(disk.SuiteId)</span>
+                        <span>@Said(Gigabytes(disk.Bytes)) GB</span>
+                    </li>
+                }
+            </ul>
+        }
+    }
+    @if (isOld)
+    {
+        <p class="muted small">Update the runner to see what is in use.</p>
+    }
+</div>
+
+@if (editing)
+{
+    <LimitsDialog Machine="Machine" Limits="Limits" Saved="Saved" OnClose="() => editing = false" />
+}
+
+@code {
+    private readonly CancellationTokenSource gone = new();
+    private readonly TimeSpan every = TimeSpan.FromSeconds(4);
+
+    private LocalUse? use;
+    private Dictionary<string, string> names = [];
+    private string? shownTotal;
+    private bool listing;
+    private bool editing;
+    private bool isOld;
+
+    /// <summary>Gets or sets what the computer has.</summary>
+    [Parameter, EditorRequired]
+    public MachineInfo Machine { get; set; } = default!;
+
+    /// <summary>Gets or sets the limits set, 0 following the computer.</summary>
+    [Parameter, EditorRequired]
+    public RunnerLimits Limits { get; set; } = default!;
+
+    /// <summary>Gets or sets what happens once limits are saved.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task> Saved { get; set; } = default!;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => _ = Watch(gone.Token);
+
+    private int Limit(int set, int usual)
+        => set > 0 ? set : usual;
+
+    private double Gigabytes(long bytes)
+        => bytes / (double)(1L << 30);
+
+    private string Said(double amount)
+        => amount.ToString(amount < 10 ? "0.#" : "0", CultureInfo.InvariantCulture);
+
+    private string Named(string suiteId)
+        => names.GetValueOrDefault(suiteId) ?? "Another Suite";
+
+    private async Task Watch(CancellationToken cancellation = default)
+    {
+        try
+        {
+            while (!cancellation.IsCancellationRequested)
+            {
+                if (await Scripts.IsVisible(cancellation))
+                {
+                    await Read(cancellation);
+                }
+
+                await Task.Delay(every, cancellation);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task Read(CancellationToken cancellation = default)
+    {
+        try
+        {
+            use = await Local.Send(new GetLocalUse(), cancellation);
+            isOld = false;
+            if (use.Disks.Any(disk => !names.ContainsKey(disk.SuiteId)))
+            {
+                names = (await Api.Send(new ListSuites(), cancellation)).Suites.ToDictionary(suite => suite.Id, suite => suite.Name);
+            }
+        }
+        catch (DevError error)
+        {
+            // A runner from before this was asked for does not know the request.
+            isOld = error.Message.Contains("does not know", StringComparison.Ordinal);
+        }
+
+        StateHasChanged();
+    }
+
+    private RenderFragment Line(string name, double? used, int limit, int total, string unit)
+    {
+        string figure = used is { } now ? $"{Said(now)} of {limit}{unit}" : $"{limit}{unit}";
+        string has = $"Computer Has {total}{unit}";
+        double share = used is { } part && limit > 0 ? Math.Clamp(part / limit * 100, 0, 100) : 0;
+        return @<text>
+            <div class="usage-line@(share >= 90 ? " high" : null)">
+                <span class="usage-name">@name</span>
+                <span class="usage-bar" role="meter" aria-label="@name" aria-valuemin="0" aria-valuemax="@limit" aria-valuenow="@Said(used ?? 0)" aria-valuetext="@figure" title="@has">
+                    <span class="usage-fill" style="width:@(share.ToString("0.#", CultureInfo.InvariantCulture))%"></span>
+                </span>
+                <button type="button" class="usage-reset" title="@has" aria-expanded="@(shownTotal == name ? "true" : "false")"
+                        @onclick="() => shownTotal = shownTotal == name ? null : name">@figure</button>
+            </div>
+            @if (shownTotal == name)
+            {
+                <div class="usage-exact muted small">@has</div>
+            }
+        </text>;
+    }
+}

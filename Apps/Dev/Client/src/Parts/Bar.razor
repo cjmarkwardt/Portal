@@ -1,0 +1,49 @@
+@* A row of a list that opens to show what is in it, and says while closed what matters of that. *@
+<section class="card flush bar@(Open ? " open" : null)" aria-label="@Title">
+    <div class="bar-head">
+        <button type="button" class="bar-toggle" aria-expanded="@(Open ? "true" : "false")" @onclick="OnToggle">
+            <Icon Name="@(Open ? "down" : "forward")" />
+            <span class="bar-title"><Icon Name="@Glyph" /><span>@Title</span>@Tags</span>
+            <span class="bar-summary">@Summary</span>
+        </button>
+        @Actions
+    </div>
+    @if (Open)
+    {
+        <div class="bar-body">@ChildContent</div>
+    }
+</section>
+
+@code {
+    /// <summary>Gets or sets what the row is of.</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets its icon.</summary>
+    [Parameter, EditorRequired]
+    public string Glyph { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets a value indicating whether it is open.</summary>
+    [Parameter]
+    public bool Open { get; set; }
+
+    /// <summary>Gets or sets what opens or closes it.</summary>
+    [Parameter]
+    public EventCallback OnToggle { get; set; }
+
+    /// <summary>Gets or sets what marks it, beside its name.</summary>
+    [Parameter]
+    public RenderFragment? Tags { get; set; }
+
+    /// <summary>Gets or sets what is said of it across the row.</summary>
+    [Parameter]
+    public RenderFragment? Summary { get; set; }
+
+    /// <summary>Gets or sets what can be done with it without opening it.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
+
+    /// <summary>Gets or sets what is in it.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

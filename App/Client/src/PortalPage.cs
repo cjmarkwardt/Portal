@@ -21,8 +21,8 @@ public abstract class PortalPage : ComponentBase
     [Inject]
     internal NavigationManager Navigation { get; set; } = default!;
 
-    /// <summary>Gets who is looking.</summary>
-    internal MeView Me { get; private set; } = default!;
+    /// <summary>Gets who is looking, as last asked: there once <see cref="Loaded" />.</summary>
+    internal MeView Me => Account.Me!;
 
     /// <summary>Gets a value indicating whether a change is under way.</summary>
     protected bool Busy { get; private set; }
@@ -46,7 +46,7 @@ public abstract class PortalPage : ComponentBase
     {
         try
         {
-            Me = await Account.Get();
+            await Account.Get();
             await Load();
             Problem = null;
             Loaded = true;

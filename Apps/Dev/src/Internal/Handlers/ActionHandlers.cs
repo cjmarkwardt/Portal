@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="actions">The runs.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">Reads what actions files define.</param>
-internal sealed class ActionHandlers(IStore store, IGuard guard, IActions actions, IPeople people, IWorkerClient worker) : IHandlers
+/// <param name="voices">Names people.</param>
+internal sealed class ActionHandlers(IStore store, IGuard guard, IActions actions, IPeople people, IWorkerClient worker, IVoices voices) : IHandlers
 {
     private readonly Regex variable = new(@"^[A-Za-z_][A-Za-z0-9_]{0,99}\z");
 
@@ -75,13 +76,13 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
             Id = run.Id,
             ProductId = run.ProductId,
             ActionName = run.ActionName,
-            User = people.Person(run.UserId),
+            User = people.Person(run.UserId, suite.Data, suite.Products.Find(run.ProductId)),
             Target = run.Target,
             Time = run.Time,
             State = run.State,
             Activity = run.Activity,
             Progress = run.Progress,
-            Problem = run.Problem,
+            Problem = run.Problem is null ? null : voices.Named(run.Problem),
             Output = run.Output,
             PrintedAt = run.State is RunState.Waiting or RunState.Running ? run.PrintedAt : null,
             CanStop = actions.MayStop(suite, run, caller.Id),
@@ -94,6 +95,10 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
             {
                 (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
                 guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
+                if (request.ChangeId is not null)
+                {
+                    guard.Require(suite, caller, PermissionKeys.SeeChanges, product);
+                }
 
                 // A change nothing has worked on yet, or one that is done with, has no checkpoint to run on.
                 if (request.ChangeId is not null && request.LineId is null && request.ReleaseId is null
@@ -146,6 +151,11 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
     {
         (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
         string userId = caller.Require().Id;
+        if (request.ChangeId is not null)
+        {
+            guard.Require(suite, caller, PermissionKeys.SeeChanges, product);
+        }
+
         return actions.MayRun(suite, product, userId) ? (suite, product, userId) : throw DevException.Forbidden("Running actions needs seeing the files.");
     }
 

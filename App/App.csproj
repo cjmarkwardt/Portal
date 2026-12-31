@@ -17,11 +17,18 @@
     <IsWebConfigTransformDisabled>true</IsWebConfigTransformDisabled>
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
     <PortalPackWeb>true</PortalPackWeb>
+    <!-- What a publish is for, without it being asked: a property set here reaches no referenced project. -->
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And '$(_IsPublishing)' == 'true'">linux-x64</RuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Modules\Modules.csproj" />
     <ProjectReference Include="Client\Client.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- The modules the portal comes with. Each is also named in ModuleCatalog. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Apps\Dev\Dev.csproj" />
   </ItemGroup>
 
   <!-- What the web app and the portal say to each other is compiled into both, so that the portal does not carry the web app's libraries. -->
@@ -42,6 +49,14 @@
 
   <!-- The web app is packed into the portal, which stays one file. -->
   <Import Project="..\Modules\build\Markwardt.Portal.Web.targets" />
+
+  <!-- A module serves its own web files, out of its assembly: only those of the portal's web app are the portal's. -->
+  <Target Name="_PortalOwnWebFiles" AfterTargets="ResolveReferencedProjectsStaticWebAssetsConfiguration">
+    <ItemGroup>
+      <_PortalOtherWebProject Include="@(StaticWebAssetProjectConfiguration)" Exclude="$(MSBuildThisFileDirectory)Client/Client.csproj" />
+      <StaticWebAssetProjectConfiguration Remove="@(_PortalOtherWebProject)" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="_EmbedClient" BeforeTargets="AssignTargetPaths" DependsOnTargets="_PortalWebFiles">
     <ItemGroup>

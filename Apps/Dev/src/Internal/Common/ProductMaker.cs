@@ -26,7 +26,8 @@ internal interface IProductMaker
 /// <param name="names">The names and folders.</param>
 /// <param name="factory">Makes products.</param>
 /// <param name="imports">Imports products.</param>
-internal sealed class ProductMaker(IStore store, IGuard guard, IWorkerClient worker, IUrlIds urlIds, IProductNames names, IProductFactory factory, IImports imports) : IProductMaker
+/// <param name="folders">Checks for room.</param>
+internal sealed class ProductMaker(IStore store, IGuard guard, IWorkerClient worker, IUrlIds urlIds, IProductNames names, IProductFactory factory, IImports imports, ISuiteFolders folders) : IProductMaker
 {
     private readonly Regex version = new(@"^([0-9]{1,6})\.([0-9]{1,6})\z");
 
@@ -70,6 +71,9 @@ internal sealed class ProductMaker(IStore store, IGuard guard, IWorkerClient wor
 
         if (request.Import is { } source)
         {
+            // Permission first, so that only those who may add products learn of the room.
+            await store.Run(() => _ = Creating(request, caller), cancellation);
+            await folders.CheckRoom(DataGroups.Repositories, request.SuiteId, cancellation);
             await store.Run(
                 () =>
                 {

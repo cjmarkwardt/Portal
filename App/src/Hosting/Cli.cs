@@ -87,7 +87,7 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
     private async Task Check(string request, CancellationToken cancellation)
     {
         ModuleToCheck[] modules = JsonSerializer.Deserialize<ModuleToCheck[]>(await File.ReadAllTextAsync(request, cancellation), PortalProtocol.Json)!;
-        ModuleChecker checker = new(new ModuleLoader(new ModuleFile()));
+        ModuleChecker checker = new(ModuleCatalog.BuiltIn(), new ModuleFiles(PortalInstallation.Current()), new ModuleLoader());
         IReadOnlyList<ModuleProblem> problems = await checker.Check(modules, cancellation);
         await output.WriteLineAsync($"\n{ModuleCheck.Marker}{JsonSerializer.Serialize(problems, PortalProtocol.Json)}");
     }
@@ -102,21 +102,27 @@ internal sealed class Cli(TextReader input, TextWriter output, bool interactive)
 
         Database database = new(Path.Combine(config.DataFolder, "portal.db"));
         await database.Initialize(cancellation);
-        SettingsStore settings = new(database);
-        AccountService accounts = new(
-            new UserStore(database, TimeProvider.System),
-            new RoleStore(database),
-            new SessionStore(database, TimeProvider.System),
-            new TokenStore(database, TimeProvider.System),
-            new EmailChangeStore(database, TimeProvider.System),
-            new InviteStore(database, TimeProvider.System),
-            new AccountGate(),
-            new Passwords(),
-            new LoginThrottle(TimeProvider.System),
-            new MailService(new MailStore(database, TimeProvider.System), settings, new MailTransport(), Microsoft.Extensions.Logging.Abstractions.NullLogger<MailService>.Instance),
-            new ConnectionRegistry(),
-            settings,
-            config);
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddSingleton(config);
+        services.AddSingleton<IDatabase>(database);
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<ISettingsStore, SettingsStore>();
+        services.AddSingleton<IMailStore, MailStore>();
+        services.AddSingleton<IMailTransport, MailTransport>();
+        services.AddSingleton<IMailService, MailService>();
+        services.AddSingleton<IConnectionRegistry, ConnectionRegistry>();
+        services.AddSingleton<IAccountHooks, NoAccountHooks>();
+        services.AddSingleton<IModuleCatalog>(_ => ModuleCatalog.BuiltIn());
+        services.AddSingleton<ICommandRunner, CommandRunner>();
+        services.AddSingleton<IDrives, Drives>();
+        services.AddSingleton<IFolderAccess, FolderAccess>();
+        services.AddSingleton<IFileTree, FileTree>();
+        services.AddSingleton<ISpaces, Spaces>();
+        services.AddSingleton<IMaintenance, Maintenance>();
+        services.AddAccounts();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IAccountService accounts = provider.GetRequiredService<IAccountService>();
         await accounts.MakeAdmin(email, password, cancellation);
         await output.WriteLineAsync($"{email} is an administrator. Sign in at {config.PortalUrl}.");
     }

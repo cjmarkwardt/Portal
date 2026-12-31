@@ -6,8 +6,8 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IAppGateway
 {
-    /// <summary>Answers a request for an app.</summary>
-    Task Handle(HttpContext context, AppRecord app);
+    /// <summary>Answers a request for a module, on the subdomain it came to: the module's own or one it had.</summary>
+    Task Handle(HttpContext context, AppRecord app, string subdomain);
 }
 
 /// <inheritdoc />
@@ -19,7 +19,9 @@ internal sealed class AppGateway(
     IAuthorizationCodes codes,
     IConnectionRegistry connections,
     IModuleHost modules,
+    IReservedApi reserved,
     IPortalCookies cookies,
+    IMaintenance maintenance,
     PortalConfig config) : IAppGateway
 {
     private readonly string recognition = "portal";
@@ -29,9 +31,18 @@ internal sealed class AppGateway(
     private string Anonymous => cookies.Name("portal_anonymous");
 
     /// <inheritdoc />
-    public async Task Handle(HttpContext context, AppRecord app)
+    public async Task Handle(HttpContext context, AppRecord app, string subdomain)
     {
         CancellationToken cancellation = context.RequestAborted;
+
+        // Every module is closed to all, admins too, so that nothing writes to its data.
+        if (maintenance.IsClosed)
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Maintenance", maintenance.Notice, ($"{config.PortalUrl}/", "Portal"));
+            return;
+        }
+
         if (context.Request.Path.StartsWithSegments(PortalProtocol.ReservedPath, out PathString rest))
         {
             if (rest == "/callback" && HttpMethods.IsGet(context.Request.Method))
@@ -41,9 +52,9 @@ internal sealed class AppGateway(
             else if (rest == "/signin" && HttpMethods.IsGet(context.Request.Method))
             {
                 context.Response.Cookies.Delete(Anonymous, cookies.Options());
-                Challenge(context, app, LocalPath.Of(context.Request.Query["return"].ToString()));
+                Challenge(context, app, subdomain, LocalPath.Of(context.Request.Query["return"].ToString()));
             }
-            else
+            else if (!await reserved.Handle(context, rest, await Caller(context, app, subdomain)))
             {
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
             }
@@ -51,12 +62,10 @@ internal sealed class AppGateway(
             return;
         }
 
-        Session? session = context.Request.Cookies[cookies.App] is { } secret ? await sessions.Find(secret, cancellation) : null;
-        User? user = session is { Parent: not null } && session.AppId == app.Id ? await users.Find(session.UserId, cancellation) : null;
-        user = user is { IsActive: true } ? user : null;
+        (Session? session, User? user) = await Recognize(context, app);
         bool isPublic = app.Manifest.Open || PublicPaths.Matches(app.Manifest.PublicPaths, context.Request.Path.Value ?? "/");
 
-        if (IsForeign(context, config.Url(app.Subdomain)))
+        if (IsForeign(context, config.Url(subdomain)))
         {
             // Another site, which includes another app, may not act with the visitor's sign-in.
             if (!isPublic)
@@ -74,7 +83,7 @@ internal sealed class AppGateway(
         {
             if (user is null)
             {
-                Challenge(context, app, Here(context.Request));
+                Challenge(context, app, subdomain, Here(context.Request));
                 return;
             }
 
@@ -88,29 +97,30 @@ internal sealed class AppGateway(
         // Someone signed in to the portal is recognized on an open module without asking to be.
         if (app.Manifest.Open && user is null && IsPageLoad(context) && context.Request.Cookies[Anonymous] is null && context.Request.Query[recognition] != anonymous)
         {
-            Challenge(context, app, Here(context.Request), silent: true);
+            Challenge(context, app, subdomain, Here(context.Request), silent: true);
             return;
         }
 
         // Now and then a visit goes by way of the portal, so that using only apps keeps its cookie from running out.
         if (allowed && sessions.IsAging(session!) && IsNavigation(context.Request))
         {
-            Challenge(context, app, Here(context.Request));
+            Challenge(context, app, subdomain, Here(context.Request));
             return;
         }
 
         if (!app.IsEnabled)
         {
-            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Stopped", $"{app.Manifest.Name} is stopped.", ($"{config.PortalUrl}/", "Modules"));
+            await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "Disabled", $"{app.Manifest.Name} is disabled.", ($"{config.PortalUrl}/", "Modules"));
             return;
         }
 
         PortalIdentity identity = new()
         {
             PortalUrl = config.PortalUrl,
-            AppUrl = config.Url(app.Subdomain),
+            AppUrl = config.Url(subdomain),
             User = allowed ? held!.Describe(user!, app.Manifest) : null,
-            Apps = allowed ? [.. (await apps.List(cancellation)).Where(other => held!.CanOpen(other.Manifest)).Select(other => new PortalAppLink { Name = other.Manifest.Name, Url = config.Url(other.Subdomain) })] : [],
+            SessionId = allowed ? session!.RootId : null,
+            Apps = allowed ? [.. (await apps.List(cancellation)).Where(other => other.IsEnabled && held!.CanOpen(other.Manifest)).Select(other => new PortalAppLink { Name = other.Manifest.Name, Url = config.Url(other.Subdomain) })] : [],
         };
 
         using IDisposable? registration = allowed ? connections.Register(user!.Id, session!.RootId, context.Abort) : null;
@@ -126,6 +136,27 @@ internal sealed class AppGateway(
             context.Response.Headers.RetryAfter = "5";
             await Page.Message(context, StatusCodes.Status503ServiceUnavailable, "One Moment", $"{app.Manifest.Name} is not running.", refresh: 5);
         }
+    }
+
+    // Who the module's own cookie says this is.
+    private async Task<(Session? Session, User? User)> Recognize(HttpContext context, AppRecord app)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        Session? session = context.Request.Cookies[cookies.App] is { } secret ? await sessions.Find(secret, cancellation) : null;
+        User? user = session is { Parent: not null } && session.AppId == app.Id ? await users.Find(session.UserId, cancellation) : null;
+        return (session, user is { IsActive: true } ? user : null);
+    }
+
+    private async Task<PortalCaller> Caller(HttpContext context, AppRecord app, string subdomain)
+    {
+        User? user = (await Recognize(context, app)).User;
+        return new PortalCaller
+        {
+            User = user,
+            Access = user is null ? new Access() : await access.For(user.Id, context.RequestAborted),
+            Origin = config.Url(subdomain),
+            OnModule = true,
+        };
     }
 
     // A module's cookies are never the portal's, and never wider than the module's own host.
@@ -171,7 +202,7 @@ internal sealed class AppGateway(
 
     // Sends a browser to the portal to be recognized; anything else is told it is not signed in.
     // Silently, one that the portal does not know comes back as it was rather than being asked to sign in.
-    private void Challenge(HttpContext context, AppRecord app, string back, bool silent = false)
+    private void Challenge(HttpContext context, AppRecord app, string subdomain, string back, bool silent = false)
     {
         HttpRequest request = context.Request;
         bool page = (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
@@ -185,7 +216,7 @@ internal sealed class AppGateway(
 
         string state = Secrets.New();
         context.Response.Cookies.Append(cookies.State(state), "1", cookies.Options(TimeSpan.FromMinutes(10)));
-        context.Response.Redirect($"{config.PortalUrl}/authorize?app={Uri.EscapeDataString(app.Id)}&state={state}&return={Uri.EscapeDataString(back)}{(silent ? "&silent=1" : string.Empty)}");
+        context.Response.Redirect($"{config.PortalUrl}/authorize?app={Uri.EscapeDataString(app.Id)}&host={subdomain}&state={state}&return={Uri.EscapeDataString(back)}{(silent ? "&silent=1" : string.Empty)}");
     }
 
     private async Task SignIn(HttpContext context, AppRecord app)

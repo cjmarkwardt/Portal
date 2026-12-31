@@ -11,9 +11,6 @@ public sealed record Me
     /// <summary>The name, or the email address when there is none.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The email address.</summary>
-    public required string Email { get; init; }
-
     /// <summary>Whether a portal admin verified the account.</summary>
     public bool IsVerified { get; init; } = false;
 

@@ -5,8 +5,20 @@
   "open": true,
   "worker": "Markwardt.Portal.Dev.Worker.dll",
   "publicPaths": ["/*"],
+  "settings": [
+    { "id": "daily-upload-mb", "name": "Daily Attachment Limit (MB)", "description": "What an account or address below Developer in a suite may attach in 24 hours, over all suites.", "default": "200" },
+    { "id": "weekly-upload-mb", "name": "Weekly Attachment Limit (MB)", "description": "The same over 7 days.", "default": "500" }
+  ],
   "permissions": [
-    { "id": "create-suites", "name": "Create Suites", "description": "Create suites, choosing where on the computer they are stored." },
-    { "id": "invite", "name": "Invite New Accounts", "description": "Make suite invite links that let people without an account create one." }
+    { "id": "create-suites", "name": "Create Suites", "description": "Create suites." }
+  ],
+  "dataGroups": [
+    { "id": "repositories", "name": "Repositories" },
+    { "id": "releases", "name": "Release Files" },
+    { "id": "attachments", "name": "Attachments" },
+    { "id": "backups", "name": "Suite Backups", "isOptional": true }
+  ],
+  "roles": [
+    { "id": "creator", "name": "Creator", "description": "Creates suites.", "permissions": ["create-suites"] }
   ]
 }

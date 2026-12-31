@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Tests;
 
 /// <summary>
-/// A real portal with the packed Dev module installed. Its worker runs without isolation, with the stand-in engine and
+/// A real portal with the Dev module it comes with. Its worker runs without isolation, with the stand-in engine and
 /// real git.
 /// </summary>
 internal sealed class DevPortal : IAsyncDisposable
@@ -30,10 +30,8 @@ internal sealed class DevPortal : IAsyncDisposable
 
     public static async Task<DevPortal> Start()
     {
-        DevPortal dev = new(await TestPortal.Start());
-        await dev.Portal.GitHub.PublishDev("v1.0.0");
+        DevPortal dev = new(await TestPortal.Start(modules: ModuleCatalog.BuiltIn()));
         Browser admin = dev.Keep(await dev.Portal.Admin());
-        await dev.Portal.Services.GetRequiredService<IAppManager>().Add("owner/dev", "dev");
         dev.Admin = await dev.Enter(admin);
 
         // The worker is started without waiting for it to listen, which a busy computer is slow to do.
@@ -43,6 +41,16 @@ internal sealed class DevPortal : IAsyncDisposable
 
     public string Folder(string name)
         => folder.File(name);
+
+    /// <summary>Gives suite backups a Space in a folder, as a portal admin does.</summary>
+    public async Task GiveBackups(string path)
+    {
+        Browser admin = Keep(await Portal.SignedIn("admin@example.test"));
+        await admin.Do($"{Portal.Url}/api/admin/storage/spaces", new SpaceRequest { Name = "Backups", Path = path });
+        StorageView view = await admin.Read<StorageView>($"{Portal.Url}/api/admin/storage");
+        string space = view.Spaces.Single(candidate => candidate.Name == "Backups").Id;
+        await admin.Do($"{Portal.Url}/api/admin/storage/assign", new AssignRequest { Module = "dev", Groups = ["backups"], Space = space });
+    }
 
     /// <summary>Starts a runner of someone's, on which their engines run.</summary>
     public async Task<DevRunner> Runner(DevUser user)
@@ -67,9 +75,7 @@ internal sealed class DevPortal : IAsyncDisposable
     /// <summary>A new account, signed in to Dev.</summary>
     public async Task<DevUser> Account(string email)
     {
-        IAccountService accounts = Portal.Services.GetRequiredService<IAccountService>();
-        string link = await accounts.Invite(email, []);
-        await accounts.UseLink(link.Split("token=")[1], Portal.Password);
+        await Portal.Account(email, string.Empty);
         return await Enter(Keep(await Portal.SignedIn(email)));
     }
 

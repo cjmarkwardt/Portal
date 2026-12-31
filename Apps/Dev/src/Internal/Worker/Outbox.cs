@@ -24,8 +24,9 @@ internal interface IOutbox
 /// <inheritdoc />
 /// <param name="store">The state.</param>
 /// <param name="worker">The worker.</param>
+/// <param name="maintenance">Says when nothing is to be written.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox> logger) : IOutbox
+internal sealed class Outbox(IStore store, IWorkerClient worker, IMaintenance maintenance, ILogger<Outbox> logger) : IOutbox
 {
     private readonly TimeSpan patience = TimeSpan.FromMilliseconds(500);
 
@@ -54,7 +55,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         await sending.WaitAsync(cancellation);
         try
         {
-            while (await store.Run(Next, cancellation) is { } next)
+            while (!maintenance.IsOn && await store.Run(Next, cancellation) is { } next)
             {
                 try
                 {
@@ -90,8 +91,27 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, ILogger<Outbox>
         }
     }
 
+    // What is for a suite that cannot be reached waits, so that nothing is made anew where it was.
     private OutboxData? Next()
-        => store.Global.Outbox.OrderBy(item => item.Order).FirstOrDefault();
+    {
+        foreach (OutboxData item in store.Global.Outbox.OrderBy(item => item.Order))
+        {
+            if (JsonNode.Parse(item.Json) is not JsonObject request || request["suite"] is not JsonObject named || named["id"]?.GetValue<string>() is not { } suiteId
+                || store.Global.Suites.Find(suiteId) is not { IsOld: false })
+            {
+                return item;
+            }
+
+            if (store.Suite(suiteId) is { } suite)
+            {
+                // Where the portal has the suite now, which may be elsewhere than when this was queued.
+                named["location"] = suite.Location;
+                return item with { Json = request.ToJsonString(DevJson.Options) };
+            }
+        }
+
+        return null;
+    }
 
     private Task Send(OutboxData item, CancellationToken cancellation = default)
         => item.Type switch

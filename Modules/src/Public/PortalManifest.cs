@@ -23,6 +23,12 @@ public sealed partial record PortalManifest
     /// <summary>Gets the settings the administrator fills in.</summary>
     public IReadOnlyList<ManifestSetting> Settings { get; init; } = [];
 
+    /// <summary>Gets the roles the module declares, which portal admins give to users.</summary>
+    public IReadOnlyList<ManifestRole> Roles { get; init; } = [];
+
+    /// <summary>Gets the kinds of large data the module keeps in Spaces.</summary>
+    public IReadOnlyList<ManifestDataGroup> DataGroups { get; init; } = [];
+
     /// <summary>
     /// Gets a value indicating whether anyone may open the module: visitors are served without an identity and every
     /// signed-in user with one, without a role granting it. The module then checks everything itself. A visitor signs
@@ -74,7 +80,7 @@ public sealed partial record PortalManifest
             throw new FormatException("The name is required and can have up to 80 characters.");
         }
 
-        if (Description is null || PublicPaths is null || Permissions is null || Settings is null)
+        if (Description is null || PublicPaths is null || Permissions is null || Settings is null || Roles is null || DataGroups is null)
         {
             throw new FormatException("Lists and the description cannot be null.");
         }
@@ -91,6 +97,19 @@ public sealed partial record PortalManifest
 
         CheckIds("permission", Permissions.Select(permission => permission?.Id));
         CheckIds("setting", Settings.Select(setting => setting?.Id));
+        CheckIds("role", Roles.Select(role => role?.Id));
+        CheckIds("data group", DataGroups.Select(group => group?.Id));
+        HashSet<string> permissions = [.. Permissions.Select(permission => permission.Id)];
+        if (Roles.Any(role => string.IsNullOrWhiteSpace(role.Name) || role.Permissions is null || role.Permissions.Any(permission => !permissions.Contains(permission))))
+        {
+            throw new FormatException("Every role needs a name and only declared permissions.");
+        }
+
+        if (DataGroups.Any(group => string.IsNullOrWhiteSpace(group.Name)))
+        {
+            throw new FormatException("Every data group needs a name.");
+        }
+
         if (Permissions.Any(permission => permission.Id == "access"))
         {
             throw new FormatException("The permission id 'access' is reserved: every module has it.");

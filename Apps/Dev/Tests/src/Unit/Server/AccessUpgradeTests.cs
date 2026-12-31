@@ -35,10 +35,11 @@ public sealed class AccessUpgradeTests
         Assert.Equal([Role.Owner, Role.Reporter, Role.Reporter, Role.Manager, Role.None],
             ((string[])["owner", "reporter", "developer", "manager", "outsider"]).Select(id => loaded.Data.Members[id].Role));
         Assert.Equal(Role.Developer, Assert.Single(loaded.Data.Invites).Role);
-        Assert.Equal((Role.Developer, false), (loaded.Data.SourceRole, loaded.Data.IsPublic));
+        Assert.Equal((Source.Developers, Visibility.Private), (loaded.Data.Source, loaded.Data.Visibility));
         ProductData app = loaded.Products.Find(rig.ProductId)!;
-        Assert.Equal((Role.Reporter, true), (app.SourceRole, app.IsPublic));
+        Assert.Equal((Source.Members, Visibility.Public), (app.Source!.Value, app.Visibility!.Value));
         ProductData closed = loaded.Products.Find(other)!;
-        Assert.Equal((Role.Manager, null), (closed.SourceRole, closed.IsPublic));
+        Assert.Equal((null, null), (closed.Source, closed.Visibility));
+        Assert.Equal(loaded.Data.Members.Keys.Order(), loaded.Data.TrackerIds.Order());
     }
 }

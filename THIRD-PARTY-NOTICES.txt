@@ -1,8 +1,8 @@
 THIRD-PARTY NOTICES
 
 The released executable includes the following components. The .NET and ASP.NET Core runtimes it runs on are
-not included: the portal uses the ones installed on the machine. The web app it serves to browsers does carry a
-.NET runtime of its own.
+not included: the portal uses the ones installed on the machine. The web apps it serves to browsers do carry a
+.NET runtime of their own.
 
 ================================================================================
 MailKit 5.2.0

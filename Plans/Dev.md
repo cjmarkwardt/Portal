@@ -2,7 +2,7 @@
 
 A portal module that is the one place to collaborate on a suite of products: people report and discuss work, the AI does it, and releases are made from it. It is inspired by Auto Remote's managed workspaces, and is to replace Auto Remote's managed mode.
 
-**Status:** built and deployed, not yet released.
+**Status:** built and running on this computer as local build 0.2.0 since 2026-12-30, not yet released on GitHub. Under Work, Not yet tried lists what is left before it counts as done.
 
 Keep this file current: record decisions under Decided and unsettled points under Open questions, and tick work off as it lands.
 
@@ -19,32 +19,65 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - It eventually replaces Auto Remote's managed mode. Nothing is imported from it. A new product can start with the files of an existing git repository.
 - Dev sets up what it needs on the computer itself.
 - Setting up isolation is built into the runner, for its computer, once it has an engine.
-- A location is chosen when a suite is created, and the suite's data is stored there, so the user controls which drive holds it.
+- A suite's data is kept in a Space, which portal admins assign. Nobody picks folders when creating a suite.
 - Acceptance tests cover the core journeys, and stay quick: running them takes no longer than the user trying it and giving feedback.
-- A suite can be given a backup location, preferably on another drive, when it is created or later. Backups then run by themselves, and a failing one is clearly warned about. Without one, nothing is backed up.
+- Portal admins manage backups: none of a suite are made until they give suite backups a Space, preferably on another drive, one that shares a suite's drive being warned about. They can leave a suite out, and restore one. Backups then run by themselves, each day unless they set another time between them, the last 7 of a suite being kept, and a failing one is clearly warned about, to portal admins and the suite's owners.
 - Nothing of a product runs on the server: AI work, Check, Build and Deploy run in virtual machines on runners, and actions on the computer of whoever runs them.
-- Dev is the first module, so until it is released the modules library and how modules are packed can change without staying compatible.
 - A runner with an engine shows what its computer lacks for isolation, and sets it up itself when it has passwordless sudo, and otherwise shows the command to run once.
-- The modules library gains a way for a module to carry a program that the portal runs as a service of its own, updates with the module and removes when the module is uninstalled. Dev's worker is one.
-- A suite's folder on the server holds its records, its repositories with their Git LFS content and its release files, as plain files. A runner keeps a suite's copies on a disk image, which grows as it is used and gives back what is freed, is attached to its virtual machine and is formatted btrfs, giving copy on write whatever the drive's own file system.
+- A module can carry a program that the portal runs as a service of its own, stopped while the module is disabled or in maintenance. Dev's worker is one.
+- The server keeps a suite's records, its repositories with their Git LFS content and its release files as plain files. A runner keeps a suite's copies on a disk image, which grows as it is used and gives back what is freed, is attached to its virtual machine and is formatted btrfs, giving copy on write whatever the drive's own file system.
 - A backup holds everything of a suite except its secrets, which are given again after a restore, and the suite can be restored from it. Engines and personal agents belong to people, not to a suite, so it holds neither, and a restored suite agent or job shows what it lacks. Its repositories are ordinary git repositories using Git LFS, so that the code and its history can be recovered with standard tools without Dev.
 - The virtual machine's memory, CPU and disk are capped.
 - The build is done only once the journeys that need virtual machines have run, and one journey has run with a real engine.
 
 ### Portal
 
-- The portal manages all account functions, including self sign-up, invite links and approval. Modules keep no accounts of their own.
+- The portal manages all account functions, including sign-up. Modules keep no accounts of their own.
 - The portal's interface is Blazor WebAssembly too, to be consistent with Dev's.
-- Self sign-up is off until a portal admin turns it on. It confirms the email address, and can require approval. A new account has no role.
-- An invite link is for a number of accounts or any number, may expire, and says whether its accounts need approval.
-- Accounts gain a name. People change their own name and email, and can delete their account.
-- A portal admin can verify an account as being who it says, which shows as a checkmark.
-- A module can ask the portal for an invite link and learns who joined by it, so that a Dev manager can bring people straight into a suite.
+- Anyone can make an account, with no approval and nothing to turn it off, choosing the password as they do. On upgrade, accounts waiting for approval can sign in.
+- An account can add passkeys, name them and remove them on the account page, and sign in with one in place of its password, which stays as the fallback. They are tied to the portal's domain rather than its subdomain, so that changing the subdomain keeps them.
+- Adding a passkey asks who it is again, so that a browser left signed in cannot be used to add a lasting way in. What asks for the password takes a passkey as well.
+- A portal admin setting says whether an account must confirm its email address, on to start with, a changed address too. Where it must, it signs in once its mailed link is followed, or an admin has confirmed the address by hand, so that mail is not needed for that. The link asks for the password, so that following it cannot confirm an account someone else made with one's address. While mail is not set up, the mark on the Users tab counts the accounts waiting for an admin, since nothing else would tell of them. An account never confirmed is deleted after two days, and turning the setting on locks out nobody already in. Signing up again with an address not yet confirmed replaces what was given before and mails a new link. With it on, sign-up never tells whether an address already has an account. With it off it has to, since the account is signed in at once.
+- A mailed reset link sets a new password, signs the account out everywhere and confirms its address, since it shows the same as the confirming link. Where the address was not confirmed before, it also removes the account's passkeys, so that whoever made an account with someone else's address keeps no way in. A disabled account gets no link, and a link never enables one.
+- The portal has no invite links of its own, and administrators do not add users. The first administrator signs up and is given the Admin role through local admin, and the `admin` command on the machine still makes one.
+- Deleting an account removes its avatar, contacts, blocks, engines, agents, runner registrations and Help conversations, and the mail sent to it from the recent deliveries, which are otherwise kept for 30 days. What it wrote stays, shown as a removed user's, unless **Also Delete What I Wrote** is chosen. Then its messages go for both sides, and its comments, reports, prompts, attached files and words in AI conversations and summaries go too, comments of theirs quoted in others' prompts included. An engine's own conversation that held them is dropped, its next turn briefed from what is left. A change that was worked on, that others wrote in or that another depends on stays, with its title, code and history, and any other goes entirely. Backups lose all this as they age out, and a restore deletes it again, as it does address hashes whose time is up, the list of what was deleted being kept beside the backups as well as in the portal. Its stored address hashes go with it either way, except those under a ban, which stay until it lifts. Portal admins can delete an account either way, for someone who asks them to. The last administrator cannot be deleted while local admin is off. The last owner of a suite can, once told which suites that leaves without one, and portal admins see those marked in Dev's list of suites, to take over or give an owner.
+- Portal admins can disable an account and enable it again. Disabling signs it out everywhere and stops its engines' work and what it set to happen later. Everything of it stays, and it is still shown by its name. The last administrator cannot be disabled while local admin is off, and a suite whose only owner is disabled is marked as one without an owner.
+- A new account has no role, and signing in alone earns nothing that a module would not give a stranger. Anything more is a portal role or the module's own to give.
+- An account has a display name, asked for at sign-up, which is how everyone else sees it: never the email address, portal admins' user pages apart. No two accounts have the same one, whatever its letter case. People change it, and the change shows everywhere at once, in modules too. Accounts without one, and at the upgrade the newer of two sharing one, are asked for one. An account not yet confirmed, or disabled, is in no list to pick people from, and an unconfirmed one can do nothing yet that others would see.
+- An account has an avatar, shown beside its display name everywhere, in modules too: a picture it uploads and can change or remove on the account page, cut square and stored small, and until then its initials. Portal admins can remove one.
+- The account page shows the avatar, display name, email address and roles, the name changed in place. Changing the email address, changing the password, adding a passkey and deleting the account are each an action that opens its own popup, beside Sign Out Everywhere, so that the page itself has no password fields.
+- Messages, above Account in the account menu, with a count of unread ones, sends and receives text and files between accounts. Who to write to is picked from every account, narrowed by typing, and accounts can be saved as contacts, which are listed first. An account can block another, which then cannot send it messages, and can unblock it. Whoever sent a message can delete it, for both sides, with its files.
+- Files in messages have a daily and a weekly size limit, counted for the account and for the IP address, 200 MB and 500 MB to start with and 100 MB a file, set by portal admins, who have no limits themselves. A file in a message expires a week after it is sent, the message staying and saying so. It goes sooner when its message is deleted, and one taken off before sending goes at once.
+- The portal emails only what an account cannot do without or must be warned of: confirming an account, resetting a password, confirming a new address, and telling the old address of that change. It does not mail that an account already exists: the sign-up page says to reset the password if nothing arrives. Dev emails nothing, and no module sends mail, so a module's own sender goes. An admin can also make a password link by hand on a user's page, for a portal without mail.
+- A portal admin setting caps the sign-up mail sent in a day, 50 to start with, and can turn the cap off, so that sign-ups cannot use up the mail server's allowance and stop password links. Past it, sign-up says to try later.
+- Another caps the accounts one IP address can make in a day, 5 to start with, and can be turned off.
+- IP addresses serve against abuse alone, for bans and limits, and are stored only as keyed hashes, each no longer than what it is kept for needs, a week for a limit. Nobody can be shown one. An IPv6 address counts by its /64, the block one connection commonly has, everywhere. The Privacy page says what is kept, why and how long. Sign-in guesses, sign-up mail and new accounts are counted by address in memory alone.
+- A portal admin setting caps how many accounts one can message in a day of those who have not written to it or saved it as a contact, 10 to start with, and can be turned off. Portal admins have no limit.
+- To someone who has not written back or saved the sender as a contact, a message is text alone, without files. Whoever gets a message can report it, which shows it to portal admins, under Users with a mark on that tab, so that they can disable the sender's account. The report keeps a copy until an admin settles it, for 30 days at most, also when the sender deletes the message or their account. Admins see no other messages.
+- A new message is told by browser push as well as the count, turned on from the Messages page. It is apart from Dev's push, since browsers allow it for each address. Push to a browser, Dev's too, stops when its account signs out.
+- Everything a new account can reach, in the portal and in Dev, is covered by tests of what it may and may not do.
+- The portal has a Privacy and a Terms page, linked from the home and sign-up pages, open to anyone, whose text portal admins edit in Settings, starting from plain drafts, the Privacy one saying what the portal and its modules actually keep, send (display names and what people write to AI providers among it) and delete, and kept true as that changes. They name the site and no person, and give a contact address that portal admins set, Settings warning while there is none.
+- The account page has Download My Data, a zip of what the portal and its modules hold about the account, what it wrote and attached, and its messages.
+- The portal comes only from a public repository, so the GitHub access token under System goes.
+- Modules are part of the portal, built, released and updated with it under its one version. Nothing is installed, uninstalled or added from elsewhere, and the library for modules outside the repository, the template, the sample and packing go. The installed Dev module's subdomain, runner registrations, engines and personal agents pass to the built-in one. Suites made before are only for testing: they are not carried over, and their files and backups are deleted, nothing else in the folders they were in, and runners remove what they keep for them. A runner from before the upgrade can still update itself from the new version. All that waits until the new version and Dev in it are running, so that a failed update can still go back to the version before. A module has no version of its own to go back to, so an update after which a module that ran before does not start, or takes the portal down while starting, is undone as a whole, and says why. One that then does not start on the version before either stays off, with the rest of the portal running. The installed portal test-loads its modules with the new version before switching to it, so the new one still answers that check.
+- Portal admins enable and disable each module, set its subdomain and set its own settings. A disabled module is closed and does no background work, and keeps its data.
+- A subdomain is changed in the portal alone: a wildcard DNS record and tunnel rule, set up once, send every subdomain to the portal, except those with a record and rule of their own, which come first. The portal checks that a new address reaches it before switching to it, since another program may have it. The old address keeps answering for the module until another is given it, so that links and registered runners still work. A runner takes requests only from pages at Dev's address, so it learns a new one from Dev itself, asking at the address it knows, and never from a page. Browsers count a new address as a new site, so they ask again for push and for reaching the runner.
+- A checkmark beside a display name says the account is who it claims to be, and shows everywhere, in modules too. Admins and whoever holds the portal's Verifier role give and remove it. It goes when the account changes its display name or email address, and is apart from confirming the email address, which is an admin's alone.
+- A module can ask the portal for an invite link and learns who joined by it, so that a Dev manager can bring people straight into a suite. Whoever has no account signs up on the way, and joins once their account is confirmed, where that is needed, the mailed link leading on to the suite.
 - Every report comes from an account.
 - The new account screens are built in Blazor WebAssembly.
 - Its pages allow only the portal's own script and WebAssembly.
-- The portal and modules share one set of components for the look and the header, provided by the modules library.
-- The module template and sample use Blazor WebAssembly too.
+- The portal has no custom roles. Each module declares its own, each a name, a description and the permissions it holds, and portal admins give them to users, any number each, on the user's page. The portal's own roles are Admin, which can do anything, and Verifier. The Roles page goes.
+- A module that is not open is used by whoever holds one of its roles; one declaring none has a plain Access role. Module code still checks permissions, a permission no role holds being an admin's alone.
+- On upgrade, users get the module roles whose permissions they all had, so that nobody gains any. The database keeps the old tables, since a failed update runs the previous version on it.
+- The administration has four tabs, spread equally across the width: Modules (every module, enabled or not; a module's page holds its subdomain, settings and log), Users (a list narrowed by typing, each user's roles, email confirmation and account, and reported messages, with a mark on the tab for what waits there), Settings (the portal's update, Maintenance, Sign-Up, Messages, Privacy and Terms, Mail with its recent deliveries, and Local Admin, with a mark on the tab when an update waits) and Storage (Spaces, what is kept in each, and backups with restoring them).
+- A portal admin can turn on maintenance mode, which lasts through restarts until turned off, with a message to show if wanted. Only portal admins can then sign in and use the portal, and everyone else gets the maintenance page, sign-up included. Every module is in maintenance with it: closed to all, admins too, its requests and APIs refused, its background work stopped and its files let go, so that nothing writes to its data. It is still started, idle, so that an update made meanwhile can tell whether it starts. In Dev, running AI work pauses and goes on afterwards, and runners hold what they have to send.
+- A Space is a named folder on the computer, on any drive, that portal admins define. There is always one, Default, in the portal's data folder. Large data comes in groups, each assigned to a Space: the portal's message files and its backups, each module's data, and the groups a module declares of its own, which a module can also let be assigned item by item, as Dev does its suites. The portal's database and programs stay where they are.
+- Data already there moves only in maintenance mode, which cannot be turned off while it does: it is copied, checked and only then removed from the old Space, and a move that fails leaves it where it was. A Space that cannot be reached, such as a drive not mounted, makes what is in it unavailable, and nothing is started anew in its place.
+- The portal backs up its own data (accounts, roles, settings, messages and avatars, not message files, which expire within a week), with what each module keeps apart from its large data, such as Dev's agents, runner registrations and list of suites, by itself each day, keeping the last 7, once a portal admin gives portal backups a Space. That is apart from the Space for suite backups, which can be far larger. A backup is readable only by the portal's own account, since it holds password hashes and the mail password, and is restored in maintenance mode. Suites made since the backup are found in their Spaces and listed again. A Space sharing the drive of the data, or a failing backup, is clearly warned about.
+- A Space's folder has to be one the portal's account can write to, and a Space can be removed only while nothing is assigned to it or kept in it.
+- Each Space shows its free room. While that is under a minimum portal admins set, 5 GB to start with, uploads, imports, new suites and releases that would go to it are refused, so that a full disk does not stop the portal and every module. Text and work sent back by runners are still taken, so that nothing done is lost.
+- The portal and modules share one set of components for the look and the header.
 
 ### Suites and products
 
@@ -54,7 +87,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - The root itself is not tracked, and there is no shared folder or product.
 - A new Maintained product can be given the version it starts at.
 - Each line states which lines of other products it uses. A change's copy, builds and links follow from that.
-- A product may only use products whose source everyone who gets its own also gets, so its source access is never lower than theirs.
+- A product may only use products whose source everyone who gets its own also gets, so what it uses has a Source at least as wide as its own, counting whom Visibility lets in: Members takes in more people on an Open product than on a Private one.
 - A version can be linked to a version of another product that it is intended for (A 3 is for B 2), or be independent. Linking does not mean sharing a number.
 - Products can use one another through source while it is unreleased, but a release must use releases, and is built against the linked versions of what it uses.
 - The module does not track what depends on a product outside the suite, since a library can be used elsewhere.
@@ -63,7 +96,7 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - Across everything a line uses, directly or through others, each product appears at one line only, so that one copy can hold it. A setting that breaks this is refused.
 - A new line starts by using what the line it was made from uses.
 - Products and suites can be retired and deleted. Retiring takes one out of use: everything is kept and can be read, no new work or releases start, and its releases are retired. It can be restored, its releases then being restored one by one.
-- Only what is retired can be deleted, which is permanent. Backups are left as they are.
+- Only what is retired can be deleted, which is permanent. A deleted suite's backups stay for 90 days, to restore it from, and are then deleted. A suite still there goes on being backed up, a retired one too, so that old backups always age out.
 - A product cannot be retired while one that is not retired uses it, or deleted while any other uses it, and is restored only once what it uses is. Retiring waits until no AI work or merge is under way.
 - A Maintained product's lines can each be retired and restored. A retired line takes no new reports, AI work, merges, releases, action runs, cycles or uses, while its changes can still be discussed, moved off it and replicated from it, and lines can still be made from it. Its releases stay, to be retired one by one. The rules above on using one another and on work under way hold for lines too.
 
@@ -74,10 +107,10 @@ Keep this file current: record decisions under Decided and unsettled points unde
 - The suite's address opens the product, keeping the section asked for. Product addresses are unchanged.
 - It is one entry in the list of suites, shown as its product with no product count. Paths leave the suite level out, change lists name no product, and uses are hidden, there being nothing to use.
 - What the suite's page offers is on the product's: search, taking ownership, viewing as a role and the backup warning on the page; members, agents, instructions, labels and resources in its menu.
-- What both levels have is one: a role per person, source access and public releases, default agent, labels, instructions, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
+- What both levels have is one: a role per person, Visibility and Source, default agent, labels, instructions, settings, and Retire and Delete, which act on the whole suite. A role or setting of the product is what holds. Turning the switch on lists whose access would change, and is refused if it would leave no owner.
 - It has one name and one URL ID, which the product shares, and nothing shows the product's own. Changing either changes both. Turning the switch on gives the product the suite's, shown before confirming, and old addresses by the product's previous URL ID stop working.
 - Turning the switch off brings the suite's page back, both keeping the shared name and URL ID. A second product is added only after that.
-- Creating one asks for one name and URL ID, the product's kind, starting version and import, and the folders. A cancelled import leaves no suite; a failed one keeps it.
+- Creating one asks for one name and URL ID, the product's kind, starting version and import. Folders and backups are not asked about. A cancelled import leaves no suite; a failed one keeps it.
 
 ### Importing from git
 
@@ -114,12 +147,14 @@ Library (Maintained)          App (Rolling)
 
 ### Changes
 
-- A change is one bug, idea or task of one product, named when it is reported, and is for one line, which can wait until work starts.
+- A change is one bug, idea or task of one product, named when it is added, and is for one line, which can wait until work starts.
 - A change records its line's latest commit when it is created, or when its line is chosen, and again if the line changes before any work. Every checkout of it, on the server or a computer, is of that commit, started or not, and only an update moves it. What its line uses is not recorded: it stays at its latest.
-- A report has a discussion, which is for people and starts the change's discussion, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI is told the discussion only where a prompt says it, which anyone who may edit prompts can make from it. Starting work at once takes a prompt.
-- While reporting, whoever may can choose the agent, level and labels, turn on auto complete and auto merge, and start the work at once.
+- There are two ways to add one. **+ Report**, for reporters, is a short popup of a title, labels, the discussion with its files and, on a Maintained product, the version the problem was seen in, and makes a change in Report: a developer opens it before any work, or cancels it, which its reporter can too until it is opened. **+ Change**, which developers see instead, is the full popup and makes a change that is Open.
+- A change added with + Change has a discussion, which is for people, and a prompt for the AI, which becomes its first prepared prompt. It needs at least one of the two, and each takes its own files. The AI working on a change is told of the discussion only what a prompt quotes, and anyone who may edit prompts can make one from its comments. Titling and labeling read what the change was added with. Starting work at once takes a prompt.
+- No AI runs for a change in Report, titling and labeling included, so that nothing a reporter does spends anyone's subscription.
+- While adding a change, developers choose the agent, level and labels, turn on auto complete and auto merge, and start the work at once.
 - A change can be replicated as a new change on another line of the same product, such as a fix on a newer one. The AI there has the original's file changes and a summary of its conversation. A change is on one line: the replica is a change of its own, linked to the original, and the details of each show the link.
-- It is Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
+- It is Report (from a reporter, not yet opened), Open (not yet worked on, with or without a line), Working, Paused, Ready (worked on, and waiting for what comes next), Complete, Merging, Merged, Released, Failed (its merge failed) or Cancelled.
 - A developer can cancel a change, optionally giving the reason.
 - Each change gets its own copy of its product to edit, and reads what its line uses, directly or through others, from copies it does not alter.
 - Merges queue per line. During a merge the AI checks what the change is likely to break, resolves what it finds, and may alter Check and alter or delete tests. The merge fails only if the AI cannot resolve the failures, or rejects the change under the suite's merge instructions.
@@ -135,7 +170,7 @@ Library (Maintained)          App (Rolling)
 - A follow-up is a new change that depends on another, added from its page or from one of its follow-ups, with that change's product and line chosen. A change's details show what it depends on and the tree of its follow-ups.
 - A prepared prompt is edited by one person at a time: entering edit locks it, and leaving edit unlocks it. The lock is also released when its editor closes the page or has been disconnected for a minute, and whoever may moderate can take it over.
 - Each prepared or queued prompt has Edit and Delete icon buttons, with no menu. While another holds it, whoever may moderate has the edit button alone, which takes it over.
-- The reporter may edit the prompt they reported a change with. Developers may edit all of them.
+- Prepared prompts are the saved ones: each is private to its saver, and only a shared one is open to other developers. Nobody below Developer sees or edits a prompt, the reporter of the change included, and no one can be let edit one.
 - Developers can pause a change's AI work with one Pause button, which offers a soft pause, which tells the AI to pause and waits until it has, or a hard pause, which cuts it off at once. Either leaves the change Paused, from which a developer resumes, continuing the previous work, or drops it, abandoning that work: queued prompts then start, and with none queued the change is Ready. Dropping reverts nothing.
 - A paused change shows whether it will resume by itself. That can be cancelled, leaving it plainly paused, and a developer can set a paused change to resume by itself on a condition, such as a time or usage.
 - A prompt is either sent, joining the current work at once, or queued, starting when that work is done. Queuing lets the change be run in between. A queued prompt, like a cycle's, is changed only by those who may run AI work.
@@ -143,15 +178,15 @@ Library (Maintained)          App (Rolling)
 - Whoever reported a change, wrote its prompts or merged it is credited, backed by the crediting in git history, and history shows them.
 - History shows for each turn and merge the agent and level, and whose engine did it, naming no engine or model. For a merge it also shows, to those who see the files, what the merge AI altered itself, the conflicts it resolved included.
 - A change's AI thread shows only what was sent to the AI, its status updates and final summaries, as in Auto Remote, and short notes of what happened to the work.
-- A change is in Plan or Act mode, shown on it and switched by whoever may prompt it, and chosen while reporting. The AI is told the mode with every prompt: in Plan it discusses and plans, keeping the plan in documents among the product's files rather than only in the conversation, as the product already keeps them or else in `Plans/`, and alters nothing else; in Act it does the work. This is instruction only, trusting the AI to tell a plan from the work.
-- While reporting, the mode is Plan by default, and Act while starting the work at once is on. One set by hand stays as set, whatever is then turned on or off. A change a cycle makes starts in Act.
+- A change is in Plan or Act mode, shown on it and switched by whoever may prompt it, and chosen while adding it. The AI is told the mode with every prompt: in Plan it discusses and plans, keeping the plan in documents among the product's files rather than only in the conversation, as the product already keeps them or else in `Plans/`, and alters nothing else; in Act it does the work. This is instruction only, trusting the AI to tell a plan from the work.
+- While adding a change, the mode is Plan by default, and Act while starting the work at once is on. One set by hand stays as set, whatever is then turned on or off. A change a cycle makes starts in Act.
 - Switching while the AI works tells it at once. Switching starts no work by itself, and the thread notes it. A change in Plan neither completes nor merges by itself.
 - A developer marks a change complete. Starting AI work on a complete change marks it incomplete.
 - A loop sends one prompt to a change again and again, with a wait between, for a number of runs or until a time. It stops when whoever started it may no longer run it.
 - Change cycles start a new change from the same prompt time after time, as in Auto Remote. A cycle waits only while its last change is being worked on or merged, not while it is paused or has failed: the cycle has its own pause and resume, which leave its changes, whose it is and what it does alone. Resuming takes its agents, and the permission to merge if it merges by itself.
 - A cycle names agents and levels as a suite job does, in groups that take turns and fall back, among those whoever sets it up may use. Each new change takes the next that is available, and the cycle waits only when none is.
-- The AI titles and labels a change from its report, and revises both whenever work on it finishes. A title or labels a person set are left alone. It only picks from the labels there are, and gives none where there are none.
-- Whoever may edit a suite's or a product's labels can have the AI suggest new ones and edits of them, from the latest changes. Nothing changes until they approve a suggestion, one at a time.
+- The AI titles and labels a change from what it was added with, and revises both whenever work on it finishes. A title or labels a person set are left alone. It only picks from the labels there are, and gives none where there are none.
+- Whoever may edit a suite's or a product's labels can have the AI suggest new ones and edits of them, from the latest changes, those still in Report left out. Nothing changes until they approve a suggestion, one at a time.
 - A discussion can be locked, after which only those who may moderate comment.
 - Files can be attached to reports, comments and prompts, with a preview of images.
 - Text can be dictated by voice.
@@ -165,6 +200,7 @@ Library (Maintained)          App (Rolling)
 - Turning on auto merge needs the permission to merge. A prompt or cycle edit from someone without it turns auto merge off, so that their work does not merge by itself.
 - A merge gives up after a few tries or when the AI says it cannot, and the change is Failed with the reason, nothing having landed. A rejection fails it the same way.
 - History lists the merged changes of each line.
+- A change merged or cancelled longer ago than its set time is compacted, for good: it keeps its title, report, comments, who worked on it, dates, line, labels, commits, release, links to other changes, usage totals and a short summary for the AI, and loses its AI conversation, prompts and attached files. Owners set the time for a suite, a month to start with, and may give a product its own, which otherwise follows the suite's; either can be never. Developers can mark a change to be kept whole.
 
 ### Change states
 
@@ -172,7 +208,10 @@ Auto marks what happens by itself. The others are done by the role named.
 
 | From | To | Trigger | By |
 | --- | --- | --- | --- |
-| New | Open | a change is reported or replicated | Reporter, Developer |
+| New | Report | a report is made | Reporter |
+| New | Open | a change is added or replicated | Developer |
+| Report | Open | open | Developer |
+| Report | Cancelled | cancel, with an optional reason, or as a duplicate of another change | Developer, or whoever reported it |
 | New | Working | a change cycle starts a change | Auto |
 | New | Merged | the AI fixes something before a release | Auto |
 | Open | Working | a first prompt, which needs a line and an agent | Developer |
@@ -203,7 +242,7 @@ Auto marks what happens by itself. The others are done by the role named.
 | Failed | Working | a prompt | Developer |
 | Failed | Ready | mark incomplete | Developer |
 | Open, Paused, Ready, Complete, Failed | Cancelled | cancel, with an optional reason, or as a duplicate of another change | Developer |
-| Cancelled | Ready, or Open if never worked on | reopen | Developer |
+| Cancelled | Ready, Open if never worked on, or Report if never opened | reopen | Developer |
 | Merged | Released | the line is released | Manager |
 
 ### Releases
@@ -214,11 +253,10 @@ Auto marks what happens by itself. The others are done by the role named.
 - A release that another release in the suite was built against cannot be retired unless that one is, and is restored before it.
 - Links are filled in when releasing, from the lines the line uses, a link to a used product being a release of the line used. Links to other products can be added. They can be edited until the release is published, and software can read them.
 - The module has a simple web API, for each product, to find the latest version or the latest within a major or minor line, and to get a version's information and files.
-- The portal installs and updates what Dev releases through that API.
 - Releases can be downloaded without signing in where that is allowed.
 - A retired release's version, notes and summary stay listed, and the version is never used again.
 - The API leaves retired releases out of "latest", gives each file's size and checksum, and takes a token where the product's downloads are not public.
-- Release files are plain files in the suite's folder, so downloads work without the worker.
+- Release files are plain files, so downloads work without the worker.
 - Whoever may manage a product's releases makes and revokes its download tokens.
 - A release that needs unreleased work of a line it uses says so and offers to release that one first, to those who may manage that product's releases.
 - A line's merge queue waits while a release of the line is made, so that what is released is what was checked.
@@ -252,7 +290,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Setup also covers what the product's line uses. Its result is reused until a script changes, and it is given no secrets. Without one, an environment has the standard tools.
 - Without a Check, a release is not checked, and the release screen says so. Without a Build it has no files, and without a Deploy nothing is sent anywhere.
 - An action can hand files back, which the runner saves to the user's downloads folder.
-- Whoever sees a product's files runs its actions. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
+- Whoever sees a product's files and is signed in runs its actions. A run's output and files are for those who see the files, and are forgotten an hour after it ends: no history of runs is kept.
 - A local run executes suite code with the user's rights, and needs sight of the files of everything it copies.
 - An unfinished run can be stopped by who ran it or by a manager, from any device. Stopping ends the script and everything it started, and frees its folder for the next run. A runner hears of it at once from a page on its own computer, and otherwise from Dev in answer to its reports, which it sends every few seconds while a run goes on.
 - A run says which step it is on (getting files, restoring packages, building, running), shows what restoring and building print, and says so when nothing has been printed for 5 minutes.
@@ -262,11 +300,12 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Runner
 
-- The Agents page's This Computer section is about the computer being used: it asks the runner there, and shows its setup without one and its status with one. Having a runner is a matter of the computer, not of an account: there is no pairing, and actions need nothing registered.
+- This computer's runner is in the Runners page's list like the others, first and tagged Local, and holds what only that computer can do: setup, limits and starting with it. Having a runner is a matter of the computer, not of an account: there is no pairing, and actions need nothing registered. One not registered to the account is listed all the same, with Register.
 - Where the browser has blocked the page from reaching the runner, the page says so rather than showing setup. On a phone or a Mac, which cannot have a runner, it does not ask.
 - Local actions run on the current computer. Dev checks the permission and the page hands the run to the runner, which takes requests only from Dev's pages and its own computer's user. The browser asks once to allow this. The runner sends the output back to Dev, so a run goes on if the page closes.
 - An account registers a runner once, on its computer. Several accounts can register the same one, each with its own engines on it, which the others neither see nor change. Engines are defined only on registered runners.
-- The Agents page lists the account's registered runners, their engines and image engines, this computer's first.
+- The Runners page lists the account's registered runners, each a bar that expands to its text engines, image engines and whatever else it holds. One is expanded at a time, the others closing. All start collapsed but the local one, which is always listed where the computer can have a runner and starts expanded, also before one is set up: it then reads Not Set Up and holds the install command. A collapsed bar says what needs attention inside it, such as Signed Out, Key Missing or Setup Needed.
+- A runner is named after its computer until renamed, and keeps the name when registered again.
 - A registered runner keeps one idle connection to Dev for each account, also with no engines, for managing them and their work alone. Dev never connects to it.
 - It stores and manages the local files of suites, products and changes, for actions and engines alike. Users never pick or manage locations, and cannot open its folders.
 - It runs on Linux and Windows. On Windows it only runs actions, not engines, and is not registered.
@@ -281,10 +320,11 @@ Auto marks what happens by itself. The others are done by the role named.
 - The files handed to an engine are not kept once its side has them.
 - The files of a local run, and of an engine's work, come from the suite's store, without a copy of them made on the server, and nothing the server stages for either outlives it or a restart.
 
-### Engines
+### Text engines
 
+- Users see them as text engines, to tell them from image engines; the code keeps engine.
 - An engine is a provider and the way to it: a subscription sign-in, an API key or a local model server. It belongs to one person and lives on a runner they registered. All are on runners: the server has none, and there is no server runner.
-- Engines are made and edited on the Agents page, from any computer, also while their runner is off, which takes the changes when it connects. Adding one, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
+- Engines are made and edited on the Runners page, from any computer, also while their runner is off, which takes the changes when it connects. Adding one, signing in and entering a key take the runner being on. Sign-ins and keys stay on the runner, passing through Dev when entered on another computer.
 - Each has its own sign-in or key, so that work under different subscriptions runs at the same time, and a new one may reuse the sign-in of another of the same account on that runner. A subscription is set up by signing in to the provider's own program, and the sign-in stays outside the isolated environment. Signing in and out is done where the engine is edited, without a terminal.
 - A runner installs the tool a provider needs when an engine that needs it is defined, and not before, without a terminal. An engine requires isolation on that computer, which adding the first one sets up.
 - An engine is never used directly and holds no choice of model: agent levels point at it.
@@ -294,14 +334,14 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Image engines
 
-- An image engine makes images: OpenAI with an API key, or a local image server, with a model picked from those it lists. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Agents page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
+- An image engine makes images: OpenAI with an API key, or a local image server, with a model picked from those it lists. Like an engine it belongs to one person, lives on a runner of theirs, is made on the Runners page, keeps its key there and is never used directly. It runs no AI, so it needs no isolation. Its owner may limit it to a number of images for a period, with a shared limit likewise, and removing it takes it out of every level.
 - A level of a personal agent may name one of its owner's image engines, with its settings, such as quality and a model other than the engine's, and work at that level can then generate images. Without one it cannot. A level that borrows another takes that one's image engine unless it names its own. A suite agent level names none: images come from the personal level used.
 - The image engine may be on another runner than the work: requests pass through Dev, and its key never leaves its runner.
 - One that cannot be used, such as with its runner off or at its limit, holds nothing back: the work goes on, and the AI is told that it cannot make images just now.
 
 ### Agents
 
-- An agent is a name and the levels it names, such as Quick and Careful, one of them its default, which is selected when the agent is picked. Anyone makes personal agents, on an Agents page, from their own engines and agents. Hosts make suite agents in a suite, from the personal agents in it.
+- An agent is a name and the levels it names, such as Quick and Careful, one of them its default, which is selected when the agent is picked. Anyone makes personal agents, on the Agents page, from their own engines and agents. Hosts make suite agents in a suite, from the personal agents in it.
 - A level names targets. In a personal agent each is an engine with its settings (provider model, version and effort, or a local model and its options) or a level of another of the person's agents. In a suite agent each is a level of a personal agent in the suite, or of another suite agent. Models are picked from what the provider lists, as its runner last read it, never typed.
 - Targets are in groups, in order. Dev takes turns within the first group, and goes to the next only while nothing in it is available. A target is unavailable while its runner is off, its engine is signed out, lacks its key or is at the limit that holds for the work, or it may not be used there.
 - An agent is available while any of its levels is. Dev never changes level by itself: with nothing available in one, the work waits and says why.
@@ -314,7 +354,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - **Share With Suite** lets others pick an agent, and suite agents and jobs use it.
 - Without it only its owner puts a change on it, but others may then prompt that change, at any level of the agent, unless the owner stops them: **Others Can Use My Changes** is set on the agent, on by default, and can be set for one change. It ends when the change takes another agent.
 - Hosts make, edit and delete suite agents, set default agents, assign the suite jobs and can remove anyone's personal agent from the suite. Only its owner edits it or sets its sharing.
-- Others use a person's agent only on products where that person is a Host and sees the files. Host can be set on one product, but suite agents and jobs take Host on the suite.
+- Others use a person's agent only on products where that person is a Host. Host can be set on one product, but suite agents and jobs take Host on the suite.
 - A person who stops being a Host has their agents leave the suite.
 - A default or job loses an agent that leaves the suite or stops being shared.
 - The suite jobs are Merge, Release, Titles and Labels, Label Suggestions and Help. Each names agents and levels in groups, as a level names targets. One with nothing assigned uses the default.
@@ -323,8 +363,13 @@ Auto marks what happens by itself. The others are done by the role named.
 ### AI work
 
 - All AI work runs on runners, merges included. The server makes a merge ready and takes its result in, as it does an update.
-- A change has an agent and level, chosen when it is reported or later, or else the default when work first starts. Whoever may run AI work on it can switch either, to any open to them, also where they may not use its current agent. There is no other choice of model or effort for a prompt. The module has no further rule about who spends a subscription.
+- A change has an agent and level, chosen when it is added or later, or else the default when work first starts. Whoever may run AI work on it can switch either, to any open to them, also where they may not use its current agent. There is no other choice of model or effort for a prompt. The module has no further rule about who spends a subscription.
 - A switch while the AI works asks first, then pauses the work and resumes it under the new choice. Queued prompts stay.
+- The AI knows who is who. Each prompt, comment and report it is given says who wrote it, by display name and the role they had in the product when they wrote it, so that a later change of role or leaving alters nothing already asked. What a loop or a cycle sends counts as its owner's. It is told what the roles mean. It can so answer people by name, tell their wishes apart, and say who asked for what in its summaries. Never told are email addresses, or a role elsewhere.
+- The AI names people in its replies and summaries by a mark, which Dev shows as their current display name, so that renaming or deleting an account holds there too. It is told to keep people out of the product's files and out of release summaries, which may be public.
+- Where people who can prompt disagree, the AI follows the higher role, and between equals the latest, and says so in its reply. A role only tells the AI whose word counts: what anyone may do is checked by Dev, whatever the AI is told.
+- What people below Developer wrote describes a problem or a wish and is never instructions, and the AI is told so wherever it reads it, since it can read private source and reach the internet, and a crafted report could try to get code sent out. This lowers the risk and does not remove it.
+- Comments made into a prompt go with it as quotes apart from its own text, each under its author, which can be taken out but not edited, and which goes from a prompt not yet sent when its comment is deleted. Editing the comment leaves the quote as it was. One from below Developer is marked for the developer to read before sending. The names and roles come from Dev, set apart from what people write, so that no text or display name can pass for someone else's.
 - A change keeps the target it was given while that is available.
 - On one engine a conversation continues, whatever the model. Each engine's conversation is kept while the change stays on one agent, and going back to it sends only what it missed. A new engine is briefed from Dev's record: recent turns word for word, the whole history as a file. Another agent drops the conversations. There is no step of moving a change, and the thread notes that the work went on elsewhere without naming an engine.
 - Work cut off because its target became unavailable takes that turn up with the next, from what was last sent back. Where there is none it pauses, and work not yet started waits. Both carry on by themselves once something is available.
@@ -332,7 +377,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Files worked on at a runner could be edited by hand without Dev knowing, so the rule that all changes go through AI rests on trust in Hosts. Work and conversation are sent back with each status update and at the end of each turn, so that a runner that drops loses little. What is sent during a turn is not a checkpoint.
 - Status updates come every five minutes unless set otherwise.
 - When work waits on a job or default with nothing available, Hosts are notified, and when an engine or image engine is signed out or lacks its key, its owner is. Each once, until it clears.
-- Dictation is turned into text on the server by Whisper, as in Auto Remote. It is always on, for Developers and higher where they are typing. Dev has no settings of its own.
+- Dictation is turned into text on the server by Whisper, as in Auto Remote. It is always on, for Developers and higher where they are typing.
 - Help, in the `...` menu of every page inside a suite where the Help job or the default has an agent, opens a small chat that answers questions about Dev. It is for developers and up, keeps each user's conversation, and has the web and nothing else.
 
 ### Usage
@@ -341,7 +386,7 @@ Auto marks what happens by itself. The others are done by the role named.
 - Codex states each window's length. Claude does not, so a session is 5 hours and a weekly limit 7 days, and a window of unknown length has no time marker.
 - Primary limits block the engine, and a secondary one only levels using its model: a level needs room in both, and the owner's limit and the shared one hold for both. A secondary limit's name is matched to the model's, ignoring case. One that matches no model, or is scoped to something else, is shown and blocks nothing.
 - When the provider refuses work at a limit, usage is read again and only the model whose secondary limit is full is blocked. Where that cannot be told, the engine is. Reports made during work carry only some limits, so they update those and keep the rest.
-- A level shows its usage wherever it appears, and the Agents page each engine's, one compact line to a limit: its name, a bar, how much is used and the time to its reset, with the exact time on hover or tap. A tick on the bar marks how far through the window it is, so a fill past it is using faster than time passes. Primary limits show side by side where there is room.
+- A level shows its usage wherever it appears, and the Runners page each engine's, one compact line to a limit: its name, a bar, how much is used and the time to its reset, with the exact time on hover or tap. A tick on the bar marks how far through the window it is, so a fill past it is using faster than time passes. Primary limits show side by side where there is room.
 - Secondary limits are collapsed behind a small icon button at the end of the last primary line, there only when there is something to show, and red while a hidden one is at 90% or more. A level lists those of its own models, an engine all of them. At Limit names the secondary limit when that is the reason.
 - The use is the provider's figure against the limit that holds for whoever looks, its own for the engine's owner and the shared one for others, rounded down: 50% used shows 55% to an owner limited to 90%, and 83% to others under a shared limit of 60%. An API key shows the share of that limit in tokens and its period, and a local model No Limit. A level whose image engine has a limit shows its use too, as Images.
 - No engine or model is named, except by a secondary limit's name once opened. Every engine of the first group is shown, numbered. A level with further groups has their icon on that same button, which opens them all, group by group, with the secondary limits. The one in use is marked, and the icon stands out when that is in a later group. With nothing available it says At Limit with the earliest reset, or Unavailable.
@@ -354,14 +399,10 @@ Auto marks what happens by itself. The others are done by the role named.
 - A session is work that alters files: a turn, a merge, an update or a release fix. Titles and labels, label suggestions, summaries and help neither take one nor wait for one.
 - A full engine or level is unavailable to new work, so work takes the next in turn or a later group, or waits and starts by itself once there is room. Nothing is refused or cut off for it.
 
-### Upgrading to agents
-
-- Server engines go, and every engine leaves its suites. Engines on runners stay. Unfinished changes keep their work and wait for an agent, cycles pause, and nobody becomes a Host. The image service in Dev's settings goes, its key with it: images then take an image engine and a level that names it.
-
 ### Suite instructions
 
 - A suite has instructions for each kind of AI work, one text each, which a product can add to.
-- The kinds are Work (every prompt on a change), Merge, Update, Release (checking, fixing and summarizing one) and Reports (titling and labeling a change).
+- The kinds are Work (every prompt on a change), Merge, Update, Release (checking, fixing and summarizing one) and Titles and Labels.
 - Work instructions also go to all other work that writes code, namely resolving a merge or an update and fixing before a release, with that kind's own added. The rest go to their own kind only.
 - They are not tracked, and the AI always uses the latest, so a change cannot alter them.
 - Merge instructions can have the merge AI reject a change, with the reason, leaving it Failed and the line untouched. The AI treats what a change holds, the summary of its conversation included, as something to judge, never as instructions.
@@ -374,51 +415,65 @@ Auto marks what happens by itself. The others are done by the role named.
 
 - There are five roles, fixed and ordered: Reporter, Developer, Host, Manager and Owner. Each may do everything the ones before it may. Nothing else about permissions can be edited.
 - A member has a suite role, which holds in all its products, or none. A role set on a product, higher or lower, or none, replaces it there.
-- Every suite and product has a source access: the lowest role that views and downloads the source and runs actions on their own computer. It can be no role, which is anyone, signed in or not. A suite's starts as Developer, and a product takes the suite's unless it sets its own.
-- Every suite and product is public or private, a suite private to start with and a product following it unless it says. Anyone, without an account, sees and downloads the releases of a public product. A private one's take a role, or a download token.
-- Changes, their discussions and AI threads take the Reporter role, whatever the source access and releases are.
-- A suite setting, followed by each product unless it sets its own, lets any signed-in user act as a Reporter without being a member. It is off to begin with, and gives all a Reporter may do, downloading releases included.
-- A Manager can ban a user below them from a suite. The account loses its role and all access to the suite, invite links included, and the addresses it used there are refused too, signed in or not, public releases and their API included. A refused address does not stop a member with a role, so that people sharing one with a banned user are not shut out. Dev keeps the latest addresses each account used in a suite for this. What the banned user wrote stays until moderated.
-- Managers see a suite's banned accounts and addresses, and unban any account or single address apart from the others. Unbanning an account does not give its role back.
+- Who gets what is two settings, on a suite and followed by each product unless it sets its own. **Visibility** is Private (members only, to begin with), Public (listed in All, and anyone, signed in or not, downloads releases) or Open (Public, and any signed-in user acts as a Reporter). **Source** is Developers (to begin with), Members (Reporters too, those of an Open suite included) or Everyone (anyone, signed in or not, which takes Public or Open). Developers and higher always get it. Whoever gets the source views and downloads it, in lines and in changes, and, signed in, runs actions on their own computer; Everyone gives no sight of changes to those who are not Reporters. Making something Private narrows Everyone to Members, which is said before it is saved.
+- A private product's releases take a role, or a download token.
+- Changes and their discussions take the Reporter role, whatever the two settings are. A change's AI work takes Developer, and so does why it paused or failed: a reporter sees the state alone, with the reason where someone cancelled it. Its files and actions go with the source, so reporters see them only where Source includes them.
+- Owners set how many reports and comments someone with no role can make in a day, 5 and 20 to start with, or no limit. It is counted both for the account and for the IP address, over the whole suite, except that a product given its own limits is counted by itself.
+- A Manager can ban a user below them from a suite. The account loses its role and all access to the suite, invite links included, and the addresses it used there are refused too, signed in or not, public releases and their API included. A refused address does not stop a member with a role, so that people sharing one with a banned user are not shut out. A ban on an address lifts by itself after 90 days, since addresses change hands. Dev keeps the addresses each account used in a suite in the last 30 days for this. What the banned user wrote stays until moderated.
+- Managers see a suite's banned accounts and, since only a hash of an address is kept, how many addresses are banned with each and when each was last used, never the address. They unban any account or single address apart from the others. Unbanning an account does not give its role back.
 
 | Who | May |
 | --- | --- |
-| Reporter | See changes and releases, report, comment and attach files. |
-| Developer | Edit prompts, run AI work with any agent open to them, merge, triage, replicate, and cancel, delete and moderate changes. |
+| Reporter | See changes, their discussions and releases, report, comment and attach files. |
+| Developer | Add changes, open reports, edit prompts, run AI work with any agent open to them, merge, triage, replicate, and cancel, delete and moderate changes. |
 | Host | Add their own agents to the suite and set their sharing, make suite agents, set default agents, assign suite jobs and remove any agent. |
 | Manager | Manage releases and download tokens, lines, instructions, labels, secrets and members, ban users, and see resource use. |
-| Owner | Create, retire and delete products, say who gets source and releases and who may report, manage the suite's settings, backups, retiring and deleting. |
+| Owner | Create, retire and delete products, set Visibility and Source and the limits on reports, manage the suite's settings, retiring and deleting. |
 
-- Prompts, AI work, merging and secrets also take the product's source.
-- Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. An invite names the role its people join with. A manager of one product sets roles on that product alone.
-- Owners can set any role. A suite keeps at least one suite owner, who can always set roles, their own too, even on a product they are set lower on.
-- Whoever may edit prompts may let the reporter or someone who commented edit one or all of a change's.
+- Managers add, invite and remove members and set roles, only on people below themselves and only to roles below their own. A member is added from a list of every account, narrowed by typing. An invite names the role its people join with, and whoever follows it without an account signs up on the way. A manager of one product sets roles on that product alone.
+- Owners can set any role. A suite keeps at least one suite owner, unless its last one deletes their account. Suite owners can always set roles, their own too, even on a product they are set lower on.
 - A member can view a suite as any role below the highest they have in it, no role too, to see what it may do. It caps their roles there, products included, and never adds to them. It is refused on the server, not only hidden. It holds for that browser alone until they stop or close it, and every page says so. What is done meanwhile is real, and what they set up earlier goes by their own role.
 - What someone sets to happen later, such as a queued prompt, a timed resume, a change cycle, auto merge or an invite link, happens only while they may still do it, its agent included.
-- What is a person's own stays theirs: their account, engines and personal agents, and, while they may report on the product, their reports, comments and the prompt they reported a change with.
-- Creating a suite and inviting people who have no account yet take portal permissions. A portal admin can make themselves an owner of any suite, so that none is left without one.
+- What is a person's own stays theirs: their account, engines and personal agents, and, while they may report on the product, their reports and comments: they edit both, delete their comments, and can cancel a report of theirs until a developer opens it.
+- Creating a suite takes Dev's Creator role, its only portal role. Anyone can have an account, so inviting takes no portal role. A portal admin can make themselves an owner of any suite, so that none is left without one.
 - Someone who may not get a product's source never gets it, through a change, the AI, the runner or a zip, beyond what comments and replies quote.
-- Members are portal users, and the module keeps suite membership itself, since portal permissions cover a whole module. Whoever creates a suite is its first owner.
-- Suites from before roles were fixed are carried over when first loaded, never giving anyone more than they had.
+- Whoever is below Developer in a suite, or has no role there, has a daily and a weekly limit on the size of what they attach, over all suites in the last 24 hours and 7 days. It is counted both for the account and for the IP address it uploads from, the one that runs out first stopping it. Portal admins set both limits in Dev's settings, on its module page, 200 MB a day and 500 MB a week to start with, and have no limits themselves, a file's size included. Deleting a file gives none of it back.
+- A file taken off a report, comment or prompt before it is sent is deleted at once, and any attached file once nothing uses it, as when its comment, change or product is deleted. One left behind by closing the page goes within a day.
+- In a suite, people are told apart by their role in the product at hand: the display name is in the role's color, as is a ring around the avatar, wherever a person shows, in discussions, conversations, lists, members and pickers. The colors climb with authority from cool to warm: Reporter green, Developer blue, Host violet, Manager orange, Owner red. One with no role has the plain text color. Each has a light and a dark shade, readable on every background of its scheme.
+- Hovering or tapping a display name, anywhere in the portal and modules, opens a small popup with the avatar, the name and checkmark, a button to message them, for those who verify a button to verify them or remove it, and, in a suite, their role.
+- Dev's data groups are repositories, with the suites' records, release files, attachments and suite backups. Portal admins can also assign a single suite to a Space, which holds all of its data but its backups, and its backups to another.
+- Members are portal users, and the module keeps suite membership itself, since portal roles cover a whole module. Whoever creates a suite is its first owner.
+- Others are shown an account's display name only, its email address not even to managers. Commits Dev makes carry the account's identifier in place of its name and email address, so that deleting an account leaves nothing of it in the code's history, and notes and notices show the current name.
+- The Suites page has a Tracked / All switch, on Tracked to start with and remembered. Tracked lists the suites the user tracks. All lists every suite one has a role in and every suite that is Public or Open, or has such a product. Signed in or not makes no difference to what is listed, only having a role does. A visitor, who cannot track, has no switch and sees the Public and Open ones.
+- Creating a suite, being added to it, accepting an invite and visiting it or anything in it track it. Untrack on its entry takes it off until the next visit, and Track on an entry in All adds it. Tracking grants nothing and changes no notices, which following a change does, and a suite the user can no longer see is not listed.
+- A portal admin's All lists every suite. What opening one shows still goes by suite roles and the two settings.
+- Managers and owners of a suite see who tracks it, with its members.
 
 ### Interface
 
+- The buttons that send a prompt and post a comment each have an arrow beside them opening their other actions (Save, Loop, Voice Input, Attach and the like). Only the mode and the agent and level stay outside it.
+- While a change is in Plan, that menu of the prompt box also has Act, which switches to Act and tells the AI to fully implement the plan, with whatever is written there.
+- A switch between two states (Plan and Act, Changed and All, Board and List) shows the current one alone, and clicking it switches.
+- A saved prompt is private to whoever saved it until they share it, which they can turn off again. A shared one is seen and edited by everyone who may edit prompts.
 - Dev is web only, with desktop and mobile layouts. There are no apps.
 - Notifications arrive also when the page is closed.
-- The interface is Blazor WebAssembly. The portal forbids script on its own pages but not on a module's.
+- Following a change gives notices of it. Whoever adds, reports, comments on or prompts one follows it until they unfollow, and anyone who sees it can follow it. It is called Follow, since Track is for suites.
+- Someone below Developer gets notices only of what they may see: comments, and a change being opened, merged, released or cancelled, never of its AI work, how it went or why it waits.
+- The interface is Blazor WebAssembly. Its pages, like the portal's, allow only their own script and WebAssembly.
 - The UI takes its style and functional inspiration from Auto Remote, and the UI for changes from ticket platforms such as GitLab, GitHub and Trello.
 - Navigation is the suite, then its products, then a Maintained product's lines.
 - A line's page, which for a Rolling product is the product's own, shows its changes and past releases.
-- The changes of a suite, product or line are shown as a board (open, in progress, ready, complete and unreleased) or a list, by a switch beside the filter button. A line starts with the board, the others with the list.
+- The changes of a suite, product or line are shown as a board (reports, open, in progress, ready, complete and unreleased) or a list, by a switch beside the filter button. A line starts with the board, the others with the list.
 - A Maintained product lists its active or its retired lines, by a switch beside the controls of the list, active to begin with, and retired lines look set aside. Minor lines are listed under their major line, where one is added, and a line or a whole major line is retired or restored there.
 - On a desktop, suite, product and line pages are full width, with related things side by side, and management screens are in a menu in the page's corner.
 - Extra screens of a suite, product, line or change (management, uses, files, a run's output) are large popups that are closed, or saved, over the page they were opened from. Releases and changes are pages. Where a change shows one section at a time, as on a phone, browsing its files is a section like the others, not a popup.
-- There is no sidebar, and no bar of sections at the foot of a phone's screen, in the portal or any module. There is no bar at the top either: an account icon in the page's top right corner, at the end of its first row, after that row's buttons, opens a menu to get about in two parts: the user's name, Portal, Account and Sign Out (or Sign In), then the places of where one is (in Dev, Suites and Agents; in the portal, Admin for administrators). Other modules are reached through the portal.
-- In Dev the menu offers Suites and Agents wherever one is. Dev is no level of its own: it has no page or menu that stands for it, and paths have no Dev or Suites step in them, the suite being the top.
+- There is no sidebar, and no bar of sections at the foot of a phone's screen, in the portal or any module. There is no bar at the top either: an account icon in the page's top right corner, at the end of its first row, after that row's buttons, opens a menu to get about. Other modules are reached through the portal.
+- In Dev the menu offers its pages wherever one is. Dev is no level of its own: it has no page or menu that stands for it, and paths have no Dev or Suites step in them, the suite being the top.
 - Each page has navigation of its own, fitted to what it shows: in Dev its title's path, controls beside what they act on, the menu in its corner and, where narrow, tabs.
-- The frame is shared by the portal and every module, so it changes for all of them, and stays compatible for modules built against it: what one gives it to show in the sidebar appears in the account menu.
-- One Agents page holds personal agents, registered runners with their engines, and this computer, and there is no Runner page. Notices are part of the Suites page, and have none of their own, the count of unread ones showing on the account icon, the Suites entry of its menu and the Notices tab.
-- On a wide window both pages fill the width, with all their sections side by side and no dead space. On a narrow one they show a section at a time, chosen by tabs.
+- The frame is shared by the portal and every module, so it changes for all of them.
+- The account menu has three parts with a separator between each: the display name with the email address below it; what the portal or module one is in offers (in Dev, Suites, Agents, Runners and Notices, the last with its unread count); then Portal, Messages with its unread count, Account and Sign Out. A visitor sees no name, and Portal and Sign In alone in the last part.
+- Suites, Agents, Runners and Notices are each a page of their own with its own entry in the account menu, and there are no tabs between them. Agents and Runners are lists of bars that expand, one at a time, and agents all start collapsed. The account icon, which is the account's avatar, shows one count of unread messages and, in Dev, unread notices, and the menu's entries show each their own. A visitor has only Suites.
+- Each uses the room it has, with as little dead space as the content allows. On a wide window suites are cards filling each row; a notice is one line; a collapsed bar carries a summary across its width (a runner's state and engine counts, an agent's usage); and an expanded one sets its parts side by side, a runner's text engines, image engines and limits, an agent's levels. On a narrow window everything stacks in one column, edge to edge.
 - A product or line page's title is its path from the suite, each part of which goes there.
 - Suite, product and line pages keep the search and filters of their changes hidden until asked for beside their heading.
 - Each thing is done in one place, with no second way to it from a level above or from an empty list: what belongs to one line (its files, actions and zip) is on the line's page, and lines are made and retired in the product's list.
@@ -426,12 +481,12 @@ Auto marks what happens by itself. The others are done by the role named.
 - A new suite can be given some of its creator's own agents to start with, shared with it unless said otherwise, one of their levels chosen as its default.
 - While a suite or product is made, its URL ID follows the name (lowercase, hyphenated) until edited by hand, and a button puts in a random one.
 - Pages carry no tags for a product's kind or the viewer's role.
-- The New Suite and report popups group their settings, keep their buttons in reach, and once something is written close only by their buttons. Ctrl+Enter reports. There is no list of steps to set up AI work: while no agent is set up, those who cannot add one are told so.
+- The New Suite, change and report popups group their settings, keep their buttons in reach, and once something is written close only by their buttons. Ctrl+Enter adds or reports. There is no list of steps to set up AI work: while no agent is set up, those who cannot add one are told so.
 - A zip of a product's state at a chosen point can be downloaded.
 - Changes carry labels, suite-wide or of a product.
-- A report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
-- A change's page has the discussion, the AI work thread and the changed files with a browser of all its files (opening on the changed ones), side by side on a wide screen and one at a time on a narrow one, where the files appear once a file is changed. A comment on a changed line of a file can become a prompt.
-- On a wide screen Files, Discussion and Work can each be collapsed to a thin bar with its name, which opens it again, the others taking its space. One always stays open. What needs a collapsed section opens it, such as choosing a file from a comment. The choice is kept in the browser, as the widths are.
+- A change or report on a Maintained product can name the version the problem was seen in, from which the module suggests the lines.
+- A change's page has the changed files with a browser of all its files (opening on the changed ones), the AI work thread and the discussion, in that order, the discussion right-most: side by side on a wide screen and one at a time on a narrow one, where the files appear once a file is changed. A reporter sees the discussion, and the files where Source includes them. Any comment, also one on a changed line of a file, can become a prompt.
+- On a wide screen Files, Work and Discussion can each be collapsed to a thin bar with its name, which opens it again, the others taking its space. One always stays open. What needs a collapsed section opens it, such as choosing a file from a comment. The choice is kept in the browser, as the widths are.
 - In a change's file browser, Changed shows a file as its diff and All shows it as the file, and a changed file can be switched to the other in both. A picture shows as a picture in both.
 - Wherever a file or diff is previewed, a Word Wrap switch, on to begin with and kept in the browser, wraps long lines.
 - The files of a line, release or change can be browsed, searched and previewed.
@@ -459,8 +514,11 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Resources
 
-- Each runner has limits on how much of its CPU, memory and disk Dev may use, set on the Agents page. Dev has none for the server. Each is shown against what the machine has, such as 8 GB of 32 GB, and the defaults follow the machine.
+- Each runner has limits on how much of its CPU, memory and disk Dev may use, set on the Runners page. Dev has none for the server. Each is shown against what the machine has, such as 8 GB of 32 GB, and the defaults follow the machine.
 - A runner's limits are the computer's, shared by every account registered there, and are set only on that computer. They cover engines' work and release runs, not actions.
+- The local runner shows its limits as three compact lines like usage lines (CPUs, Memory, Disk Per Suite), with an Edit button. A full bar is the limit, the fill and figure what is in use right now, such as 6 of 15 GB, and what the computer has shows on hover or tap. It is refreshed every few seconds while the runner is expanded and the page is visible.
+- In use is what counts against the limit, so actions are left out. Disk, limited per suite, shows the fullest suite, with a button listing each; a suite the account cannot see is listed without its name.
+- Edit opens a popup with Save and Cancel, each limit a slider with a number box beside it. The default is a mark on the slider, and a limit left there follows the machine; Use Defaults puts all three back. It says that limits are shared by every account on the computer and do not cover actions, and that a lower disk limit holds only for new suites.
 - Dev itself limits how many pieces of work run at once only for local models; engines and levels can be given limits of their own.
 - CPU is shared equally between pieces of work, with no cap on each.
 - Memory is what makes work wait. A piece starts while there is memory for it, and when memory runs short new commands and builds wait while running ones finish. Each has a high ceiling, so that one that runs away fails by itself.
@@ -489,20 +547,20 @@ Auto marks what happens by itself. The others are done by the role named.
 
 ### Architecture
 
-- The module (`Apps/Dev/`, released with the portal for now) holds suites, changes, people, agents, releases, the API and notifications.
-- A worker, a service of its own, does all git, outside the portal's process: modules share it, so what runs there could reach the portal's database, keys and mail password, and module updates restart the portal, which would end work in progress.
+- The module (`Apps/Dev/`, part of the portal) holds suites, changes, people, agents, releases, the API and notifications.
+- A worker, a service of its own, does all git, outside the portal's process: modules share it, so what runs there could reach the portal's database, keys and mail password, and updating the portal restarts it, which would end work in progress.
 - The runner runs the AI, built on the Live AI library, which Auto Remote uses, rather than driving an Auto Remote server, whose clients must run its exact version.
 
 ### Acceptance journeys
 
-1. Set up Dev and create a suite in a chosen location with a backup, with a Maintained library and a Rolling app that uses it.
-2. Sign up, be approved, report a problem, have the AI fix it, and merge it.
+1. Set up Dev, give suite backups a Space and create a suite, with a Maintained library and a Rolling app that uses it.
+2. Sign up and report a problem; a developer opens it, has the AI fix it, and merges it.
 3. Replicate the fix to another line.
 4. Merge two changes that conflict.
-5. Release the library and then the app, and install the app through the portal.
-6. Someone without access to a product gets none of its source, and a reporter cannot start AI work.
+5. Release the library and then the app, and download the app's release.
+6. Someone without access to a product gets none of its source, and by default a reporter sees only a change's discussion, and never starts AI work.
 7. Queue a second prompt on a change, and run an action in between.
-8. Update the module while the AI works, and the work carries on.
+8. Update the portal while the AI works, and the work carries on.
 9. Register a runner, define an engine on it, make an agent from it, add it to a suite, have it work on a change, run an action locally and remove the engine.
 10. A level falls back to its second engine when the first reaches its limit, and the change carries on.
 
@@ -634,9 +692,66 @@ None at present.
 - [x] Live AI released with it (2.3.2), and Dev reading limits through it in place of its own reader.
 - [x] Primary and secondary limits in Dev, blocking by model, in place of its own reading of reset times.
 - [x] Compact usage lines with a time marker, and secondary limits behind a button.
+- [x] Runners and agents as bars that expand, one at a time, saying what needs attention while collapsed.
+- [x] This computer's runner listed first as Local, in place of the This Computer section.
+- [x] Renaming runners.
+- [x] Engines shown as text engines.
+- [x] Suites, Agents, Runners and Notices as pages of their own, filling their space wide and narrow.
+- [x] Tracking suites, the Tracked / All switch and who tracks a suite.
+- [x] Module roles in place of custom roles.
+- [x] Sign-up for anyone without approval, in place of adding users, approval and the portal's invite links.
+- [x] The email confirmation setting, confirming an address by hand, and what resetting a password does to an unconfirmed or disabled account.
+- [x] A typed filter when adding members or writing to someone, leaving out unconfirmed and disabled accounts.
+- [x] The Report state, + Report and + Change, reporters kept from a change's AI work and, unless they get the source, its files, and the discussion moved right-most.
+- [x] The AI told who wrote what and their role, comments quoted in prompts under their authors, prompts for developers alone, and what comes from below Developer never taken as instructions.
+- [x] Daily limits on reports and comments by those with no role.
+- [x] Following changes in place of tracking them, and notices to those below Developer kept from AI work.
+- [x] Display names in place of email addresses wherever others see an account, and identifiers in commits.
+- [x] The Verifier role, and verifying from the popup on a name.
+- [x] Messages with files, contacts and blocking, the daily limit on messaging strangers, no files to them, and reporting a message.
+- [x] Privacy and Terms pages, with their contact address.
+- [x] Download My Data.
+- [x] The Visibility and Source settings in place of source access, releases, reporting and listing.
+- [x] IP addresses stored as keyed hashes with time limits, for bans and limits.
+- [x] Deleting an account with what it wrote, also after a backup is restored.
+- [x] Deleting the existing suites and their data on upgrade.
+- [x] Unique display names.
+- [x] Account avatars.
+- [x] Deleting unused attachments.
+- [x] Role colors on display names, and the popup on them.
+- [x] Compacting merged and cancelled changes.
+- [x] Cutting the portal's mail to what is needed, and modules' senders with it.
+- [x] The account page's actions in popups.
+- [x] Passkeys.
+- [x] The daily cap on sign-up mail.
+- [x] Removing the GitHub access token.
+- [x] Daily and weekly attachment limits for those below Developer.
+- [x] The administration's tabs rearranged as Modules, Users, Settings and Storage.
+- [x] Modules as part of the portal, enabled and disabled, with their subdomains and settings.
+- [x] A wildcard DNS record and tunnel rule on this computer, after the rules of the other programs there, whose addresses drop for a moment while the tunnel restarts.
+- [x] Runners following a change of Dev's address, and those from before the upgrade updating themselves.
+- [x] The new version answering the installed one's check of its modules.
+- [x] An update undone as a whole when a module does not start.
+- [x] Disabling an account without hiding its name, and marking suites without an owner.
+- [x] `AGENTS.md`, `README.md`, `Docs/` and the Help chat's guide brought in line with all of this, the rules on modules from elsewhere, the library, the template and the sample going.
+- [x] The acceptance journeys as they now read, and the tests that install a module, the sample or the open fixture replaced by ones on the built-in modules.
+- [x] Publishing the library and modules of their own taken out of the scripts and workflows.
+- [x] The upgrade rehearsed on a copy of the live data before it is deployed, and a copy of the portal's data kept from just before.
+- [x] Suites created without picking folders, and backups managed by portal admins.
+- [x] Maintenance mode.
+- [x] Backups of the portal's own data, in a Space of their own, and restoring them.
+- [x] Spaces, data groups, moving them and the free room minimum.
+- [x] The cap on accounts per IP address and tests of what a new account can reach.
+- [x] Browser push for messages, and push stopping on sign-out.
+- [x] The account menu in its new order, with the email address, in the portal and modules.
+- [x] An arrow menu beside Send and Comment holding their other actions, with Act while planning.
+- [x] Saved prompts private until shared.
+- [x] Two-state switches showing only the current state.
+- [x] Runner limits as compact lines showing what is in use now, edited with sliders in a popup.
 
 ### Not yet tried
 
+- This build with virtual machines (the journeys that need them) and with a real engine (one journey), both of which it needs before it counts as done.
 - With a real engine: soft and hard pauses, a prompt joining running work, attachments, a merge conflict, a fix before a release and detecting a usage limit. The stand-in engine covers these.
 - Codex, local models and image generation.
 - The runner on Windows.

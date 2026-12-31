@@ -28,14 +28,14 @@ chmod +x Markwardt.Portal
 Open `http://localhost:5081` in a browser on the computer to manage the portal without signing in. On a
 computer without a desktop, forward the port first: `ssh -L 5081:localhost:5081 you@computer`.
 
-To manage the portal from outside too, invite a user with the Admin role under **Users**. The link to choose
-a password is at the portal's public address, so set up what is in front of the portal first. Administrators
+To manage the portal from outside too, sign up at the portal's public address (so set up what is in front of
+the portal first), then, under **Users** here, confirm that account and give it the Admin role. Administrators
 can make other administrators.
 
 While local admin is on, everything running on the computer that can reach the port is an administrator. Never
-point a tunnel or proxy at it. Once an administrator account exists, **System** can turn it off.
+point a tunnel or proxy at it. Once an administrator account exists, **Settings** can turn it off.
 
-A forgotten password is replaced by **Send Password Link** on the user's page. With local admin off and
+A forgotten password is replaced by the link **Password Link** shows on the user, to pass on. With local admin off and
 nobody able to sign in, `~/.local/opt/portal/Markwardt.Portal admin you@example.com` creates an
 administrator, or gives an existing account the role and a new password.
 
@@ -53,8 +53,11 @@ ingress:
   - service: http_status:404
 ```
 
+Cloudflare's free plan limits a request to 100 MB, which a file at the portal's full 100 MB (of 1,048,576 bytes
+each) can exceed, so set **MB A File** to 95 there.
+
 Then, in the domain's DNS settings in the Cloudflare dashboard, add a proxied `CNAME` record with the name
-`*` and the target `<tunnel id>.cfargotunnel.com`. A specific DNS record wins over the wildcard. When an
+`*` and the target `<tunnel id>.cfargotunnel.com`. A specific DNS record wins over the wildcard. When a
 module's subdomain does not arrive at the portal, the admin pages say so.
 
 ## Using something else in front
@@ -84,90 +87,106 @@ systemd holds the ports.
 
 ## Sending mail
 
-Under **Mail**, enter any SMTP server and send a test message. The defaults are for Resend: server
+Under **Settings**, in **Mail**, enter any SMTP server and send a test message. The defaults are for Resend: server
 `smtp.resend.com`, port `587`, `starttls`, user `resend`, and an API key as the password. Verify the sender's
 domain with the provider (it gives the DNS records to add).
 
-## Adding users and roles
+## Accounts
 
-Under **Users**, invite an email address. The user gets a link to choose a password, which the page also
-shows for passing on by hand. Under **Roles**, tick what each role may do in each module. The Admin role can do
-everything. While local admin is off, the last administrator cannot be removed.
+Anyone can sign up with a name, an email address and a password. **Sign-Up** under **Settings** says whether
+the address must be confirmed (on to start with): the account then signs in once the mailed link is followed,
+or once you **Confirm Email** on it under **Users**, which works without mail. It also limits sign-up mail (50 a
+day) and accounts per IP address (5 a day). A new account has no role, so it opens only open modules.
 
-Users can change their name and email address (the new one is confirmed by mail), delete their account, and
-ask for a reset link from the sign-in page; administrators cannot reset by mail. **Verify** on a user's page
-marks an account as known to be who it says, which modules can see; it goes when the user changes their name
-or address.
+Under **Users**, open someone to change their name, address or roles, confirm or verify them, make a password
+link, remove their avatar, disable or delete them. The portal's roles are **Admin**, who can do everything, and
+**Verifier**, who gives and removes the checkmark that says an account is who it says; modules bring roles of
+their own. While local admin is off, the last administrator stays.
 
-## Letting people make accounts
+On **Account**, users change their name, avatar, email address and password, add passkeys to sign in without
+the password, sign out everywhere, **Download My Data** and delete the account, with **Also Delete What I Wrote**
+to take their words along. An administrator can delete an account for someone, either way. A forgotten password is reset from the sign-in page;
+administrators cannot reset by mail.
 
-- **Invite links**, under **Invites**: set how many accounts one makes, how many days it works and whether
-  they need approval, and pass it on. Modules can make invite links of their own.
-- **Open Sign-Up**, under **Users**, off by default and needing mail: anyone can make an account, confirming the
-  address by mail. Accounts can be made to wait for approval, on the user's page.
+Modules can make invite links: whoever signs up through one joins that module once confirmed.
 
-Without mail, whoever follows an invite link chooses a password at once, and nothing confirms the address. New
-accounts have no role, so they open only open modules until given one.
+## Messages
 
-## Writing and adding a module
+**Messages**, in the account menu, sends text and files between accounts. People are picked by display name; a
+conversation's buttons save a contact or block someone, and its recipient can report a message. Files go only to
+someone who has written back or saved the sender, and expire after a week. **Turn On Notifications** there has the
+browser announce new messages until it signs out.
 
-In a clone of the portal's repository:
+Under **Settings**, **Messages** sets the file limits (200 MB a day, 500 MB a week and 100 MB a file) and how many
+new people an account can write to in a day (10). Administrators are not held by them. Reported messages appear
+under **Users** until you **Settle** them, for 30 days at most.
 
-```sh
-dotnet new install ./Template
-dotnet new portal-app -n Notes -o Apps/Notes --inRepo
-dotnet sln Portal.slnx add Apps/Notes/Notes.csproj Apps/Notes/Client/Notes.Client.csproj
-dotnet run --project Apps/Notes
-```
+## Privacy and Terms
 
-The name becomes the module's permanent id in lowercase, so use letters, digits and hyphens. Every module under
-`Apps/` is part of the next portal release.
+Under **Settings**, **Privacy And Terms**, set the contact address that both pages show, and check the drafts,
+which you can edit. They are not legal advice.
 
-In the portal, **Modules** lists under **Available** those of its version that are not installed: choose a
-subdomain and press **Install**. **Uninstall**, on a module's page, removes it and its settings, keeping its
-data unless **Delete Data Too** is ticked.
+## Modules
 
-A module can also have a repository of its own: create it without `-o` and `--inRepo`, release it with
-`dotnet run Scripts/Publish.cs`, which attaches `app.dll`, and enter the repository's URL and a subdomain under
-**Add**. It builds only once the module library packages have been published.
+The modules come with the portal and are part of it: there is nothing to install. Under **Modules**, open one to
+**Enable** or **Disable** it, fill in its settings, read its log or change its subdomain. A disabled module is
+closed and does nothing, and keeps its data.
 
-**Add** also takes a release address, `https://<host>/api/releases/<suite>/<product>`, with a token if it
-asks for one; the token can be replaced on the module's page.
+A subdomain is changed there alone, given the wildcard record and rule above. The portal checks that the new
+address reaches it first. The old address keeps answering until another module is given it.
 
-If the portal's repository or a module's is private, first save a read-only GitHub token under **System**.
+## Storage
+
+Large data is kept in **Spaces**, folders on any drive, listed with their free room on the **Storage** tab.
+**Default** is in the portal's data folder. **Add Space** takes a name and a folder; if the portal's account cannot
+write there, it shows the commands to run. **Change** puts message files, portal backups, a module's data, or one
+item of it such as a suite, in a Space. While a Space has less than **Minimum Free GB** (5), it takes no uploads,
+imports, new suites or releases. One that cannot be reached, such as a drive not mounted, makes what is in it
+unavailable until it is back; if it is mounted at another path now, add that folder again. A Space can be removed
+once nothing is assigned to it or kept in it.
+
+Data that already exists moves only in maintenance. It is copied and checked before anything is removed, and a
+move that fails leaves it where it was.
+
+The portal backs itself up daily, keeping 7, once a portal admin gives its **Backups** a Space; choose another drive than the
+data's. A backup holds accounts, settings, messages and what modules keep apart from their large data, not message
+files or suites, and contains password hashes and the mail password. To go back to one, turn on maintenance and
+use **Restore**, with the modules it holds enabled. The portal saves what it has first, then restarts. Accounts deleted since stay deleted.
+
+## Maintenance
+
+**Maintenance** under **Settings** lets only administrators sign in and use the portal, shows everyone else a page
+with your message, and closes every module to everyone, you included. It lasts through restarts.
 
 ## Updating
 
-The portal looks for releases every hour. **Update** under **System** queues a newer portal together with the
-modules that came with it; a module from its own repository has its own **Update** button. Updating only
-queues: queue as many as you like, then press **Restart** on the card that lists them, where each can also be
-cancelled. The portal is away for a few seconds; requests wait and WebSockets reconnect if the module does that
-itself. Queued updates also apply on any other restart, such as a reboot.
+The portal looks for releases every hour. **Update** under **Settings** queues the newer version, modules and all,
+and test-loads the modules with it; then press **Restart**, or **Cancel Update**. The portal is away for a few
+seconds; requests wait and WebSockets reconnect if the module does that itself. A queued update also applies on
+any other restart, such as a reboot.
 
-Modules are test-loaded as they are queued, and again with a new portal before restarting, where you can restart
-anyway. A module that does not start goes back to its previous version while the other updates stay. A portal
-that does not start goes back too, and module updates that need it are dropped.
+An update after which the portal does not start, or a module that ran before does not, is undone as a whole, and
+**Settings** says why. A module that then does not start on the previous version either stays off, with the rest
+running.
 
 ## Dev
 
-**Dev** is a module released with the portal: install it under **Modules**. The server needs `git` 2.41 or newer and
+**Dev** is a module of the portal. The server needs `git` 2.41 or newer and
 `git-lfs` (`sudo apt install git git-lfs`), and Dev's start page says when they are missing. It runs nothing of a
 product and needs no virtual machine.
 
 The server runs no AI: it runs on engines that people define on their own computers. A developer registers a runner,
 adds an engine on it (signed in to a subscription, given an API key, or pointed at a local model server) and makes an
-agent from it on **Agents**. A new suite can be given some of one's own agents, and the one that does its releases; later a Host adds them on the suite's
-page and shares them.
+agent from it on **Agents**. Runners are on **Runners**. A new suite can be given some of one's own agents, one of
+them its default; later a Host adds them on the suite's page and shares them.
 
 Developers and up can dictate instead of typing; the server turns speech into text itself.
 
-A suite is stored in a folder you choose, and a backup folder is optional. Both are folders of the server, chosen
-in a dialog. Dev uses them as the portal's account, which is normally kept out of other accounts' home folders:
-for a folder it may not use, the page shows commands to run on the server, which let the account in with access
-lists (package `acl`, on a drive that supports them).
+A suite is stored in the portal's Spaces, which portal admins set under Storage. Suites are backed up once Suite
+Backups have a Space there, and portal admins restore them with **Backups** on Dev's Suites page.
 
-The account icon in the top right corner of every page leads to the portal, your account and signing out, and, below
-those, to the places of where you are: **Suites** and **Agents** in Dev, **Admin** in the portal for an administrator.
+The account icon in the top right corner of every page leads to the places of where you are and, below those, to the
+portal, messages, your account and signing out. The places are **Suites**, **Agents**, **Runners** and **Notices** in Dev, **Admin** in the portal for an administrator.
 Other modules are reached through the portal.
 
 **Help**, in the `...` menu of any page inside a suite with an agent to answer, answers the questions of developers and
@@ -177,7 +196,7 @@ A suite or product is found at its **URL ID**, such as `suites/orchard/products/
 type it, until you write your own or take a random one, and each product numbers its changes from 1. Change a URL ID
 under the suite's or product's **Settings**; links using the old one then stop working.
 
-People install its runner from **This Computer** on the **Agents** page, which shows the command for Linux and for Windows, on their own
+People install its runner from the **Local** entry on the **Runners** page, which shows the command for Linux and for Windows, on their own
 computer. It runs a product's actions there and, on Linux, AI work of engines they define on it. A release checks,
 builds and deploys on the runner of an engine in the suite's Release agent, and waits while none is online. The browser
 may ask to let Dev reach programs on the local network, which that page needs. Engines need a computer with hardware
@@ -198,10 +217,11 @@ and, where `ufw` is used, delete the rules naming `devbr0` that `sudo ufw show a
 
 - A module's page shows its state and the end of its log (`~/.local/share/portal/apps/<id>/app.log`).
 - A module's worker logs to `journalctl --user -u portal-worker-<id>`.
-- A module that takes the portal down while starting, or three times within an hour, is turned off and says so.
-  **Start** tries it again.
+- A module that takes the portal down while starting, or three times within an hour, is disabled and says so.
+  **Enable** tries it again.
 - The portal's log: `journalctl --user -u portal`.
 - Stopping the portal takes both units, or the next request starts it again:
-  `systemctl --user stop portal.socket portal.service`. Workers run on; stopping their modules first, or
+  `systemctl --user stop portal.socket portal.service`. Workers run on; disabling their modules first, or
   `systemctl --user stop 'portal-worker-*'`, stops them.
-- Everything the portal keeps is in `~/.local/share/portal`: the database, keys and modules. Back up that folder.
+- The portal keeps everything in `~/.local/share/portal` (the database, keys and modules) and in the Spaces you
+  add. Portal backups leave out keys, message files and large module data, so back up those folders too.

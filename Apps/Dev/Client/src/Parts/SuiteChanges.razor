@@ -9,10 +9,7 @@
     @* Filters put away still apply, so the button shows when some do. *@
     <button type="button" class="ghost small@(Filtered ? " set" : null)" aria-label="Filters" title="Filters" aria-expanded="@(filtering ? "true" : "false")"
             @onclick="() => filtering = !filtering"><Icon Name="filter" /></button>
-    <div class="segmented" role="group" aria-label="View As">
-        <button type="button" aria-pressed="@(Boarded ? "true" : "false")" @onclick="() => Look(true)"><Icon Name="columns" />Board</button>
-        <button type="button" aria-pressed="@(Boarded ? "false" : "true")" @onclick="() => Look(false)"><Icon Name="list" />List</button>
-    </div>
+    <StateSwitch Label="View As" Text="@(Boarded ? "Board" : "List")" Other="@(Boarded ? "List" : "Board")" Glyph="@(Boarded ? "columns" : "list")" OnSwitch="() => Look(!Boarded)" />
 </div>
 @if (filtering)
 {
@@ -141,6 +138,7 @@
             IReadOnlyList<ChangeSummary> In(params ChangeState[] states) => [.. changes.Where(change => states.Contains(change.State))];
             return
             [
+                ("Reports", ChangeState.Report, In(ChangeState.Report)),
                 ("Open", ChangeState.Open, In(ChangeState.Open)),
                 ("In Progress", ChangeState.Working, In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed)),
                 ("Ready", ChangeState.Ready, In(ChangeState.Ready)),

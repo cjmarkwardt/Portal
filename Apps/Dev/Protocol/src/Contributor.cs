@@ -5,9 +5,9 @@ namespace Markwardt.Portal.Dev.Protocol;
 /// </summary>
 public sealed record Contributor
 {
-    /// <summary>The name.</summary>
+    /// <summary>The name, which Dev fills with the account's identifier.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The email address.</summary>
+    /// <summary>The email address, which Dev fills with the account's identifier too.</summary>
     public required string Email { get; init; }
 }

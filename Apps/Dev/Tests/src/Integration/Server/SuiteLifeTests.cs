@@ -5,9 +5,9 @@ public sealed class SuiteLifeTests
 {
     private static async Task<string> Backup(LiveRig live)
     {
-        await live.Rig.Send("owner", new BackupNow { SuiteId = live.Rig.SuiteId });
+        string backup = await live.Rig.BackUp();
         live.Rig.Time.Pass(TimeSpan.FromSeconds(1));
-        return (await live.Rig.Send("owner", new GetSuiteSettings { SuiteId = live.Rig.SuiteId })).Backups[0];
+        return backup;
     }
 
     [Fact]
@@ -22,7 +22,7 @@ public sealed class SuiteLifeTests
         await live.Work(change, "write c.txt late");
         await live.Merged("write d.txt late");
 
-        await rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
         await live.Work(change, "write e.txt after");
 
         Assert.Equal("early", await live.Read("b.txt", change));
@@ -45,17 +45,17 @@ public sealed class SuiteLifeTests
         await live.Work(twin, "run head -c 7000000 /dev/zero > big.bin");
         Assert.Contains("big.bin", (await rig.Change(twin)).ConflictWarning, StringComparison.Ordinal);
         string backup = await Backup(live);
-        string lost = Path.Combine(rig.Folder, "suite");
+        string lost = rig.SuiteFolder();
         await rig.Send("owner", new SetSuiteState { SuiteId = rig.SuiteId, State = LifeState.Retired });
         await rig.Send("owner", new DeleteSuite { SuiteId = rig.SuiteId });
         Assert.False(Directory.Exists(lost));
-        string folder = Path.Combine(rig.Folder, "backup", rig.SuiteId, backup);
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new RestoreBackup { BackupFolder = folder, Location = Path.Combine(rig.Folder, "restored") }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup }));
+        Assert.Equal(backup, Assert.Single(Assert.Single((await rig.Admin(new GetBackups())).Deleted).Backups));
 
-        string id = (await rig.Send("owner", new RestoreBackup { BackupFolder = folder, Location = Path.Combine(rig.Folder, "restored") })).Id;
+        await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
+        string id = rig.SuiteId;
         await rig.Send("owner", new SetSuiteState { SuiteId = id, State = LifeState.Active });
 
-        Assert.Equal(rig.SuiteId, id);
         Assert.Equal("1", await live.Read("a.txt"));
         await live.Work(change, "write c.txt 3");
         Assert.Equal("2", await live.Read("b.txt", change));

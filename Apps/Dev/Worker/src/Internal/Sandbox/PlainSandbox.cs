@@ -49,6 +49,10 @@ internal sealed class PlainSandbox(ISuiteDisk disk, IHostTools tools) : ISandbox
         => disk.Delete(suite, cancellation);
 
     /// <inheritdoc />
+    public Task<long> DiskUsed(SuiteRef suite, CancellationToken cancellation = default)
+        => disk.Used(suite, cancellation);
+
+    /// <inheritdoc />
     public Task<ResourceUse> Measure(SuiteRef suite, CancellationToken cancellation = default)
         => disk.Measure(suite, cancellation);
 

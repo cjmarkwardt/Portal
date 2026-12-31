@@ -31,4 +31,7 @@ public sealed record ProductSummary
 
     /// <summary>Whether the viewer may report on it.</summary>
     public bool CanReport { get; init; } = false;
+
+    /// <summary>Whether the viewer may add changes to it that are open for work.</summary>
+    public bool CanAdd { get; init; } = false;
 }

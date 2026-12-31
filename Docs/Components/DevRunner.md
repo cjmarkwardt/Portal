@@ -11,12 +11,22 @@ the runner directly, on a fixed set of loopback ports. The runner answers only r
 loopback host, from a connection of the operating system user it runs as. The browser may first ask the person to allow
 the site local network access, which the page needs.
 
+A runner follows Dev to a new address while the old one still answers. It learns the new one only from Dev, asked at the
+address it knows when it starts, with each answer to its polls, and when a page from another origin calls. It takes it
+once Dev answers there with that same address, never going from HTTPS to HTTP. A runner too old to follow gets there by
+updating itself, which the old address serves too.
+
 Registering the computer to an account starts there too: the page gets a short-lived pairing code from Dev and hands it
 to the runner. A local action is handed over the same way, as a ticket that signs in for that one run, so it works on a
 runner registered to no account.
 
 A registration's sign-in can only fetch what its user may see and send back the results of its own jobs, since the
 scripts it runs could read it.
+
+## While Dev is away
+
+A runner holds what it has to send (reports, results and built files) and tries again for hours while Dev does not
+answer, as in maintenance or an update, so work finished meanwhile is not lost.
 
 ## Runs
 
@@ -61,10 +71,14 @@ installs the tool an engine's provider needs, and keeps each sign-in and API key
 
 The folder it prepared is given up once the worker has the files. When a change is merged or cancelled Dev tells it to
 remove its copy and environment (a cancelled one's conversation stays), except that the copy of the change last merged
-into each line is what the next one there starts from, so build output is not built again.
+into each line is what the next one there starts from, so build output is not built again. When a suite from before
+Spaces is deleted Dev tells it to remove everything it keeps for that suite, once it runs a version that knows how.
 
 A computer has to be ready for isolation before an engine can be added. The virtual machine is there only while some
 registration has an engine; image engines need none. CPU, memory and disk limits are the computer's, set on it and
-shared by every registration. A runner with an engine or image engine has its user's services linger, so it starts with
-the computer and keeps running signed out, or shows the command that makes it. Engines need Linux; on Windows the runner
-only runs actions and is not registered.
+shared by every registration. The page reads what is in use now from the runner it can reach: processor time sampled
+over half a second from the virtual machine, without starting it, and from the programs the runner started, the memory
+that limit counts, and each suite's disk, the limit being for one. An older runner does not say until it has updated.
+A runner with an engine or image engine has its user's services linger, so it starts with the computer and keeps running
+signed out, or shows the command that makes it. Engines need Linux; on Windows the runner only runs actions and is not
+registered.

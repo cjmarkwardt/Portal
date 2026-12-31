@@ -17,4 +17,7 @@ internal sealed record SubscriptionData
 
     /// <summary>Its secret.</summary>
     public string Auth { get; set; } = "";
+
+    /// <summary>The portal sign-in it was made in, which ends it when signed out. Empty for one made before that was recorded.</summary>
+    public string SessionId { get; set; } = "";
 }

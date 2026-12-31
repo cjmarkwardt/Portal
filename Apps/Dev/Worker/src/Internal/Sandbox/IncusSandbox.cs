@@ -219,15 +219,32 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         await Task.Delay(500, cancellation);
         (long Memory, long Cpu)? after = await State(cancellation);
         double percent = before is { } first && after is { } second ? (second.Cpu - first.Cpu) / (Stopwatch.GetElapsedTime(started).TotalMilliseconds * 1_000_000) / limits.VmCpus * 100 : 0;
-        CommandResult disk = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", "mountpoint -q \"$1\" && df -B1 --output=used \"$1\" | tail -n1", "sh", $"/suites/{suite.Id.AsId()}"] }, cancellation);
+        long disk = await DiskUsed(suite, cancellation);
         IReadOnlyList<DiskPart> parts = await Parts(suite, cancellation);
         return use with
         {
             DiskParts = parts,
             MemoryBytes = after?.Memory ?? 0,
             CpuPercent = Math.Round(Math.Clamp(percent, 0, 100), 1),
-            DiskBytes = long.TryParse(disk.Output.Trim(), CultureInfo.InvariantCulture, out long used) ? used : File.Exists(Path.Combine(suite.Location, "disk.img")) ? await Allocated(Path.Combine(suite.Location, "disk.img"), cancellation) : 0
+            DiskBytes = disk
         };
+    }
+
+    /// <inheritdoc />
+    public async Task<long> DiskUsed(SuiteRef suite, CancellationToken cancellation = default)
+    {
+        // Inside the machine where it is there and the disk attached, and else by what the image takes here.
+        if (await incus.IsRunning(cancellation))
+        {
+            CommandResult disk = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", "mountpoint -q \"$1\" && df -B1 --output=used \"$1\" | tail -n1", "sh", $"/suites/{suite.Id.AsId()}"] }, cancellation);
+            if (long.TryParse(disk.Output.Trim(), CultureInfo.InvariantCulture, out long used))
+            {
+                return used;
+            }
+        }
+
+        string image = Path.Combine(suite.Location, "disk.img");
+        return File.Exists(image) ? await Allocated(image, cancellation) : 0;
     }
 
     /// <inheritdoc />

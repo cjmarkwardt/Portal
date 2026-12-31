@@ -14,7 +14,7 @@ public sealed class PlacesTests
 
     private readonly Mock<IAddressBook> addresses = new();
 
-    private readonly Session signedIn = new() { PortalUrl = "https://portal.test/", SignInUrl = "https://portal.test/login", User = new() { Id = "u", Name = "Ada", Email = "ada@example.test" } };
+    private readonly Session signedIn = new() { PortalUrl = "https://portal.test/", SignInUrl = "https://portal.test/login", User = new() { Id = "u", Name = "Ada" } };
 
     public PlacesTests()
     {

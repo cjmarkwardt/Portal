@@ -17,6 +17,9 @@ internal interface ISessionStore
     /// <summary>Finds the session of a cookie value, unless its user may no longer sign in.</summary>
     Task<Session?> Find(string secret, CancellationToken cancellation = default);
 
+    /// <summary>Tells whether a sign-in to the portal, by its stored identifier, still stands.</summary>
+    Task<bool> IsSignedIn(string id, CancellationToken cancellation = default);
+
     /// <summary>Tells whether a portal cookie is due to be given to the browser again, so that it does not run out, and records that it is.</summary>
     Task<bool> Renew(Session session, CancellationToken cancellation = default);
 
@@ -58,7 +61,7 @@ internal sealed class SessionStore(IDatabase database, TimeProvider time) : ISes
             """
             SELECT s.id, s.user_id, s.parent, s.app_id, s.renewed
             FROM sessions s JOIN users u ON u.id = s.user_id
-            WHERE s.id = $id AND u.disabled = 0
+            WHERE s.id = $id AND u.disabled = 0 AND u.signup = 0
             """,
             row => new Session
             {
@@ -70,6 +73,13 @@ internal sealed class SessionStore(IDatabase database, TimeProvider time) : ISes
             },
             [("$id", Secrets.Hash(secret))],
             cancellation)).FirstOrDefault();
+
+    /// <inheritdoc />
+    public async Task<bool> IsSignedIn(string id, CancellationToken cancellation = default)
+        => await database.Scalar<long>(
+            "SELECT COUNT(*) FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = $id AND s.parent IS NULL AND u.disabled = 0",
+            [("$id", id)],
+            cancellation) > 0;
 
     /// <inheritdoc />
     public async Task<bool> Renew(Session session, CancellationToken cancellation = default)

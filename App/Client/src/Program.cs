@@ -12,4 +12,6 @@ builder.Services.AddScoped(_ =>
 builder.Services.AddScoped<IPortalApi, PortalApi>();
 builder.Services.AddScoped<IAccount, Account>();
 builder.Services.AddScoped<INotices, Notices>();
+builder.Services.AddScoped<IDevice, Device>();
+builder.Services.AddScoped<IMessaging, Messaging>();
 await builder.Build().RunAsync();

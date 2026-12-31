@@ -86,10 +86,7 @@
                         <WrapSwitch />
                         @if (Altered is not null)
                         {
-                            <span class="segmented" role="group" aria-label="View">
-                                <button type="button" aria-pressed="@(asDiff ? "true" : "false")" @onclick="() => asDiff = true">Diff</button>
-                                <button type="button" aria-pressed="@(asDiff ? "false" : "true")" @onclick="() => asDiff = false">File</button>
-                            </span>
+                            <StateSwitch Label="View" Text="@(asDiff ? "Diff" : "File")" Other="@(asDiff ? "File" : "Diff")" Glyph="@(asDiff ? "diff" : "file")" OnSwitch="() => asDiff = !asDiff" />
                         }
                         @if (!asDiff && content?.HasSource == true)
                         {

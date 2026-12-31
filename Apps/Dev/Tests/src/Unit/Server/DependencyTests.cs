@@ -17,7 +17,7 @@ public sealed class DependencyTests
     }
 
     private static async Task<string> Follow(Rig rig, string on, bool strict = true, bool start = true, bool auto = false)
-        => (await rig.Send("developer", new ReportChange
+        => (await rig.Send("developer", new AddChange
         {
             ProductId = rig.ProductId,
             LineId = rig.LineId,
@@ -158,7 +158,7 @@ public sealed class DependencyTests
         lacking[second] = [];
         await rig.Complete(second, JobKind.Update);
 
-        Assert.Equal("Now use it.", rig.Job(second).Prompt);
+        Assert.Equal(Rig.Framed("Now use it."), rig.Job(second).Prompt);
         Assert.Equal(ChangeState.Working, (await rig.Change(second)).Summary.State);
     }
 
@@ -213,7 +213,7 @@ public sealed class DependencyTests
 
         await rig.Send("developer", new RemoveDependency { ChangeId = second, OnChangeId = first });
 
-        Assert.Equal("Build on it.", rig.Job(second).Prompt);
+        Assert.Equal(Rig.Framed("Build on it."), rig.Job(second).Prompt);
         Assert.Empty((await rig.Change(second)).Dependencies);
     }
 
@@ -280,7 +280,7 @@ public sealed class DependencyTests
         Assert.Equal(0, (await rig.Change(second)).Loop!.Runs);
         await Land(rig, first);
         await rig.Tick();
-        Assert.Equal("Again.", rig.Job(second).Prompt);
+        Assert.Equal(Rig.Framed("Again."), rig.Job(second).Prompt);
     }
 
     [Fact]
@@ -293,7 +293,7 @@ public sealed class DependencyTests
         string cancelled = await rig.Report();
         await rig.Send("developer", new CancelChange { ChangeId = cancelled });
         string other = (await rig.Send("owner", new CreateLine { ProductId = rig.ProductId })).Id;
-        string apart = (await rig.Send("developer", new ReportChange { ProductId = rig.ProductId, LineId = other, Discussion = "Elsewhere." })).Id;
+        string apart = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, LineId = other, Discussion = "Elsewhere." })).Id;
 
         Task Depend(string change, string on, string user = "developer")
             => rig.Send(user, new SetDependency { ChangeId = change, OnChangeId = on });

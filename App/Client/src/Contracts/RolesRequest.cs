@@ -1,10 +1,10 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// The roles of a user.
+/// The roles an account is to hold.
 /// </summary>
 public sealed record RolesRequest
 {
     /// <summary>Gets the roles.</summary>
-    public IReadOnlyList<long> Roles { get; init; } = [];
+    public IReadOnlyList<HeldRoleView> Roles { get; init; } = [];
 }

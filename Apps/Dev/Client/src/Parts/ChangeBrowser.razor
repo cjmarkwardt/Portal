@@ -2,10 +2,12 @@
 @inherits LiveView
 <header class="pane-head">
     <h2><Icon Name="folder" />Files</h2>
-    <div class="segmented" role="group" aria-label="Files Shown">
-        <button type="button" aria-pressed="@(everything ? "false" : "true")" @onclick="() => Show(false)">Changed <span class="count">@changed.Count</span></button>
-        <button type="button" aria-pressed="@(everything ? "true" : "false")" @onclick="() => Show(true)">All</button>
-    </div>
+    <StateSwitch Label="Files Shown" Text="@(everything ? "All" : "Changed")" Other="@(everything ? "Changed" : "All")" Glyph="@(everything ? "folder" : "diff")" OnSwitch="() => Show(!everything)">
+        @if (!everything)
+        {
+            <span class="count">@changed.Count</span>
+        }
+    </StateSwitch>
     @if (changed.Count > 0)
     {
         <span class="totals"><span class="good">+@changed.Sum(file => file.Added)</span> <span class="bad">-@changed.Sum(file => file.Removed)</span></span>
@@ -101,14 +103,11 @@
                         <WrapSwitch />
                         @if (file.Status != "deleted")
                         {
-                            <div class="segmented" role="group" aria-label="View">
-                                <button type="button" aria-pressed="true">Diff</button>
-                                <button type="button" aria-pressed="false" @onclick="() => ShowAs(true)">File</button>
-                            </div>
+                            <StateSwitch Label="View" Text="Diff" Other="File" Glyph="diff" OnSwitch="() => ShowAs(true)" />
                         }
                     </div>
                     <Diff File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
-                          CanComment="CanComment" StartOpen="true" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished ? OnPrompt : null)" />
+                          CanComment="CanComment" StartOpen="true" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report ? OnPrompt : null)" />
                 </div>
             }
             @if (Current is null)
@@ -126,10 +125,7 @@
                     <WrapSwitch />
                     @if (changed.Any(file => file.Path == Current))
                     {
-                        <div class="segmented" role="group" aria-label="View">
-                            <button type="button" aria-pressed="false" @onclick="() => ShowAs(false)">Diff</button>
-                            <button type="button" aria-pressed="true">File</button>
-                        </div>
+                        <StateSwitch Label="View" Text="File" Other="Diff" Glyph="file" OnSwitch="() => ShowAs(false)" />
                     }
                 </div>
                 @if (refusal is not null)

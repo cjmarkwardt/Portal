@@ -9,6 +9,9 @@ internal sealed record CommentData
     /// <summary>Who wrote it.</summary>
     public string AuthorId { get; set; } = "";
 
+    /// <summary>Gets or sets the role they had when they wrote it.</summary>
+    public Role AuthorRole { get; set; }
+
     /// <summary>The text.</summary>
     public string Text { get; set; } = "";
 

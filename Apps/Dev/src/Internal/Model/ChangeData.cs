@@ -30,6 +30,24 @@ internal sealed record ChangeData
     /// <summary>Who reported it.</summary>
     public string ReporterId { get; set; } = "";
 
+    /// <summary>Gets or sets the role the reporter had when they reported it.</summary>
+    public Role ReporterRole { get; set; }
+
+    /// <summary>Gets or sets who wrote what was reported, when that is not the reporter, as on a replicated change.</summary>
+    public string? ReportWriterId { get; set; }
+
+    /// <summary>Gets or sets whether it was reported and no developer has opened it yet.</summary>
+    public bool IsUnopened { get; set; }
+
+    /// <summary>Gets or sets whether it is kept whole rather than compacted.</summary>
+    public bool IsKept { get; set; }
+
+    /// <summary>Gets or sets whether it was compacted.</summary>
+    public bool IsCompacted { get; set; }
+
+    /// <summary>Gets or sets when it was last cancelled.</summary>
+    public DateTimeOffset? Cancelled { get; set; }
+
     /// <summary>Labels.</summary>
     public HashSet<string> LabelIds { get; set; } = [];
 
@@ -62,9 +80,6 @@ internal sealed record ChangeData
 
     /// <summary>The AI thread.</summary>
     public List<ThreadData> Thread { get; set; } = [];
-
-    /// <summary>Users let edit all prompts.</summary>
-    public HashSet<string> EditorIds { get; set; } = [];
 
     /// <summary>The job under way.</summary>
     public string? JobId { get; set; }
@@ -141,6 +156,12 @@ internal sealed record ChangeData
     /// <summary>Why cancelled.</summary>
     public string? CancelReason { get; set; }
 
+    /// <summary>Who cancelled it, whose reason goes with what they wrote.</summary>
+    public string? CancelledBy { get; set; }
+
+    /// <summary>Who started an update that maintenance cut off, which is started again after it.</summary>
+    public string? UpdateAfter { get; set; }
+
     /// <summary>Gets or sets the change that already covers it, when it was cancelled as a duplicate.</summary>
     public string? DuplicateOf { get; set; }
 
@@ -177,11 +198,11 @@ internal sealed record ChangeData
     /// <summary>Who took part.</summary>
     public HashSet<string> CreditIds { get; set; } = [];
 
-    /// <summary>Who tracks it.</summary>
-    public HashSet<string> TrackerIds { get; set; } = [];
+    /// <summary>Who follows it.</summary>
+    public HashSet<string> FollowerIds { get; set; } = [];
 
-    /// <summary>Who stopped tracking.</summary>
-    public HashSet<string> UntrackerIds { get; set; } = [];
+    /// <summary>Who stopped following it.</summary>
+    public HashSet<string> UnfollowerIds { get; set; } = [];
 
     /// <summary>When each saw it.</summary>
     public Dictionary<string, DateTimeOffset> Seen { get; set; } = new();

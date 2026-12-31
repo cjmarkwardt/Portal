@@ -5,7 +5,7 @@ namespace Markwardt.Portal.Tests;
 /// </summary>
 internal sealed class FakeGitHub : IAsyncDisposable
 {
-    private readonly Dictionary<(string Repository, string Tag), IReadOnlyList<(string Name, byte[] Content, string? Label)>> releases = [];
+    private readonly Dictionary<(string Repository, string Tag), IReadOnlyList<(string Name, byte[] Content)>> releases = [];
     private readonly Dictionary<string, string> newest = [];
     private readonly Dictionary<string, byte[]> files = [];
     private WebApplication app = null!;
@@ -22,30 +22,21 @@ internal sealed class FakeGitHub : IAsyncDisposable
         app = builder.Build();
         app.MapGet("/repos/{owner}/{name}/releases/latest", (string owner, string name) =>
             newest.TryGetValue($"{owner}/{name}", out string? tag) ? Answer($"{owner}/{name}", tag) : Results.NotFound());
-        app.MapGet("/repos/{owner}/{name}/releases/tags/{tag}", (string owner, string name, string tag) => Answer($"{owner}/{name}", tag));
         app.MapGet("/download/{id}", (string id) => Results.Bytes(files[id]));
         await app.StartAsync();
         Url = app.Urls.First();
     }
 
-    /// <summary>Publishes a release of the Dev module.</summary>
-    public async Task PublishDev(string tag)
-        => Publish("owner/dev", tag, await Published.Dev());
-
     /// <summary>Makes a release with one file the newest one of a repository.</summary>
-    public void Publish(string repository, string tag, byte[] content, string asset = "app.dll")
-        => Publish(repository, tag, (asset, content, null));
-
-    /// <summary>Makes a release the newest one of a repository.</summary>
-    public void Publish(string repository, string tag, params (string Name, byte[] Content, string? Label)[] assets)
+    public void Publish(string repository, string tag, byte[] content, string asset)
     {
-        releases[(repository, tag)] = assets;
+        releases[(repository, tag)] = [(asset, content)];
         newest[repository] = tag;
     }
 
     private IResult Answer(string repository, string tag)
     {
-        if (!releases.TryGetValue((repository, tag), out IReadOnlyList<(string Name, byte[] Content, string? Label)>? assets))
+        if (!releases.TryGetValue((repository, tag), out IReadOnlyList<(string Name, byte[] Content)>? assets))
         {
             return Results.NotFound();
         }
@@ -60,9 +51,7 @@ internal sealed class FakeGitHub : IAsyncDisposable
                 return new
                 {
                     name = asset.Name,
-                    label = asset.Label,
                     browser_download_url = $"{Url}/download/{id}",
-                    url = $"{Url}/download/{id}",
                     size = asset.Content.Length,
                     digest = $"sha256:{Convert.ToHexStringLower(SHA256.HashData(asset.Content))}",
                 };

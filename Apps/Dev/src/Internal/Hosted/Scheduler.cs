@@ -21,6 +21,7 @@ internal sealed class Scheduler : IScheduler
     private readonly TimeSpan untaken = TimeSpan.FromMinutes(5);
     private readonly TimeSpan silent = TimeSpan.FromMinutes(2);
     private readonly TimeSpan tidyEvery = TimeSpan.FromHours(1);
+    private readonly TimeSpan upgradeEvery = TimeSpan.FromMinutes(1);
     private readonly IStore store;
     private readonly IEngines engines;
     private readonly IAgents agents;
@@ -41,13 +42,22 @@ internal sealed class Scheduler : IScheduler
     private readonly IRunnerAsks asks;
     private readonly IRunnerLink link;
     private readonly INotifier notifier;
+    private readonly IVisits visits;
+    private readonly IPostLimits postLimits;
+    private readonly IUploadLimits uploadLimits;
+    private readonly IAttachments attachments;
+    private readonly ICompactor compactor;
+    private readonly IMaintenance maintenance;
+    private readonly ILegacyUpgrade upgrade;
     private readonly TimeProvider time;
     private readonly ILogger<Scheduler> logger;
     private DateTimeOffset invitesAt;
     private DateTimeOffset usageAt;
+    private DateTimeOffset upgradeAt;
     private DateTimeOffset tidyAt;
     private Task tidying = Task.CompletedTask;
     private Task backing = Task.CompletedTask;
+    private bool isResting;
     private Task reading = Task.CompletedTask;
 
     /// <summary>Creates it.</summary>
@@ -73,7 +83,14 @@ internal sealed class Scheduler : IScheduler
     /// <param name="asks">What runners are asked.</param>
     /// <param name="link">Which runners are connected.</param>
     /// <param name="notifier">The notifications.</param>
-    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IReleases releases, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, IAgents agents, IRemovals removals, IRunnerService runners, IRunnerAsks asks, IRunnerLink link, INotifier notifier)
+    /// <param name="visits">Forgets old addresses and bans.</param>
+    /// <param name="postLimits">Forgets old reports and comments.</param>
+    /// <param name="uploadLimits">Forgets old uploads.</param>
+    /// <param name="attachments">Deletes files nothing uses.</param>
+    /// <param name="compactor">Compacts what is long over.</param>
+    /// <param name="maintenance">Says when nothing is to be done.</param>
+    /// <param name="upgrade">Deletes what was made before Spaces.</param>
+    public Scheduler(IStore store, IChangeMachine machine, IChangeFactory changes, IReleases releases, IAccess access, IEngineLimits limits, IInvites invites, IBackups backups, IPeople people, IWorkerClient worker, IActions actions, TimeProvider time, ILogger<Scheduler> logger, IDependencies dependencies, IPins pins, IEngines engines, IAgents agents, IRemovals removals, IRunnerService runners, IRunnerAsks asks, IRunnerLink link, INotifier notifier, IVisits visits, IPostLimits postLimits, IUploadLimits uploadLimits, IAttachments attachments, ICompactor compactor, IMaintenance maintenance, ILegacyUpgrade upgrade)
     {
         this.store = store;
         this.machine = machine;
@@ -97,13 +114,32 @@ internal sealed class Scheduler : IScheduler
         this.asks = asks;
         this.link = link;
         this.notifier = notifier;
+        this.visits = visits;
+        this.postLimits = postLimits;
+        this.uploadLimits = uploadLimits;
+        this.attachments = attachments;
+        this.compactor = compactor;
+        this.maintenance = maintenance;
+        this.upgrade = upgrade;
     }
 
     /// <inheritdoc />
     public async Task Tick(CancellationToken cancellation = default)
     {
+        if (maintenance.IsOn)
+        {
+            isResting = true;
+            return;
+        }
+
         DateTimeOffset now = time.GetUtcNow();
         await people.Refresh(cancellation: cancellation);
+        if (isResting)
+        {
+            isResting = false;
+            await store.Run(Wake, cancellation);
+        }
+
         if (now >= invitesAt)
         {
             invitesAt = now + inviteEvery;
@@ -117,7 +153,8 @@ internal sealed class Scheduler : IScheduler
             reading = ReadUsage(cancellation);
         }
 
-        List<string> due = await store.Run(
+        bool hasOld = false;
+        await store.Run(
             () =>
             {
                 foreach (SuiteState suite in store.Suites.ToList())
@@ -156,16 +193,20 @@ internal sealed class Scheduler : IScheduler
                     Try(() => machine.Unblock(suite));
                     Try(() => machine.PumpMerges(suite));
                     Try(() => TellWaits(suite));
+                    Try(() => visits.Expire(suite));
+                    Try(() => postLimits.Expire(suite));
+                    Try(() => compactor.Compact(suite));
+                    Try(() => attachments.Sweep(suite));
                 }
 
                 Try(TellOwners);
-
-                return store.Suites.Where(suite => IsBackupDue(suite.Data)).Select(suite => suite.Id).ToList();
+                Try(uploadLimits.Expire);
+                hasOld = store.Global.Suites.Any(entry => entry.IsOld);
             },
             cancellation);
-        if (due.Count > 0 && backing.IsCompleted)
+        if (backing.IsCompleted)
         {
-            backing = BackUp(due, cancellation);
+            backing = BackUp(cancellation);
         }
 
         // Not beside a backup, which reads what tidying removes.
@@ -174,30 +215,80 @@ internal sealed class Scheduler : IScheduler
             tidyAt = now + tidyEvery;
             tidying = Tidy(cancellation);
         }
+
+        // What was made before Spaces goes as soon as the update stays, and the worker may take a moment to be reached.
+        if (hasOld && now >= upgradeAt && tidying.IsCompleted && backing.IsCompleted)
+        {
+            upgradeAt = now + upgradeEvery;
+            tidying = Upgrade(cancellation);
+        }
     }
 
     /// <inheritdoc />
     public Task Settle()
         => Task.WhenAll(backing, tidying, reading);
 
-    private async Task BackUp(IReadOnlyList<string> suiteIds, CancellationToken cancellation = default)
+    private async Task BackUp(CancellationToken cancellation = default)
     {
-        foreach (string suiteId in suiteIds)
+        try
         {
-            try
+            await backups.MakeDue(cancellation);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Backing up failed.");
+        }
+    }
+
+    // Runners were not listened to during maintenance, so none of them counts as gone for that.
+    private void Wake()
+    {
+        foreach (RunnerData runner in store.Global.Runners.Where(runner => !runner.IsRemoved))
+        {
+            link.Heard(runner.Id);
+        }
+
+        foreach (RunData run in store.Suites.SelectMany(suite => suite.Runs).Where(run => run.Heard is not null && run.State is RunState.Waiting or RunState.Running))
+        {
+            run.Heard = time.GetUtcNow();
+        }
+
+        foreach (SuiteState suite in store.Suites.ToList())
+        {
+            foreach (ChangeData change in suite.Changes.Where(change => change.UpdateAfter is not null).ToList())
             {
-                await backups.Make(suiteId, cancellation);
+                string userId = change.UpdateAfter!;
+                change.UpdateAfter = null;
+                Try(() => machine.Update(suite, change, userId));
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger.LogError(exception, "Backing up the suite {Suite} failed.", suiteId);
-            }
+        }
+    }
+
+    private async Task Upgrade(CancellationToken cancellation = default)
+    {
+        try
+        {
+            await upgrade.Run(cancellation);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Removing the suites made before Spaces failed.");
         }
     }
 
     // Has the worker remove what nothing needs.
     private async Task Tidy(CancellationToken cancellation = default)
     {
+        try
+        {
+            await upgrade.Run(cancellation);
+            await backups.Expire(cancellation);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Removing what is no longer kept failed.");
+        }
+
         List<TidySuite> found = await store.Run(
             () => store.Suites.Select(suite => new TidySuite
             {
@@ -221,10 +312,6 @@ internal sealed class Scheduler : IScheduler
             }
         }
     }
-
-    private bool IsBackupDue(SuiteData suite)
-        => suite.BackupHours > 0 && suite.BackupLocation.Length > 0
-            && (suite.LastBackupTry ?? suite.LastBackup) is var last && (last is null || last.Value.AddHours(suite.BackupHours) <= time.GetUtcNow());
 
     private void Try(Action action)
     {
@@ -273,7 +360,7 @@ internal sealed class Scheduler : IScheduler
     private void Resume(SuiteState suite, ChangeData change)
     {
         if (change.State != ChangeState.Paused || change.Pause is not { } pause
-            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit) || dependencies.IsHeld(suite, change)
+            || (pause.ResumeAt is null && pause.BelowUsage is null && !pause.IsLimit && !pause.IsMaintenance) || dependencies.IsHeld(suite, change)
             || agents.Of(suite, change) is not { } pick)
         {
             return;
@@ -292,6 +379,7 @@ internal sealed class Scheduler : IScheduler
             pause.ResumeAt = null;
             pause.BelowUsage = null;
             pause.IsLimit = false;
+            pause.IsMaintenance = false;
             machine.Note(change, "It no longer resumes by itself: whoever set that may no longer run it.");
             return;
         }
@@ -306,7 +394,7 @@ internal sealed class Scheduler : IScheduler
 
     private void Retitle(SuiteState suite, ChangeData change)
     {
-        if (change.NeedsTitle && change.TitleJobId is null && change.State is not (ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))
+        if (change.NeedsTitle && change.TitleJobId is null && change.State is not (ChangeState.Report or ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))
         {
             machine.Title(suite, change);
         }
@@ -340,7 +428,7 @@ internal sealed class Scheduler : IScheduler
             return;
         }
 
-        ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, cycle.Text, [], "", []);
+        ChangeData change = changes.Create(suite, product, cycle.LineId, cycle.UserId, "", [], "", []);
         change.Agent = choice.Pick;
         change.Target = new() { EngineId = choice.Leaf.Engine.Id, Model = choice.Leaf.Model, Effort = choice.Leaf.Effort };
         cycle.Runs++;
@@ -353,8 +441,9 @@ internal sealed class Scheduler : IScheduler
         change.AutoCompleteBy = cycle.AutoComplete ? cycle.UserId : null;
         change.AutoMerge = cycle.AutoMerge;
         change.AutoMergeBy = cycle.AutoMerge ? cycle.UserId : null;
-        machine.Prompt(suite, change, new() { Id = Ids.New(), Text = cycle.Text, AuthorId = cycle.UserId, UserId = cycle.UserId }, false);
-        machine.Title(suite, change);
+        PromptData prompt = new() { Id = Ids.New(), Text = cycle.Text, AuthorId = cycle.UserId, AuthorRole = cycle.Role, UserId = cycle.UserId, IsFirst = true };
+        machine.Prompt(suite, change, prompt, false);
+        machine.Title(suite, change, prompt);
     }
 
     // Hosts are told once when work waits for want of an agent that can take it, until it no longer does.
@@ -428,7 +517,7 @@ internal sealed class Scheduler : IScheduler
         {
             if (engine.IsUnready && !engine.IsOwnerTold)
             {
-                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The engine lacks its API key" : "The engine is signed out", "agents?tab=runners");
+                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The text engine lacks its API key" : "The text engine is signed out", "runners");
             }
 
             engine.IsOwnerTold = engine.IsUnready;
@@ -438,7 +527,7 @@ internal sealed class Scheduler : IScheduler
         {
             if (engine.IsUnready && !engine.IsOwnerTold)
             {
-                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "agents?tab=runners");
+                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "runners");
             }
 
             engine.IsOwnerTold = engine.IsUnready;

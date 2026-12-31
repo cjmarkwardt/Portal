@@ -35,8 +35,23 @@ internal interface IPortalUpdater
     /// <summary>Puts the queued version in place and tells whether there was one.</summary>
     bool Apply();
 
-    /// <summary>Records that this version started well, or that an update before it did not.</summary>
+    /// <summary>Records that an update before this version was undone, if one was.</summary>
     Task Started(CancellationToken cancellation = default);
+
+    /// <summary>Gets a value indicating whether this version came with an update that can still be undone.</summary>
+    bool IsUnconfirmed { get; }
+
+    /// <summary>Gets a value indicating whether ending the process now gets the version before back.</summary>
+    bool CanUndo { get; }
+
+    /// <summary>Notes what the version before is to report, should the update be undone.</summary>
+    Task Note(string reason, CancellationToken cancellation = default);
+
+    /// <summary>Makes this version the one that stays.</summary>
+    void Confirm();
+
+    /// <summary>Says that the portal is being stopped before the update was confirmed, which is no failure of it.</summary>
+    void Interrupted();
 }
 
 /// <inheritdoc />
@@ -95,18 +110,31 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
     /// <inheritdoc />
     public async Task Check(CancellationToken cancellation = default)
     {
-        ReleaseInfo? release = await releases.Latest(config.UpdateRepository, cancellation: cancellation);
+        ReleaseInfo? release = await releases.Latest(config.UpdateRepository, cancellation);
         await settings.Set(latestSetting, release?.Version, cancellation);
     }
+
+    /// <inheritdoc />
+    public bool IsUnconfirmed => installation.Executable is { } executable && File.Exists(Marker(executable, PendingMarker));
+
+    /// <inheritdoc />
+    public bool CanUndo => IsUnconfirmed && File.Exists(Marker(installation.Executable!, AttemptedMarker));
 
     /// <inheritdoc />
     public async Task Stage(CancellationToken cancellation = default)
     {
         string executable = installation.Executable ?? throw new PortalException("This portal does not run from an installed release, so it cannot update itself.");
+
+        // Another update now would take the place of the version to fall back to.
+        if (IsUnconfirmed)
+        {
+            throw new PortalException("The last update is still starting.");
+        }
+
         await updating.WaitAsync(cancellation);
         try
         {
-            ReleaseInfo release = await releases.Latest(config.UpdateRepository, cancellation: cancellation) ?? throw new PortalException($"{config.UpdateRepository} has no release, or the portal cannot see it.");
+            ReleaseInfo release = await releases.Latest(config.UpdateRepository, cancellation) ?? throw new PortalException($"{config.UpdateRepository} has no release, or the portal cannot see it.");
             if (!ReleaseVersion.IsNewer(release.Version, installation.Version))
             {
                 await settings.Set(latestSetting, release.Version, cancellation);
@@ -185,9 +213,37 @@ internal sealed class PortalUpdater(IReleaseSource releases, ISettingsStore sett
             await settings.Set(failureSetting, $"Version {version} did not start, so the version before it was restored.", cancellation);
             File.Delete(failed);
         }
+    }
 
-        File.Delete(Path.Combine(folder, PendingMarker));
-        File.Delete(Path.Combine(folder, AttemptedMarker));
+    /// <inheritdoc />
+    public async Task Note(string reason, CancellationToken cancellation = default)
+    {
+        if (IsUnconfirmed)
+        {
+            // The script that falls back renames this file to the one the version before reads the version from,
+            // so the reason goes along with the version. Earlier portals show both as they are.
+            string line = reason.ReplaceLineEndings(" ").Trim().TrimEnd('.');
+            await File.WriteAllTextAsync(Marker(installation.Executable!, PendingMarker), $"{installation.Version} ({(line.Length > 400 ? $"{line[..400]}..." : line)})", cancellation);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Confirm()
+    {
+        if (installation.Executable is { } executable)
+        {
+            File.Delete(Marker(executable, PendingMarker));
+            File.Delete(Marker(executable, AttemptedMarker));
+        }
+    }
+
+    /// <inheritdoc />
+    public void Interrupted()
+    {
+        if (installation.Executable is { } executable)
+        {
+            File.Delete(Marker(executable, AttemptedMarker));
+        }
     }
 
     private string Marker(string executable, string name)

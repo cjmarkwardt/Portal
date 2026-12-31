@@ -1,22 +1,31 @@
 @page "/admin/users"
+@page "/admin/users/{Id}"
 @inherits PortalPage
 
 <h1 class="sr-only">Users</h1>
 @if (Problem is not null)
 {
-    <div class="card"><p class="bad">@Problem</p></div>
+    <div class="card"><p class="bad">@Problem</p><p><a href="admin/users">Users</a></p></div>
 }
 else if (view is not null)
 {
+    <div class="@(reports.Count > 0 ? "with-side" : null)">
+    <div>
+    <div class="tools">
+        <input type="search" aria-label="Filter Users" placeholder="Filter" @bind="filter" @bind:event="oninput" />
+    </div>
     <div class="card">
         <table class="stack">
-            <thead><tr><th>Email</th><th>Name</th><th>Roles</th><th>State</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>State</th></tr></thead>
             <tbody>
-                @foreach (UserRow user in view.Users)
+                @foreach (UserRow user in Shown)
                 {
-                    <tr>
-                        <td><a href="admin/users/@user.Id">@user.Email</a> @if (user.IsVerified) { <Verified /> }</td>
-                        <td data-label="Name">@user.Name</td>
+                    <tr @key="user.Id">
+                        <td>
+                            <a class="who" href="admin/users/@user.Id"><AccountAvatar Id="@user.Id" Name="@user.Name" Version="@user.Avatar" />@(user.Name.Length > 0 ? user.Name : "No Name")</a>
+                            @if (user.IsVerified) { <Verified /> }
+                        </td>
+                        <td data-label="Email">@user.Email</td>
                         <td data-label="Roles">@user.Roles</td>
                         <td data-label="State"><State Value="@user.State" /></td>
                     </tr>
@@ -24,55 +33,237 @@ else if (view is not null)
             </tbody>
         </table>
     </div>
-    <div class="columns">
-        <div class="card">
-            <h2>Add User</h2>
-            <form @onsubmit="Invite">
-                <label for="email">Email</label>
-                <input id="email" type="email" required @bind="email" />
-                <label for="name">Name</label>
-                <input id="name" type="text" maxlength="80" @bind="name" />
-                <RoleBoxes Roles="view.Roles" Held="held" />
-                <button disabled="@Busy">Invite</button>
-            </form>
-        </div>
-        <div class="card">
-            <h2>Sign-up</h2>
-            <form @onsubmit="SaveSignUp">
-                <label class="check"><input type="checkbox" @bind="open" /> Open Sign-Up</label>
-                <label class="check"><input type="checkbox" @bind="approval" /> Require Approval</label>
-                <button disabled="@Busy">Save</button>
-            </form>
-        </div>
+    </div>
+    @if (reports.Count > 0)
+    {
+        <aside aria-label="Reported Messages">
+            <h2>Reported Messages</h2>
+            @foreach (ReportRow report in reports)
+            {
+                <div class="card" @key="report.Id">
+                    <p>
+                        @if (report.SenderId is { } sender)
+                        {
+                            <a href="admin/users/@sender">@report.Sender</a>
+                        }
+                        else
+                        {
+                            <strong>@report.Sender</strong>
+                        }
+                        @if (report.SenderDisabled)
+                        {
+                            <span class="badge bad">Disabled</span>
+                        }
+                        @(" ")
+                        <span class="muted">to @report.Reporter, @report.Sent.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
+                    </p>
+                    @if (report.Text.Length > 0)
+                    {
+                        <p class="message-text">@report.Text</p>
+                    }
+                    @foreach (MessageFileRow attached in report.Files)
+                    {
+                        <p @key="attached.Id">
+                            @if (attached.Expired)
+                            {
+                                <span class="muted">@attached.Name (Expired)</span>
+                            }
+                            else
+                            {
+                                <a href="api/admin/reports/@report.Id/files/@attached.Id" download="@attached.Name">@attached.Name</a>
+                            }
+                        </p>
+                    }
+                    <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"api/admin/reports/{report.Id}/settle")'>Settle</button>
+                </div>
+            }
+        </aside>
+    }
     </div>
 }
 
+@if (Id is not null && chosen is not null && chosen.Id == Id)
+{
+    <Dialog Title="@(chosen.Name.Length > 0 ? chosen.Name : chosen.Email)" OnClose="Close">
+        <p class="row">
+            <AccountAvatar Id="@chosen.Id" Name="@chosen.Name" Version="@chosen.Avatar" Class="big" />
+            <State Value="@chosen.State" />
+            @if (chosen.IsVerified) { <Verified /> }
+            @if (!chosen.IsConfirmed && chosen.State != "Unconfirmed")
+            {
+                <span class="badge warn">Address Unconfirmed</span>
+            }
+        </p>
+        @if (Notices.Current is { Message: { } message } notice)
+        {
+            <p class="@(notice.IsError ? "bad" : "good")" role="status">@message</p>
+            @if (notice.Link is not null)
+            {
+                <code class="link">@notice.Link</code>
+            }
+        }
+        <form @onsubmit="Save">
+            <label for="name">Display Name</label>
+            <input id="name" type="text" autocomplete="off" maxlength="80" @bind="name" />
+            <label for="email">Email</label>
+            <input id="email" type="email" autocomplete="off" required @bind="email" />
+            @foreach (RoleGroupView group in chosen.Offered)
+            {
+                <h3 @key="group.Module">@group.Name Roles</h3>
+                @foreach (RoleOptionView role in group.Roles)
+                {
+                    HeldRoleView choice = new() { Module = group.Module, Id = role.Id };
+                    <label class="check" title="@role.Description">
+                        <input type="checkbox" checked="@held.Contains(choice)" @onchange="change => Choose(choice, change.Value is true)" />
+                        @role.Name
+                    </label>
+                }
+            }
+            <p class="row">
+                <button disabled="@Busy">Save</button>
+                <button type="button" class="quiet" @onclick="Close">Close</button>
+            </p>
+        </form>
+        <p class="row">
+            @if (!chosen.IsConfirmed)
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("confirm")'>Confirm Email</button>
+            }
+            @if (chosen.IsVerified || (chosen.Name.Length > 0 && chosen.State != "Unconfirmed"))
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick="Verify">@(chosen.IsVerified ? "Remove Verification" : "Verify")</button>
+            }
+            @if (!chosen.IsDisabled)
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("link")'>Password Link</button>
+            }
+            @if (chosen.Avatar is not null)
+            {
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("avatar/remove")'>Remove Avatar</button>
+            }
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act(chosen.IsDisabled ? "enable" : "disable")'>@(chosen.IsDisabled ? "Enable" : "Disable")</button>
+            @if (!deleting)
+            {
+                <button type="button" class="danger" disabled="@Busy" @onclick="AskDelete">Delete</button>
+            }
+        </p>
+        @if (deleting)
+        {
+            @foreach (string warning in warnings)
+            {
+                <p class="warn">@warning</p>
+            }
+            <label class="check"><input type="checkbox" @bind="withContent" /> Also Delete What They Wrote</label>
+            <p class="row">
+                <button type="button" class="danger" disabled="@Busy" @onclick="Delete">Delete For Good</button>
+                <button type="button" class="quiet" @onclick="() => deleting = false">Keep</button>
+            </p>
+        }
+    </Dialog>
+}
+
 @code {
-    private readonly HashSet<long> held = [];
+    private readonly HashSet<HeldRoleView> held = [];
 
     private UsersView? view;
-    private string email = string.Empty;
+    private UserView? chosen;
+    private string filter = string.Empty;
     private string name = string.Empty;
-    private bool open;
-    private bool approval;
+    private string email = string.Empty;
+    private bool deleting;
+    private bool withContent;
+    private IReadOnlyList<string> warnings = [];
+    private IReadOnlyList<ReportRow> reports = [];
+
+    /// <summary>Gets or sets the user shown in the popup.</summary>
+    [Parameter]
+    public string? Id { get; set; }
+
+    private string Path => $"api/admin/users/{Uri.EscapeDataString(Id ?? string.Empty)}";
+
+    private IEnumerable<UserRow> Shown
+        => view!.Users.Where(user => new[] { user.Name, user.Email, user.Roles, user.State }.Any(text => text.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)));
 
     /// <inheritdoc />
     protected override async Task Load()
     {
         view = await Api.Get<UsersView>("api/admin/users");
-        open = view.SignUp.IsOpen;
-        approval = view.SignUp.NeedsApproval;
-    }
-
-    private async Task Invite()
-    {
-        if (await Do("api/admin/users", new UserInviteRequest { Email = email, Name = name, Roles = [.. held] }) is { IsError: false })
+        reports = await Api.Get<IReadOnlyList<ReportRow>>("api/admin/reports");
+        await Account.Refresh();
+        if (chosen?.Id != Id)
         {
-            email = name = string.Empty;
+            deleting = false;
+        }
+
+        chosen = Id is null ? null : await Api.Get<UserView>(Path);
+        if (chosen is not null)
+        {
+            name = chosen.Name;
+            email = chosen.Email;
             held.Clear();
+            held.UnionWith(chosen.Held);
         }
     }
 
-    private Task SaveSignUp()
-        => Do("api/admin/signup", new SignUpView { IsOpen = open, NeedsApproval = approval });
+    private void Close()
+        => Navigation.NavigateTo("admin/users");
+
+    private void Choose(HeldRoleView role, bool wanted)
+    {
+        if (wanted)
+        {
+            held.Add(role);
+        }
+        else
+        {
+            held.Remove(role);
+        }
+    }
+
+    // Only what was changed is sent, the first refusal ending it.
+    private async Task Save()
+    {
+        UserView shown = chosen!;
+        string newName = name;
+        string newEmail = email;
+        List<HeldRoleView> roles = [.. held];
+        bool rolesChanged = !held.SetEquals(shown.Held);
+        if (newName != shown.Name && await Do($"{Path}/name", new NameRequest { Name = newName }) is not { IsError: false })
+        {
+            return;
+        }
+
+        if (newEmail != shown.Email && await Do($"{Path}/email", new EmailRequest { Email = newEmail }) is not { IsError: false })
+        {
+            return;
+        }
+
+        if (rolesChanged)
+        {
+            await Do($"{Path}/roles", new RolesRequest { Roles = roles });
+        }
+    }
+
+    private Task Act(string action)
+        => Do($"{Path}/{action}");
+
+    private Task Verify()
+        => Do($"{Path}/{(chosen!.IsVerified ? "unverify" : "verify")}", new VerifyRequest { Verified = !chosen.IsVerified, Name = chosen.Name });
+
+    private async Task AskDelete()
+    {
+        try
+        {
+            warnings = (await Api.Get<DeletionView>($"{Path}/deletion")).Warnings;
+            withContent = false;
+            deleting = true;
+        }
+        catch (ApiException exception)
+        {
+            Notices.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+    }
+
+    private Task Delete()
+        => Do($"{Path}/delete", new DeleteAccountRequest { WithContent = withContent });
 }

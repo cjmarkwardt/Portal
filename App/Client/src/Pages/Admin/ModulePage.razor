@@ -10,24 +10,11 @@ else if (view is not null && view.Module.Id == Id)
 {
     ModuleRow module = view.Module;
     <h1>@module.Name</h1>
-    <Waiting Updates="view.Waiting" Cancel="Cancel" />
     <div class="card">
         <p>@view.Description</p>
         <p>
-            <State Value="@module.State" /> · version @module.Version · library @(view.Library ?? "unknown")<br />
-            <a href="@($"{module.Url}/")" target="_top">@module.Url</a><br />
-            @if (view.IsBundled)
-            {
-                <span class="muted">Comes with the portal</span>
-            }
-            else if (view.SourceUrl is not null)
-            {
-                <a href="@view.SourceUrl" target="_blank" rel="noreferrer">@view.Source</a>
-            }
-            else
-            {
-                <span class="muted">@view.Source</span>
-            }
+            <State Value="@module.State" /><br />
+            <a href="@($"{module.Url}/")" target="_top">@module.Url</a>
         </p>
         @if (module.Error is not null)
         {
@@ -35,105 +22,47 @@ else if (view is not null && view.Module.Id == Id)
         }
         @if (view.IsEnabled)
         {
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("restart")'>Restart</button>
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("stop")'>Stop</button>
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"{Path}/disable")'>Disable</button>
         }
         else
         {
-            <button type="button" disabled="@Busy" @onclick='() => Act("start")'>Start</button>
-        }
-        @if (module.Update is not null)
-        {
-            <button type="button" disabled="@Busy" @onclick='() => Act("update")'>Update To @module.Update</button>
-        }
-        else if (!view.IsBundled)
-        {
-            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Act("check")'>Check For Updates</button>
+            <button type="button" disabled="@Busy" @onclick='() => Do($"{Path}/enable")'>Enable</button>
         }
     </div>
-    <div class="columns">
-        @if (view.Settings.Count > 0)
-        {
-            <div class="card">
-                <h2>Settings</h2>
-                <form @onsubmit="SaveSettings">
-                    @foreach (SettingView setting in view.Settings)
-                    {
-                        <label for="setting-@setting.Id">@setting.Name</label>
-                        <input id="setting-@setting.Id" type="@(setting.IsSecret ? "password" : "text")" autocomplete="new-password"
-                               placeholder="@(setting.IsSecret ? setting.IsSet ? "Unchanged" : "Not set" : string.Empty)"
-                               value="@values.GetValueOrDefault(setting.Id)" @onchange="change => values[setting.Id] = change.Value?.ToString() ?? string.Empty" />
-                        <div class="muted">@setting.Description</div>
-                        @if (setting.IsSet)
-                        {
-                            <label class="check">
-                                <input type="checkbox" checked="@reset.Contains(setting.Id)" @onchange="change => Reset(setting.Id, change.Value is true)" />
-                                Reset
-                            </label>
-                        }
-                    }
-                    <button disabled="@Busy">Save And Restart</button>
-                </form>
-            </div>
-        }
+    @if (view.Settings.Count > 0)
+    {
         <div class="card">
-            <form @onsubmit="SaveSubdomain">
-                <label for="subdomain">Subdomain</label>
-                <input id="subdomain" type="text" required @bind="subdomain" />
+            <h2>Settings</h2>
+            <form @onsubmit="SaveSettings">
+                @foreach (SettingView setting in view.Settings)
+                {
+                    <label for="setting-@setting.Id">@setting.Name</label>
+                    <input id="setting-@setting.Id" type="@(setting.IsSecret ? "password" : "text")" autocomplete="new-password"
+                           placeholder="@(setting.IsSecret ? setting.IsSet ? "Unchanged" : "Not Set" : string.Empty)"
+                           value="@values.GetValueOrDefault(setting.Id)" @onchange="change => values[setting.Id] = change.Value?.ToString() ?? string.Empty" />
+                    <div class="muted">@setting.Description</div>
+                    @if (setting.IsSet)
+                    {
+                        <label class="check">
+                            <input type="checkbox" checked="@reset.Contains(setting.Id)" @onchange="change => Reset(setting.Id, change.Value is true)" />
+                            Reset
+                        </label>
+                    }
+                }
                 <button disabled="@Busy">Save</button>
             </form>
         </div>
-        @if (view.IsApi)
-        {
-            <div class="card">
-                <form @onsubmit="SaveToken">
-                    <label for="token">Release Token</label>
-                    <input id="token" type="password" autocomplete="new-password" placeholder="@(view.HasToken ? "Unchanged" : "Not set")" @bind="token" />
-                    @if (view.HasToken)
-                    {
-                        <label class="check"><input type="checkbox" @bind="removeToken" /> Remove Token</label>
-                    }
-                    <button disabled="@Busy">Save</button>
-                </form>
-            </div>
-        }
-        <div class="card">
-            <h2>Mail Sender</h2>
-            <form @onsubmit="SaveSender">
-                <label for="sender-name">Name</label>
-                <input id="sender-name" type="text" placeholder="@module.Name" @bind="senderName" />
-                <label for="sender-address">Address</label>
-                <input id="sender-address" type="email" placeholder="Default" @bind="senderAddress" />
-                <button disabled="@Busy">Save</button>
-            </form>
-        </div>
-        <div class="card">
-            <h2>Permissions</h2>
-            @if (view.Permissions.Count == 0)
-            {
-                <p class="muted">Access only.</p>
-            }
-            else
-            {
-                <ul>
-                    @foreach (PermissionView permission in view.Permissions)
-                    {
-                        <li>@permission.Name <span class="muted">@permission.Description</span></li>
-                    }
-                </ul>
-            }
-            <p><a href="admin/roles">Edit Roles</a></p>
-        </div>
+    }
+    <div class="card">
+        <form @onsubmit="SaveSubdomain">
+            <label for="subdomain">Subdomain</label>
+            <input id="subdomain" type="text" required @bind="subdomain" />
+            <button disabled="@Busy">Save</button>
+        </form>
     </div>
     <div class="card">
         <h2>Log</h2>
         <pre>@view.Log</pre>
-    </div>
-    <div class="card">
-        <form @onsubmit="Uninstall">
-            <label class="check"><input type="checkbox" @bind="purge" /> Delete Data Too</label>
-            <button class="danger" disabled="@Busy">Uninstall</button>
-        </form>
     </div>
 }
 
@@ -143,11 +72,6 @@ else if (view is not null && view.Module.Id == Id)
 
     private ModuleDetail? view;
     private string subdomain = string.Empty;
-    private string senderName = string.Empty;
-    private string senderAddress = string.Empty;
-    private string token = string.Empty;
-    private bool removeToken;
-    private bool purge;
 
     /// <summary>Gets or sets the module.</summary>
     [Parameter]
@@ -161,10 +85,6 @@ else if (view is not null && view.Module.Id == Id)
         ModuleDetail loaded = await Api.Get<ModuleDetail>(Path);
         view = loaded;
         subdomain = loaded.Subdomain;
-        senderName = loaded.SenderName ?? string.Empty;
-        senderAddress = loaded.SenderAddress ?? string.Empty;
-        token = string.Empty;
-        removeToken = false;
         reset.Clear();
         values.Clear();
         foreach (SettingView setting in loaded.Settings)
@@ -172,9 +92,6 @@ else if (view is not null && view.Module.Id == Id)
             values[setting.Id] = setting.Value;
         }
     }
-
-    private Task Act(string action)
-        => Do($"{Path}/{action}");
 
     private void Reset(string setting, bool on)
     {
@@ -193,16 +110,4 @@ else if (view is not null && view.Module.Id == Id)
 
     private Task SaveSubdomain()
         => Do($"{Path}/subdomain", new SubdomainRequest { Subdomain = subdomain });
-
-    private Task SaveToken()
-        => Do($"{Path}/token", new TokenRequest { Token = token, Remove = removeToken });
-
-    private Task SaveSender()
-        => Do($"{Path}/sender", new SenderRequest { Name = senderName, Address = senderAddress });
-
-    private Task Uninstall()
-        => Do($"{Path}/delete", new UninstallRequest { Purge = purge });
-
-    private Task Cancel(WaitingUpdate update)
-        => Do(update.Module is null ? "api/admin/system/cancel" : $"api/admin/modules/{update.Module}/cancel");
 }

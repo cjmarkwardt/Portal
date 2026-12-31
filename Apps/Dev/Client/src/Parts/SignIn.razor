@@ -44,7 +44,7 @@ else
         }
         else if (state.IsSignedIn)
         {
-            <Act Text="Sign Out" Class="quiet" Confirm="Sign out? Engines using this sign-in stop working until it is signed in again." Run="@(() => Step(ProviderAction.SignOut))" />
+            <Act Text="Sign Out" Class="quiet" Confirm="Sign out? Text engines using this sign-in stop working until it is signed in again." Run="@(() => Step(ProviderAction.SignOut))" />
         }
         else if (state.IsInstalled)
         {

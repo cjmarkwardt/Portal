@@ -248,7 +248,7 @@ public sealed class ReleaseTests
         await using Rig owned = rig;
         await rig.Send("manager", new ApproveDeploy { ReleaseId = release, Hash = (await View(rig, release)).Script!.Hash });
         await rig.Ran();
-        string folder = Path.Combine(rig.Folder, "suite", "releases", release);
+        string folder = Path.Combine(rig.Spaces.At("releases", rig.SuiteId), release);
 
         await rig.Send("manager", new SetReleaseState { ReleaseId = release, Retired = true });
         Assert.False(Directory.Exists(folder));
@@ -262,5 +262,24 @@ public sealed class ReleaseTests
         Assert.False(view.Summary.IsRetired);
         Assert.Single(view.Files);
         Assert.Same(rebuild, rig.Runner.Scripts[^1]);
+    }
+
+    [Fact]
+    public async Task ReleasingAndRestoringNeedRoom()
+    {
+        await using Rig rig = await Rig.Create();
+        await rig.Merged();
+        rig.Spaces.Full.Add("releases");
+
+        DevException refused = await Assert.ThrowsAsync<DevException>(() => Make(rig));
+        Assert.Equal("There is no room left.", refused.Message);
+        rig.Spaces.Full.Clear();
+        string release = await Release(rig);
+        rig.Spaces.Full.Add("releases");
+        await rig.Send("manager", new SetReleaseState { ReleaseId = release, Retired = true });
+        refused = await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetReleaseState { ReleaseId = release, Retired = false }));
+
+        Assert.Equal("There is no room left.", refused.Message);
+        Assert.True((await View(rig, release)).Summary.IsRetired);
     }
 }

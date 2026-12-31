@@ -14,23 +14,24 @@ namespace Markwardt.Portal.Dev;
 internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IAgents agents, IAgentViews agentViews) : IHandlers
 {
     private readonly TimeSpan lockTime = TimeSpan.FromMinutes(1);
+    private readonly string implement = "Fully implement the plan.";
 
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Run<SavePrompt, IdResult>(Save);
         rpc.Do<RemovePrompt>(Remove);
+        rpc.Do<SharePrompt>(Share);
         rpc.Do<LockPrompt>(Lock);
         rpc.Do<UnlockPrompt>((request, caller) =>
         {
             ChangeData change = guard.Change(request.ChangeId, caller).Change;
-            PromptData prompt = Find(change, request.PromptId);
+            PromptData prompt = Find(change, request.PromptId, caller.Require().Id);
             if (prompt.LockedById == caller.Id)
             {
                 prompt.LockedById = null;
             }
         });
-        rpc.Do<AllowPromptEditor>(Allow);
         rpc.Do<SendPrompt>(Send);
         rpc.Do<PauseWork>((request, caller) =>
         {
@@ -93,28 +94,48 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         }
     }
 
-    private PromptData Find(ChangeData change, string promptId)
-        => change.Prepared.Concat(change.Queued).FirstOrDefault(prompt => prompt.Id == promptId) ?? throw DevException.Missing("The prompt");
+    // Another's private prompt is as if it were not there.
+    private PromptData Find(ChangeData change, string promptId, string userId)
+        => change.Prepared.Concat(change.Queued).FirstOrDefault(prompt => prompt.Id == promptId && prompt.IsSeenBy(userId)) ?? throw DevException.Missing("The prompt");
 
     private bool IsLockedByOther(PromptData prompt, string userId)
         => prompt.LockedById is not null && prompt.LockedById != userId && prompt.LockedUntil > time.GetUtcNow();
 
-    // A queued prompt is changed by those who may run AI work; a prepared one by developers, its reporter or whom they let.
+    // A queued prompt is changed by those who may run AI work; a prepared one by developers.
     private void RequireEditor(ChangeRef item, Caller caller, PromptData prompt)
     {
-        string userId = caller.Require().Id;
-        if (item.Change.Queued.Contains(prompt))
+        caller.Require();
+        guard.Require(item.Suite, caller, item.Change.Queued.Contains(prompt) ? PermissionKeys.RunAi : PermissionKeys.EditPrompts, item.Product);
+    }
+
+    private void RequireOpened(ChangeData change)
+    {
+        if (change.State == ChangeState.Report)
         {
-            guard.Require(item.Suite, caller, PermissionKeys.RunAi, item.Product);
-            return;
+            throw new DevException("Open it first.");
+        }
+    }
+
+    // What is asked to be quoted, keeping the words of what the prompt already quotes.
+    private List<QuoteData> Quoted(ChangeData change, IReadOnlyList<string>? ids, List<QuoteData> held)
+    {
+        if (ids is null)
+        {
+            return held;
         }
 
-        bool isOwn = access.Has(item.Suite.Data, userId, PermissionKeys.Report, item.Product)
-            && ((prompt.IsFirst && item.Change.ReporterId == userId) || prompt.EditorIds.Contains(userId) || item.Change.EditorIds.Contains(userId));
-        if (!isOwn)
+        return [.. ids.Distinct().Select(id => held.FirstOrDefault(quote => quote.Id == id) ?? Quoted(change, id))];
+    }
+
+    private QuoteData Quoted(ChangeData change, string id)
+    {
+        if (id == Quote.ReportId && change.Report.Length > 0)
         {
-            guard.Require(item.Suite, caller, PermissionKeys.EditPrompts, item.Product);
+            return new() { Id = id, AuthorId = change.ReportWriterId ?? change.ReporterId, AuthorRole = change.ReporterRole, Text = change.Report, AttachmentIds = [.. change.ReportAttachmentIds] };
         }
+
+        CommentData comment = change.Comments.FirstOrDefault(item => item.Id == id) ?? throw DevException.Missing("The comment");
+        return new() { Id = id, AuthorId = comment.AuthorId, AuthorRole = comment.AuthorRole, Text = comment.Text, AttachmentIds = [.. comment.AttachmentIds], File = comment.File, Line = comment.Line };
     }
 
     // What someone without the permission to merge wrote must not merge by itself.
@@ -131,21 +152,17 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         ChangeRef item = guard.Change(request.ChangeId, caller);
         PortalUser user = caller.Require();
         guard.Active(item);
-        if (string.IsNullOrWhiteSpace(request.Text))
-        {
-            throw new DevException("The prompt is empty.");
-        }
-
+        RequireOpened(item.Change);
         PromptData prompt;
         if (request.PromptId is null)
         {
             guard.Require(item.Suite, caller, PermissionKeys.EditPrompts, item.Product);
-            prompt = new() { Id = Ids.New() };
+            prompt = new() { Id = Ids.New(), OwnerId = user.Id, IsPrivate = true };
             item.Change.Prepared.Add(prompt);
         }
         else
         {
-            prompt = Find(item.Change, request.PromptId);
+            prompt = Find(item.Change, request.PromptId, user.Id);
             RequireEditor(item, caller, prompt);
             if (IsLockedByOther(prompt, user.Id))
             {
@@ -154,8 +171,16 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         }
 
         attachments.Check(item.Suite, user.Id, [.. request.AttachmentIds.Except(prompt.AttachmentIds)]);
+        List<QuoteData> quotes = Quoted(item.Change, request.QuoteIds, prompt.Quotes);
+        if (string.IsNullOrWhiteSpace(request.Text) && quotes.Count == 0)
+        {
+            throw new DevException("The prompt is empty.");
+        }
+
         prompt.Text = request.Text;
+        prompt.Quotes = quotes;
         prompt.AuthorId = user.Id;
+        prompt.AuthorRole = access.Actual(() => access.RoleOf(item.Suite.Data, user.Id, item.Product));
         prompt.AttachmentIds = [.. request.AttachmentIds];
         if (item.Change.Queued.Contains(prompt))
         {
@@ -163,17 +188,68 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             prompt.UserId = user.Id;
         }
 
-        item.Change.CreditIds.Add(user.Id);
-        item.Change.TrackerIds.Add(user.Id);
-        DisarmMerge(item, user.Id);
-        machine.Touch(item.Change, user.Id);
+        item.Change.FollowerIds.Add(user.Id);
+
+        // What only its owner sees is no part of the change yet: nobody is credited for it or told that it moved.
+        if (!prompt.IsPrivate)
+        {
+            Contributed(item, user.Id);
+        }
+
         return new() { Id = prompt.Id };
+    }
+
+    private void Contributed(ChangeRef item, string userId)
+    {
+        item.Change.CreditIds.Add(userId);
+        DisarmMerge(item, userId);
+        machine.Touch(item.Change, userId);
+    }
+
+    // Only whoever saved it shares it, and takes it back.
+    private void Share(SharePrompt request, Caller caller)
+    {
+        ChangeRef item = guard.Change(request.ChangeId, caller);
+        string userId = caller.Require().Id;
+        guard.Active(item);
+        PromptData prompt = Find(item.Change, request.PromptId, userId);
+        if (!item.Change.Prepared.Contains(prompt))
+        {
+            throw new DevException("It is no longer a saved prompt.");
+        }
+
+        guard.Require(item.Suite, caller, PermissionKeys.EditPrompts, item.Product);
+        if (prompt.Owner != userId)
+        {
+            throw DevException.Forbidden("Only whoever saved it shares it.");
+        }
+
+        if (prompt.IsPrivate == !request.Shared)
+        {
+            return;
+        }
+
+        prompt.OwnerId = userId;
+        prompt.IsPrivate = !request.Shared;
+        if (request.Shared)
+        {
+            Contributed(item, userId);
+            return;
+        }
+
+        // Whoever was editing it loses sight of it.
+        if (prompt.LockedById != userId)
+        {
+            prompt.LockedById = null;
+        }
+
+        machine.Touch(item.Change, userId);
     }
 
     private void Remove(RemovePrompt request, Caller caller)
     {
         ChangeRef item = guard.Change(request.ChangeId, caller);
-        PromptData prompt = Find(item.Change, request.PromptId);
+        PromptData prompt = Find(item.Change, request.PromptId, caller.Require().Id);
         RequireEditor(item, caller, prompt);
         if (IsLockedByOther(prompt, caller.Require().Id))
         {
@@ -182,15 +258,18 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
 
         item.Change.Prepared.Remove(prompt);
         item.Change.Queued.Remove(prompt);
-        machine.Touch(item.Change, caller.Id);
+        if (!prompt.IsPrivate)
+        {
+            machine.Touch(item.Change, caller.Id);
+        }
     }
 
     private void Lock(LockPrompt request, Caller caller)
     {
         ChangeRef item = guard.Change(request.ChangeId, caller);
-        PromptData prompt = Find(item.Change, request.PromptId);
-        RequireEditor(item, caller, prompt);
         string userId = caller.Require().Id;
+        PromptData prompt = Find(item.Change, request.PromptId, userId);
+        RequireEditor(item, caller, prompt);
         if (IsLockedByOther(prompt, userId))
         {
             if (!request.TakeOver)
@@ -205,36 +284,13 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         prompt.LockedUntil = time.GetUtcNow() + lockTime;
     }
 
-    private void Allow(AllowPromptEditor request, Caller caller)
-    {
-        ChangeRef item = guard.Change(request.ChangeId, caller);
-        guard.Require(item.Suite, caller, PermissionKeys.EditPrompts, item.Product);
-        if (request.UserId != item.Change.ReporterId && item.Change.Comments.All(comment => comment.AuthorId != request.UserId))
-        {
-            throw new DevException("Only the reporter or someone who commented can be let in.");
-        }
-
-        HashSet<string> editors = request.PromptId is null ? item.Change.EditorIds : Find(item.Change, request.PromptId).EditorIds;
-        if (request.Allowed)
-        {
-            editors.Add(request.UserId);
-        }
-        else
-        {
-            editors.Remove(request.UserId);
-            if (request.PromptId is null)
-            {
-                item.Change.Prepared.ForEach(prompt => prompt.EditorIds.Remove(request.UserId));
-            }
-        }
-    }
-
     private void Send(SendPrompt request, Caller caller)
     {
         ChangeRef item = Runnable(request.ChangeId, caller);
         (SuiteState suite, ProductData _, ChangeData change) = item;
         PortalUser user = caller.Require();
         guard.Active(item);
+        RequireOpened(change);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
         {
             throw new DevException("It takes no prompts in this state.");
@@ -249,7 +305,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         PromptData? prepared = null;
         if (request.PromptId is not null)
         {
-            prepared = change.Prepared.FirstOrDefault(prompt => prompt.Id == request.PromptId) ?? throw DevException.Missing("The prompt");
+            prepared = change.Prepared.FirstOrDefault(prompt => prompt.Id == request.PromptId && prompt.IsSeenBy(user.Id)) ?? throw DevException.Missing("The prompt");
             if (IsLockedByOther(prepared, user.Id))
             {
                 throw new DevException("Someone else is editing it.");
@@ -257,14 +313,31 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         }
 
         string text = request.Text ?? prepared?.Text ?? "";
-        if (string.IsNullOrWhiteSpace(text))
+        if (request.Act)
+        {
+            text = string.IsNullOrWhiteSpace(text) ? implement : $"{implement}\n\n{text}";
+        }
+
+        List<QuoteData> quotes = Quoted(change, request.QuoteIds, prepared?.Quotes ?? []);
+        if (string.IsNullOrWhiteSpace(text) && quotes.Count == 0)
         {
             throw new DevException("The prompt is empty.");
         }
 
         string[] files = [.. (prepared?.AttachmentIds ?? []).Union(request.AttachmentIds)];
         attachments.Check(suite, user.Id, [.. request.AttachmentIds.Except(prepared?.AttachmentIds ?? [])]);
-        PromptData next = new() { Id = Ids.New(), Text = text, AuthorId = user.Id, UserId = user.Id, AttachmentIds = [.. files] };
+        // A prepared prompt sent as it is stays its writer's words.
+        bool isUnchanged = prepared is not null && text == prepared.Text && request.QuoteIds is null && request.AttachmentIds.Count == 0 && prepared.AuthorId.Length > 0;
+        PromptData next = new()
+        {
+            Id = Ids.New(),
+            Text = text,
+            AuthorId = isUnchanged ? prepared!.AuthorId : user.Id,
+            AuthorRole = isUnchanged ? prepared!.AuthorRole : access.Actual(() => access.RoleOf(suite.Data, user.Id, item.Product)),
+            UserId = user.Id,
+            AttachmentIds = [.. files],
+            Quotes = quotes,
+        };
         if (prepared is not null)
         {
             change.Prepared.Remove(prepared);
@@ -278,6 +351,13 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         }
 
         DisarmMerge(item, user.Id);
+
+        // Ahead of the prompt, so that what it starts, and what it joins, is told to act.
+        if (request.Act)
+        {
+            machine.SetMode(suite, change, ChangeMode.Act, user.Id);
+        }
+
         machine.Prompt(suite, change, next, request.Queue);
     }
 
@@ -292,6 +372,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw new DevException("Choose a mode.");
         }
 
+        RequireOpened(change);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
         {
             throw new DevException("It takes no prompts in this state.");
@@ -322,6 +403,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         pause.ResumeAt = at;
         pause.BelowUsage = request.BelowUsage;
         pause.IsLimit = false;
+        pause.IsMaintenance = false;
         pause.UserId = caller.Require().Id;
         machine.Touch(item.Change, caller.Id);
     }
@@ -366,6 +448,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         (SuiteState suite, ProductData _, ChangeData change) = item;
         PortalUser user = caller.Require();
         guard.Active(item);
+        RequireOpened(change);
         if (change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled || change.LineId is null)
         {
             throw new DevException(change.LineId is null ? "Choose a line first." : "It takes no prompts in this state.");
@@ -389,8 +472,8 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             change.FailureReason = null;
         }
 
-        change.Loop = new() { Text = request.Text, IntervalMinutes = request.IntervalMinutes, MaxRuns = request.MaxRuns, Until = request.Until, UserId = user.Id };
-        change.TrackerIds.Add(user.Id);
+        change.Loop = new() { Text = request.Text, IntervalMinutes = request.IntervalMinutes, MaxRuns = request.MaxRuns, Until = request.Until, UserId = user.Id, Role = access.Actual(() => access.RoleOf(suite.Data, user.Id, item.Product)) };
+        change.FollowerIds.Add(user.Id);
         change.CreditIds.Add(user.Id);
         DisarmMerge(item, user.Id);
         machine.Touch(change, user.Id);

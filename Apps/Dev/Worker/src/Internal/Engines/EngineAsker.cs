@@ -32,7 +32,7 @@ internal sealed class EngineAsker(IEngine engine) : IEngineAsker
             {
                 Text = isAnswered ? outcome.Text : "",
                 Problem = isAnswered ? null
-                    : outcome.Kind == EngineOutcomeKind.LimitReached ? "The engine is at its usage limit."
+                    : outcome.Kind == EngineOutcomeKind.LimitReached ? "The text engine is at its usage limit."
                     : outcome.Text.Length > 0 ? outcome.Text : "The AI did not answer.",
                 IsLimit = outcome.Kind == EngineOutcomeKind.LimitReached,
                 Tokens = tally.Tokens,

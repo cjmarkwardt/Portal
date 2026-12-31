@@ -5,12 +5,12 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IModuleChecker
 {
-    /// <summary>Tells which modules do not load.</summary>
+    /// <summary>Tells which modules do not load. One this portal does not come with is left out.</summary>
     Task<IReadOnlyList<ModuleProblem>> Check(IReadOnlyList<ModuleToCheck> modules, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
-internal sealed class ModuleChecker(IModuleLoader loader) : IModuleChecker
+internal sealed class ModuleChecker(IModuleCatalog catalog, IModuleFiles files, IModuleLoader loader) : IModuleChecker
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<ModuleProblem>> Check(IReadOnlyList<ModuleToCheck> modules, CancellationToken cancellation = default)
@@ -18,35 +18,37 @@ internal sealed class ModuleChecker(IModuleLoader loader) : IModuleChecker
         List<ModuleProblem> problems = [];
         foreach (ModuleToCheck module in modules)
         {
-            // An empty data folder: what is running keeps the real one, and nothing may be changed in it yet.
-            DirectoryInfo data = Directory.CreateTempSubdirectory("portal-check-");
+            if (catalog.Find(module.Id) is not { } built)
+            {
+                continue;
+            }
+
+            // Folders of their own: what is running keeps the real ones, and nothing may be changed in them yet.
+            DirectoryInfo scratch = Directory.CreateTempSubdirectory("portal-check-");
             try
             {
-                LoadedModule loaded = await loader.Load(module.Id, module.File, cancellation);
-                string manifest = Path.Combine(loaded.Files, PortalProtocol.ManifestFile);
+                string data = Directory.CreateDirectory(Path.Combine(scratch.FullName, "data")).FullName;
+                LoadedModule loaded = await files.Extract(built, scratch.FullName, cancellation);
                 PortalEnvironment environment = new()
                 {
                     AppId = module.Id,
-                    AppName = module.Id,
-                    DataFolder = data.FullName,
+                    AppName = built.Manifest.Name,
+                    DataFolder = data,
                     IsHosted = true,
 
                     // Nothing listens there, but a module with a worker expects to be told where.
-                    WorkerSocket = File.Exists(manifest) && PortalManifest.Parse(await File.ReadAllTextAsync(manifest, cancellation)).Worker is not null
-                        ? Path.Combine(data.FullName, "worker.sock")
-                        : null,
+                    WorkerSocket = built.Manifest.Worker is null ? null : Path.Combine(data, "worker.sock"),
                 };
                 await using WebApplication app = loader.Build(loaded, new ModuleOptions
                 {
-                    Name = module.Id,
-                    DataFolder = data.FullName,
+                    Name = built.Manifest.Name,
+                    DataFolder = data,
                     Settings = module.Settings,
-                    Portal = new StandalonePortal(environment, NullLogger<StandalonePortal>.Instance),
+                    Portal = new StandalonePortal(environment),
                     Server = new ModuleServer(),
                 });
 
                 // Endpoints are otherwise only worked out when the first request arrives.
-                using AssemblyLoadContext.ContextualReflectionScope scope = loaded.Context.EnterContextualReflection();
                 _ = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Count();
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -56,7 +58,7 @@ internal sealed class ModuleChecker(IModuleLoader loader) : IModuleChecker
             }
             finally
             {
-                data.Delete(true);
+                scratch.Delete(true);
             }
         }
 

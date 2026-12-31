@@ -5,11 +5,9 @@ public sealed class OpenModuleTests
     [Fact]
     public async Task AnOpenModuleLetsAnyoneInAndKnowsWhoIsSignedIn()
     {
-        await using TestPortal portal = await TestPortal.Start();
-        await portal.ReleaseOpen("v1.0.0");
+        await using TestPortal portal = await TestPortal.Start(modules: new ModuleCatalog([Published.Open()]));
         using Browser admin = await portal.Admin();
-        await portal.Services.GetRequiredService<IAppManager>().Add("owner/open", "dev");
-        string app = portal.AppUrl("dev");
+        string app = portal.AppUrl("open");
 
         using Browser visitor = portal.Browser();
         (HttpStatusCode status, string body, Uri address) = await Open(visitor, $"{app}/");
@@ -57,21 +55,23 @@ public sealed class OpenModuleTests
     [Fact]
     public async Task AModulesInviteBringsPeopleIntoIt()
     {
-        await using TestPortal portal = await TestPortal.Start();
-        await portal.ReleaseOpen("v1.0.0");
+        await using TestPortal portal = await TestPortal.Start(modules: new ModuleCatalog([Published.Open()]));
         using Browser admin = await portal.Admin();
-        await portal.Services.GetRequiredService<IAppManager>().Add("owner/open", "dev");
-        string app = portal.AppUrl("dev");
+        string app = portal.AppUrl("open");
         await Open(admin, $"{app}/");
 
         PortalInvite invite = await Invite(admin, app, new PortalInviteOptions { Uses = 2, AllowsSignUp = true, ReturnPath = "/who" });
         string code = invite.Url.Split("code=")[1];
         using Browser newcomer = portal.Browser();
         InviteCheck check = await newcomer.Read<InviteCheck>($"{portal.Url}/api/invite?code={code}");
-        Assert.Equal(("Open", true), (check.Module, check.AllowsSignUp));
+        Assert.Equal("Open", check.Module);
 
-        // Sign-up by invite works although self sign-up is off.
-        Reply made = await newcomer.Do($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = code, Name = "Kim", Email = "kim@example.test", Password = portal.Password });
+        // Whoever signs up by it joins once the address is confirmed, which the mailed link does, leading on to the module.
+        await portal.SetUpMail();
+        Assert.Contains("Check your mail", (await newcomer.Do($"{portal.Url}/api/signup", new SignUpRequest { Code = code, Name = "Kim", Email = "kim@example.test", Password = portal.Password })).Message);
+        Assert.Empty((await admin.Read<List<PortalInvite>>($"{app}/invites")).Single().Joined);
+        string token = Regex.Match(await portal.Smtp.Receive("kim@example.test", "/confirm?token="), "/confirm\\?token=([A-Za-z0-9_-]+)").Groups[1].Value;
+        Reply made = await newcomer.Do($"{portal.Url}/api/confirm", new ConfirmRequest { Token = token, Password = portal.Password });
         Assert.Equal($"{app}/_portal/signin?return=%2Fwho", made.Url);
         Assert.Contains("kim@example.test", (await Open(newcomer, made.Url!)).Body);
 
@@ -90,27 +90,23 @@ public sealed class OpenModuleTests
         string[] joined = [(await store.FindByEmail("kim@example.test"))!.Id, (await store.FindByEmail("sam@example.test"))!.Id];
         Assert.Equal(joined.Order(), listed.Joined.Order());
 
-        // One without sign-up only brings in those who have an account.
-        PortalInvite members = await Invite(admin, app, new PortalInviteOptions { AllowsSignUp = false });
+        // One taken back brings nobody in.
+        PortalInvite members = await Invite(admin, app, new PortalInviteOptions());
         string only = members.Url.Split("code=")[1];
         using Browser stranger = portal.Browser();
-        Assert.False((await stranger.Read<InviteCheck>($"{portal.Url}/api/invite?code={only}")).AllowsSignUp);
-        Assert.Contains("no longer works", (await stranger.Post($"{portal.Url}/api/invite/signup", new SignUpRequest { Code = only, Name = "X", Email = "x@example.test", Password = portal.Password })).Message);
         Assert.Equal($"{app}/_portal/signin?return=%2F", (await other.Do($"{portal.Url}/api/invite/accept", new TokenRequest { Token = only })).Url);
 
         Assert.Equal(HttpStatusCode.OK, (await admin.Call($"{app}/invites/{members.Id}", method: HttpMethod.Delete)).Status);
         Assert.Equal(HttpStatusCode.BadRequest, (await stranger.Call($"{portal.Url}/api/invite?code={only}")).Status);
+        Assert.Contains("no longer works", (await stranger.Post($"{portal.Url}/api/signup", new SignUpRequest { Code = only, Name = "X", Email = "x@example.test", Password = portal.Password })).Message);
     }
 
     [Fact]
     public async Task AModulesWorkerRunsWithTheModule()
     {
-        await using TestPortal portal = await TestPortal.Start();
-        await portal.ReleaseOpen("v1.0.0");
+        await using TestPortal portal = await TestPortal.Start(modules: new ModuleCatalog([Published.Open()]));
         using Browser admin = await portal.Admin();
-        IAppManager apps = portal.Services.GetRequiredService<IAppManager>();
-        await apps.Add("owner/open", "dev");
-        string app = portal.AppUrl("dev");
+        string app = portal.AppUrl("open");
         string page = $"{portal.Url}/api/admin/modules/open";
 
         Worker first = await Ask(admin, app);
@@ -119,68 +115,19 @@ public sealed class OpenModuleTests
         Assert.True(Alive(first.Process));
 
         // Making the module's web app anew leaves the worker's program as it is, so it may run on.
-        await admin.Do($"{page}/restart");
+        await admin.Do($"{page}/settings", new SettingsRequest());
         Assert.True(Alive((await Ask(admin, app)).Process));
 
-        await admin.Do($"{page}/stop");
+        await admin.Do($"{page}/disable");
         await Ended(first.Process);
-        await admin.Do($"{page}/start");
+        await admin.Do($"{page}/enable");
         Worker second = await Ask(admin, app);
         Assert.NotEqual(first.Process, second.Process);
 
-        // A new version of the module brings its own worker.
-        await portal.ReleaseOpen("v1.1.0");
-        await apps.Queue("open");
-        await portal.Restart(admin);
+        await portal.Restart();
         await Ended(second.Process);
-        Worker third = await Ask(admin, app);
-        Assert.NotEqual(second.Program, third.Program);
-
-        await admin.Do($"{page}/delete", new UninstallRequest { Purge = true });
-        await Ended(third.Process);
-        Assert.False(Directory.Exists(third.Data));
-    }
-
-    [Fact]
-    public async Task AModuleIsInstalledFromAReleaseAddressOfAnotherModule()
-    {
-        await using TestPortal portal = await TestPortal.Start();
-        await portal.ReleaseOpen("v1.0.0");
-        using Browser admin = await portal.Admin();
-        IAppManager apps = portal.Services.GetRequiredService<IAppManager>();
-        await apps.Add("owner/open", "dev");
-        string modules = $"{portal.Url}/api/admin/modules";
-
-        // The open module serves them on its subdomain, a name that does not resolve: the portal reaches itself.
-        string host = portal.AppUrl("dev");
-        string data = Path.Combine(portal.Config.DataFolder, "apps", "open", "data");
-        byte[] sample = await Published.Sample();
-        await File.WriteAllBytesAsync(Path.Combine(data, "app.dll"), sample);
-        async Task Publish(string version)
-            => await File.WriteAllTextAsync(Path.Combine(data, "latest.json"), JsonSerializer.Serialize(new
-            {
-                version,
-                files = new[] { new { name = "app.dll", size = sample.Length, sha256 = Convert.ToHexStringLower(SHA256.HashData(sample)), url = $"{host}/files/app.dll" } },
-            }));
-        await Publish("1.0.0");
-        string source = $"{host}/api/releases/suite/sample";
-
-        Assert.Contains("token", (await admin.Post(modules, new AddModuleRequest { Source = source, Subdomain = "sample" })).Message);
-        Assert.Contains("token", (await admin.Post(modules, new AddModuleRequest { Source = source, Subdomain = "sample", Token = "wrong" })).Message);
-        Assert.Contains("1.0.0 installed.", (await admin.Do(modules, new AddModuleRequest { Source = source + "/latest", Subdomain = "sample", Token = "open-sesame" })).Message);
-        ModuleDetail detail = await admin.Read<ModuleDetail>($"{modules}/sample");
-        Assert.Equal((source, true, true, null), (detail.Source, detail.IsApi, detail.HasToken, detail.SourceUrl));
-        Assert.DoesNotContain("open-sesame", (await admin.Call($"{modules}/sample")).Body);
-
-        await Publish("1.2.0");
-        await admin.Do($"{modules}/sample/check");
-        Assert.Equal("1.2.0", (await admin.Read<ModuleDetail>($"{modules}/sample")).Module.Update);
-        await admin.Do($"{modules}/sample/update");
-        await portal.Restart(admin);
-        Assert.Equal("1.2.0", (await admin.Read<ModuleDetail>($"{modules}/sample")).Module.Version);
-
-        await admin.Do($"{modules}/sample/token", new TokenRequest { Remove = true });
-        Assert.Contains("token", (await admin.Post($"{modules}/sample/check")).Message);
+        using Browser again = await portal.SignedIn("admin@example.test");
+        Assert.NotEqual(second.Process, (await Ask(again, app)).Process);
     }
 
     private static async Task<(HttpStatusCode Status, string Body, Uri Address)> Open(Browser browser, string url)
@@ -193,9 +140,7 @@ public sealed class OpenModuleTests
 
     private static async Task<Browser> Account(TestPortal portal, string email)
     {
-        IAccountService accounts = portal.Services.GetRequiredService<IAccountService>();
-        string link = await accounts.Invite(email, []);
-        await accounts.UseLink(link.Split("token=")[1], portal.Password);
+        await portal.Account(email);
         return await portal.SignedIn(email);
     }
 

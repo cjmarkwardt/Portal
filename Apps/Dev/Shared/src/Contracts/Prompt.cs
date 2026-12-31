@@ -14,6 +14,9 @@ public sealed record Prompt
     /// <summary>Who wrote it last.</summary>
     public required Person Author { get; init; }
 
+    /// <summary>The comments quoted in it.</summary>
+    public IReadOnlyList<Quote> Quotes { get; init; } = [];
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<Attachment> Attachments { get; init; } = [];
 
@@ -22,6 +25,12 @@ public sealed record Prompt
 
     /// <summary>Whether the viewer may edit it.</summary>
     public bool CanEdit { get; init; } = false;
+
+    /// <summary>Whether others who may edit prompts see it, or only whoever saved it.</summary>
+    public bool IsShared { get; init; } = true;
+
+    /// <summary>Whether the viewer saved it, and so shares it or takes it back.</summary>
+    public bool CanShare { get; init; } = false;
 
     /// <summary>Whether it is the change's first prepared prompt.</summary>
     public bool IsFirst { get; init; } = false;

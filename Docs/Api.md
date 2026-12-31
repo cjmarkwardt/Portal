@@ -1,8 +1,8 @@
 # API
 
-The public API is the `Markwardt.Portal.Modules` and `Markwardt.Portal.Modules.Ui` packages and the
-`portal-app.json` manifest. An app is a module: an ASP.NET Core web app that the portal loads and runs inside
-itself. It treats the signed-in portal user as its own.
+Modules are written against the `Markwardt.Portal.Modules` and `Markwardt.Portal.Modules.Ui` projects and the
+`portal-app.json` manifest. An app is a module: an ASP.NET Core web app in the portal's repository that the portal
+runs inside itself. It treats the signed-in portal user as its own.
 
 ## Shape
 
@@ -12,7 +12,7 @@ its services and `Use` adds its middleware and endpoints. Its `Program` is only
 
 Both get an ordinary `WebApplicationBuilder` and `WebApplication`, with these already set up: authentication
 and authorization, data protection keys, settings, and an `IPortal` service for what only the portal can do
-(user directory, invites, mail, the app's own address, the data folder and the worker's socket).
+(user directory, invites, the app's own address, the data folder and the worker's socket).
 
 What concerns the current request comes with the request: the `PortalUser` (also a minimal API parameter,
 and `HttpContext.User`) and the `PortalIdentity`, which adds the addresses and the other apps the user may
@@ -31,26 +31,29 @@ open. What concerns the portal as a whole is asked of `IPortal`.
   "open": false,
   "worker": null,
   "permissions": [{ "id": "edit", "name": "Edit notes", "description": "" }],
-  "settings": [{ "id": "title", "name": "Title", "description": "", "default": "Notes", "secret": false }]
+  "roles": [{ "id": "writer", "name": "Writer", "description": "", "permissions": ["edit"] }],
+  "settings": [{ "id": "title", "name": "Title", "description": "", "default": "Notes", "secret": false }],
+  "dataGroups": [{ "id": "files", "name": "Files", "isOptional": false }]
 }
 ```
 
 - `id` never changes: data, settings and role grants hang on it. Lowercase letters, digits and hyphens.
 - `publicPaths` are exact paths, or prefixes ending in `/*`, that need no sign-in.
 - `open` and `worker` are described below.
-- `permissions` are what roles can grant. Every app also has `access`, without which a user cannot open it.
+- `permissions` are what the app checks. `roles` are what administrators give users, each holding some of them.
+  A module that is not open is opened by holders of one of its roles; one declaring none has a plain Access
+  role.
 - `settings` are filled in by an administrator and read as `Configuration["Settings:title"]`. Saving them
-  restarts the app. A `secret` one is never shown again.
+  restarts the module. A `secret` one is never shown again.
+- `dataGroups` are its kinds of large data, described under Large data.
 
-## Packaging
+## Adding a module
 
-`dotnet publish` makes `app.dll`, the one file of a module: the app's assembly with its packages, their
-native libraries for 64-bit Linux, its static web files (also those of a referenced Blazor WebAssembly
-project), its worker, `portal-app.json` and `appsettings.json` packed into it. `-p:PortalBundle=true` packs on
-a plain build too. .NET and ASP.NET Core are the portal's and are not packed.
-
-A module in the portal's repository, under `Apps/`, is released with the portal as `<id>.dll` and has its
-version. One in a repository of its own has releases of its own with `app.dll`.
+A module is a project in `Apps/<Name>/` with the Web SDK that references the module library and imports
+`Modules/build/Markwardt.Portal.Modules.targets`, which packs its static web files (also those of a referenced
+Blazor WebAssembly project), its worker, `portal-app.json` and `appsettings.json` into its assembly. The portal
+references the project, names its assembly in `ModuleCatalog`, and is released with it: a module has no version
+or release of its own.
 
 ## Web app
 
@@ -61,8 +64,13 @@ that allows only the module's own scripts and WebAssembly. `index.html` loads
 the same across versions, the files are sent as `private, no-cache`: the browser asks about them on every load,
 and a proxy such as Cloudflare does not stretch that into hours.
 
-`Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, icons, tips and styles the portal itself uses.
-The web app gets who is signed in and the portal's links from endpoints of the module.
+`Markwardt.Portal.Modules.Ui` has the frame (`PortalShell`), dialogs, icons, tips and styles the portal itself
+uses, `AccountAvatar` (an account's picture or initials) and `PersonLink` (a name that opens a card with the
+checkmark, a message button and verifying; the module may pass a role label and a class for the name). They
+take an account's identifier and ask the portal for the rest, under `/_portal/`.
+
+The account menu also asks the portal who is looking, so a module passes only what it offers itself (`Menu`,
+with counts) and `Unread` for the badge. Its parameters about the viewer stand in outside the portal.
 
 ## Open modules
 
@@ -74,10 +82,10 @@ is what `PortalHeader` links to.
 
 ## Invites
 
-`IPortal.Invites` makes links that bring people to the module: how many may use one, until when, whether
-people without an account may make one (even while the portal's sign-up is off), whether such accounts wait
-for approval, and the path that whoever joins is sent to. `List` says who joined by each, once they can sign
-in. An invite grants no role, so for a module that is not open, an administrator still gives access.
+`IPortal.Invites` makes links that bring people to the module: how many may use one, until when, and the path
+that whoever joins is sent to. Anyone can sign up, so a link needs no permission of its own to make accounts.
+`List` says who joined by each, once confirmed. An invite grants no role, so for a module that is not open, an
+administrator still gives one.
 
 ## Worker
 
@@ -86,7 +94,7 @@ such as long jobs that outlast a portal restart. `"worker": "Notes.Worker.dll"` 
 assembly, and `<PortalWorkerProject>Worker/Notes.Worker.csproj</PortalWorkerProject>` in the module's project
 (which excludes that folder from its own files) packs it, published for Linux.
 
-It is started and stopped with the module, and replaced when the module's version changes. It serves HTTP on
+It is started and stopped with the module, and replaced when the portal's version changes. It serves HTTP on
 the Unix socket named by `PORTAL_WORKER_SOCKET`, which the module reaches at `IPortal.WorkerSocket`, and
 keeps its files in `PORTAL_WORKER_DATA`, inside the module's data folder. Under systemd it is a unit of its
 own that keeps running while the portal restarts, so the two sides must stay compatible with each other's
@@ -100,7 +108,7 @@ previous version.
 - The portal is the server. Addresses and server options the app sets have no effect.
 - The environment is Production and the content root holds only what was packed. Write to
   `IPortal.DataFolder` and nowhere else.
-- Stopping, restarting or changing settings builds a new web app from code that stays loaded, so static
+- Disabling, enabling or changing settings builds a new web app from code that stays loaded, so static
   fields keep their values. Background work ends with the web app (hosted services,
   `IHostApplicationLifetime`), and so should long requests and whatever holds a file open, such as a database
   connection pool.
@@ -117,16 +125,38 @@ On a public path the user is `null` unless the visitor is signed in to this app 
 ## Permissions
 
 Access to the app is checked by the portal; everything finer is the app's to check. A permission that a new
-release adds is granted to nobody until an administrator ticks it, and one that a release removes is
-forgotten.
+version adds to no role is only an administrator's.
 
-## Users and mail
+## Users
 
-`IPortal.Users` lists the users who can sign in, or looks one up, with their name, whether an administrator
-verified them, their roles and their permissions in this app. Store the `Id`, since the email address and name
-can change. `IPortal.Mail` queues a message to any
-address; the portal delivers it, retrying when the mail server is unreachable. The sender is set by the
-portal (the app's name unless an administrator chose otherwise), and a reply-to is optional.
+`IPortal.Users.List` lists the active users: confirmed, able to sign in and not disabled. `Get` returns any
+account there is, a disabled or unconfirmed one with `IsDisabled` or without roles, so that it can still be
+shown by name. Store the `Id`, since the email address and name can change. Modules send no mail.
+
+## Settled
+
+A module registers an `IPortalModuleHooks` to be asked things by the portal. `Settled` is called once the running
+version is staying: after an update, only when every module has started and it can no longer be undone.
+`IPortal.IsSettled` tells the same. Until then, do not change or delete anything the previous version could not
+work with. `SetDisabled` is called when an account is disabled or enabled; only running modules hear it, so
+check `IsDisabled` before acting for an account later.
+
+## Deleted accounts and Download My Data
+
+`DeletionWarnings` says what deleting an account would leave behind. `DeleteAccount` removes what belonged to it,
+and what it wrote when `withContent` is set. It is called again until it succeeds, and after a restore, so it must
+be safe to repeat. `Export` writes what the module holds about an account into the account's download, and nothing
+of anyone else's.
+
+## Sign-ins
+
+`IPortal.Sessions.IsSignedIn` tells whether the sign-in a request came with still stands. Ask it before sending
+anything to a browser later, such as a push notification.
+
+## Addresses
+
+IP addresses are never stored or shown. `IPortal.Addresses.Hash` gives the keyed hash to count or ban one by, kept
+no longer than that needs.
 
 ## Header
 
@@ -136,38 +166,33 @@ the account and signing out. On a phone it takes two rows, which needs the page 
 
 ## Data
 
-`IPortal.DataFolder` is the app's own folder. Updates never touch it, and deleting the app keeps it unless
-the administrator asks otherwise. The portal does not back it up or convert it: a release that changes a
-format converts it itself, and keeps in mind that the portal goes back to the previous release when the new
-one does not start.
+`IPortal.DataFolder` is the app's own folder. Updates never touch it, and disabling the module keeps it. The
+portal does not convert it: a version that changes a format converts it itself, and keeps in mind that the portal
+goes back to the previous version when the new one does not start. A portal backup holds only what `Backup`
+writes into the module's folder of it, so write consistent copies there (a database through its backup API).
+`Restore` takes them back during maintenance, after which the module is restarted.
 
-## Versions
+## Large data
 
-The portal supplies the module library to every app, so an app built with a newer library than the portal
-needs a newer portal, and one built with an older library keeps working. A module that is open or has a worker
-says so when packed, and a portal too old for it refuses it.
+Data that can grow large goes in data groups, which portal admins assign to Spaces. `IPortal.Spaces.Folder` gives
+the folder of a group, or of one item of it: ask each time it is needed, since it moves. It is `null` for an
+optional group without a Space, and throws `PortalSpaceException` while the Space cannot be reached; never fall
+back to another place. An item is a name that can be a folder's. Call `CheckRoom` before taking in much new data,
+and show `Warning` where it matters. `Items` finds what is there in any Space, such as after a restore.
 
-## Release addresses
+`DataItems` names what admins can assign one by one, with the groups that move together and, apart, the group of
+its backups.
 
-Besides GitHub, a portal installs and updates a module from an address
-`https://<host>/api/releases/<suite>/<product>`, which anything can serve. `GET <address>/latest` answers
-`404` while there is no release, and otherwise:
+## Maintenance
 
-```json
-{
-  "version": "1.2.3",
-  "files": [{ "name": "app.dll", "size": 123, "sha256": "<hex>", "url": "https://..." }]
-}
-```
-
-`version` is dotted numbers. A token entered for the address is sent as `Authorization: Bearer`, also with the
-download when `url` has the same origin. An address on one of the portal's own module subdomains is reached
-directly, without leaving the machine.
+`EnterMaintenance` is called on the running module: pause work and let go of files. The module is then restarted
+with `IPortal.InMaintenance` true, its worker stopped and no requests reaching it. Start without background work
+and write nothing until a later start says otherwise, but do start, since updates are still checked that way.
 
 ## Running outside the portal
 
 In the Development environment (`dotnet run`, through `Properties/launchSettings.json`), a stand-in user is
-signed in, mail is written to the log, data goes to `.portal-data/` and settings take their defaults.
+signed in, data goes to `.portal-data/` and settings take their defaults.
 Configuration changes the stand-in: `Portal:Dev:Email`, `Portal:Dev:Admin` (default `true`),
 `Portal:Dev:Permissions` and `Portal:Dev:WorkerSocket`, the socket of a worker started by hand. In any other environment nobody is signed in, so a misplaced deployment grants
 nothing.

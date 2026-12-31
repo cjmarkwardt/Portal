@@ -1,0 +1,88 @@
+@* An account's picture, or its initials while it has none. Given only the identifier, the rest is asked of the portal. *@
+@implements IAsyncDisposable
+@inject IJSRuntime Script
+@if (ShownVersion is { } version)
+{
+    <img class="avatar @Class" src="/_portal/avatar/@Uri.EscapeDataString(Id)?v=@Uri.EscapeDataString(version)" alt="" />
+}
+else if (Initials.Length > 0)
+{
+    <span class="avatar @Class" aria-hidden="true">@Initials</span>
+}
+else
+{
+    <span class="avatar @Class" aria-hidden="true"><Icon Name="person" /></span>
+}
+
+@code {
+    private IJSObjectReference? helper;
+    private PersonData? found;
+    private string? asked;
+
+    /// <summary>Gets or sets the identifier of the account.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets its name, which saves asking for it along with <see cref="Version" />.</summary>
+    [Parameter]
+    public string? Name { get; set; }
+
+    /// <summary>Gets or sets the version of its picture, when it has one and <see cref="Name" /> is given.</summary>
+    [Parameter]
+    public string? Version { get; set; }
+
+    /// <summary>Gets or sets what is added to its class, such as <c>big</c>.</summary>
+    [Parameter]
+    public string? Class { get; set; }
+
+    private string? ShownVersion => Name is null ? found?.Avatar : Version;
+
+    // The first letters of the first and the last word.
+    private string Initials
+    {
+        get
+        {
+            string[] words = (Name ?? found?.Name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return words.Length switch
+            {
+                0 => string.Empty,
+                1 => First(words[0]),
+                _ => First(words[0]) + First(words[^1]),
+            };
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (helper is not null)
+        {
+            try
+            {
+                await helper.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Name is null && asked != Id)
+        {
+            string id = asked = Id;
+            helper ??= await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+            PersonData? answer = await helper.InvokeAsync<PersonData?>("person", id);
+            if (id == Id)
+            {
+                found = answer;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private string First(string word)
+        => StringInfo.GetNextTextElement(word);
+}

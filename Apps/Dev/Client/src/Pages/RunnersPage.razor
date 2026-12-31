@@ -1,0 +1,219 @@
+@* The account's runners as bars, this computer's first, each opening to what is on it. *@
+@page "/runners"
+@inherits LiveView
+@inject ILocalRunner Local
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <header class="page-head">
+            <div class="page-title">
+                <h1>Runners</h1>
+            </div>
+        </header>
+        @* A phone or a Mac cannot have a runner. *@
+        @if (!HasComputer && view.Runners.Count == 0)
+        {
+            <div class="card"><Blank Icon="computer" Text="No registered runners" /></div>
+        }
+        <div class="bars">
+            @if (HasComputer)
+            {
+                Runner? own = Registered;
+                <Bar @key="localKey" Title="@(own?.Name ?? here?.Status?.Name ?? "This Computer")" Glyph="computer" Open="open == localKey" OnToggle="() => Toggle(localKey)">
+                    <Tags><span class="badge accent">Local</span></Tags>
+                    <Summary>
+                        @LocalState
+                        @if (own is not null)
+                        {
+                            @Counts(own)
+                        }
+                        @Warnings(LocalWarnings(own))
+                    </Summary>
+                    <Actions>
+                        @if (own is not null)
+                        {
+                            @Menu(own)
+                        }
+                    </Actions>
+                    <ChildContent>
+                        <div class="bar-parts">
+                            @if (own is not null)
+                            {
+                                <RunnerEngines @key="own.Id" Runner="own" Page="this" />
+                            }
+                            <ThisComputer Platform="@here?.Platform" Status="here?.Status" IsBlocked="here?.IsBlocked == true" View="view" Registered="own" Look="Look" Changed="Reload" />
+                        </div>
+                    </ChildContent>
+                </Bar>
+            }
+            @foreach (Runner runner in Others)
+            {
+                <Bar @key="runner.Id" Title="@runner.Name" Glyph="computer" Open="open == runner.Id" OnToggle="() => Toggle(runner.Id)">
+                    <Summary>
+                        <span class="badge @(runner.IsOnline ? "good" : null)">@(runner.IsOnline ? "Online" : "Offline")</span>
+                        @if (!runner.IsOnline && runner.LastSeen is { } seen)
+                        {
+                            <span class="muted small">Seen <When Time="seen" /></span>
+                        }
+                        @Counts(runner)
+                        @Warnings(RunnerWarnings(runner))
+                    </Summary>
+                    <Actions>@Menu(runner)</Actions>
+                    <ChildContent>
+                        <div class="bar-parts">
+                            <RunnerEngines Runner="runner" Page="this" />
+                        </div>
+                    </ChildContent>
+                </Bar>
+            }
+        </div>
+    }
+</Loading>
+
+@if (renaming is { } renamed)
+{
+    <FormDialog Title="Rename Runner" OnSubmit="Rename" OnClose="() => renaming = null">
+        <label for="runner-name">Name</label>
+        <input id="runner-name" type="text" @bind="name" maxlength="80" required />
+    </FormDialog>
+}
+
+@code {
+    private readonly string localKey = "local";
+
+    private RunnersView? view;
+    private LocalRunnerState? here;
+    private Runner? renaming;
+    private string name = string.Empty;
+    private string? open = "local";
+    private bool isLooking;
+    private bool isFollowing;
+    private bool isGone;
+
+    private bool HasComputer => here is null || here.Platform != "other";
+
+    // The registration of this computer under this account.
+    private Runner? Registered => here?.Status is { } status ? view?.Runners.FirstOrDefault(runner => status.Registrations.Contains(runner.Id)) : null;
+
+    private IEnumerable<Runner> Others => view?.Runners.Where(runner => runner.Id != Registered?.Id).OrderBy(runner => runner.Name) ?? Enumerable.Empty<Runner>();
+
+    private RenderFragment LocalState
+    {
+        get
+        {
+            (string text, string? tone) = here switch
+            {
+                null => ("Looking", null),
+                { Status.IsPreparing: true } => ("Preparing", null),
+                { Status: not null } => ("Running", "good"),
+                { IsBlocked: true } => ("Blocked", "warn"),
+                _ => ("Not Set Up", "warn"),
+            };
+            return @<span class="badge @tone">@text</span>;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        view = await Api.Send(new GetRunners());
+        if (!isLooking && here is null)
+        {
+            _ = Look();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => isGone = true;
+
+    private void Toggle(string key)
+        => open = open == key ? null : key;
+
+    private RenderFragment Counts(Runner runner)
+    {
+        (int texts, int images) = (runner.Engines.Count, runner.ImageEngines.Count);
+        string said = texts == 0 && images == 0
+            ? "No Engines"
+            : string.Join(" · ", new[] { Counted(texts, "Text Engine"), Counted(images, "Image Engine") }.OfType<string>());
+        return @<span class="muted small">@said</span>;
+    }
+
+    private string? Counted(int count, string what)
+        => count == 0 ? null : count == 1 ? $"1 {what}" : $"{count} {what}s";
+
+    private RenderFragment Warnings(IEnumerable<string> warnings)
+        => @<text>
+            @foreach (string warning in warnings.Distinct())
+            {
+                <span class="badge warn">@warning</span>
+            }
+        </text>;
+
+    private IEnumerable<string> EngineWarnings(Runner runner)
+        => runner.Engines.Where(engine => engine.Engine.NeedsSignIn).Select(engine => engine.Engine.UsesApiKey ? "Key Missing" : "Signed Out")
+            .Concat(runner.ImageEngines.Where(engine => !engine.Engine.IsLocal && !engine.Engine.HasKey).Select(_ => "Key Missing"));
+
+    private IEnumerable<string> RunnerWarnings(Runner runner)
+        => runner.Engines.Count > 0 && !runner.IsIsolationReady ? EngineWarnings(runner).Prepend("Setup Needed") : EngineWarnings(runner);
+
+    // What this computer says of itself counts, which is newer than what Dev last heard.
+    private IEnumerable<string> LocalWarnings(Runner? own)
+    {
+        IEnumerable<string> engines = own is null ? [] : EngineWarnings(own);
+        return here?.Status is { Platform: "linux" } status
+            && ((status.IsIsolationNeeded && !status.IsIsolationReady && !status.IsPreparing) || status.StartupCommand is not null)
+                ? engines.Prepend("Setup Needed")
+                : engines;
+    }
+
+    private RenderFragment Menu(Runner runner)
+        => @<More Small="true" Label="@runner.Name">
+            <button type="button" @onclick="() => Renaming(runner)"><Icon Name="edit" />Rename</button>
+            <Act Text="Unregister" Icon="close" Class="danger" Confirm="@($"Unregister {runner.Name}? Its text engines and image engines are removed from every agent.")" Run="@(() => Do(new RemoveRunner { RunnerId = runner.Id }))" />
+        </More>;
+
+    private void Renaming(Runner runner)
+    {
+        name = runner.Name;
+        renaming = runner;
+    }
+
+    private async Task Rename()
+        => await Do(new RenameRunner { RunnerId = renaming!.Id, Name = name });
+
+    // Asking this computer can wait on the browser asking the person, which the page does not wait for.
+    private async Task Look()
+    {
+        isLooking = true;
+        here = await Local.Find(view?.Version ?? string.Empty);
+        isLooking = false;
+        // One that cannot have a runner has no bar to open.
+        if (open == localKey && !HasComputer)
+        {
+            open = null;
+        }
+
+        StateHasChanged();
+        await Follow();
+    }
+
+    // The virtual machine takes a while to prepare, which shows as it goes without touching what is being typed.
+    private async Task Follow()
+    {
+        if (isFollowing)
+        {
+            return;
+        }
+
+        isFollowing = true;
+        while (!isGone && here?.Status is { IsPreparing: true })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            here = await Local.Find(view?.Version ?? string.Empty);
+            StateHasChanged();
+        }
+
+        isFollowing = false;
+    }
+}

@@ -1,19 +1,19 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// Making an account, by itself or with an invite.
+/// Making an account.
 /// </summary>
 public sealed record SignUpRequest
 {
-    /// <summary>Gets the name.</summary>
-    public string Name { get; init; } = string.Empty;
+    /// <summary>Gets the display name.</summary>
+    public required string Name { get; init; }
 
     /// <summary>Gets the email.</summary>
     public required string Email { get; init; }
 
-    /// <summary>Gets the password, where it is chosen right away.</summary>
-    public string? Password { get; init; }
+    /// <summary>Gets the password.</summary>
+    public required string Password { get; init; }
 
-    /// <summary>Gets the code of the invite.</summary>
+    /// <summary>Gets the code of a module's invite.</summary>
     public string? Code { get; init; }
 }

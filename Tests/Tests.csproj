@@ -19,9 +19,8 @@
     <ProjectReference Include="..\Modules\Modules.csproj" />
     <ProjectReference Include="..\Apps\Dev\Shared\Dev.Shared.csproj" />
     <ProjectReference Include="..\Apps\Dev\Dev.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\Sample\Sample.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="Fixture\Fixture.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="OpenFixture\OpenFixture.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="Fixture\Fixture.csproj" />
+    <ProjectReference Include="OpenFixture\OpenFixture.csproj" />
   </ItemGroup>
 
   <!-- The fixture modules are projects of their own. -->

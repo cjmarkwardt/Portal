@@ -17,8 +17,6 @@
                         <input id="settings-name" type="text" @bind="name" @bind:after="Edited" maxlength="80" required />
                         <label for="settings-status">Status Interval (Minutes)</label>
                         <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
-                        <label>Stored In</label>
-                        <CopyText Text="@settings.Location" />
                         @if (Folder is not null)
                         {
                             <label>Folder Name</label>
@@ -32,71 +30,30 @@
                         <p class="muted">What products have unless they say otherwise.</p>
                     </div>
                     <div class="card">
-                        <label for="settings-source">Source Access</label>
+                        <label for="settings-visibility">Visibility</label>
+                        <select id="settings-visibility" @bind="visibility" @bind:after="Edited">
+                            @foreach (Visibility item in Enum.GetValues<Visibility>())
+                            {
+                                <option value="@item">@item</option>
+                            }
+                        </select>
+                        <p class="muted small">Public is listed with releases for anyone. Open also lets signed-in users report.</p>
+                        <label for="settings-source">Source</label>
                         <select id="settings-source" @bind="source" @bind:after="Edited">
-                            @foreach (Role role in Enum.GetValues<Role>())
+                            @foreach (Source item in Enum.GetValues<Source>())
                             {
-                                <option value="@role">@role.Holders</option>
+                                <option value="@item">@item</option>
                             }
                         </select>
-                        <p class="muted small">Lowest role that views and downloads the source.</p>
-                        <label for="settings-releases">Releases</label>
-                        <select id="settings-releases" @bind="Releases" @bind:after="Edited">
-                            <option value="@bool.FalseString">Private</option>
-                            <option value="@bool.TrueString">Public</option>
-                        </select>
-                        <p class="muted small">Public releases need no account.</p>
-                        <label for="settings-reporting">Reporting</label>
-                        <select id="settings-reporting" @bind="Reporting" @bind:after="Edited">
-                            <option value="@bool.FalseString">Members</option>
-                            <option value="@bool.TrueString">Any Signed-In User</option>
-                        </select>
-                        <p class="muted small">Who may act as a Reporter.</p>
-                    </div>
-                </div>
-                <div class="setting">
-                    <div>
-                        <h2>Backups</h2>
-                        <p class="muted">
-                            @if (settings.BackupLocation.Length == 0)
-                            {
-                                <text>Off until a folder is chosen.</text>
-                            }
-                            else if (settings.LastBackup is { } last)
-                            {
-                                <text>Last good backup: <When Time="last" /></text>
-                            }
-                            else
-                            {
-                                <text>Last good backup: none yet</text>
-                            }
-                        </p>
-                    </div>
-                    <div class="card">
-                        @if (settings.BackupError is not null)
+                        <p class="muted small">Who views and downloads the source.</p>
+                        @if (visibility == Visibility.Private && (source == Source.Everyone || settings.Visibility != Visibility.Private))
                         {
-                            <p class="bad">Last backup failed: @settings.BackupError</p>
+                            <p class="muted small">Private: source for Everyone becomes Members.</p>
                         }
-                        <FolderPicker Label="Backup Folder (Optional)" Value="@backupLocation" ValueChanged="Moved" Required="false" />
-                        <label for="settings-hours">Backup Interval (Hours)</label>
-                        <input id="settings-hours" type="number" min="1" max="720" @bind="hours" @bind:after="Edited" />
-                        @if (settings.BackupLocation.Length > 0)
-                        {
-                            <div class="row foot"><Act Text="Back Up Now" Class="quiet" Run="@(() => Do(new BackupNow { SuiteId = Suite.Id }))" /></div>
-                        }
-                        @if (settings.Backups.Count > 0)
-                        {
-                            <ul class="plain">
-                                @foreach (string backup in settings.Backups)
-                                {
-                                    <li class="spread" @key="backup">
-                                        <span>@backup</span>
-                                        <Act Text="Restore" Class="quiet danger" Confirm="@($"Put the suite back as it was at {backup}? What happened since is lost.")"
-                                             Run="@(() => Do(new RestoreSuiteBackup { SuiteId = Suite.Id, Backup = backup }))" />
-                                    </li>
-                                }
-                            </ul>
-                        }
+                        <QuotaField Id="settings-reports" Label="Daily Reports" Usual="5" Value="reports" ValueChanged="value => { reports = value ?? -1; Edited(); }" />
+                        <QuotaField Id="settings-comments" Label="Daily Comments" Usual="20" Value="comments" ValueChanged="value => { comments = value ?? -1; Edited(); }" />
+                        <p class="muted small">For people with no role.</p>
+                        <QuotaField Id="settings-compact" Label="Compact After (Days)" None="0" NoneText="Never" Usual="30" Most="3650" Value="compact" ValueChanged="value => { compact = value ?? 0; Edited(); }" />
                     </div>
                 </div>
             </form>
@@ -161,7 +118,7 @@
 @if (deleting)
 {
     <FormDialog Title="Delete Suite" SubmitText="Delete" Danger="true" OnSubmit="Delete" OnClose="() => deleting = false" Disabled="@(confirmation != Suite.Name)">
-        <p>The suite, its changes, code and releases are deleted for good. Backups are left.</p>
+        <p>The suite, its changes, code and releases are deleted for good. Its backups are kept for 90 days.</p>
         <label for="delete-name">Suite Name</label>
         <input id="delete-name" type="text" @bind="confirmation" @bind:event="oninput" />
     </FormDialog>
@@ -172,14 +129,14 @@
     private bool dirty;
     private bool deleting;
     private string name = string.Empty;
-    private string backupLocation = string.Empty;
     private string confirmation = string.Empty;
     private int status;
-    private int hours;
     private string? saveError;
-    private Role source;
-    private bool isPublic;
-    private bool isOpen;
+    private Visibility visibility;
+    private Source source;
+    private int reports;
+    private int comments;
+    private int compact;
 
     /// <summary>Gets or sets the panel whose button saves the settings.</summary>
     [CascadingParameter]
@@ -196,19 +153,6 @@
     /// <summary>Gets or sets the settings that are only the product's.</summary>
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
-
-    // A select cannot be bound to a bool, which Blazor writes as an attribute that is there or not.
-    private string Releases
-    {
-        get => isPublic.ToString();
-        set => isPublic = bool.Parse(value);
-    }
-
-    private string Reporting
-    {
-        get => isOpen.ToString();
-        set => isOpen = bool.Parse(value);
-    }
 
     /// <inheritdoc />
     protected override string Key => Suite.Id;
@@ -228,11 +172,11 @@
         {
             name = settings.Name;
             status = settings.StatusMinutes;
-            source = settings.SourceRole;
-            isPublic = settings.IsPublic;
-            isOpen = settings.IsOpen;
-            hours = settings.BackupHours;
-            backupLocation = settings.BackupLocation;
+            visibility = settings.Visibility;
+            source = settings.Source;
+            reports = settings.ReportLimit;
+            comments = settings.CommentLimit;
+            compact = settings.CompactDays;
         }
     }
 
@@ -251,18 +195,12 @@
 
     private void Edited() => dirty = true;
 
-    private void Moved(string folder)
-    {
-        backupLocation = folder;
-        dirty = true;
-    }
-
     private async Task Save()
     {
         saveError = null;
         try
         {
-            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, SourceRole = source, IsPublic = isPublic, IsOpen = isOpen, StatusMinutes = status, BackupLocation = backupLocation, BackupHours = hours });
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, Visibility = visibility, Source = source, ReportLimit = reports, CommentLimit = comments, CompactDays = compact, StatusMinutes = status });
             dirty = false;
             await Reload();
         }

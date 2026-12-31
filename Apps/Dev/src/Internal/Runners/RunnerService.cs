@@ -134,6 +134,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly IRunnerLink link;
     private readonly TimeProvider time;
     private readonly IFreeUpdates updates;
+    private readonly IMaintenance maintenance;
 
     /// <summary>Creates it.</summary>
     /// <param name="store">The state.</param>
@@ -157,10 +158,12 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="time">The clock.</param>
     /// <param name="updates">The updates that need no AI.</param>
     /// <param name="lifetime">Says when the module stops.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IReleaseScripts scripts, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime)
+    /// <param name="maintenance">Says when no work is given out.</param>
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IReleaseScripts scripts, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime, IMaintenance maintenance)
     {
         this.store = store;
         this.lifetime = lifetime;
+        this.maintenance = maintenance;
         this.pairing = pairing;
         this.downloads = downloads;
         this.people = people;
@@ -201,17 +204,20 @@ internal sealed class RunnerService : IRunnerService
         string id = await store.Run(
             () =>
             {
+                // A name of the account's own choosing outlasts the registration.
+                string called = store.Global.RunnerNames.Find(RunnerNameData.Key(userId, request.MachineId))?.Name ?? name;
+
                 // Registering again, such as after the runner lost its files, keeps the engines of the registration.
                 if (store.Global.Runners.FirstOrDefault(runner => runner.UserId == userId && runner.MachineId == request.MachineId && !runner.IsRemoved) is { } known)
                 {
                     known.TokenHash = Ids.Hash(token);
-                    known.Name = name;
+                    known.Name = called;
                     known.IsIsolationReady = request.IsIsolationReady;
                     known.IsolationProblem = request.IsolationProblem;
                     return known.Id;
                 }
 
-                RunnerData added = new() { Id = Ids.New(), UserId = userId, MachineId = request.MachineId, Name = name, Platform = request.Platform, TokenHash = Ids.Hash(token), LastSeen = time.GetUtcNow(), IsIsolationReady = request.IsIsolationReady, IsolationProblem = request.IsolationProblem };
+                RunnerData added = new() { Id = Ids.New(), UserId = userId, MachineId = request.MachineId, Name = called, Platform = request.Platform, TokenHash = Ids.Hash(token), LastSeen = time.GetUtcNow(), IsIsolationReady = request.IsIsolationReady, IsolationProblem = request.IsolationProblem };
                 store.Global.Runners.Add(added);
                 return added.Id;
             },
@@ -253,7 +259,8 @@ internal sealed class RunnerService : IRunnerService
         }
 
         return await store.Run(
-            () => store.Global.Runners.FirstOrDefault(runner => runner.TokenHash == hash) is { } found && people.Find(found.UserId) is not null ? found.Id : null,
+            // One that was unregistered is still let in to be told so, its account deleted or not.
+            () => store.Global.Runners.FirstOrDefault(runner => runner.TokenHash == hash) is { } found && (found.IsRemoved || people.Find(found.UserId) is not null) ? found.Id : null,
             cancellation);
     }
 
@@ -286,6 +293,11 @@ internal sealed class RunnerService : IRunnerService
                     // Once told, there is nothing left of it.
                     store.Global.Runners.Remove(runnerId);
                     return false;
+                }
+
+                if (maintenance.IsOn)
+                {
+                    return true;
                 }
 
                 runner.IsIsolationReady = request.IsIsolationReady;
@@ -322,6 +334,8 @@ internal sealed class RunnerService : IRunnerService
             return Answer([], [], true);
         }
 
+        // One of another version would not understand what is new in this one.
+        bool isCurrent = downloads.Version("linux") is { Length: > 0 } current && request.Version == current;
         using IDisposable polling = link.Polling(runnerId);
         DateTimeOffset until = time.GetUtcNow() + pollWait;
         while (true)
@@ -330,7 +344,7 @@ internal sealed class RunnerService : IRunnerService
             Task signalled = link.Signalled(runnerId);
             (List<RunnerJob> found, bool isRemoved, engineCount, accounts) = await store.Run(
                 () => store.Global.Runners.Find(runnerId) is { IsRemoved: false } runner
-                    ? (Deliver(runner), false, store.Global.Engines.Count(engine => engine.ComputerId == runnerId), Accounts(runnerId))
+                    ? (Deliver(runner, isCurrent), false, store.Global.Engines.Count(engine => engine.ComputerId == runnerId), Accounts(runnerId))
                     : (new List<RunnerJob>(), true, 0, []),
                 cancellation);
             IReadOnlyList<RunnerQuery> asked = asks.Take(runnerId);
@@ -365,7 +379,8 @@ internal sealed class RunnerService : IRunnerService
                 }
 
                 ProductData product = suite.Products.Find(run.ProductId)!;
-                if (!actions.MayRun(suite, product, run.UserId) || !SeesSources(suite, run.UserId, suite.Lines.Find(run.LineId)!))
+                if (!actions.MayRun(suite, product, run.UserId) || !SeesSources(suite, run.UserId, suite.Lines.Find(run.LineId)!)
+                    || (run.ChangeId is not null && !access.Has(suite.Data, run.UserId, PermissionKeys.SeeChanges, product)))
                 {
                     actions.Finish(suite, run, false, "You may no longer run it.");
                     throw DevException.Forbidden("You may no longer run it.");
@@ -675,7 +690,7 @@ internal sealed class RunnerService : IRunnerService
         }
 
         return [.. work.Job.AttachmentIds
-            .Concat(work.Job.Joined.SelectMany(prompt => prompt.AttachmentIds))
+            .Concat(work.Job.Joined.SelectMany(prompt => prompt.Files))
             .Distinct()
             .Select(work.Suite.Attachments.Find)
             .OfType<AttachmentData>()
@@ -694,7 +709,7 @@ internal sealed class RunnerService : IRunnerService
                 }
 
                 return work.Job.Kind == JobKind.Script ? scripts.Files(work.Suite, work.Job).FirstOrDefault(file => file.Sha256 == attachmentId)?.Path
-                    : Attached(runner, jobId).Any(file => file.Id == attachmentId) ? Path.Combine(work.Suite.Location, "attachments", attachmentId)
+                    : Attached(runner, jobId).Any(file => file.Id == attachmentId) ? Path.Combine(work.Suite.AttachmentFolder, attachmentId)
                     : null;
             },
             cancellation);
@@ -894,11 +909,17 @@ internal sealed class RunnerService : IRunnerService
         => new[] { line.ProductId }.Concat(lines.Closure(suite, line).Select(used => used.ProductId))
             .All(productId => access.Has(suite.Data, userId, PermissionKeys.SeeFiles, suite.Products.Find(productId)));
 
-    private List<RunnerJob> Deliver(RunnerData runner)
+    // In maintenance only what stops or removes is given out, and no work.
+    private List<RunnerJob> Deliver(RunnerData runner, bool isCurrent)
     {
         List<RunnerJob> found = [];
         foreach (ControlData control in store.Global.Controls.Where(control => control.ComputerId == runner.Id).OrderBy(control => control.Order).ToList())
         {
+            if ((control.Job is null && maintenance.IsOn) || (control.Job?.Kind == RunnerJobKind.DropSuite && !isCurrent))
+            {
+                continue;
+            }
+
             store.Global.Controls.Remove(control.Id);
             if (control.Job is not null)
             {
@@ -923,7 +944,7 @@ internal sealed class RunnerService : IRunnerService
             bool isAsk = job.Kind is JobKind.Title or JobKind.Highlights;
             if (!isAsk && !SeesSources(suite, runner.UserId, change is null ? suite.Lines.Find(release!.LineId)! : briefs.LineOf(suite, change)))
             {
-                CutOff(suite, job, "The engine's owner may no longer see the files.");
+                CutOff(suite, job, "The text engine's owner may no longer see the files.");
                 continue;
             }
 

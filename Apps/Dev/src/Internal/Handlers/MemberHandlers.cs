@@ -68,8 +68,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 {
                     Members = [.. data.Members.Select(pair => new Member
                         {
-                            User = people.Person(pair.Key),
-                            Email = canManage ? people.Find(pair.Key)?.Email ?? "" : "",
+                            User = people.Person(pair.Key, data, product),
                             Role = pair.Value.Role,
                             ProductRole = product is not null && pair.Value.ProductRoles.TryGetValue(product.Id, out Role own) ? own : null,
                             Overrides = product is not null ? [] : [.. pair.Value.ProductRoles
@@ -90,14 +89,14 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                         Role = invite.Role,
                         UsesLeft = link.UsesLeft,
                         Expires = link.Expires,
-                        NeedsApproval = link.NeedsApproval,
-                        AllowsNewAccounts = link.AllowsSignUp,
                     }).Where(invite => invite.UsesLeft is not <= 0 && !(invite.Expires <= time.GetUtcNow()))],
                     Addable = !canManage ? [] : [.. people.All.Where(user => !data.Members.ContainsKey(user.Id) && !data.Banned.Contains(user.Id)).Select(user => people.Person(user.Id)).OrderBy(person => person.Name)],
-                    Banned = !seesBans ? [] : [.. data.Banned.Select(people.Person).OrderBy(person => person.Name)],
-                    BannedAddresses = !seesBans ? [] : [.. data.BannedAddresses
-                        .Select(pair => new BannedAddress { Address = pair.Key, User = people.Person(pair.Value) })
-                        .OrderBy(item => item.User.Name).ThenBy(item => item.Address)],
+                    Banned = !seesBans ? [] : [.. data.Banned.Select(id => people.Person(id)).OrderBy(person => person.Name)],
+                    BannedAddresses = !seesBans ? [] : [.. data.AddressBans.Values
+                        .Select(ban => new BannedAddress { Id = ban.Id, User = people.Person(ban.UserId), LastUsed = ban.LastUsed })
+                        .OrderBy(item => item.User.Name).ThenByDescending(item => item.LastUsed)],
+                    Trackers = !canManage || access.RoleOf(data, userId) < Role.Manager ? []
+                        : [.. data.TrackerIds.Where(id => people.Known(id) is not null && !data.Banned.Contains(id)).Select(id => people.Person(id, data, product)).OrderBy(person => person.Name)],
                     CanManage = canManage,
                 };
             },
@@ -139,6 +138,8 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
         {
             throw new DevException("They are already a member.");
         }
+
+        suite.Data.TrackerIds.Add(request.UserId);
 
         lines.Check(suite);
     }
@@ -225,8 +226,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
             {
                 Uses = request.Uses,
                 Expires = request.Expires,
-                NeedsApproval = request.NeedsApproval,
-                AllowsSignUp = user.Can("invite"),
+                AllowsSignUp = true,
                 ReturnPath = $"/suites/{request.SuiteId}",
             },
             cancellation);

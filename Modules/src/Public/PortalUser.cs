@@ -17,6 +17,12 @@ public sealed record PortalUser
     /// <summary>Gets a value indicating whether a portal administrator confirmed the account is who it says.</summary>
     public bool IsVerified { get; init; }
 
+    /// <summary>Gets the version of the uploaded avatar, or <see langword="null" /> when the account shows its initials.</summary>
+    public string? AvatarVersion { get; init; }
+
+    /// <summary>Gets whether an admin has disabled the account. It is still shown by its name.</summary>
+    public bool IsDisabled { get; init; }
+
     /// <summary>Gets the names of the user's roles.</summary>
     public IReadOnlyList<string> Roles { get; init; } = [];
 

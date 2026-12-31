@@ -32,14 +32,14 @@ public sealed class MailServiceTests
     }
 
     [Fact]
-    public async Task DeliveredMailUsesTheSenderOfTheApp()
+    public async Task DeliveredMailUsesTheSenderOfTheSettings()
     {
         SetUp();
         Due(attempts: 0);
 
         await service.Deliver();
 
-        transport.Verify(t => t.Send(It.IsAny<MailSettings>(), It.Is<MimeKit.MimeMessage>(message => message.From.ToString().Contains("Notes") && message.From.ToString().Contains("portal@example.test")), default));
+        transport.Verify(t => t.Send(It.IsAny<MailSettings>(), It.Is<MimeKit.MimeMessage>(message => message.From.ToString().Contains("portal@example.test")), default));
         store.Verify(s => s.Update(7, "sent", 1, TimeSpan.Zero, null, default));
     }
 
@@ -94,5 +94,5 @@ public sealed class MailServiceTests
         => settings.Setup(s => s.Get("mail", default)).ReturnsAsync(JsonSerializer.Serialize(new MailSettings { FromAddress = "portal@example.test" }));
 
     private void Due(int attempts)
-        => store.Setup(s => s.Due(20, default)).ReturnsAsync([new MailEntry { Id = 7, Attempts = attempts, Status = "queued", Mail = new OutgoingMail { To = "a@b.com", Subject = "s", Text = "t", SenderName = "Notes" } }]);
+        => store.Setup(s => s.Due(20, default)).ReturnsAsync([new MailEntry { Id = 7, Attempts = attempts, Status = "queued", Mail = new OutgoingMail { To = "a@b.com", Subject = "s", Text = "t" } }]);
 }

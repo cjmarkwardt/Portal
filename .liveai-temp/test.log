@@ -1,0 +1,42 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Dev.Shared -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Shared/bin/Debug/net10.0/Markwardt.Portal.Dev.Shared.dll
+  Modules -> /home/cjmarkwardt/Projects/Portal/Modules/bin/Debug/net10.0/Markwardt.Portal.Modules.dll
+  Dev.Protocol -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Protocol/bin/Debug/net10.0/Markwardt.Portal.Dev.Protocol.dll
+  Modules.Ui -> /home/cjmarkwardt/Projects/Portal/Modules.Ui/bin/Debug/net10.0/Markwardt.Portal.Modules.Ui.dll
+  OpenFixture.Worker -> /home/cjmarkwardt/Projects/Portal/Tests/OpenFixture/Worker/bin/Debug/net10.0/OpenFixture.Worker.dll
+  Fixture -> /home/cjmarkwardt/Projects/Portal/Tests/Fixture/bin/Debug/net10.0/Fixture.dll
+  OpenFixture.Worker -> /home/cjmarkwardt/Projects/Portal/Tests/OpenFixture/Worker/bin/Debug/net10.0/OpenFixture.Worker.dll
+  OpenFixture.Worker -> /home/cjmarkwardt/Projects/Portal/Tests/OpenFixture/obj/Debug/portal-worker/
+  Dev.Client -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Client/bin/Debug/net10.0/Markwardt.Portal.Dev.Client.dll
+  Dev.Client (Blazor output) -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Client/bin/Debug/net10.0/wwwroot
+  Dev.Worker -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Worker/bin/Debug/net10.0/Markwardt.Portal.Dev.Worker.dll
+  Dev.Runner -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Runner/bin/Debug/net10.0/dev-runner.dll
+  Dev.Shared -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Shared/bin/Debug/net10.0/Markwardt.Portal.Dev.Shared.dll
+  Dev.Protocol -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Protocol/bin/Debug/net10.0/Markwardt.Portal.Dev.Protocol.dll
+  Dev.Worker -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Worker/bin/Debug/net10.0/Markwardt.Portal.Dev.Worker.dll
+  Dev.Runner -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Runner/bin/Debug/net10.0/dev-runner.dll
+  Dev.Runner -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/obj/Debug/runner/
+  Zipping directory "/home/cjmarkwardt/Projects/Portal/Apps/Dev/obj/Debug/runner" to "/home/cjmarkwardt/Projects/Portal/Apps/Dev/obj/Debug/net10.0/runner.zip".
+  OpenFixture -> /home/cjmarkwardt/Projects/Portal/Tests/OpenFixture/bin/Debug/net10.0/OpenFixture.dll
+  Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+  Dev.Shared -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Shared/bin/Debug/net10.0/Markwardt.Portal.Dev.Shared.dll
+  Dev.Protocol -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Protocol/bin/Debug/net10.0/Markwardt.Portal.Dev.Protocol.dll
+  Dev.Worker -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/Worker/bin/Debug/net10.0/Markwardt.Portal.Dev.Worker.dll
+  Dev.Worker -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/obj/Debug/portal-worker/
+  Dev -> /home/cjmarkwardt/Projects/Portal/Apps/Dev/bin/Debug/net10.0/Markwardt.Portal.Dev.dll
+  Client -> /home/cjmarkwardt/Projects/Portal/App/Client/bin/Debug/net10.0/Markwardt.Portal.Client.dll
+  Client (Blazor output) -> /home/cjmarkwardt/Projects/Portal/App/Client/bin/Debug/net10.0/wwwroot
+  Optimizing assemblies for size may change the behavior of the app. Be sure to test after publishing. See: https://aka.ms/dotnet-illink
+  App -> /home/cjmarkwardt/Projects/Portal/App/bin/Debug/net10.0/Markwardt.Portal.dll
+  Tests -> /home/cjmarkwardt/Projects/Portal/Tests/bin/Debug/net10.0/Markwardt.Portal.Tests.dll
+Test run for /home/cjmarkwardt/Projects/Portal/Tests/bin/Debug/net10.0/Markwardt.Portal.Tests.dll (.NETCoreApp,Version=v10.0)
+VSTest version 18.0.2 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   192, Skipped:     0, Total:   192, Duration: 1 m 56 s - Markwardt.Portal.Tests.dll (net10.0)
+
+Attachments:
+  /home/cjmarkwardt/Projects/Portal/Tests/TestResults/5534c5df-fb45-49c2-97ea-0335f2b95dc3/coverage.cobertura.xml

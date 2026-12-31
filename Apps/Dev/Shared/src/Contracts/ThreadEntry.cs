@@ -20,6 +20,9 @@ public sealed record ThreadEntry
     /// <summary>When.</summary>
     public required DateTimeOffset Time { get; init; }
 
+    /// <summary>The comments quoted in a prompt.</summary>
+    public IReadOnlyList<Quote> Quotes { get; init; } = [];
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<Attachment> Attachments { get; init; } = [];
 

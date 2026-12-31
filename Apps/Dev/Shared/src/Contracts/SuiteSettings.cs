@@ -8,33 +8,21 @@ public sealed record SuiteSettings
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The lowest role that gets the source of products.</summary>
-    public Role SourceRole { get; init; } = Role.Developer;
+    /// <summary>Who sees products that say nothing else.</summary>
+    public Visibility Visibility { get; init; }
 
-    /// <summary>Whether everyone gets the releases of products.</summary>
-    public bool IsPublic { get; init; } = false;
+    /// <summary>Who gets the source of products that say nothing else.</summary>
+    public Source Source { get; init; }
 
-    /// <summary>Whether any signed-in user acts as a Reporter on products that say nothing else.</summary>
-    public bool IsOpen { get; init; } = false;
+    /// <summary>Reports a day by someone with no role; -1 for no limit.</summary>
+    public int ReportLimit { get; init; } = 5;
+
+    /// <summary>Comments a day by someone with no role; -1 for no limit.</summary>
+    public int CommentLimit { get; init; } = 20;
+
+    /// <summary>Days after which a merged or cancelled change is compacted; 0 for never.</summary>
+    public int CompactDays { get; init; } = 30;
 
     /// <summary>How often the AI reports status.</summary>
     public int StatusMinutes { get; init; } = 5;
-
-    /// <summary>Where the suite is stored.</summary>
-    public required string Location { get; init; }
-
-    /// <summary>Where backups go.</summary>
-    public required string BackupLocation { get; init; }
-
-    /// <summary>Hours between backups.</summary>
-    public int BackupHours { get; init; } = 24;
-
-    /// <summary>When the last good backup was made.</summary>
-    public DateTimeOffset? LastBackup { get; init; }
-
-    /// <summary>What the last backup failed with.</summary>
-    public string? BackupError { get; init; }
-
-    /// <summary>The backups there are, newest first.</summary>
-    public IReadOnlyList<string> Backups { get; init; } = [];
 }

@@ -152,7 +152,7 @@ internal sealed class MailService(IMailStore store, ISettingsStore settingsStore
     private MimeMessage Compose(MailSettings settings, OutgoingMail mail)
     {
         MimeMessage message = new();
-        message.From.Add(new MailboxAddress(mail.SenderName ?? settings.FromName, mail.SenderAddress ?? settings.FromAddress));
+        message.From.Add(new MailboxAddress(settings.FromName, settings.FromAddress));
         message.To.Add(MailboxAddress.Parse(mail.To));
         if (mail.ReplyTo is not null)
         {

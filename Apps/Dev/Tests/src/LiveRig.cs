@@ -30,7 +30,7 @@ internal sealed class LiveRig : IAsyncDisposable
     public string WorkerData => Path.Combine(root, "data");
 
     /// <summary>Where the worker keeps the suite.</summary>
-    public string SuiteData => Path.Combine(Rig.Folder, "suite", "data");
+    public string SuiteData => Path.Combine(Rig.SuiteFolder(), "data");
 
     /// <summary>Starts a worker and the module with a suite of one product.</summary>
     /// <param name="kind">The product's kind.</param>

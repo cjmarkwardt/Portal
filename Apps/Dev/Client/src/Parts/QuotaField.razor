@@ -1,0 +1,69 @@
+@* A number that may be none at all, or be left to the suite. *@
+<label for="@Id">@Label</label>
+<div class="row quota">
+    <select aria-label="@($"{Label} Setting")" value="@Kind" @onchange="args => Choose((string)args.Value!)">
+        @if (Default is not null)
+        {
+            <option value="default">Suite Default (@Shown(Default.Value))</option>
+        }
+        <option value="set">Set</option>
+        <option value="none">@NoneText</option>
+    </select>
+    @if (Kind == "set")
+    {
+        <input id="@Id" type="number" min="1" max="@Most" value="@Value" @onchange="args => Enter(args.Value?.ToString())" />
+    }
+</div>
+
+@code {
+    /// <summary>Gets or sets the identifier of the field.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what it is called.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the number, which is null for the suite's.</summary>
+    [Parameter]
+    public int? Value { get; set; }
+
+    /// <summary>Gets or sets what takes another number.</summary>
+    [Parameter]
+    public EventCallback<int?> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets the suite's number, or null where there is no suite's to take.</summary>
+    [Parameter]
+    public int? Default { get; set; }
+
+    /// <summary>Gets or sets the number that stands for none.</summary>
+    [Parameter]
+    public int None { get; set; } = -1;
+
+    /// <summary>Gets or sets what none is called.</summary>
+    [Parameter]
+    public string NoneText { get; set; } = "No Limit";
+
+    /// <summary>Gets or sets the number started from once one is to be set.</summary>
+    [Parameter]
+    public int Usual { get; set; } = 1;
+
+    /// <summary>Gets or sets the highest number.</summary>
+    [Parameter]
+    public int Most { get; set; } = 10000;
+
+    private string Kind => Value is null ? "default" : Value == None ? "none" : "set";
+
+    private string Shown(int number) => number == None ? NoneText : number.ToString();
+
+    private async Task Choose(string kind)
+        => await ValueChanged.InvokeAsync(kind switch { "default" => null, "none" => None, _ => Default is { } usual && usual != None ? usual : Usual });
+
+    private async Task Enter(string? text)
+    {
+        if (int.TryParse(text, out int number) && number > 0)
+        {
+            await ValueChanged.InvokeAsync(Math.Min(number, Most));
+        }
+    }
+}

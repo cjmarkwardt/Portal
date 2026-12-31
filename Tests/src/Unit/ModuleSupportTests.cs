@@ -62,6 +62,41 @@ public sealed class ModuleSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task AModulesFilesAreWrittenOncePerBuild()
+    {
+        ModuleFiles files = new(new PortalInstallation { Executable = null, Version = "1.0.0" });
+
+        LoadedModule first = await files.Extract(Published.Open(), folder.File("built"));
+        File.WriteAllText(Path.Combine(first.Files, "kept"), string.Empty);
+        LoadedModule again = await files.Extract(Published.Open(), folder.File("built"));
+
+        Assert.Equal(first.Folder, again.Folder);
+        Assert.StartsWith("1.0.0-", Path.GetFileName(first.Folder));
+        Assert.True(File.Exists(Path.Combine(first.Files, "kept")));
+        Assert.True(File.Exists(Path.Combine(first.Files, PortalProtocol.ManifestFile)));
+        Assert.True(File.Exists(Path.Combine(first.Worker, "OpenFixture.Worker.dll")));
+        Assert.Single(Directory.GetDirectories(folder.File("built")));
+        Assert.Throws<PortalException>(() => BuiltInModule.Read(typeof(PortalServer).Assembly));
+    }
+
+    [Fact]
+    public async Task ANewModuleGetsASubdomainNothingElseUses()
+    {
+        Database database = new(folder.File("portal.db"));
+        await database.Initialize();
+        AppStore apps = new(database, Published.Fixtures());
+
+        Assert.Equal(["fixture", "open"], await apps.Register("1.0.0", "fixture"));
+        Assert.Empty(await apps.Register("2.0.0", "fixture"));
+
+        Assert.Equal("fixture-2", (await apps.Find("fixture"))!.Subdomain);
+        await apps.Move("open", "chat");
+        Assert.Equal("open", (await apps.FindBySubdomain("open"))!.Id);
+        await apps.Move("fixture", "open");
+        Assert.Equal("fixture", (await apps.FindBySubdomain("open"))!.Id);
+    }
+
+    [Fact]
     public async Task InstallingHandsThePortsToSystemd()
     {
         Mock<ICommandRunner> commands = new();

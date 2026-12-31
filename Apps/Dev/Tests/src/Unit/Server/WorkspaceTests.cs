@@ -20,7 +20,7 @@ public sealed class WorkspaceTests
     {
         await using Rig rig = await Rig.Create();
 
-        await rig.Send("owner", new BackupNow { SuiteId = rig.SuiteId });
+        await rig.Admin(new BackupNow { SuiteId = rig.SuiteId });
 
         BackUpSuite request = Assert.Single(rig.Worker.Of<BackUpSuite>());
         Assert.True(File.Exists(Path.Combine(request.Destination, "suite.db")));

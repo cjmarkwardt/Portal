@@ -1,8 +1,6 @@
 <Solution>
   <Project Path="App/App.csproj" />
   <Project Path="App/Client/Client.csproj" />
-  <Project Path="Sample/Sample.csproj" />
-  <Project Path="Sample/Client/Sample.Client.csproj" />
   <Project Path="Modules/Modules.csproj" />
   <Project Path="Tests/Fixture/Fixture.csproj" />
   <Project Path="Tests/OpenFixture/OpenFixture.csproj" />

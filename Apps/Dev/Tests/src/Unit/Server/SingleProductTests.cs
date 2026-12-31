@@ -26,14 +26,13 @@ public sealed class SingleProductTests
     public async Task OneThatCannotBeMadeLeavesNoSuite()
     {
         await using Rig rig = await Rig.Create();
-        string folder = Path.Combine(rig.Folder, "failed");
         rig.Worker.Answers[typeof(CreateRepository)] = _ => throw new DevException("No room.");
 
-        await Assert.ThrowsAsync<DevException>(() => Make(rig, "Tool", folder: folder));
+        await Assert.ThrowsAsync<DevException>(() => Make(rig, "Tool"));
 
         Assert.Equal([rig.SuiteId], (await rig.Send("owner", new ListSuites())).Suites.Select(item => item.Id));
-        await Until(() => Task.FromResult(!Directory.Exists(folder)));
-        Assert.Contains(rig.Worker.Of<DeleteSuiteData>(), item => item.Suite.Location == folder);
+        await Until(async () => (await rig.Spaces.Items("repositories")).Count == 1);
+        Assert.Contains(rig.Worker.Of<DeleteSuiteData>(), item => item.Suite.Id != rig.SuiteId);
     }
 
     [Theory]
@@ -42,16 +41,14 @@ public sealed class SingleProductTests
     public async Task AWrongVersionOrRepositoryIsRefusedBeforeAFolderIsMade(string version, string url)
     {
         await using Rig rig = await Rig.Create();
-        string folder = Path.Combine(rig.Folder, "refused");
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite
         {
             Name = "Tool",
-            Location = folder,
             Single = new() { Kind = ProductKind.Maintained, StartingVersion = version, Import = new() { Url = url } },
         }));
 
-        Assert.False(Directory.Exists(folder));
+        Assert.Single(await rig.Spaces.Items("repositories"));
     }
 
     [Fact]
@@ -85,15 +82,14 @@ public sealed class SingleProductTests
     public async Task ACancelledImportLeavesNoSuite()
     {
         await using Rig rig = await Rig.Create();
-        string folder = Path.Combine(rig.Folder, "imported");
         TaskCompletionSource fetching = Hold(rig);
-        string id = await Make(rig, "Tool", import: source, folder: folder);
+        string id = await Make(rig, "Tool", import: source);
 
         await rig.Send("owner", new CancelProductImport { SuiteId = id, ProductId = Assert.Single((await Suite(rig, id)).Imports).Id });
 
         fetching.SetResult();
         await Until(async () => (await rig.Send("owner", new ListSuites())).Suites.Count == 1);
-        await Until(() => Task.FromResult(!Directory.Exists(folder)));
+        await Until(() => Task.FromResult(!Directory.Exists(rig.SuiteFolder(id))));
         await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
     }
 
@@ -122,13 +118,12 @@ public sealed class SingleProductTests
     public async Task DeletingAFailedImportRemovesItsSuite()
     {
         await using Rig rig = await Rig.Create();
-        string folder = Path.Combine(rig.Folder, "imported");
-        string id = await Failing(rig, folder);
-        Assert.True(Directory.Exists(folder));
+        string id = await Failing(rig);
+        Assert.True(Directory.Exists(rig.SuiteFolder(id)));
 
         await rig.Send("owner", new CancelProductImport { SuiteId = id, ProductId = Assert.Single((await Suite(rig, id)).Imports).Id });
 
-        await Until(() => Task.FromResult(!Directory.Exists(folder)));
+        await Until(() => Task.FromResult(!Directory.Exists(rig.SuiteFolder(id))));
         await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
         Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
         Assert.DoesNotContain((await rig.Send("owner", new GetNotifications())).Notifications, item => item.Url == $"suites/{id}");
@@ -153,7 +148,7 @@ public sealed class SingleProductTests
     {
         await using Rig rig = await Rig.Create();
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "reporter", ProductId = rig.ProductId, Role = Role.Developer });
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, SourceRole = Role.Reporter, IsPublic = true });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Members, Visibility = Visibility.Public });
         string label = (await rig.Send("manager", new SaveLabel { SuiteId = rig.SuiteId, Label = new() { Id = "", Name = "UI", Color = "red", ProductId = rig.ProductId } })).Id;
         ProductView before = await rig.Send("owner", new GetProduct { ProductId = rig.ProductId });
         SingleProductPreview preview = await rig.Send("owner", new PreviewSingleProduct { SuiteId = rig.SuiteId });
@@ -166,9 +161,9 @@ public sealed class SingleProductTests
         Assert.Equal(("reporter", Role.Reporter, Role.Developer), (change.User.Id, change.From, change.To));
         ProductView product = await rig.Send("owner", new GetProduct { ProductId = rig.ProductId });
         Assert.Equal(("Suite", "App", true), (product.Name, product.Folder, product.IsSingle));
-        Assert.Null(product.SourceRole);
-        Assert.Null(product.IsPublic);
-        Assert.Equal((Role.Reporter, true), (product.SuiteSourceRole, product.SuiteIsPublic));
+        Assert.Null(product.Source);
+        Assert.Null(product.Visibility);
+        Assert.Equal((Source.Members, Visibility.Public), (product.SuiteSource, product.SuiteVisibility));
         Member member = (await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "reporter");
         Assert.Equal(Role.Developer, member.Role);
         Assert.Empty(member.Overrides);
@@ -184,7 +179,7 @@ public sealed class SingleProductTests
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductName { ProductId = product, Name = "Other" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductUrlId { ProductId = product, UrlId = "other" }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = product, IsPublic = true }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = product, Visibility = Visibility.Public }));
         await rig.Send("owner", new SaveDefaultAgent { SuiteId = rig.SuiteId, ProductId = product, Pick = rig.Agent });
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductState { ProductId = product, State = LifeState.Retired }));
 
@@ -266,11 +261,11 @@ public sealed class SingleProductTests
         string second = (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Second", Kind = ProductKind.Rolling })).Id;
         await rig.Send("owner", new SetProductState { ProductId = second, State = LifeState.Retired });
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "reporter", ProductId = rig.ProductId, Role = Role.Developer });
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, IsPublic = true });
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public });
         await Turn(rig, true);
 
         ProductView retired = await rig.Send("owner", new GetProduct { ProductId = second });
-        Assert.Equal((true, false), (retired.IsSingle, retired.IsPublic!.Value));
+        Assert.Equal((true, Visibility.Private), (retired.IsSingle, retired.Visibility ?? retired.SuiteVisibility));
         MembersView members = await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId, ProductId = second });
         Assert.Equal(Role.Reporter, members.Members.Single(item => item.User.Id == "reporter").ProductRole);
 
@@ -291,12 +286,11 @@ public sealed class SingleProductTests
         Assert.StartsWith("#1 ", Assert.Single(found.Results).Title);
     }
 
-    private static async Task<string> Make(Rig rig, string name, string urlId = "", ImportSource? import = null, string? folder = null)
+    private static async Task<string> Make(Rig rig, string name, string urlId = "", ImportSource? import = null)
         => (await rig.Send("owner", new CreateSuite
         {
             Name = name,
             UrlId = urlId,
-            Location = folder ?? Path.Combine(rig.Folder, Guid.NewGuid().ToString("N")),
             Single = new() { Kind = ProductKind.Rolling, Import = import },
         })).Id;
 
@@ -311,18 +305,16 @@ public sealed class SingleProductTests
         {
             SuiteId = id,
             Name = name,
-            SourceRole = settings.SourceRole,
-            IsPublic = settings.IsPublic,
+            Source = settings.Source,
+            Visibility = settings.Visibility,
             StatusMinutes = settings.StatusMinutes,
-            BackupLocation = settings.BackupLocation,
-            BackupHours = settings.BackupHours,
         });
 
     // A single product suite whose import has failed.
-    private static async Task<string> Failing(Rig rig, string? folder = null)
+    private static async Task<string> Failing(Rig rig)
     {
         rig.Worker.Answers[typeof(ImportRepository)] = _ => throw new DevException("The repository is empty.");
-        string id = await Make(rig, "Tool", import: source, folder: folder);
+        string id = await Make(rig, "Tool", import: source);
         await Until(async () => (await Suite(rig, id)).Imports.All(import => import.Problem is not null));
         return id;
     }

@@ -1,18 +1,26 @@
-@if (Pictured)
-{
-    <span class="who"><Avatar Person="Person" /><span class="who-name">@Person.Name@if (Person.IsVerified) {<span class="verified" title="Verified" aria-label="Verified"> ✓</span>}</span></span>
-}
-else
-{
-    <span class="who-name">@Person.Name@if (Person.IsVerified) {<span class="verified" title="Verified" aria-label="Verified"> ✓</span>}</span>
-}
+@* A person's name, in the color of their role, which opens the portal's card about them. *@
+<span class="who">
+    @if (Person.Id.Length == 0)
+    {
+        @* Dev itself, which is no account. *@
+        @if (Pictured)
+        {
+            <RoleAvatar Person="Person" />
+        }
+        <span class="who-name">@Person.Name</span>
+    }
+    else
+    {
+        <span class="who-name"><PersonLink Id="@Person.Id" Name="@Person.Name" ShowAvatar="Pictured" Role="@(Person.Role == Role.None ? null : Person.Role.Shown)" NameClass="@Person.RoleClass" /></span>
+    }
+</span>
 
 @code {
     /// <summary>Gets or sets the person.</summary>
     [Parameter, EditorRequired]
     public Person Person { get; set; } = default!;
 
-    /// <summary>Gets or sets a value indicating whether their initials are shown beside the name.</summary>
+    /// <summary>Gets or sets a value indicating whether their picture is shown beside the name.</summary>
     [Parameter]
     public bool Pictured { get; set; }
 }

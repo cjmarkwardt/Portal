@@ -18,6 +18,9 @@ internal sealed record PauseData
     /// <summary>Paused at a usage limit.</summary>
     public bool IsLimit { get; set; }
 
+    /// <summary>Paused for maintenance, and goes on by itself after it.</summary>
+    public bool IsMaintenance { get; set; }
+
     /// <summary>Whose authority resuming has.</summary>
     public string? UserId { get; set; }
 }

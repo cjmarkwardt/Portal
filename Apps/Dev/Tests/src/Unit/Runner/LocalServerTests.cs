@@ -21,7 +21,7 @@ public sealed class LocalServerTests : IDisposable
         Mock<ILocalCallers> callers = new();
         callers.Setup(item => item.IsOwner(It.IsAny<int>(), It.IsAny<int>())).Returns(isOwner);
         int port = FreePort();
-        await using IAsyncDisposable? listening = await new LocalServer("https://dev.example/", callers.Object, [port], TextWriter.Null).Start(desk.Object);
+        await using IAsyncDisposable? listening = await new LocalServer(At("https://dev.example/"), callers.Object, [port], TextWriter.Null).Start(desk.Object);
         using HttpClient http = new();
         using HttpRequestMessage request = new(HttpMethod.Post, $"http://127.0.0.1:{port}/LocalRun")
         {
@@ -44,7 +44,7 @@ public sealed class LocalServerTests : IDisposable
     public async Task TheBrowsersQuestionAheadOfARequestAllowsTheLocalNetwork()
     {
         int port = FreePort();
-        await using IAsyncDisposable? listening = await new LocalServer("https://dev.example", new LocalCallers(), [port], TextWriter.Null).Start(new Mock<ILocalDesk>().Object);
+        await using IAsyncDisposable? listening = await new LocalServer(At("https://dev.example"), new LocalCallers(), [port], TextWriter.Null).Start(new Mock<ILocalDesk>().Object);
         using HttpClient http = new();
         using HttpRequestMessage request = new(HttpMethod.Options, $"http://127.0.0.1:{port}/LocalRun");
         request.Headers.Add("Origin", "https://dev.example");
@@ -57,9 +57,30 @@ public sealed class LocalServerTests : IDisposable
     }
 
     [Fact]
+    public async Task APageAtDevsNewAddressIsAnsweredOnceDevSaysSoItself()
+    {
+        string url = "https://dev.example";
+        Mock<IDevAddress> address = new();
+        address.Setup(item => item.Url).Returns(() => url);
+        address.Setup(item => item.Ask(It.IsAny<CancellationToken>())).Callback(() => url = "https://new.example").Returns(Task.CompletedTask);
+        int port = FreePort();
+        await using IAsyncDisposable? listening = await new LocalServer(address.Object, new LocalCallers(), [port], TextWriter.Null).Start(new Mock<ILocalDesk>().Object);
+        using HttpClient http = new();
+        async Task<int> Asked(string origin)
+        {
+            using HttpRequestMessage request = new(HttpMethod.Options, $"http://127.0.0.1:{port}/LocalRun");
+            request.Headers.Add("Origin", origin);
+            using HttpResponseMessage response = await http.SendAsync(request);
+            return (int)response.StatusCode;
+        }
+
+        Assert.Equal((204, 403), (await Asked("https://new.example"), await Asked("https://other.example")));
+    }
+
+    [Fact]
     public async Task TheSignalToStopIsLeftToTheRunner()
     {
-        await using IAsyncDisposable? listening = await new LocalServer("https://dev.example", new LocalCallers(), [FreePort()], TextWriter.Null).Start(new Mock<ILocalDesk>().Object);
+        await using IAsyncDisposable? listening = await new LocalServer(At("https://dev.example"), new LocalCallers(), [FreePort()], TextWriter.Null).Start(new Mock<ILocalDesk>().Object);
 
         Assert.IsType<EmbeddedLifetime>(Assert.IsType<WebApplication>(listening).Services.GetRequiredService<IHostLifetime>());
     }
@@ -81,6 +102,9 @@ public sealed class LocalServerTests : IDisposable
         Assert.Equal("1002", callers.Owner([table], 0xD432, 0xBACD));
         Assert.Null(callers.Owner([table], 0xD433, 0xBACD));
     }
+
+    private IDevAddress At(string url)
+        => Mock.Of<IDevAddress>(item => item.Url == url);
 
     private int FreePort()
     {

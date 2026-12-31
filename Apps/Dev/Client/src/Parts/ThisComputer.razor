@@ -1,46 +1,35 @@
-@* The computer being used: what its runner says, its limits, and how to set one up. *@
+@* What only the computer being used can do for its runner: how it is, setup, limits and starting with it. *@
 @inject IDevApi Api
 @inject ILocalRunner Local
-<div class="section-head">
-    <h2>This Computer</h2>
-    @if (Platform is not null)
-    {
-        <div class="actions">
+<div class="bar-part">
+    <div class="engine-head">
+        <h4>@(Status is null ? "Setup" : "This Computer")</h4>
+        @if (Platform is not null)
+        {
             <button type="button" class="quiet small" @onclick="Look">Check Again</button>
-        </div>
-    }
-</div>
-@if (Platform is null)
-{
-    <div class="card"><p class="muted">Looking for the runner...</p></div>
-}
-else
-{
-    @if (Status is { } status)
-    {
-        <div class="card">
-            <p>
-                <strong>@status.Name</strong>
-                <span class="badge good">Running</span>
-                <span class="muted small">@status.Version</span>
-            </p>
+        }
+    </div>
+    <div class="bar-inset">
+        @if (Platform is null)
+        {
+            <p class="muted">Looking for the runner...</p>
+        }
+        else if (Status is { } status)
+        {
+            <p class="muted small">Version @status.Version</p>
             @if (status.Platform != "linux")
             {
                 <p class="muted">Runs local actions.</p>
             }
             else
             {
-                @if (status.IsIsolationReady)
-                {
-                    <p class="muted">Ready for actions and engines.</p>
-                }
-                else if (status.IsPreparing)
+                @if (status.IsPreparing)
                 {
                     <p class="muted">@(status.IsolationProblem)…</p>
                 }
-                else
+                else if (!status.IsIsolationReady)
                 {
-                    <p class="@(status.IsIsolationNeeded ? "warn" : "muted")">@(status.IsolationProblem ?? "Not ready for engines.")</p>
+                    <p class="@(status.IsIsolationNeeded ? "warn" : "muted")">@(status.IsolationProblem ?? "Not ready for text engines.")</p>
                     @if (status.ManualCommand is { } manual)
                     {
                         <label>Run Once In A Terminal</label>
@@ -50,20 +39,11 @@ else
                 }
                 @if (status.Machine is { } machine)
                 {
-                    <h3>Limits</h3>
-                    <div class="fields">
-                        <LimitField Id="runner-cpus" Label="CPUs" @bind-Value="cpus" Total="machine.Cpus" Default="machine.DefaultCpus" />
-                        <LimitField Id="runner-memory" Label="Memory (GB)" @bind-Value="memory" Total="machine.MemoryGb" Default="machine.DefaultMemoryGb" Unit="GB" />
-                        <LimitField Id="runner-disk" Label="Disk Per Suite (GB)" @bind-Value="disk" Total="machine.DiskGb" Default="machine.DefaultSuiteDiskGb" Unit="GB" />
-                    </div>
-                    @if (cpus != status.Limits.Cpus || memory != status.Limits.MemoryGb || disk != status.Limits.DiskGb)
-                    {
-                        <div class="row foot"><Act Text="Save Limits" Run="SaveLimits" /></div>
-                    }
+                    <LimitLines Machine="machine" Limits="status.Limits" Saved="Look" />
                 }
                 @if (Registered is null && View.CanRegister)
                 {
-                    <p class="muted small">Register it to add engines and manage them from anywhere.</p>
+                    <p class="muted small">Register it to add text engines and manage them from anywhere.</p>
                     <div class="row foot"><Act Text="Register" Run="Register" /></div>
                 }
             }
@@ -72,34 +52,25 @@ else
                 <label>Run Once So It Starts With The Computer</label>
                 <CopyText Text="@startup" />
             }
-        </div>
-    }
-    else if (IsBlocked)
-    {
-        <div class="card">
+        }
+        else if (IsBlocked)
+        {
             <p>The browser does not let Dev reach programs on this computer. Allow local network access for this site in the browser's settings, then check again.</p>
-        </div>
-    }
-    else
-    {
-        <div class="card">
-            <p>Set up the runner to run actions and engines on this computer.</p>
+        }
+        else
+        {
+            <p>Set up the runner to run actions and text engines on this computer.</p>
             @if (View.Downloads.Count == 0)
             {
                 <p class="bad">This build of Dev has no runner to install.</p>
             }
             <label>@(Platform == "windows" ? "Run In PowerShell" : "Run In A Terminal")</label>
             <CopyText Text="@(Platform == "windows" ? View.WindowsCommand : View.Command)" />
-        </div>
-    }
-}
+        }
+    </div>
+</div>
 
 @code {
-    private RunnerLimits? saved;
-    private int cpus;
-    private int memory;
-    private int disk;
-
     /// <summary>Gets or sets what the computer runs, or null while its runner is looked for.</summary>
     [Parameter, EditorRequired]
     public string? Platform { get; set; }
@@ -127,23 +98,6 @@ else
     /// <summary>Gets or sets what reads the page again.</summary>
     [Parameter, EditorRequired]
     public Func<Task> Changed { get; set; } = default!;
-
-    // What is being typed is replaced only when the runner's saved limits are others.
-    /// <inheritdoc />
-    protected override void OnParametersSet()
-    {
-        if (Status?.Limits is { } limits && limits != saved)
-        {
-            saved = limits;
-            (cpus, memory, disk) = (limits.Cpus, limits.MemoryGb, limits.DiskGb);
-        }
-    }
-
-    private async Task SaveLimits()
-    {
-        await Local.Send(new LocalSetLimits { Limits = new() { Cpus = cpus, MemoryGb = memory, DiskGb = disk } });
-        await Look();
-    }
 
     private async Task SetUp()
     {

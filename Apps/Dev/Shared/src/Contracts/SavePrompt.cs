@@ -14,6 +14,12 @@ public sealed record SavePrompt : IRequest<IdResult>
     /// <summary>The text.</summary>
     public required string Text { get; init; }
 
+    /// <summary>
+    /// The comments to quote, the report as <see cref="Quote.ReportId" />, or null to leave the prompt's quotes as
+    /// they are. One already quoted keeps the words it was quoted with.
+    /// </summary>
+    public IReadOnlyList<string>? QuoteIds { get; init; }
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<string> AttachmentIds { get; init; } = [];
 }

@@ -1,136 +1,215 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Backups of suites.</summary>
+/// <summary>Backups of suites, which portal admins manage, in the Space the portal gives them.</summary>
 internal interface IBackups
 {
-    /// <summary>The backups of a suite, newest first.</summary>
-    /// <param name="backupLocation">Where backups go.</param>
+    /// <summary>All suites' backups, and those of deleted ones.</summary>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>What there is.</returns>
+    Task<BackupsView> View(CancellationToken cancellation = default);
+
+    /// <summary>What a suite's owners are warned about its backups.</summary>
     /// <param name="suiteId">The suite.</param>
-    /// <returns>The result.</returns>
-    IReadOnlyList<string> List(string backupLocation, string suiteId);
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>The warning, or null.</returns>
+    Task<string?> Warning(string suiteId, CancellationToken cancellation = default);
+
+    /// <summary>Sets the time between backups.</summary>
+    /// <param name="hours">The hours.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    /// <exception cref="DevException">The time is out of range.</exception>
+    Task SetHours(int hours, CancellationToken cancellation = default);
+
+    /// <summary>Leaves a suite out of backups, or puts it back in.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="isLeftOut">Whether it is left out.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task SetLeftOut(string suiteId, bool isLeftOut, CancellationToken cancellation = default);
 
     /// <summary>Backs a suite up, noting how it went.</summary>
     /// <param name="suiteId">The suite.</param>
     /// <param name="cancellation">Cancels the operation.</param>
-    /// <returns>A task.</returns>
-    Task Make(string suiteId, CancellationToken cancellation = default);
+    /// <returns>What it failed with, or null.</returns>
+    Task<string?> Make(string suiteId, CancellationToken cancellation = default);
 
-    /// <summary>Puts a suite back as a backup had it.</summary>
+    /// <summary>Backs up every suite that is due.</summary>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task MakeDue(CancellationToken cancellation = default);
+
+    /// <summary>Puts a suite back as a backup had it, one that was deleted or lost too.</summary>
     /// <param name="suiteId">The suite.</param>
     /// <param name="backup">The backup.</param>
     /// <param name="cancellation">Cancels the operation.</param>
     /// <returns>A task.</returns>
     Task Restore(string suiteId, string backup, CancellationToken cancellation = default);
 
-    /// <summary>Recreates a suite from a backup folder.</summary>
-    /// <param name="folder">The folder.</param>
-    /// <param name="location">The folder.</param>
-    /// <param name="caller">Who asks.</param>
+    /// <summary>Notes that a suite was deleted, so that its backups are only kept a while longer.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="name">Its name.</param>
     /// <param name="cancellation">Cancels the operation.</param>
-    /// <returns>The result.</returns>
-    Task<string> Recreate(string folder, string location, Caller caller, CancellationToken cancellation = default);
+    /// <returns>A task.</returns>
+    Task Forget(string suiteId, string name, CancellationToken cancellation = default);
+
+    /// <summary>Removes the backups of suites deleted long enough ago.</summary>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task Expire(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
+/// <param name="portal">The portal, for its Spaces.</param>
 /// <param name="store">The state.</param>
 /// <param name="database">The databases.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="folders">The suite folders.</param>
 /// <param name="access">The permissions.</param>
-/// <param name="disk">What Dev's account may do.</param>
-/// <param name="upgrade">Carries older suites over.</param>
+/// <param name="people">The users.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="deployments">Deploys releases.</param>
 /// <param name="actions">The actions.</param>
+/// <param name="removal">Deletes again what deleted accounts had.</param>
+/// <param name="maintenance">Says when nothing is written.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Backups(IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IAccessUpgrade upgrade, INotifier notifier, IReleases releases, IDeployments deployments, IActions actions, TimeProvider time, ILogger<Backups> logger, IFolderAccess disk) : IBackups
+internal sealed class Backups(IPortal portal, IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IPeople people, INotifier notifier, IReleases releases, IDeployments deployments, IActions actions, IAccountRemoval removal, IMaintenance maintenance, TimeProvider time, ILogger<Backups> logger) : IBackups
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly int kept = 7;
-    private readonly string[] copied = ["releases", "attachments", "runs"];
+    private readonly int daily = 24;
+    private readonly TimeSpan keptAfterDeletion = TimeSpan.FromDays(90);
+    private readonly string marker = "deleted.json";
+    private readonly Regex stamp = new(@"^[0-9]{8}-[0-9]{6}-[0-9]{3}\z");
 
     private sealed record Named(string Suite, Dictionary<string, (string UrlId, int NextNumber)> Products);
 
     private sealed record Kept(Dictionary<string, string> Secrets);
 
     /// <inheritdoc />
-    public IReadOnlyList<string> List(string backupLocation, string suiteId)
+    public async Task<BackupsView> View(CancellationToken cancellation = default)
     {
-        if (backupLocation.Length == 0)
+        (int hours, List<SuiteBackups> suites, List<DeletedSuiteData> deleted) = await store.Run(
+            () => (
+                Hours,
+                store.Global.Suites.Where(entry => !entry.IsOld)
+                    .Select(entry => new SuiteBackups { Id = entry.Id, Name = entry.Name, IsLeftOut = entry.IsLeftOut, LastBackup = entry.LastBackup, Error = entry.BackupError })
+                    .OrderBy(suite => suite.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                store.Global.DeletedSuites.Where(record => store.Global.Suites.Find(record.Id) is null).OrderByDescending(record => record.Time).ToList()),
+            cancellation);
+        bool isAvailable = await IsAvailable(cancellation);
+        HashSet<string> held = [.. await Items(DataGroups.Backups, cancellation) ?? []];
+        List<SuiteBackups> shown = [];
+        foreach (SuiteBackups suite in suites)
         {
-            return [];
+            shown.Add(suite with
+            {
+                Backups = held.Contains(suite.Id) ? List(await folders.Find(DataGroups.Backups, suite.Id, cancellation)) : [],
+                Warning = isAvailable ? await SharedDrive(suite.Id, cancellation) : null,
+            });
         }
 
-        string folder = Path.Combine(backupLocation, suiteId);
-        try
+        List<DeletedBackups> gone = [];
+        foreach (DeletedSuiteData record in deleted.Where(record => held.Contains(record.Id)))
         {
-            return Directory.Exists(folder)
-                ? [.. Directory.EnumerateDirectories(folder).Where(path => File.Exists(Path.Combine(path, "suite.db"))).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal).Reverse()]
-                : [];
+            IReadOnlyList<string> backups = List(await folders.Find(DataGroups.Backups, record.Id, cancellation));
+            if (backups.Count > 0)
+            {
+                gone.Add(new() { Id = record.Id, Name = record.Name, Until = record.Time + keptAfterDeletion, Backups = backups });
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
+
+        return new() { IsAvailable = isAvailable, Hours = hours, Suites = shown, Deleted = gone };
     }
 
     /// <inheritdoc />
-    public async Task Make(string suiteId, CancellationToken cancellation = default)
+    public async Task<string?> Warning(string suiteId, CancellationToken cancellation = default)
+    {
+        string? error = await store.Run(() => store.Global.Suites.Find(suiteId)?.BackupError, cancellation);
+        if (error is not null)
+        {
+            return $"Backups are failing: {error}";
+        }
+
+        return await IsAvailable(cancellation) ? await SharedDrive(suiteId, cancellation) : null;
+    }
+
+    /// <inheritdoc />
+    public Task SetHours(int hours, CancellationToken cancellation = default)
+        => hours is < 1 or > 24 * 30
+            ? throw new DevException("Give 1 to 720 hours.")
+            : store.Run(() => store.Global.Meta.BackupHours = hours, cancellation);
+
+    /// <inheritdoc />
+    public Task SetLeftOut(string suiteId, bool isLeftOut, CancellationToken cancellation = default)
+        => store.Run(
+            () =>
+            {
+                SuiteEntry entry = store.Global.Suites.Find(suiteId) ?? throw DevException.Missing("The suite");
+                entry.IsLeftOut = isLeftOut;
+                if (isLeftOut)
+                {
+                    entry.BackupError = null;
+                }
+            },
+            cancellation);
+
+    /// <inheritdoc />
+    public async Task<string?> Make(string suiteId, CancellationToken cancellation = default)
     {
         await one.WaitAsync(cancellation);
         try
         {
-            (SuiteRef Suite, string Destination)? target = await store.Run(
+            RequireRunning();
+            if (!await IsAvailable(cancellation))
+            {
+                return "Give Suite Backups a Space in the portal's Storage first.";
+            }
+
+            (SuiteRef Reference, string? Releases, string? Attachments)? target = await store.Run(
                 () =>
                 {
-                    if (store.Suite(suiteId) is not { } suite || suite.Data.BackupLocation.Length == 0)
+                    if (store.Suite(suiteId) is not { } suite || store.Global.Suites.Find(suiteId) is not { } entry)
                     {
-                        return ((SuiteRef, string)?)null;
+                        return ((SuiteRef, string?, string?)?)null;
                     }
 
-                    suite.Data.LastBackupTry = time.GetUtcNow();
-                    return (suite.Ref, suite.Data.BackupLocation);
+                    entry.LastBackupTry = time.GetUtcNow();
+                    return (suite.Ref, suite.ReleaseRoot, suite.AttachmentRoot);
                 },
                 cancellation);
-            if (target is not var (reference, location))
+            if (target is not var (reference, releaseFiles, attached))
             {
-                return;
+                return "The suite cannot be reached.";
             }
 
-            string folder = Path.Combine(location, suiteId, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
             string? error = null;
+            string? folder = null;
             try
             {
-                Directory.CreateDirectory(folder);
-                // Large files that did not change since the newest earlier backup are shared with it.
-                string? previous = List(location, suiteId).Select(name => Path.Combine(location, suiteId, name)).FirstOrDefault(other => other != folder);
-                await worker.Send(new BackUpSuite { Suite = reference, Destination = folder, Previous = previous }, cancellation);
-                foreach (string name in copied)
+                if (releaseFiles is null || attached is null)
                 {
-                    Paths.Copy(Path.Combine(reference.Location, name), Path.Combine(folder, name), previous is null ? null : Path.Combine(previous, name));
+                    throw new DevException("Its release files or attachments cannot be reached.");
                 }
 
-                // The records go last: a folder with them is a whole backup.
-                string records = Path.Combine(folder, "records");
-                Directory.CreateDirectory(records);
-                await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(records, "suite.db"), cancellation);
-                await Scrub(suiteId, records, cancellation);
-                File.Move(Path.Combine(records, "suite.db"), Path.Combine(folder, "suite.db"));
-                Paths.Delete(records);
-                foreach (string old in List(location, suiteId).Skip(kept))
-                {
-                    Paths.Delete(Path.Combine(location, suiteId, old));
-                }
+                string root = await portal.Spaces.Folder(DataGroups.Backups, suiteId, cancellation)
+                    ?? throw new DevException("Suite Backups have no Space.");
+                folder = Path.Combine(root, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
+                await Write(suiteId, reference, releaseFiles, attached, root, folder, cancellation);
             }
-            catch (Exception exception) when (exception is DevException or IOException or UnauthorizedAccessException or SqliteException)
+            catch (Exception exception) when (exception is PortalSpaceException or DevException or IOException or UnauthorizedAccessException or SqliteException)
             {
                 logger.LogWarning(exception, "Backing up the suite {Suite} failed.", suiteId);
                 error = exception.Message;
                 try
                 {
-                    Paths.Delete(folder);
+                    if (folder is not null)
+                    {
+                        Paths.Delete(folder);
+                    }
                 }
                 catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
                 {
@@ -138,31 +217,33 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
                 }
             }
 
-            await store.Run(
-                () =>
-                {
-                    if (store.Suite(suiteId) is not { } suite)
-                    {
-                        return;
-                    }
-
-                    if (error is not null && suite.Data.BackupError is null)
-                    {
-                        notifier.Notify(
-                            access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]),
-                            $"{suite.Data.Name}: the backup failed",
-                            error,
-                            $"suites/{suite.Id}");
-                    }
-
-                    suite.Data.BackupError = error;
-                    suite.Data.LastBackup = error is null ? time.GetUtcNow() : suite.Data.LastBackup;
-                },
-                cancellation);
+            await Note(suiteId, error, cancellation);
+            return error;
         }
         finally
         {
             one.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task MakeDue(CancellationToken cancellation = default)
+    {
+        if (maintenance.IsOn || !await IsAvailable(cancellation))
+        {
+            return;
+        }
+
+        List<string> due = await store.Run(
+            () => store.Global.Suites
+                .Where(entry => !entry.IsOld && !entry.IsLeftOut && store.Suite(entry.Id) is not null
+                    && ((entry.LastBackupTry ?? entry.LastBackup) is not { } last || last.AddHours(Hours) <= time.GetUtcNow()))
+                .Select(entry => entry.Id)
+                .ToList(),
+            cancellation);
+        foreach (string suiteId in due.TakeWhile(_ => !maintenance.IsOn))
+        {
+            await Make(suiteId, cancellation);
         }
     }
 
@@ -172,99 +253,131 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         await one.WaitAsync(cancellation);
         try
         {
-            (SuiteRef reference, string source, string location, int hours, Named named, Kept kept) = await store.Run(
-                () =>
-                {
-                    SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
-                    if (suite.Jobs.Count > 0 || suite.Imports.Any(import => import.Problem is null) || suite.Releases.Any(releases.IsUnderway))
-                    {
-                        throw new DevException("Wait until no work runs in the suite.");
-                    }
+            RequireRunning();
+            string? root = (await Items(DataGroups.Backups, cancellation))?.Contains(suiteId) == true
+                ? await folders.Find(DataGroups.Backups, suiteId, cancellation)
+                : null;
+            if (root is null || !List(root).Contains(backup))
+            {
+                throw DevException.Missing("The backup");
+            }
 
-                    if (!List(suite.Data.BackupLocation, suiteId).Contains(backup))
-                    {
-                        throw DevException.Missing("The backup");
-                    }
+            string source = Path.Combine(root, backup);
+            if (await store.Run(() => store.Suite(suiteId) is not null, cancellation))
+            {
+                await RestoreHere(suiteId, source, cancellation);
+            }
+            else
+            {
+                await Recreate(suiteId, source, cancellation);
+            }
 
-                    return (suite.Ref, Path.Combine(suite.Data.BackupLocation, suiteId, backup), suite.Data.BackupLocation, suite.Data.BackupHours,
-                        new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))),
-                        new Kept(suite.Products.SelectMany(product => product.Secrets).ToDictionary(secret => secret.Id, secret => secret.Value)));
-                },
-                cancellation);
-            await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
-            Bring(source, reference.Location);
-            await store.Reload(suiteId, cancellation);
-            await store.Run(
-                () =>
-                {
-                    SuiteState suite = store.Suite(suiteId)!;
-                    Settle(suite);
-                    suite.Data.BackupLocation = location;
-                    suite.Data.BackupHours = hours;
-                    Keep(suite, named);
-                    Keep(suite, kept);
-                },
-                cancellation);
+            TryDelete(Path.Combine(root, marker));
         }
         finally
         {
             one.Release();
+        }
+
+        // The backup may hold what an account deleted since it was made had written.
+        await removal.Reapply(cancellation);
+    }
+
+    /// <inheritdoc />
+    public async Task Forget(string suiteId, string name, CancellationToken cancellation = default)
+    {
+        DeletedSuiteData record = new() { Id = suiteId, Name = name, Time = time.GetUtcNow() };
+        await store.Run(
+            () =>
+            {
+                store.Global.DeletedSuites.Remove(suiteId);
+                store.Global.DeletedSuites.Add(record);
+            },
+            cancellation);
+        if ((await Items(DataGroups.Backups, cancellation))?.Contains(suiteId) == true
+            && await folders.Find(DataGroups.Backups, suiteId, cancellation) is { } root && List(root).Count > 0)
+        {
+            try
+            {
+                // Beside the backups too, for a list of suites restored from before the deletion.
+                await File.WriteAllTextAsync(Path.Combine(root, marker), JsonSerializer.Serialize(record), cancellation);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(exception, "The deletion of the suite {Suite} could not be noted beside its backups.", suiteId);
+            }
         }
     }
 
     /// <inheritdoc />
-    public async Task<string> Recreate(string folder, string location, Caller caller, CancellationToken cancellation = default)
+    public async Task Expire(CancellationToken cancellation = default)
     {
-        PortalUser user = caller.Require();
-        folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        string suiteId = Path.GetFileName(Path.GetDirectoryName(folder)) ?? "";
-        if (disk.IsBlocked(folder, false))
+        if (maintenance.IsOn)
         {
-            throw disk.Refused(folder);
+            return;
         }
 
-        if (!File.Exists(Path.Combine(folder, "suite.db")))
-        {
-            throw new DevException("That folder holds no backup. Choose the folder of one backup, named by its time.");
-        }
-
-        string target = await store.Run(
-            // One whose folder is gone, as with a lost drive, is still remembered but not there.
-            () => store.Suite(suiteId) is null
-                ? folders.Prepare(location, "restored", suiteId)
-                : throw new DevException("That suite is here already. Restore it from its settings."),
-            cancellation);
         await one.WaitAsync(cancellation);
         try
         {
-            Bring(folder, target);
-            SuiteState read = new(suiteId, target);
-            await database.Load(read.File, read.All, cancellation);
-            upgrade.Apply(read);
+            IReadOnlyList<string>? held = await Items(DataGroups.Backups, cancellation);
+            IReadOnlyList<string>? suites = await Items(DataGroups.Repositories, cancellation);
 
-            // Only those the suite belonged to, or a portal admin, may bring its contents back.
-            if (read.Data.Name.Length == 0 || (!user.IsAdmin && !access.IsOwner(read.Data, user.Id)))
+            await removal.Note(cancellation);
+
+            // Without both, nothing can be told apart from a drive that is away.
+            if (held is null || suites is null || !await IsAvailable(cancellation))
             {
-                folders.Delete(target);
-                throw DevException.Forbidden("Only an owner of the suite in that backup, or a portal admin, can restore it.");
+                return;
             }
 
-            await worker.Send(new RestoreSuiteData { Suite = read.Ref, Source = folder }, cancellation);
-            await store.Run(() => store.Global.Suites.Add(new() { Id = suiteId, Location = target }), cancellation);
-            bool isRenamed = await store.Reload(suiteId, cancellation);
+            foreach (string suiteId in held)
+            {
+                if (await folders.Find(DataGroups.Backups, suiteId, cancellation) is not { } root)
+                {
+                    continue;
+                }
+
+                if (ReadMarker(Path.Combine(root, marker)) is { } noted)
+                {
+                    if (suites.Contains(suiteId) && await folders.Find(DataGroups.Repositories, suiteId, cancellation) is { } here && File.Exists(Path.Combine(here, "suite.db")))
+                    {
+                        TryDelete(Path.Combine(root, marker));
+                        continue;
+                    }
+
+                    await store.Run(
+                        () =>
+                        {
+                            if (store.Global.Suites.Find(suiteId) is { IsOld: false } && store.Suite(suiteId) is null)
+                            {
+                                store.Remove(suiteId);
+                            }
+
+                            if (store.Global.DeletedSuites.Find(suiteId) is null && store.Global.Suites.Find(suiteId) is null)
+                            {
+                                store.Global.DeletedSuites.Add(new() { Id = suiteId, Name = noted.Name, Time = noted.Time });
+                            }
+                        },
+                        cancellation);
+                }
+
+                DateTimeOffset? deleted = await store.Run(() => store.Global.Suites.Find(suiteId) is null ? store.Global.DeletedSuites.Find(suiteId)?.Time : null, cancellation);
+                if (deleted + keptAfterDeletion <= time.GetUtcNow())
+                {
+                    Remove(root);
+                }
+            }
+
             await store.Run(
                 () =>
                 {
-                    SuiteState suite = store.Suite(suiteId)!;
-                    Settle(suite);
-                    suite.Data.Invites.Clear();
-                    if (isRenamed)
+                    foreach (DeletedSuiteData record in store.Global.DeletedSuites.Where(record => record.Time + keptAfterDeletion <= time.GetUtcNow()).ToList())
                     {
-                        notifier.Notify([user.Id], $"{suite.Data.Name}: new URL ID", "Another suite has its old one now.", $"suites/{suite.Id}");
+                        store.Global.DeletedSuites.Remove(record.Id);
                     }
                 },
                 cancellation);
-            return suiteId;
         }
         finally
         {
@@ -272,8 +385,201 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         }
     }
 
+    private int Hours => store.Global.Meta.BackupHours is > 0 and int set ? set : daily;
+
+    private async Task<bool> IsAvailable(CancellationToken cancellation = default)
+    {
+        try
+        {
+            return await portal.Spaces.Folder(DataGroups.Backups, cancellation: cancellation) is not null;
+        }
+        catch (PortalSpaceException)
+        {
+            // It has a Space, which is away.
+            return true;
+        }
+    }
+
+    private async Task<IReadOnlyList<string>?> Items(string group, CancellationToken cancellation = default)
+    {
+        try
+        {
+            return await portal.Spaces.Items(group, cancellation);
+        }
+        catch (Exception exception) when (exception is PortalSpaceException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<string?> SharedDrive(string suiteId, CancellationToken cancellation = default)
+    {
+        try
+        {
+            return await portal.Spaces.Warning(DataGroups.Backups, DataGroups.Repositories, suiteId, cancellation);
+        }
+        catch (PortalSpaceException exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    // Only folders named as backups are, with their records, which are written last.
+    private IReadOnlyList<string> List(string? root)
+    {
+        try
+        {
+            return root is not null && Directory.Exists(root)
+                ? [.. Directory.EnumerateDirectories(root).Select(path => Path.GetFileName(path)).Where(name => stamp.IsMatch(name) && File.Exists(Path.Combine(root, name, "suite.db"))).Order(StringComparer.Ordinal).Reverse()]
+                : [];
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private async Task Write(string suiteId, SuiteRef reference, string releaseFiles, string attached, string root, string folder, CancellationToken cancellation = default)
+    {
+        // Large files that did not change since the newest earlier backup are shared with it.
+        string? previous = List(root).Select(name => Path.Combine(root, name)).FirstOrDefault(other => other != folder);
+        // Only Dev's own account reads it: it holds everything of the suite.
+        Directory.CreateDirectory(folder);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        await worker.Send(new BackUpSuite { Suite = reference, Destination = folder, Previous = previous }, cancellation);
+        foreach ((string name, string source) in Copied(reference.Location, releaseFiles, attached))
+        {
+            Paths.Copy(source, Path.Combine(folder, name), previous is null ? null : Path.Combine(previous, name));
+        }
+
+        // The records go last: a folder with them is a whole backup.
+        string records = Path.Combine(folder, "records");
+        Directory.CreateDirectory(records);
+        await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(records, "suite.db"), cancellation);
+        await Scrub(suiteId, records, cancellation);
+        File.Move(Path.Combine(records, "suite.db"), Path.Combine(folder, "suite.db"));
+        Paths.Delete(records);
+
+        HashSet<string> keep = [.. List(root).Take(kept)];
+        foreach (string old in Directory.EnumerateDirectories(root).Where(path => stamp.IsMatch(Path.GetFileName(path)) && !keep.Contains(Path.GetFileName(path))).ToList())
+        {
+            Paths.Delete(old);
+        }
+    }
+
+    private (string Name, string Folder)[] Copied(string location, string releaseFiles, string attached)
+        => [("releases", releaseFiles), ("attachments", attached), ("runs", Path.Combine(location, "runs"))];
+
+    private Task Note(string suiteId, string? error, CancellationToken cancellation = default)
+        => store.Run(
+            () =>
+            {
+                if (store.Global.Suites.Find(suiteId) is not { } entry)
+                {
+                    return;
+                }
+
+                if (error is not null && entry.BackupError is null && store.Suite(suiteId) is { } suite)
+                {
+                    IReadOnlyList<string> owners = access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]);
+                    notifier.Notify(
+                        [.. owners.Union(people.All.Where(user => user.IsAdmin).Select(user => user.Id))],
+                        $"{suite.Data.Name}: the backup failed",
+                        error,
+                        $"suites/{suite.Id}");
+                }
+
+                entry.BackupError = error;
+                entry.LastBackup = error is null ? time.GetUtcNow() : entry.LastBackup;
+            },
+            cancellation);
+
+    private async Task RestoreHere(string suiteId, string source, CancellationToken cancellation = default)
+    {
+        (SuiteRef reference, string releaseFiles, string attached, Named named, Kept secrets) = await store.Run(
+            () =>
+            {
+                SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
+                if (suite.Jobs.Count > 0 || suite.Imports.Any(import => import.Problem is null) || suite.Releases.Any(releases.IsUnderway))
+                {
+                    throw new DevException("Wait until no work runs in the suite.");
+                }
+
+                return (suite.Ref, suite.ReleaseFolder, suite.AttachmentFolder,
+                    new Named(suite.Data.UrlId, suite.Products.ToDictionary(product => product.Id, product => (product.UrlId, product.NextNumber))),
+                    new Kept(suite.Products.SelectMany(product => product.Secrets).ToDictionary(secret => secret.Id, secret => secret.Value)));
+            },
+            cancellation);
+        await worker.Send(new RestoreSuiteData { Suite = reference, Source = source }, cancellation);
+        Bring(source, reference.Location, releaseFiles, attached);
+        await store.Reload(suiteId, cancellation);
+        await store.Run(
+            () =>
+            {
+                SuiteState suite = store.Suite(suiteId)!;
+                Settle(suite);
+                Keep(suite, named);
+                Keep(suite, secrets);
+            },
+            cancellation);
+    }
+
+    // A suite that is no longer here, deleted or lost with its drive.
+    private async Task Recreate(string suiteId, string source, CancellationToken cancellation = default)
+    {
+        if (await store.Run(() => store.Global.Suites.Find(suiteId) is { IsOld: true }, cancellation))
+        {
+            throw new DevException("That suite is from before an upgrade, and is not restored.");
+        }
+
+        await folders.CheckRoom(DataGroups.Repositories, suiteId, cancellation);
+        SuiteState read = new(suiteId, "");
+        if (!await folders.Resolve(read, cancellation) || read.ReleaseRoot is null || read.AttachmentRoot is null)
+        {
+            throw new DevException("Where the suite was stored cannot be reached.");
+        }
+
+        // Read now, as the URL ID may be taken and replaced as soon as the records are back.
+        SuiteState kept = new(suiteId, source);
+        await database.Load(kept.File, kept.All, cancellation);
+        await worker.Send(new RestoreSuiteData { Suite = read.Ref, Source = source }, cancellation);
+        Bring(source, read.Location, read.ReleaseRoot, read.AttachmentRoot);
+        await store.Run(
+            () =>
+            {
+                if (store.Global.Suites.Find(suiteId) is null)
+                {
+                    store.Global.Suites.Add(new() { Id = suiteId });
+                }
+
+                store.Global.DeletedSuites.Remove(suiteId);
+            },
+            cancellation);
+        await store.Reload(suiteId, cancellation);
+        await store.Run(
+            () =>
+            {
+                SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
+                Settle(suite);
+                suite.Data.Invites.Clear();
+                if (kept.Data.UrlId.Length > 0 && suite.Data.UrlId != kept.Data.UrlId)
+                {
+                    notifier.Notify(
+                        access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]),
+                        $"{suite.Data.Name}: new URL ID",
+                        "Another suite has its old one now.",
+                        $"suites/{suite.Id}");
+                }
+            },
+            cancellation);
+    }
+
     // Keys and secrets are not in a backup, so that whoever gets hold of one cannot use them.
-    private async Task Scrub(string suiteId, string folder, CancellationToken cancellation)
+    private async Task Scrub(string suiteId, string folder, CancellationToken cancellation = default)
     {
         SuiteState copy = new(suiteId, folder);
         await database.Load(copy.File, copy.All, cancellation);
@@ -295,11 +601,11 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
     }
 
     // What a suite still has when it is restored in place is not asked for again.
-    private void Keep(SuiteState suite, Kept kept)
+    private void Keep(SuiteState suite, Kept secrets)
     {
         foreach (SecretData secret in suite.Products.SelectMany(product => product.Secrets).Where(secret => secret.Value.Length == 0))
         {
-            secret.Value = kept.Secrets.GetValueOrDefault(secret.Id, "");
+            secret.Value = secrets.Secrets.GetValueOrDefault(secret.Id, "");
         }
     }
 
@@ -310,10 +616,10 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         HashSet<string> used = [.. named.Products.Values.Select(product => product.UrlId)];
         foreach (ProductData product in suite.Products)
         {
-            if (named.Products.TryGetValue(product.Id, out (string UrlId, int NextNumber) kept))
+            if (named.Products.TryGetValue(product.Id, out (string UrlId, int NextNumber) before))
             {
-                product.UrlId = kept.UrlId;
-                product.NextNumber = Math.Max(product.NextNumber, kept.NextNumber);
+                product.UrlId = before.UrlId;
+                product.NextNumber = Math.Max(product.NextNumber, before.NextNumber);
             }
             else if (used.Contains(product.UrlId))
             {
@@ -322,15 +628,18 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         }
     }
 
-    private void Bring(string backup, string location)
+    private void Bring(string backup, string location, string releaseFiles, string attached)
     {
-        foreach (string name in copied)
+        foreach ((string name, string target) in Copied(location, releaseFiles, attached))
         {
-            Paths.Delete(Path.Combine(location, name));
-            Paths.Copy(Path.Combine(backup, name), Path.Combine(location, name));
+            Paths.Delete(target);
+            Paths.Copy(Path.Combine(backup, name), target);
         }
 
-        File.Copy(Path.Combine(backup, "suite.db"), Path.Combine(location, "suite.db"), true);
+        // In one step, as the suite is loaded once its records are there.
+        string records = Path.Combine(location, "suite.db");
+        File.Copy(Path.Combine(backup, "suite.db"), records + ".partial", true);
+        File.Move(records + ".partial", records, true);
     }
 
     // What was under way when the backup was made is no longer.
@@ -377,6 +686,60 @@ internal sealed class Backups(IStore store, IDatabase database, IWorkerClient wo
         foreach (RunData run in suite.Runs.Where(run => run.State is RunState.Waiting or RunState.Running).ToList())
         {
             actions.Finish(suite, run, false, "Restored from a backup.");
+        }
+    }
+
+    private void RequireRunning()
+    {
+        if (maintenance.IsOn)
+        {
+            throw new DevException("The portal is in maintenance.", 503);
+        }
+    }
+
+    private DeletedSuiteData? ReadMarker(string file)
+    {
+        try
+        {
+            return File.Exists(file) ? JsonSerializer.Deserialize<DeletedSuiteData>(File.ReadAllText(file)) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    // Only what Dev wrote there: the backups, named by their times, and its own notes.
+    private void Remove(string root)
+    {
+        try
+        {
+            foreach (string backup in Directory.EnumerateDirectories(root).Where(path => stamp.IsMatch(Path.GetFileName(path))).ToList())
+            {
+                Paths.Delete(backup);
+            }
+
+            File.Delete(Path.Combine(root, marker));
+            if (!Directory.EnumerateFileSystemEntries(root).Any())
+            {
+                Directory.Delete(root);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(exception, "Old backups could not be removed.");
+        }
+    }
+
+    private void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogDebug(exception, "A note stays.");
         }
     }
 }

@@ -4,6 +4,10 @@
     {
         <PageHead ShowsPath="true" Title="@suite.Name">
             <Badges>
+                @if (suite.IsOwnerless)
+                {
+                    <span class="badge bad">No Owner</span>
+                }
                 @if (suite.State == LifeState.Retired)
                 {
                     <span class="badge warn">Retired</span>
@@ -14,14 +18,18 @@
                 {
                     <SuiteFind Url="@suite.Address" />
                 }
-                @if (Reportable.Count > 0 && Session.User is not null)
+                @if (Addable.Count > 0)
+                {
+                    <button type="button" @onclick="() => adding = true"><Icon Name="plus" />Change</button>
+                }
+                else if (Reportable.Count > 0 && Session.User is not null)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
                 <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
         </PageHead>
-        <BackupWarning Text="@suite.BackupWarning" Url="@suite.Address" />
+        <BackupWarning Text="@suite.BackupWarning" />
         <NoAgent Shown="suite.HasNoAgent" />
 
         @if (!Desktop && !suite.IsSingle)
@@ -125,12 +133,17 @@
 {
     <ReportDialog SuiteId="@Id" Products="Reportable" OnClose="() => reporting = false" />
 }
+@if (adding)
+{
+    <ChangeDialog SuiteId="@Id" Products="Addable" OnClose="() => adding = false" />
+}
 
 @code {
     private SuiteView? suite;
     private bool creating;
     private ProductImport? retried;
     private bool reporting;
+    private bool adding;
     private string name = string.Empty;
     private string urlId = string.Empty;
     private NewProductForm form = new();
@@ -242,6 +255,8 @@
         </text>;
 
     private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanReport)];
+
+    private IReadOnlyList<ProductSummary> Addable => [.. Reportable.Where(product => product.CanAdd)];
 
     /// <inheritdoc />
     protected override void Reset() => suite = null;

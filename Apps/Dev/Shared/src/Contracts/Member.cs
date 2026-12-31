@@ -8,9 +8,6 @@ public sealed record Member
     /// <summary>The person.</summary>
     public required Person User { get; init; }
 
-    /// <summary>Their email address, for those who manage members.</summary>
-    public required string Email { get; init; }
-
     /// <summary>Their role in the suite.</summary>
     public required Role Role { get; init; }
 

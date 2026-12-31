@@ -39,5 +39,8 @@ public enum RunnerJobKind
     ForgetConversations,
 
     /// <summary>Run Check, Build or Deploy of a release, in isolation.</summary>
-    Script
+    Script,
+
+    /// <summary>Remove everything kept of a suite that is gone. Only given to a runner of this version.</summary>
+    DropSuite
 }
