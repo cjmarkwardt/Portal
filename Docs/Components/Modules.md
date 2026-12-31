@@ -1,7 +1,7 @@
 # Modules
 
-`ModuleCatalog`, `ModuleFiles`, `ModuleLoader`, `ModuleHost`, `ModuleRequests` and `ModuleCheck` turn the module
-projects the portal references into running web apps. The packing side is the module library's build targets.
+`ModuleCatalog`, `ModuleHost`, `ModulePortal`, `ModuleFiles`, `ModuleLogs` and `ModuleMatcherPolicy` make the
+module projects the portal references part of its one application.
 
 ## The catalog
 
@@ -9,25 +9,24 @@ The portal loads its modules' assemblies like any other of its own, and `ModuleC
 needs a project reference in the portal and its assembly's name there. Tests replace the catalog with their
 fixture modules.
 
-## Packed files
+## One application
 
-What a module needs as files (static web files, its worker, the manifest and settings files) is embedded in its
-assembly under `portal/` resource names, so that modules in one executable do not fight over file names. A
-referenced WebAssembly project's files are its publish output, not build output; names that carry a content hash
-also get the plain name, and the hashes and import map are taken out of its `index.html`. They are unpacked into
-a folder for the portal's version and the assembly's build, so that a worker that outlives the portal keeps its
-files.
+Every module's services are registered in the portal's container and its endpoints in the portal's routing,
+enabled or not. Each endpoint is marked with its module, and `ModuleMatcherPolicy` only matches it for a request
+that `PortalSite` handed to that module, so modules may use the same paths. What a module gets as its own is
+keyed by its id: `IPortal`, its hooks and its background work.
 
-## Hosting
+## Starting and stopping
 
-The module's web app is built like any other, except that the portal registers its server and lifetime after
-the module's own registrations, so it never listens or reacts to the process's signals. Starting has a time
-limit. Stopping refuses new requests, signals the app's lifetime so that long requests can end, waits briefly
-for the rest and disposes the web app.
+Starting loads the module's settings, starts its hosted services and its worker, and only then does the module
+take requests, all within a time limit. Stopping refuses new requests, cancels `IPortal.Stopping` so that long
+requests can end, waits briefly for the rest and stops the hosted services. Saved settings apply without either.
 
-A request is handed over as a new set of request features: the connection's are shared, while headers are
-copied without what only the portal may say, and nothing the portal's own pipeline added, such as its
-services, comes along. An exception out of the app becomes a `500` and a line in its log.
+## Worker files
+
+A worker is embedded in its module's assembly under `portal/worker/` resource names, by the module library's
+build targets, so that the portal stays one file. It is unpacked into a folder for the portal's version and the
+assembly's build, so that a worker that outlives the portal keeps its files.
 
 ## Large files
 
@@ -41,14 +40,3 @@ a send that breaks off goes on from the last part that arrived, also after a res
 hands the whole file to the same code that takes one sent at once. Who may send it is checked with every part.
 Unfinished files count against what the sender may still send, at most 50 of them, and one without a part for a day
 is dropped when another upload comes. A smaller file is sent at once, as is any file from a page or runner that knows no parts.
-
-## Test-loading
-
-`ModuleCheck` runs the portal executable that is queued to take over with `check <file>`, which builds each
-enabled module without starting it, with a temporary data folder and stand-ins for the portal. The command, the
-request file and the output line are spoken between different versions of the portal, so they only change
-compatibly: a module the new version does not have is no problem, and the request may carry what earlier
-portals send.
-
-A test load cannot show what only happens on starting, which is why an update that does not start is still
-undone.

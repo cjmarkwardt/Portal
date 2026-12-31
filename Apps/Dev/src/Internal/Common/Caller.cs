@@ -12,9 +12,6 @@ internal sealed record Caller
     /// <summary>The portal's address.</summary>
     public required string PortalUrl { get; init; }
 
-    /// <summary>The modules for the header.</summary>
-    public IReadOnlyList<PortalAppLink> Apps { get; init; } = [];
-
     /// <summary>The lower role the browser says the user has taken on.</summary>
     public Assumption? Assumption { get; init; }
 
@@ -22,14 +19,11 @@ internal sealed record Caller
     public string? Address { get; init; }
 
     /// <summary>The user's identifier, or null for a visitor.</summary>
-    /// <summary>Gets the portal sign-in the request came with, or <see langword="null" /> for a visitor.</summary>
-    public string? SessionId { get; init; }
-
     public string? Id => User?.Id;
 
     /// <summary>The user, refusing visitors.</summary>
     /// <returns>The user.</returns>
     /// <exception cref="DevException">A visitor asked.</exception>
     public PortalUser Require()
-        => User ?? throw DevException.Forbidden("Sign in first.");
+        => User ?? throw DevException.Forbidden("Log in first.");
 }

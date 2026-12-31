@@ -14,13 +14,13 @@ internal static class LegalDrafts
 
         We keep your email address, your display name, your avatar if you upload one, your roles, whether you are verified, and when the account was made. Your password is kept only as a hash. A passkey is kept as its public key, its name and its date.
 
-        Others see your display name, avatar and checkmark, and anyone signed in can find you by name to send you a message. Your email address is shown only to you and to the site's administrators.
+        Others see your display name, avatar and checkmark, and anyone logged in can find you by name to send you a message. Your email address is shown only to you and to the site's administrators.
 
         An account whose address is not confirmed in time is deleted after two days.
 
         ## Cookies And Your Browser
 
-        We use cookies only to keep you signed in and to remember choices you make, such as viewing a suite with fewer rights. Your browser also keeps some view settings. There are no advertising or tracking cookies, and no analytics.
+        We use cookies only to keep you logged in and to remember choices you make, such as viewing a suite with fewer rights. Your browser also keeps some view settings. There are no advertising or tracking cookies, and no analytics.
 
         ## Messages
 
@@ -30,7 +30,7 @@ internal static class LegalDrafts
 
         ## Addresses
 
-        IP addresses are used only against abuse, for limits and bans, and are stored only as keyed hashes that cannot be shown to anyone. An IPv6 address counts by its first half. Sign-in guesses, sign-up mail and new accounts are counted in memory alone, for up to a day. Stored hashes are kept for no longer than they are needed: a week for upload and posting limits, 30 days for the addresses used in a suite (so that a ban can cover them), and 90 days for a banned address.
+        IP addresses are used only against abuse, for limits and bans, and are stored only as keyed hashes that cannot be shown to anyone. An IPv6 address counts by its first half. Login guesses, registration mail and new accounts are counted in memory alone, for up to a day. Stored hashes are kept for no longer than they are needed: a week for upload and posting limits, 30 days for the addresses used in a suite (so that a ban can cover them), and 90 days for a banned address.
 
         The service in front of the site, such as a tunnel or proxy, sees your address and traffic under its own terms. Error logs may name account identifiers, or an address that mail could not be sent to.
 
@@ -38,7 +38,7 @@ internal static class LegalDrafts
 
         We email only what an account needs: confirming it, resetting its password, confirming a new address and telling the old one. The mail is handed to a mail provider, and a record of it is kept for 30 days.
 
-        If you turn on notifications, we keep your browser's push address and send notices through the browser maker's push service, encrypted. A new message notice names the sender, not the text. Notices to a browser stop when you sign out there.
+        If you turn on notifications, we keep your browser's push address and send notices through the browser maker's push service, encrypted. A new message notice names the sender, not the text. Notices to a browser stop when you log out there.
 
         ## Modules, Suites And AI
 
@@ -56,7 +56,7 @@ internal static class LegalDrafts
 
         The Account page downloads what the site holds about you, with what you wrote and attached and your messages.
 
-        It also deletes your account: your avatar, passkeys, sign-ins, contacts, blocks, engines, agents, registered computers, Help conversations, mail records and address hashes go, except hashes under a ban, which stay until it lifts. What you wrote stays, no longer shown under your name, unless you choose Also Delete What I Wrote. Then your messages go for both sides, and your comments, reports, prompts, attached files and words in AI conversations go too. A change that was worked on, that others wrote in or that another depends on keeps its title, code and history. Lists of those you uploaded from, used a suite from or banned are cleared as described above.
+        It also deletes your account: your avatar, passkeys, logins, contacts, blocks, engines, agents, registered computers, Help conversations, mail records and address hashes go, except hashes under a ban, which stay until it lifts. What you wrote stays, no longer shown under your name, unless you choose Also Delete What I Wrote. Then your messages go for both sides, and your comments, reports, prompts, attached files and words in AI conversations go too. A change that was worked on, that others wrote in or that another depends on keeps its title, code and history. Lists of those you uploaded from, used a suite from or banned are cleared as described above.
 
         You can ask for anything else about your data at the contact address. An administrator can delete an account for you.
         """;

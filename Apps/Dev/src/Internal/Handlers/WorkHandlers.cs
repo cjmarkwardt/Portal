@@ -188,8 +188,6 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             prompt.UserId = user.Id;
         }
 
-        item.Change.FollowerIds.Add(user.Id);
-
         // What only its owner sees is no part of the change yet: nobody is credited for it or told that it moved.
         if (!prompt.IsPrivate)
         {
@@ -473,7 +471,6 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         }
 
         change.Loop = new() { Text = request.Text, IntervalMinutes = request.IntervalMinutes, MaxRuns = request.MaxRuns, Until = request.Until, UserId = user.Id, Role = access.Actual(() => access.RoleOf(suite.Data, user.Id, item.Product)) };
-        change.FollowerIds.Add(user.Id);
         change.CreditIds.Add(user.Id);
         DisarmMerge(item, user.Id);
         machine.Touch(change, user.Id);

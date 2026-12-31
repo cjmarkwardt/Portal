@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Client;
 
 /// <summary>
-/// What the pages share: loading what they show and asking for changes.
+/// What the pages and dialogs share: loading what they show and asking for changes.
 /// </summary>
 public abstract class PortalPage : ComponentBase
 {
@@ -15,7 +15,7 @@ public abstract class PortalPage : ComponentBase
 
     /// <summary>Gets where outcomes are shown.</summary>
     [Inject]
-    internal INotices Notices { get; set; } = default!;
+    internal IFlash Flash { get; set; } = default!;
 
     /// <summary>Gets the address bar.</summary>
     [Inject]
@@ -27,21 +27,21 @@ public abstract class PortalPage : ComponentBase
     /// <summary>Gets a value indicating whether a change is under way.</summary>
     protected bool Busy { get; private set; }
 
-    /// <summary>Gets why the page could not be loaded.</summary>
+    /// <summary>Gets why what is shown could not be loaded.</summary>
     protected string? Problem { get; private set; }
 
-    /// <summary>Gets a value indicating whether what the page shows is loaded.</summary>
+    /// <summary>Gets a value indicating whether what is shown is loaded.</summary>
     protected bool Loaded { get; private set; }
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
         => await Reload();
 
-    /// <summary>Loads what the page shows.</summary>
+    /// <summary>Loads what is shown.</summary>
     protected virtual Task Load()
         => Task.CompletedTask;
 
-    /// <summary>Loads the page again.</summary>
+    /// <summary>Loads it again.</summary>
     protected async Task Reload()
     {
         try
@@ -57,11 +57,8 @@ public abstract class PortalPage : ComponentBase
         }
     }
 
-    /// <summary>
-    /// Asks for a change, shows what came of it and loads the page again. Where the answer says where to go, it goes
-    /// there; with <paramref name="leave" /> by loading that page anew, as after signing in or out.
-    /// </summary>
-    internal async Task<Reply?> Do(string path, object? body = null, bool leave = false)
+    /// <summary>Asks for a change, shows what came of it and loads again, or goes where the answer says.</summary>
+    internal async Task<Reply?> Do(string path, object? body = null)
     {
         if (Busy)
         {
@@ -69,11 +66,10 @@ public abstract class PortalPage : ComponentBase
         }
 
         Busy = true;
-        Notices.Show(null);
+        Flash.Show(null);
         try
         {
-            Reply reply = await Api.Post(path, body);
-            return await Finish(reply, leave);
+            return await Finish(await Api.Post(path, body));
         }
         finally
         {
@@ -82,28 +78,22 @@ public abstract class PortalPage : ComponentBase
     }
 
     /// <summary>Does what an answer says.</summary>
-    internal async Task<Reply> Finish(Reply reply, bool leave)
+    internal async Task<Reply> Finish(Reply reply)
     {
         if (reply.Url is { } url && !reply.IsError)
         {
-            if (leave || url.Contains("://", StringComparison.Ordinal) || url.StartsWith("/authorize", StringComparison.Ordinal))
-            {
-                Navigation.NavigateTo(url, forceLoad: true);
-                return reply;
-            }
-
-            Navigation.NavigateTo(url.TrimStart('/'));
-            Notices.Show(reply);
-            await Account.Refresh();
+            Navigation.NavigateTo(url, forceLoad: true);
             return reply;
         }
 
-        if (!leave || reply.IsError)
-        {
-            await Reload();
-        }
+        await Reload();
 
-        Notices.Show(reply);
+        // What asks for a code says so where the code is typed.
+        Flash.Show(reply.NeedsCode ? null : reply);
         return reply;
     }
+
+    /// <summary>Loads the page anew without a dialog, once the login is gone.</summary>
+    internal void Leave()
+        => Navigation.NavigateTo(Navigation.DialogAddress(null), forceLoad: true, replace: true);
 }

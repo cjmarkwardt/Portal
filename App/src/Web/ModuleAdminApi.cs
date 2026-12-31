@@ -8,12 +8,12 @@ internal sealed class ModuleAdminApi(IAppStore apps, IAppManager manager, Portal
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/modules", List);
-        endpoints.MapGet("/api/admin/modules/{id}", Show);
-        endpoints.MapPost("/api/admin/modules/{id}/enable", (string id, CancellationToken cancellation) => Act(manager.Start(id, cancellation), "Enabled."));
-        endpoints.MapPost("/api/admin/modules/{id}/disable", (string id, CancellationToken cancellation) => Act(manager.Stop(id, cancellation), "Disabled."));
-        endpoints.MapPost("/api/admin/modules/{id}/subdomain", SetSubdomain);
-        endpoints.MapPost("/api/admin/modules/{id}/settings", SaveSettings);
+        endpoints.MapGet("/_portal/admin/modules", List);
+        endpoints.MapGet("/_portal/admin/modules/{id}", Show);
+        endpoints.MapPost("/_portal/admin/modules/{id}/enable", (string id, CancellationToken cancellation) => Act(manager.Start(id, cancellation), "Enabled."));
+        endpoints.MapPost("/_portal/admin/modules/{id}/disable", (string id, CancellationToken cancellation) => Act(manager.Stop(id, cancellation), "Disabled."));
+        endpoints.MapPost("/_portal/admin/modules/{id}/subdomain", SetSubdomain);
+        endpoints.MapPost("/_portal/admin/modules/{id}/settings", SaveSettings);
     }
 
     private async Task<ModulesView> List(CancellationToken cancellation)
@@ -90,12 +90,6 @@ internal sealed class ModuleAdminApi(IAppStore apps, IAppManager manager, Portal
             Name = app.Manifest.Name,
             Address = config.Host(app.Subdomain),
             Url = config.Url(app.Subdomain),
-            State = manager.State(app.Id) switch
-            {
-                AppState.Running => "Running",
-                AppState.Failed => "Failed",
-                _ => app.IsEnabled ? "Not Running" : "Disabled",
-            },
-            Error = app.Error,
+            State = manager.IsRunning(app.Id) ? "Running" : app.IsEnabled ? "Not Running" : "Disabled",
         };
 }

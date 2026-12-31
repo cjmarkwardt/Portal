@@ -17,6 +17,9 @@ public sealed record LineSummary
     /// <summary>Its address within Dev.</summary>
     public required string Address { get; init; }
 
+    /// <summary>The address of its files within Dev.</summary>
+    public required string FilesAddress { get; init; }
+
     /// <summary>The major number of a maintained line.</summary>
     public int? Major { get; init; }
 

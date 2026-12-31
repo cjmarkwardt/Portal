@@ -1,6 +1,7 @@
 @* A person's name, which opens a card about them on hover or tap. The card's data and its actions are the portal's, so a module only says who. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
+@inject NavigationManager Navigation
 <span class="person">
     <button type="button" class="person-name @NameClass" aria-haspopup="dialog">
         @if (ShowAvatar)
@@ -34,12 +35,12 @@
                     }
                 </span>
             </span>
-            @if (found.MessageUrl is not null || found.CanVerify)
+            @if (found.CanMessage || found.CanVerify)
             {
                 <span class="person-actions">
-                    @if (found.MessageUrl is not null)
+                    @if (found.CanMessage)
                     {
-                        <a class="button quiet" href="@found.MessageUrl" target="_top">Message</a>
+                        <a class="button quiet" href="@Navigation.DialogAddress("messages", ("to", Id))">Message</a>
                     }
                     @if (found.CanVerify && (found.IsVerified || found.Name.Length > 0))
                     {

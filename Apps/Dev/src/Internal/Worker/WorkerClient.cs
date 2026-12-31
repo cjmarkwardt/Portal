@@ -15,11 +15,18 @@ internal interface IWorkerClient
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>The content, to dispose.</returns>
     Task<Stream> Read(ReadSource request, CancellationToken cancellation = default);
+
+    /// <summary>Has git answer a clone or fetch, giving the answer as it comes.</summary>
+    /// <param name="view">What is served.</param>
+    /// <param name="request">What git sent, or null to be told the refs.</param>
+    /// <param name="cancellation">Cancels the request, which stops git.</param>
+    /// <returns>The answer, to dispose.</returns>
+    Task<Stream> Serve(GitView view, Stream? request, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc cref="IWorkerClient" />
 /// <param name="portal">The portal, which says where the socket is.</param>
-internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
+internal sealed class WorkerClient([FromKeyedServices(DevModule.Key)] IPortal portal) : IWorkerClient, IDisposable
 {
     private HttpClient? client;
 
@@ -74,6 +81,35 @@ internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task<Stream> Serve(GitView view, Stream? request, CancellationToken cancellation = default)
+    {
+        string socket = portal.WorkerSocket ?? throw new DevException("The Dev worker is not running.", 503);
+        client ??= Connect(socket);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(view, DevJson.Options);
+        using HttpRequestMessage message = new(HttpMethod.Post, $"http://worker/{(request is null ? WorkerEnvironment.GitRefs : WorkerEnvironment.GitUpload)}")
+        {
+            Content = request is null ? new ByteArrayContent(json) { Headers = { ContentType = new("application/json") } } : new Framed(json, request)
+        };
+
+        try
+        {
+            HttpResponseMessage response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellation);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                response.Dispose();
+                throw new DevException("The repository cannot be read just now.", 503);
+            }
+
+            return await response.Content.ReadAsStreamAsync(cancellation);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or SocketException or IOException)
+        {
+            throw new DevException("The Dev worker cannot be reached. Try again shortly.", 503);
+        }
+    }
+
+    /// <inheritdoc />
     public void Dispose()
         => client?.Dispose();
 
@@ -93,6 +129,8 @@ internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
     private HttpClient Connect(string socket)
         => new(new SocketsHttpHandler
         {
+            // An answer given up on closes its connection, which stops what makes it, rather than being read to its end.
+            MaxResponseDrainSize = 0,
             ConnectCallback = async (_, cancellation) =>
             {
                 Socket connection = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -112,4 +150,26 @@ internal sealed class WorkerClient(IPortal portal) : IWorkerClient, IDisposable
             // Long polls and setting isolation up take as long as they take.
             Timeout = Timeout.InfiniteTimeSpan,
         };
+
+    // What is served, its length ahead of it, then what git sent as it comes.
+    private sealed class Framed(byte[] view, Stream request) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellation)
+        {
+            byte[] length = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(length, view.Length);
+            await stream.WriteAsync(length, cancellation);
+            await stream.WriteAsync(view, cancellation);
+            await request.CopyToAsync(stream, cancellation);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
 }

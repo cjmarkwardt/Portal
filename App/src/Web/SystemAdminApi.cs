@@ -5,24 +5,24 @@ namespace Markwardt.Portal;
 /// </summary>
 internal sealed class SystemAdminApi(
     IPortalUpdater updater,
-    IAppManager apps,
     IAccountService accounts,
     IRestart restart,
     PortalInstance instance,
     IStorageGate gate,
     IMaintenance maintenance,
+    IAdminNotices admins,
     PortalConfig config) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/system", Show);
-        endpoints.MapPost("/api/admin/system/check", Check);
-        endpoints.MapPost("/api/admin/system/update", Update);
-        endpoints.MapPost("/api/admin/system/cancel", Cancel);
-        endpoints.MapPost("/api/admin/system/restart", RestartPortal);
-        endpoints.MapPost("/api/admin/system/local/on", (CancellationToken cancellation) => SetLocalAdmin(true, cancellation));
-        endpoints.MapPost("/api/admin/system/local/off", (CancellationToken cancellation) => SetLocalAdmin(false, cancellation));
+        endpoints.MapGet("/_portal/admin/system", Show);
+        endpoints.MapPost("/_portal/admin/system/check", Check);
+        endpoints.MapPost("/_portal/admin/system/update", Update);
+        endpoints.MapPost("/_portal/admin/system/cancel", Cancel);
+        endpoints.MapPost("/_portal/admin/system/restart", RestartPortal);
+        endpoints.MapPost("/_portal/admin/system/local/on", (CancellationToken cancellation) => SetLocalAdmin(true, cancellation));
+        endpoints.MapPost("/_portal/admin/system/local/off", (CancellationToken cancellation) => SetLocalAdmin(false, cancellation));
     }
 
     private async Task<SystemView> Show(CancellationToken cancellation)
@@ -46,14 +46,14 @@ internal sealed class SystemAdminApi(
     private async Task<IResult> Check(CancellationToken cancellation)
     {
         await updater.Check(cancellation);
+        await admins.Check(cancellation);
         return Replies.Done("Checked for updates.");
     }
 
     private async Task<IResult> Update(CancellationToken cancellation)
     {
         await updater.Stage(cancellation);
-        IReadOnlyList<string> problems = await Problems(cancellation);
-        return Replies.Done(problems.Count == 0 ? "Queued. Restart to apply." : $"Queued, with problems. {string.Join(" ", problems)}", problems.Count > 0);
+        return Replies.Done("Queued. Restart to apply.");
     }
 
     private async Task<IResult> Cancel(CancellationToken cancellation)
@@ -62,7 +62,7 @@ internal sealed class SystemAdminApi(
         return Replies.Done("Cancelled.");
     }
 
-    private async Task<RestartReply> RestartPortal(HttpContext context, RestartRequest request)
+    private RestartReply RestartPortal(HttpContext context)
     {
         // Restarting now would undo the update that is still starting.
         if (updater.IsUnconfirmed)
@@ -75,30 +75,12 @@ internal sealed class SystemAdminApi(
             throw new PortalException($"The portal is busy {busy}. Restart once that is done.");
         }
 
-        // An update a module does not start with is undone after the restart, so it is still the administrator's call.
-        if (!request.Anyway && await Problems(context.RequestAborted) is { Count: > 0 } problems)
-        {
-            return new RestartReply { Problems = problems };
-        }
-
         context.Response.OnCompleted(() =>
         {
             restart.Request();
             return Task.CompletedTask;
         });
         return new RestartReply { Instance = instance.Id };
-    }
-
-    private async Task<IReadOnlyList<string>> Problems(CancellationToken cancellation)
-    {
-        try
-        {
-            return await apps.Verify(cancellation);
-        }
-        catch (PortalException exception)
-        {
-            return [exception.Message];
-        }
     }
 
     private async Task<IResult> SetLocalAdmin(bool enabled, CancellationToken cancellation)

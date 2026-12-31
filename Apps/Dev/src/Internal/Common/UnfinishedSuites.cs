@@ -26,7 +26,8 @@ internal interface IUnfinishedSuites
 /// <param name="outbox">The requests to the worker.</param>
 /// <param name="folders">The suite folders.</param>
 /// <param name="time">The clock.</param>
-internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolders folders, TimeProvider time) : IUnfinishedSuites
+/// <param name="notifier">Takes back what was told of them.</param>
+internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolders folders, TimeProvider time, INotifier notifier) : IUnfinishedSuites
 {
     private readonly ConcurrentDictionary<string, bool> making = new();
 
@@ -54,11 +55,7 @@ internal sealed class UnfinishedSuites(IStore store, IOutbox outbox, ISuiteFolde
         string name = suite.Data.Name;
         outbox.Add(new DeleteSuiteData { Suite = suite.Ref });
 
-        foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"suites/{suite.Id}").ToList())
-        {
-            store.Global.Notifications.Remove(notification.Id);
-        }
-
+        notifier.Withdraw(suite);
         store.Remove(id);
 
         // Noted, so that backups made of it meanwhile are removed in time.

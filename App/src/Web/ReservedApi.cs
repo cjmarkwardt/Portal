@@ -1,8 +1,8 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// What the portal answers under its reserved path, on its own host and on every module's: who is looking, avatars,
-/// and people by name, with their checkmarks. Module code does nothing for any of it.
+/// What the portal answers for every page, a module's too: who is looking, avatars, and people by name, with their
+/// checkmarks. Module code does nothing for any of it.
 /// </summary>
 internal interface IReservedApi
 {
@@ -15,7 +15,7 @@ internal interface IReservedApi
 }
 
 /// <inheritdoc />
-internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccountService accounts, IMessageService messages, PortalConfig config) : IReservedApi
+internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccountService accounts, IMessageService messages, INoticeStore notices, IMaintenance maintenance) : IReservedApi
 {
     private readonly int most = 200;
 
@@ -46,14 +46,9 @@ internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccou
     private async Task<IResult> Me(HttpContext context, PortalCaller caller)
     {
         context.Response.Headers.CacheControl = "no-store";
-        string portal = caller.IsLocal ? string.Empty : config.PortalUrl;
         if (caller.User is not { } user)
         {
-            return Results.Json(new PortalMeView
-            {
-                PortalUrl = $"{portal}/",
-                SignInUrl = caller.IsLocal ? null : caller.OnModule ? $"{PortalProtocol.ReservedPath}/signin" : "/login",
-            });
+            return Results.Json(new PortalMeView { IsAdmin = caller.Access.IsAdmin, IsLocal = caller.IsLocal, InMaintenance = maintenance.IsClosed });
         }
 
         return Results.Json(new PortalMeView
@@ -64,11 +59,10 @@ internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccou
             Email = user.Email,
             Avatar = user.AvatarVersion,
             NeedsName = user.Name.Length == 0 || await users.IsNameShared(user.Id, context.RequestAborted),
+            Notices = await notices.Unread(user.Id, context.RequestAborted),
             Messages = await messages.Unread(user.Id, context.RequestAborted),
-            PortalUrl = $"{portal}/",
-            AccountUrl = $"{portal}/account",
-            MessagesUrl = $"{portal}/messages",
-            SignOutUrl = $"{portal}/logout",
+            IsAdmin = caller.Access.IsAdmin,
+            InMaintenance = maintenance.IsClosed,
         });
     }
 
@@ -107,12 +101,6 @@ internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccou
     {
         context.Response.Headers.CacheControl = "no-store";
 
-        // A browser names the page a change is sent from, and lets no other site, a module's neighbor included, add a header of its own.
-        if (context.Request.Headers[PortalSite.ApiHeader] != "1" || !string.Equals(context.Request.Headers.Origin.ToString(), caller.Origin, StringComparison.OrdinalIgnoreCase))
-        {
-            return Replies.Refused("Reload the page and try again.");
-        }
-
         if (!caller.Access.CanVerify)
         {
             return Replies.Refused("Only administrators and verifiers can do this.", caller.User is null ? StatusCodes.Status401Unauthorized : StatusCodes.Status403Forbidden);
@@ -149,6 +137,6 @@ internal sealed class ReservedApi(IUserStore users, IAvatarStore avatars, IAccou
             IsVerified = user.IsVerified,
             IsDisabled = user.IsDisabled,
             CanVerify = caller.Access.CanVerify,
-            MessageUrl = caller.User is { } own && own.Id != user.Id && !user.IsDisabled ? $"{(caller.IsLocal ? string.Empty : config.PortalUrl)}/messages?to={Uri.EscapeDataString(user.Id)}" : null,
+            CanMessage = caller.User is { } own && own.Id != user.Id && !user.IsDisabled,
         };
 }

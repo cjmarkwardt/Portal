@@ -5,7 +5,7 @@ namespace Markwardt.Portal.Dev.Client;
 /// </summary>
 internal interface IDevState
 {
-    /// <summary>Raised when something on the server changed.</summary>
+    /// <summary>Raised when something on the server changed, or who is looking.</summary>
     event Action? Changed;
 
     /// <summary>Raised when the session was read again.</summary>
@@ -20,9 +20,16 @@ internal interface IDevState
     /// <exception cref="DevError">The server did not answer.</exception>
     Task<Session> Load(CancellationToken cancellation = default);
 
-    /// <summary>Reads the session again, such as after notifications were read.</summary>
+    /// <summary>Reads the session again.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     Task Refresh(CancellationToken cancellation = default);
+
+    /// <summary>
+    /// Reads the session again after the portal's own login may have changed, raising <see cref="Changed" /> where
+    /// another is looking now, so that what is shown is loaded as they may see it.
+    /// </summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task Recheck(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -61,6 +68,23 @@ internal sealed class DevState(IDevApi api) : IDevState, IDisposable
     {
         Session = await api.Send(new GetSession(), cancellation);
         SessionChanged?.Invoke();
+    }
+
+    /// <inheritdoc />
+    public async Task Recheck(CancellationToken cancellation = default)
+    {
+        // Before the first load there is nothing that could be out of date.
+        if (Session is null)
+        {
+            return;
+        }
+
+        string? before = Session.User?.Id;
+        await Refresh(cancellation);
+        if (Session.User?.Id != before)
+        {
+            Changed?.Invoke();
+        }
     }
 
     /// <inheritdoc />

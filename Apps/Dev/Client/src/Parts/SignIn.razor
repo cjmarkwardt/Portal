@@ -6,12 +6,12 @@
 }
 @if (state is null)
 {
-    <p class="muted">@(error is null ? "Checking the sign-in..." : "The sign-in is unknown.")</p>
+    <p class="muted">@(error is null ? "Checking the login..." : "The login is unknown.")</p>
 }
 else
 {
     <div class="spread">
-        <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Signed In" : state.IsInstalled ? "Not Signed In" : "Not Installed")</span>
+        <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Logged In" : state.IsInstalled ? "Logged Out" : "Not Installed")</span>
         <span class="muted small">@state.Account</span>
     </div>
     @if (state.Problem is not null)
@@ -20,13 +20,13 @@ else
     }
     @if (state.SignInUrl is not null)
     {
-        <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open Sign-In Page</a></p>
+        <p><a href="@state.SignInUrl" target="_blank" rel="noopener">Open Login Page</a></p>
         @if (state.SignInCode is not null)
         {
             <label>Code To Enter</label>
             <CopyText Text="@state.SignInCode" />
             <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
-            <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the sign-in</p>
+            <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the login</p>
         }
         @if (state.NeedsCode)
         {
@@ -40,15 +40,15 @@ else
     <div class="row foot">
         @if (state.SignInUrl is not null)
         {
-            <Act Text="Cancel Sign-In" Class="quiet" Run="@(() => Step(ProviderAction.Cancel))" />
+            <Act Text="Cancel Login" Class="quiet" Run="@(() => Step(ProviderAction.Cancel))" />
         }
         else if (state.IsSignedIn)
         {
-            <Act Text="Sign Out" Class="quiet" Confirm="Sign out? Text engines using this sign-in stop working until it is signed in again." Run="@(() => Step(ProviderAction.SignOut))" />
+            <Act Text="Logout" Class="quiet" Confirm="Log out? Text engines using this login stop working until it is logged in again." Run="@(() => Step(ProviderAction.SignOut))" />
         }
         else if (state.IsInstalled)
         {
-            <Act Text="Sign In" Run="@(() => Step(ProviderAction.SignIn))" />
+            <Act Text="Login" Run="@(() => Step(ProviderAction.SignIn))" />
         }
     </div>
 }

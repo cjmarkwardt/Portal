@@ -16,7 +16,6 @@
     <DebugType>embedded</DebugType>
     <IsWebConfigTransformDisabled>true</IsWebConfigTransformDisabled>
     <DefaultItemExcludes>$(DefaultItemExcludes);Client/**</DefaultItemExcludes>
-    <PortalPackWeb>true</PortalPackWeb>
     <!-- What a publish is for, without it being asked: a property set here reaches no referenced project. -->
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And '$(_IsPublishing)' == 'true'">linux-x64</RuntimeIdentifier>
   </PropertyGroup>
@@ -42,21 +41,14 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
   </ItemGroup>
 
-  <!-- What the web app takes from the component library, which only a reference from the web app itself would gather. -->
+  <!-- What the web app takes from the component libraries, which only a reference from the web app itself would gather. -->
   <ItemGroup>
     <EmbeddedResource Include="..\Modules.Ui\wwwroot\**\*" LogicalName="client/_content/Markwardt.Portal.Modules.Ui/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
+    <EmbeddedResource Include="..\Apps\Dev\Client\wwwroot\**\*" LogicalName="client/_content/Markwardt.Portal.Dev.Client/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 
   <!-- The web app is packed into the portal, which stays one file. -->
-  <Import Project="..\Modules\build\Markwardt.Portal.Web.targets" />
-
-  <!-- A module serves its own web files, out of its assembly: only those of the portal's web app are the portal's. -->
-  <Target Name="_PortalOwnWebFiles" AfterTargets="ResolveReferencedProjectsStaticWebAssetsConfiguration">
-    <ItemGroup>
-      <_PortalOtherWebProject Include="@(StaticWebAssetProjectConfiguration)" Exclude="$(MSBuildThisFileDirectory)Client/Client.csproj" />
-      <StaticWebAssetProjectConfiguration Remove="@(_PortalOtherWebProject)" />
-    </ItemGroup>
-  </Target>
+  <Import Project="build\Web.targets" />
 
   <Target Name="_EmbedClient" BeforeTargets="AssignTargetPaths" DependsOnTargets="_PortalWebFiles">
     <ItemGroup>

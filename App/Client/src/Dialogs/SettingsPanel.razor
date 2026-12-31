@@ -1,0 +1,294 @@
+@inherits PortalPage
+@inject BootView Where
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (system is not null && signUp is not null && mail is not null && messaging is not null && legal is not null)
+{
+    <OnScreen Things="@(["update"])" />
+    <div class="columns">
+        <div class="card">
+            <h2>Portal</h2>
+            <p>Version @system.Version</p>
+            @if (system.Failure is not null)
+            {
+                <p class="bad">@system.Failure</p>
+            }
+            @if (!system.CanUpdate)
+            {
+                <p class="muted">Updates need an installed release.</p>
+            }
+            else if (system.Update is not null)
+            {
+                <button type="button" disabled="@Busy" @onclick='() => Do("_portal/admin/system/update")'>Update To @system.Update</button>
+            }
+            else if (system.Queued is not null)
+            {
+                <p class="warn">@system.Queued Waiting</p>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("_portal/admin/system/cancel")'>Cancel Update</button>
+            }
+            else
+            {
+                <p class="muted">@(system.Latest is null ? "No release found." : "Up to date.")</p>
+            }
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("_portal/admin/system/check")'>Check For Updates</button>
+            <Restart Text="Restart" Class="@(system.Queued is null ? "quiet" : string.Empty)" />
+        </div>
+        <div class="card">
+            <h2>Maintenance</h2>
+            @if (system.InMaintenance)
+            {
+                <p class="warn">On: only admins can use the portal, and modules are closed.</p>
+            }
+            <form @onsubmit="() => Maintain(true)">
+                <label for="maintenance-message">Message</label>
+                <textarea id="maintenance-message" maxlength="1000" @bind="maintenanceMessage"></textarea>
+                <p class="row">
+                    @if (system.InMaintenance)
+                    {
+                        <button disabled="@Busy">Save</button>
+                        <button type="button" class="quiet" disabled="@Busy" @onclick="() => Maintain(false)">Turn Off</button>
+                    }
+                    else
+                    {
+                        <button class="quiet" disabled="@Busy">Turn On</button>
+                    }
+                </p>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Registration</h2>
+            <form @onsubmit="SaveSignUp">
+                <label class="check"><input type="checkbox" @bind="confirms" /> Confirm Email Addresses</label>
+                <label class="check"><input type="checkbox" @bind="limitsMail" /> Limit Registration Mail</label>
+                @if (limitsMail)
+                {
+                    <label for="mail-limit">Messages A Day</label>
+                    <input id="mail-limit" type="number" min="1" max="100000" required @bind="mailLimit" />
+                }
+                <label class="check"><input type="checkbox" @bind="limitsAddress" /> Limit Accounts Per IP Address</label>
+                @if (limitsAddress)
+                {
+                    <label for="address-limit">Accounts A Day</label>
+                    <input id="address-limit" type="number" min="1" max="100000" required @bind="addressLimit" />
+                }
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Messages</h2>
+            <form @onsubmit="SaveMessaging">
+                <label for="file-day">File MB A Day</label>
+                <input id="file-day" type="number" min="1" max="1000000" required @bind="fileDay" />
+                <label for="file-week">File MB A Week</label>
+                <input id="file-week" type="number" min="1" max="1000000" required @bind="fileWeek" />
+                <label for="file-size">MB A File</label>
+                <input id="file-size" type="number" min="1" max="1000000" required @bind="fileSize" />
+                <label class="check"><input type="checkbox" @bind="limitsStrangers" /> Limit Messaging New People</label>
+                @if (limitsStrangers)
+                {
+                    <label for="strangers">People A Day</label>
+                    <input id="strangers" type="number" min="1" max="100000" required @bind="strangers" />
+                }
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+        <div class="card">
+            <h2>Privacy And Terms</h2>
+            @if (legal.Contact.Length == 0)
+            {
+                <p class="warn">No contact address is set.</p>
+            }
+            <form @onsubmit="() => SaveLegal(legal.Privacy, legal.Terms)">
+                <label for="contact">Contact Address</label>
+                <input id="contact" type="email" @bind="contact" />
+                <button disabled="@Busy">Save</button>
+            </form>
+            <p class="row">
+                <button type="button" class="quiet" @onclick="() => Edit(true)">Edit Privacy</button>
+                <button type="button" class="quiet" @onclick="() => Edit(false)">Edit Terms</button>
+                <a href="@($"{Where.PortalUrl}/privacy")" target="_blank">Privacy</a>
+                <a href="@($"{Where.PortalUrl}/terms")" target="_blank">Terms</a>
+            </p>
+        </div>
+        <div class="card">
+            <h2>Mail</h2>
+            <form @onsubmit="SaveMail">
+                <label for="host">SMTP Server</label>
+                <input id="host" type="text" required @bind="host" />
+                <label for="port">Port</label>
+                <input id="port" type="number" required @bind="port" />
+                <label for="security">Encryption</label>
+                <select id="security" @bind="security">
+                    <option value="starttls">STARTTLS</option>
+                    <option value="ssl">SSL</option>
+                    <option value="auto">Auto</option>
+                    <option value="none">None</option>
+                </select>
+                <label for="user">User</label>
+                <input id="user" type="text" autocomplete="off" @bind="user" />
+                <label for="password">Password Or API Key</label>
+                <input id="password" type="password" autocomplete="new-password" placeholder="@(mail.Server.HasPassword ? "Unchanged" : string.Empty)" @bind="password" />
+                <label for="from">Sender Address</label>
+                <input id="from" type="email" required @bind="from" />
+                <label for="from-name">Sender Name</label>
+                <input id="from-name" type="text" required @bind="fromName" />
+                <button disabled="@Busy">Save</button>
+            </form>
+            @if (mail.IsSetUp)
+            {
+                <form @onsubmit="Test">
+                    <label for="to">Test Recipient</label>
+                    <input id="to" type="email" required @bind="to" />
+                    <button class="quiet" disabled="@Busy">Send Test</button>
+                </form>
+            }
+        </div>
+        <div class="card">
+            <h2>Local Admin</h2>
+            @if (system.LocalAdmin)
+            {
+                <p class="muted">On at @system.LocalUrl, no login.</p>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("_portal/admin/system/local/off")'>Turn Off</button>
+            }
+            else
+            {
+                <p class="muted">Off.</p>
+                <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do("_portal/admin/system/local/on")'>Turn On</button>
+            }
+        </div>
+    </div>
+    <div class="card">
+        <h2>Recent Mail</h2>
+        @if (mail.Recent.Count == 0)
+        {
+            <p class="muted">None.</p>
+        }
+        else
+        {
+            <table class="stack">
+                <thead><tr><th>Queued</th><th>To</th><th>State</th></tr></thead>
+                <tbody>
+                    @foreach (MailRow message in mail.Recent)
+                    {
+                        <tr>
+                            <td data-label="Queued">@message.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
+                            <td data-label="To">@message.To<div class="muted">@message.Subject</div></td>
+                            <td data-label="State">
+                                <State Value="@message.Status" /><div class="muted">@message.Error</div>
+                                @if (message.Status == "failed")
+                                {
+                                    <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"_portal/admin/mail/{message.Id}/retry")'>Retry</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+}
+
+@if (editing is { } privacy)
+{
+    <Dialog Title="@(privacy ? "Edit Privacy" : "Edit Terms")" Wide="true" Kept="true" OnClose="() => editing = null">
+        <form @onsubmit="SaveText">
+            <textarea class="tall" aria-label="Text" maxlength="40000" @bind="text"></textarea>
+            <p class="muted">Empty brings the draft back.</p>
+            <p class="row">
+                <button disabled="@Busy">Save</button>
+                <button type="button" class="quiet" @onclick="() => editing = null">Close</button>
+            </p>
+        </form>
+    </Dialog>
+}
+
+@code {
+    private SystemView? system;
+    private SignUpView? signUp;
+    private MailView? mail;
+    private MessagingSettingsView? messaging;
+    private LegalSettingsView? legal;
+    private int fileDay;
+    private int fileWeek;
+    private int fileSize;
+    private int strangers;
+    private bool limitsStrangers;
+    private string maintenanceMessage = string.Empty;
+    private bool? editing;
+    private string contact = string.Empty;
+    private string text = string.Empty;
+    private bool confirms;
+    private bool limitsMail;
+    private bool limitsAddress;
+    private int mailLimit;
+    private int addressLimit;
+    private string host = string.Empty;
+    private int port;
+    private string security = string.Empty;
+    private string user = string.Empty;
+    private string password = string.Empty;
+    private string from = string.Empty;
+    private string fromName = string.Empty;
+    private string to = string.Empty;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        system = await Api.Get<SystemView>("_portal/admin/system");
+        maintenanceMessage = system.MaintenanceMessage;
+        signUp = await Api.Get<SignUpView>("_portal/admin/signup");
+        confirms = signUp.ConfirmsEmail;
+        (limitsMail, mailLimit) = (signUp.MailLimit > 0, signUp.MailLimit > 0 ? signUp.MailLimit : 50);
+        (limitsAddress, addressLimit) = (signUp.AddressLimit > 0, signUp.AddressLimit > 0 ? signUp.AddressLimit : 5);
+        MailView loaded = await Api.Get<MailView>("_portal/admin/mail");
+        mail = loaded;
+        (host, port, security, user, from, fromName) = (loaded.Server.Host, loaded.Server.Port, loaded.Server.Security, loaded.Server.User, loaded.Server.From, loaded.Server.FromName);
+        password = string.Empty;
+        to = to.Length > 0 ? to : Me.Email;
+        messaging = await Api.Get<MessagingSettingsView>("_portal/admin/messaging");
+        (fileDay, fileWeek, fileSize) = (messaging.FileDayMegabytes, messaging.FileWeekMegabytes, messaging.FileMegabytes);
+        (limitsStrangers, strangers) = (messaging.StrangersADay > 0, messaging.StrangersADay > 0 ? messaging.StrangersADay : 10);
+        legal = await Api.Get<LegalSettingsView>("_portal/admin/legal");
+        contact = legal.Contact;
+    }
+
+    private async Task Maintain(bool on)
+    {
+        await Do("_portal/admin/maintenance", new MaintenanceRequest { On = on, Message = maintenanceMessage });
+        await Account.Refresh();
+    }
+
+    private Task SaveMessaging()
+        => Do("_portal/admin/messaging", new MessagingSettingsView { FileDayMegabytes = fileDay, FileWeekMegabytes = fileWeek, FileMegabytes = fileSize, StrangersADay = limitsStrangers ? strangers : 0 });
+
+    private Task SaveLegal(string privacy, string terms)
+        => Do("_portal/admin/legal", new LegalSettingsView { Privacy = privacy, Terms = terms, Contact = contact });
+
+    private void Edit(bool privacy)
+    {
+        editing = privacy;
+        text = privacy ? legal!.Privacy : legal!.Terms;
+    }
+
+    private async Task SaveText()
+    {
+        bool privacy = editing == true;
+        contact = legal!.Contact;
+        if (await Do("_portal/admin/legal", new LegalSettingsView { Privacy = privacy ? text : legal.Privacy, Terms = privacy ? legal.Terms : text, Contact = contact }) is { IsError: false })
+        {
+            editing = null;
+        }
+    }
+
+    private Task SaveSignUp()
+        => Do("_portal/admin/signup", new SignUpView { ConfirmsEmail = confirms, MailLimit = limitsMail ? mailLimit : 0, AddressLimit = limitsAddress ? addressLimit : 0 });
+
+    private Task SaveMail()
+        => Do("_portal/admin/mail", new MailServer { Host = host, Port = port, Security = security, User = user, Password = password, From = from, FromName = fromName });
+
+    private Task Test()
+        => Do("_portal/admin/mail/test", new EmailRequest { Email = to });
+}

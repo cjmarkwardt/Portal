@@ -13,10 +13,4 @@ public sealed record PortalIdentity
 
     /// <summary>Gets the address of the app.</summary>
     public required string AppUrl { get; init; }
-
-    /// <summary>Gets the apps the user can open.</summary>
-    public IReadOnlyList<PortalAppLink> Apps { get; init; } = [];
-
-    /// <summary>Gets the sign-in the request came with, opaque, or <see langword="null" /> for a visitor.</summary>
-    public string? SessionId { get; init; }
 }

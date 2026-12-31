@@ -5,10 +5,10 @@ namespace Markwardt.Portal.Dev.Shared;
 /// </summary>
 public static class PermissionKeys
 {
-    /// <summary>The key see-changes.</summary>
+    /// <summary>Reading changes with their files and discussions, which whoever sees the product's files may too.</summary>
     public static readonly string SeeChanges = "see-changes";
 
-    /// <summary>The key report.</summary>
+    /// <summary>Taking part in changes: reporting, commenting, following and hearing of them.</summary>
     public static readonly string Report = "report";
 
     /// <summary>Adding a change open for work, and opening a report.</summary>

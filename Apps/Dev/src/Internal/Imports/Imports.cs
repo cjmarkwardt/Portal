@@ -43,16 +43,16 @@ internal interface IImports
 /// <param name="factory">Makes the product.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="unfinished">Removes a suite left with neither a product nor an import.</param>
-/// <param name="lifetime">Says when the portal stops.</param>
+/// <param name="portal">Says when the module stops.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox, IProductFactory factory, INotifier notifier, IUnfinishedSuites unfinished, IHostApplicationLifetime lifetime, ILogger<Imports> logger) : IImports
+internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox, IProductFactory factory, INotifier notifier, IUnfinishedSuites unfinished, [FromKeyedServices(DevModule.Key)] IPortal portal, ILogger<Imports> logger) : IImports
 {
     private readonly ConcurrentDictionary<string, CancellationTokenSource> running = new();
 
     /// <inheritdoc />
     public void Start(SuiteState suite, ImportData import, ImportSource source)
     {
-        CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+        CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(portal.Stopping);
         running[import.Id] = stopped;
         import.Url = source.Url.Trim();
         import.Branch = source.Branch.Trim();
@@ -84,9 +84,13 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         suite.Imports.Remove(import.Id);
         string url = Discard(suite, import.Id, isRunning);
 
-        if (import.UserId != userId)
+        if (import.UserId == userId)
         {
-            notifier.Notify([import.UserId], $"{import.Product.Name}: the {(isRunning ? "import was cancelled" : "failed import was deleted")}", suite.Data.Name, url);
+            notifier.Withdraw($"import:{import.Id}");
+        }
+        else
+        {
+            Tell(suite, import, isRunning ? "The import was cancelled" : "The failed import was deleted", url);
         }
 
         store.Defer(async _ =>
@@ -205,16 +209,19 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         suite.Imports.Remove(import.Id);
         factory.Create(suite, import.Product);
         string left = string.Join(", ", result.Submodules);
-        string text = result.Submodules.Count == 0 ? suite.Data.Name : $"Submodules left out: {(left.Length > 500 ? left[..500] + "..." : left)}";
-        notifier.Notify([import.UserId], $"{import.Product.Name}: imported", text, $"products/{import.Id}");
+        string text = result.Submodules.Count == 0 ? "Imported" : $"Imported. Submodules left out: {left}";
+        Tell(suite, import, text, $"_/products/{import.Id}");
     }
 
     private void Fail(SuiteState suite, ImportData import, string problem)
     {
         import.Problem = problem;
         outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = import.Id });
-        notifier.Notify([import.UserId], $"{import.Product.Name}: the import failed", problem, $"suites/{suite.Id}");
+        Tell(suite, import, $"The import failed. {problem}", $"_/suites/{suite.Id}");
     }
+
+    private void Tell(SuiteState suite, ImportData import, string text, string path)
+        => notifier.Tell(suite, new() { Kind = NoticeKinds.Started, Thing = $"import:{import.Id}", Title = import.Product.Name, Text = text, Path = path }, [import.UserId]);
 
     // Whatever the worker made of it goes, once it has stopped, and with it a suite that was only for it. Gives where
     // to look now.
@@ -232,6 +239,6 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         }
 
         outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = productId });
-        return $"suites/{suite.Id}";
+        return $"_/suites/{suite.Id}";
     }
 }

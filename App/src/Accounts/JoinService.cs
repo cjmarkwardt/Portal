@@ -9,7 +9,15 @@ internal interface IJoinService
     /// Makes an account for a visitor. Where addresses are confirmed, the answer never tells whether the address has
     /// an account, and one that was not confirmed yet is replaced.
     /// </summary>
-    Task<Joining> SignUp(string name, string email, string password, string? code, string address, CancellationToken cancellation = default);
+    /// <param name="name">The display name.</param>
+    /// <param name="email">The address.</param>
+    /// <param name="password">The password.</param>
+    /// <param name="invite">The code of the invite link that led here.</param>
+    /// <param name="address">Where it is asked from.</param>
+    /// <param name="previous">The secret of an earlier code the browser had for this.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>What came of it.</returns>
+    Task<Joining> SignUp(string name, string email, string password, string? invite, string address, string? previous = null, CancellationToken cancellation = default);
 
     /// <summary>Deletes the accounts that were never confirmed, once their time is up.</summary>
     Task Cleanup(CancellationToken cancellation = default);
@@ -18,7 +26,7 @@ internal interface IJoinService
 /// <inheritdoc />
 internal sealed class JoinService(
     IUserStore users,
-    ITokenStore tokens,
+    ICodes codes,
     IInviteService invites,
     IInviteStore members,
     INameRegistry names,
@@ -27,11 +35,10 @@ internal sealed class JoinService(
     IPasswords passwords,
     ILoginThrottle throttle,
     IMailService mail,
-    TimeProvider time,
-    PortalConfig config) : IJoinService
+    TimeProvider time) : IJoinService
 {
     /// <inheritdoc />
-    public async Task<Joining> SignUp(string name, string email, string password, string? code, string address, CancellationToken cancellation = default)
+    public async Task<Joining> SignUp(string name, string email, string password, string? invite, string address, string? previous = null, CancellationToken cancellation = default)
     {
         string to = email.Trim();
         if (!EmailAddress.IsValid(to))
@@ -53,7 +60,7 @@ internal sealed class JoinService(
         }
 
         throttle.Fail(attempt, address);
-        Invite? invite = string.IsNullOrEmpty(code) ? null : await invites.Find(code, cancellation) ?? throw new PortalException("This invite link no longer works.");
+        Invite? joined = string.IsNullOrEmpty(invite) ? null : await invites.Find(invite, cancellation) ?? throw new PortalException("This invite link no longer works.");
         bool confirms = (await policy.Settings(cancellation)).ConfirmsEmail;
         bool mails = confirms && await mail.Settings(cancellation) is not null;
         await Cleanup(cancellation);
@@ -61,13 +68,14 @@ internal sealed class JoinService(
         // Hashed whether or not it is kept, so that how long this takes tells nothing about the address.
         string hash = passwords.Hash(password);
         User? account = null;
+        IssuedCode? issued = null;
         using (await gate.Enter(cancellation))
         {
             User? existing = await users.FindByEmail(to, cancellation);
             bool replaced = existing is { IsUnconfirmed: true, IsDisabled: false };
             if (existing is not null && !replaced && !confirms)
             {
-                throw new PortalException("There is already an account with this email. Sign in instead.");
+                throw new PortalException("There is already an account with this email. Log in instead.");
             }
 
             if (await names.IsTaken(given, email: to, cancellation: cancellation))
@@ -78,17 +86,28 @@ internal sealed class JoinService(
             await policy.Count(address, mails, cancellation);
             if (existing is null || replaced)
             {
+                account = new User { Id = Guid.NewGuid().ToString("N"), Email = to, Name = given, PasswordHash = hash, IsUnconfirmed = confirms, IsUnproven = !confirms };
+            }
+
+            // Before anything changes, so that a refusal leaves all as it was. An address that has an account is given a
+            // code like any other, which nothing is mailed for.
+            if (mails)
+            {
+                issued = await codes.Issue(CodePurpose.Register, to, address, previous, account is null ? null : new CodeSubject { UserId = account.Id }, cancellation);
+            }
+
+            if (account is not null)
+            {
                 // A new account in place of the unconfirmed one, so that nothing it was given, such as a role, passes to
-                // whoever signs up now.
+                // whoever registers now.
                 if (existing is not null)
                 {
                     await members.Release(existing.Id, cancellation);
                     await users.Delete(existing.Id, cancellation);
                 }
 
-                account = new User { Id = Guid.NewGuid().ToString("N"), Email = to, Name = given, PasswordHash = hash, IsUnconfirmed = confirms, IsUnproven = !confirms };
                 await users.Add(account, cancellation);
-                await members.Pend(account.Id, invite?.Id, cancellation);
+                await members.Pend(account.Id, joined?.Id, cancellation);
                 await names.Release(to, cancellation);
             }
             else
@@ -103,21 +122,20 @@ internal sealed class JoinService(
             return new Joining { User = account, Invite = await invites.Confirmed(account!.Id, cancellation) };
         }
 
-        if (account is not null && mails)
+        if (account is not null && issued is not null)
         {
-            string token = await tokens.Create(account.Id, TokenKind.Confirm, AccountRules.UnconfirmedLifetime, cancellation);
             await mail.Queue(
                 new OutgoingMail
                 {
                     UserId = account.Id,
                     To = account.Email,
-                    Subject = "Confirm your account",
-                    Text = $"Open this link and enter the password you chose to finish making your account (it works for two days):\n\n{config.PortalUrl}/confirm?token={token}\n\nIf you did not ask for an account, you can ignore it.\n",
+                    Subject = "Your code to finish registering",
+                    Text = $"Your code is {issued.Code}\n\nEnter it where you registered to finish making your account. It works for {codes.Lifetime.TotalMinutes:0} minutes, in that browser alone.\n\nIf you did not ask for an account, you can ignore this.\n",
                 },
                 cancellation);
         }
 
-        return new Joining { IsMailed = mails };
+        return new Joining { IsMailed = mails, Secret = issued?.Secret, Waiting = mails ? null : account };
     }
 
     /// <inheritdoc />

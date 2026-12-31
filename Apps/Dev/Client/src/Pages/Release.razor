@@ -1,8 +1,9 @@
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null && product is not null)
     {
         ReleaseSummary release = view.Summary;
+        <OnScreen Things="@([$"release:{release.Id}"])" />
         <PageHead Title="@($"{view.ProductName} {release.Version}")">
             <Badges>
                 @if (view.Waiting is not null && release.State != RunState.Succeeded)

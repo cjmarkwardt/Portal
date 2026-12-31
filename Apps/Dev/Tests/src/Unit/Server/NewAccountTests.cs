@@ -6,8 +6,8 @@ public sealed class NewAccountTests
     // What is the account's own, or says no more than a stranger is told. Each new request is refused until listed here.
     private static readonly string[] open =
     [
-        nameof(GetSession), nameof(GetNotifications), nameof(ReadNotifications), nameof(GetAgents), nameof(GetRunners),
-        nameof(CreatePairing), nameof(ListSuites), nameof(Unsubscribe), nameof(WaitChanges), nameof(GetHelp),
+        nameof(GetSession), nameof(GetAgents), nameof(GetRunners), nameof(CreatePairing), nameof(ListSuites), nameof(WaitChanges),
+        nameof(GetHelp),
     ];
 
     [Fact]
@@ -23,7 +23,7 @@ public sealed class NewAccountTests
             ["ChangeId"] = change,
             ["UserId"] = "developer",
         };
-        Caller caller = new() { User = rig.AddUser("new"), AppUrl = Rig.AppUrl, PortalUrl = "https://portal.test/", SessionId = "session-new" };
+        Caller caller = new() { User = rig.AddUser("new"), AppUrl = Rig.AppUrl, PortalUrl = "https://portal.test/" };
         List<Type> requests = [.. typeof(GetSession).Assembly.GetExportedTypes()
             .Where(type => !type.IsAbstract && type.GetInterfaces().Any(item => item.IsGenericType && item.GetGenericTypeDefinition() == typeof(IRequest<>)))];
         List<string> answered = [];
@@ -46,7 +46,7 @@ public sealed class NewAccountTests
         Assert.Empty((await rig.Send("new", new ListSuites())).Suites);
         Assert.Empty((await rig.Send("new", new GetAgents())).Agents);
         Assert.Empty((await rig.Send("new", new GetRunners())).Runners);
-        Assert.Empty((await rig.Send("new", new GetNotifications())).Notifications);
+        Assert.Empty(rig.Notices.Of("new"));
         Assert.Equal(2, (await rig.Send("owner", new ListSuites())).Suites.Count + (await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId })).Products.Count);
     }
 

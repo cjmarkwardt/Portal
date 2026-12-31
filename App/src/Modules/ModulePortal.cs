@@ -6,22 +6,27 @@ namespace Markwardt.Portal;
 internal interface IModulePortals
 {
     /// <summary>Makes the services of a module, with the socket of its worker when it has one.</summary>
-    IPortal Create(string id, string dataFolder, string? workerSocket = null);
+    IPortal Create(string id);
 }
 
 /// <inheritdoc />
-internal sealed class ModulePortals(IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, ISessionStore sessions, IPortalAddresses addresses, IPortalUpdater updater, ISpaces spaces, IMaintenance maintenance, PortalConfig config) : IModulePortals
+internal sealed class ModulePortals(IModuleCatalog catalog, IModuleStates states, IAppFolders folders, IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, INotices notices, INoticeStore noticeStore, IPortalAddresses addresses, IPortalUpdater updater, ISpaces spaces, IMaintenance maintenance, PortalConfig config) : IModulePortals
 {
     /// <inheritdoc />
-    public IPortal Create(string id, string dataFolder, string? workerSocket = null)
-        => new ModulePortal(id, dataFolder, workerSocket, apps, users, access, invites, sessions, addresses, updater, spaces, maintenance, config);
+    public IPortal Create(string id)
+    {
+        BuiltInModule module = catalog.Find(id) ?? throw new InvalidOperationException($"The portal has no module '{id}'.");
+        Directory.CreateDirectory(folders.Data(id));
+        return new ModulePortal(module, folders.Data(id), module.Manifest.Worker is null ? null : folders.Socket(id), states.Of(id), apps, users, access, invites, notices, noticeStore, addresses, updater, spaces, maintenance, config);
+    }
 }
 
+
 /// <inheritdoc cref="IPortal" />
-internal sealed class ModulePortal(string id, string dataFolder, string? workerSocket, IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, ISessionStore sessions, IPortalAddresses addresses, IPortalUpdater updater, ISpaces folders, IMaintenance maintenance, PortalConfig config)
-    : IPortal, IPortalUsers, IPortalInvites, IPortalSpaces, IPortalSessions, IPortalAddresses
+internal sealed class ModulePortal(BuiltInModule module, string dataFolder, string? workerSocket, IModuleState state, IAppStore apps, IUserStore users, IAccessService access, IInviteService invites, INotices notices, INoticeStore noticeStore, IPortalAddresses addresses, IPortalUpdater updater, ISpaces folders, IMaintenance maintenance, PortalConfig config)
+    : IPortal, IPortalUsers, IPortalInvites, IPortalSpaces, IPortalNotices, IPortalAddresses
 {
-    private string AppId => id;
+    private string AppId => module.Id;
 
     /// <inheritdoc />
     public IPortalUsers Users => this;
@@ -39,7 +44,7 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
     public IPortalSpaces Spaces => this;
 
     /// <inheritdoc />
-    public IPortalSessions Sessions => this;
+    public IPortalNotices Notices => this;
 
     /// <inheritdoc />
     public IPortalAddresses Addresses => this;
@@ -49,6 +54,15 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
 
     /// <inheritdoc />
     public bool IsSettled => !updater.IsUnconfirmed;
+
+    /// <inheritdoc />
+    public CancellationToken Stopping => state.Stopping;
+
+    /// <inheritdoc />
+    public string Setting(string id)
+        => module.Manifest.Settings.FirstOrDefault(setting => setting.Id == id) is { } declared
+            ? state.Settings.GetValueOrDefault(id, declared.Default)
+            : string.Empty;
 
     /// <inheritdoc />
     public Task<string?> Folder(string group, string? item = null, CancellationToken cancellation = default)
@@ -70,8 +84,14 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
         => Task.FromResult(folders.Warning(new SpaceKey(AppId, group, item ?? string.Empty), other is null ? null : new SpaceKey(AppId, other, item ?? string.Empty)));
 
     /// <inheritdoc />
-    public Task<bool> IsSignedIn(string sessionId, CancellationToken cancellation = default)
-        => sessions.IsSignedIn(sessionId, cancellation);
+    public Task Send(PortalNotice notice, IReadOnlyCollection<string> userIds, CancellationToken cancellation = default)
+        => notices.Send(AppId, notice, userIds, cancellation: cancellation);
+
+    /// <inheritdoc />
+    public Task Withdraw(string? thing = null, string? scope = null, string? userId = null, string? kind = null, CancellationToken cancellation = default)
+        => thing is null && scope is null
+            ? throw new ArgumentException("Say which notices: of a thing or a scope.", nameof(thing))
+            : noticeStore.Withdraw(AppId, thing, scope, userId, kind, cancellation);
 
     /// <inheritdoc />
     public string Hash(IPAddress address)
@@ -114,7 +134,7 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
         AppRecord app = await Record(cancellation);
         try
         {
-            return Describe(await invites.Create(app.Id, options, cancellation), []);
+            return Describe(await invites.Create(app.Id, options, cancellation), app.Subdomain, []);
         }
         catch (PortalException exception)
         {
@@ -125,19 +145,20 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
     /// <inheritdoc />
     async Task<IReadOnlyList<PortalInvite>> IPortalInvites.List(CancellationToken cancellation)
     {
+        AppRecord app = await Record(cancellation);
         ILookup<string, string> joined = await invites.Joined(cancellation);
-        return [.. (await invites.List(cancellation)).Where(invite => invite.AppId == id).Select(invite => Describe(invite, [.. joined[invite.Id]]))];
+        return [.. (await invites.List(cancellation)).Where(invite => invite.AppId == AppId).Select(invite => Describe(invite, app.Subdomain, [.. joined[invite.Id]]))];
     }
 
     /// <inheritdoc />
     public Task Revoke(string id, CancellationToken cancellation = default)
         => invites.Revoke(id, AppId, cancellation);
 
-    private PortalInvite Describe(Invite invite, IReadOnlyList<string> joined)
+    private PortalInvite Describe(Invite invite, string subdomain, IReadOnlyList<string> joined)
         => new()
         {
             Id = invite.Id,
-            Url = invites.Url(invite),
+            Url = invites.Url(invite, subdomain),
             UsesLeft = invite.UsesLeft,
             Expires = invite.Expires,
             AllowsSignUp = invite.AllowsSignUp,
@@ -145,5 +166,5 @@ internal sealed class ModulePortal(string id, string dataFolder, string? workerS
         };
 
     private async Task<AppRecord> Record(CancellationToken cancellation)
-        => await apps.Find(id, cancellation) ?? throw new InvalidOperationException($"The portal has no module '{id}'.");
+        => await apps.Find(AppId, cancellation) ?? throw new InvalidOperationException($"The portal has no module '{AppId}'.");
 }

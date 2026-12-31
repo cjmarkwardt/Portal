@@ -10,6 +10,9 @@ internal sealed class TestPortal : IAsyncDisposable
     private WebApplication app = null!;
     private Action<IServiceCollection> configure = null!;
 
+    private IModuleCatalog modules = null!;
+    private int? secure;
+
     public FakeGitHub GitHub { get; } = new();
 
     public FakeSmtp Smtp { get; } = new();
@@ -25,15 +28,12 @@ internal sealed class TestPortal : IAsyncDisposable
 
     public string Password { get; } = "correct horse battery";
 
-    /// <summary>
-    /// Gets what stands in for the executable of an installed portal: a script that runs this build, so that a portal
-    /// that may update itself has one to download, keep and test-load modules with.
-    /// </summary>
-    public byte[] Executable { get; } = Encoding.UTF8.GetBytes($"#!/bin/sh\nexec dotnet \"{Path.Combine(AppContext.BaseDirectory, "Markwardt.Portal.dll")}\" \"$@\"\n");
+    /// <summary>Gets what stands in for the executable of an installed portal, for one that may update itself.</summary>
+    public byte[] Executable { get; } = Encoding.UTF8.GetBytes("#!/bin/sh\n");
 
-    public static async Task<TestPortal> Start(TimeProvider? time = null, bool installed = false, IModuleCatalog? modules = null, Func<PortalConfig, Task>? seed = null, Action<IServiceCollection>? also = null)
+    public static async Task<TestPortal> Start(TimeProvider? time = null, bool installed = false, IModuleCatalog? modules = null, Func<PortalConfig, Task>? seed = null, Action<IServiceCollection>? also = null, int? securePort = null)
     {
-        TestPortal portal = new();
+        TestPortal portal = new() { secure = securePort };
         await portal.GitHub.Start();
         // Nothing outside this machine knows these names, so asking whether they arrive is left out.
         Mock<IReachability> reachability = new();
@@ -45,11 +45,10 @@ internal sealed class TestPortal : IAsyncDisposable
         }
 
         portal.Reachability = reachability;
+        portal.modules = modules ?? new ModuleCatalog([]);
         portal.configure = services =>
         {
             services.AddSingleton(reachability.Object);
-            services.AddSingleton(modules ?? new ModuleCatalog([]));
-
             // The portal finds its own names on this machine too.
             services.AddSingleton(new HttpClient(Handler(portal.Config.Port)) { Timeout = TimeSpan.FromMinutes(10) });
 
@@ -98,11 +97,20 @@ internal sealed class TestPortal : IAsyncDisposable
     {
         TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using CancellationTokenRegistration registration = app.Lifetime.ApplicationStopping.Register(stopping.SetResult);
-        (HttpStatusCode status, string body) = await admin.Call($"{Url}/api/admin/system/restart", new RestartRequest());
+        (HttpStatusCode status, string body) = await admin.Call($"{Url}/_portal/admin/system/restart", new { });
         Assert.True(status == HttpStatusCode.OK && body.Contains("\"instance\":\""), body);
         await stopping.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(Services.GetRequiredService<IRestart>().IsRequested);
         await Restart();
+    }
+
+    /// <summary>Waits for the portal to end by itself, as it does when it cannot start.</summary>
+    public async Task Stopped()
+    {
+        TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = app.Lifetime.ApplicationStopped.Register(stopped.SetResult);
+        app.Lifetime.ApplicationStopping.Register(() => _ = app.StopAsync());
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     public Browser Browser()
@@ -138,8 +146,8 @@ internal sealed class TestPortal : IAsyncDisposable
     public async Task<Browser> SignedIn(string email, string? password = null)
     {
         Browser browser = Browser();
-        await browser.Do($"{Url}/api/session", new SignInRequest { Email = email, Password = password ?? Password });
-        Assert.True((await browser.Read<MeView>($"{Url}/api/me")).SignedIn);
+        await browser.Do($"{Url}/_portal/session", new SignInRequest { Email = email, Password = password ?? Password });
+        Assert.True((await browser.Read<MeView>($"{Url}/_portal/viewer")).SignedIn);
         return browser;
     }
 
@@ -164,9 +172,12 @@ internal sealed class TestPortal : IAsyncDisposable
         Config = new PortalConfig
         {
             Domain = "portal.test",
-            Scheme = "http",
+
+            // Reached over HTTPS, it goes by the names a real one does.
+            PortalSubdomain = secure is null ? "portal" : "www",
+            Scheme = secure is null ? "http" : "https",
             Port = port,
-            PublicPort = port,
+            PublicPort = secure ?? port,
             LocalPort = ((IPEndPoint)localProbe.LocalEndpoint).Port,
             DataFolder = folder.File("data"),
             GitHubApi = GitHub.Url,
@@ -207,7 +218,7 @@ internal sealed class TestPortal : IAsyncDisposable
 
     private async Task Run()
     {
-        app = await PortalServer.Build(Config, configure);
+        app = await PortalServer.Build(Config, configure, modules);
         await app.StartAsync();
         await Services.GetRequiredService<IAppManager>().Ready.WaitAsync(TimeSpan.FromSeconds(60));
     }

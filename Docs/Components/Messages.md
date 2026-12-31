@@ -1,7 +1,7 @@
 # Messages
 
-`MessageService`, `UploadService`, `ReportService`, `PushService` and `PushSender` in `App/src/Messages`, served by
-`MessageApi` and `MessageAdminApi`. The page is `/messages`.
+`MessageService`, `UploadService` and `ReportService` in `App/src/Messages`, served by `MessageApi` and
+`MessageAdminApi` to the Messages dialog (`?dialog=messages`).
 
 Accounts send each other text and files. A recipient is picked from every account, narrowed by typing, with saved
 contacts listed first.
@@ -48,13 +48,3 @@ The recipient can report a message, so that an administrator can disable the sen
 own copy of the text and files, so that neither deleting the message nor the account removes the evidence, until an
 administrator settles it or for 30 days. Administrators see reported messages only, under **Users**, whose tab
 counts them.
-
-## Push
-
-A new message is told by browser push as well as the count. The portal signs its own VAPID pushes with a key it
-makes on first use, so no service account is needed. A browser subscribes from the Messages page, apart from Dev's
-push, since browsers allow push for each address. The subscription belongs to the session: signing out, everywhere
-or by a new password, ends it, and Dev's push stops with the sign-in too. A notice names the sender, not what was
-written. The push service is chosen by the browser, so pushes go only over HTTPS to addresses on the public
-internet, without proxy or redirects, which keeps a made-up subscription from making the portal call into its own
-network. Sending is queued, so that a slow push service never holds up a message.

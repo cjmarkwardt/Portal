@@ -16,7 +16,4 @@ internal sealed record AppRecord
 
     /// <summary>Gets a value indicating whether the module is meant to run.</summary>
     public bool IsEnabled { get; init; } = true;
-
-    /// <summary>Gets what last went wrong.</summary>
-    public string? Error { get; init; }
 }

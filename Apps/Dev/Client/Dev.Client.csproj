@@ -1,24 +1,26 @@
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <!-- No lock file: the packages the WebAssembly SDK adds by itself have the version of whichever SDK builds.
-         Hot reload is one, which the server projects' lock files would otherwise record. -->
-    <WasmEnableHotReload>false</WasmEnableHotReload>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The portal is published for this runtime, which restores this project for it too. -->
+    <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
     <IsPackable>false</IsPackable>
     <RootNamespace>Markwardt.Portal.Dev.Client</RootNamespace>
     <AssemblyName>Markwardt.Portal.Dev.Client</AssemblyName>
-    <InvariantGlobalization>false</InvariantGlobalization>
-    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
     <!-- Razor members are documented where they are not obvious; the generated classes cannot be. -->
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
     <PackageReference Include="Markdig" Version="0.44.0" />
   </ItemGroup>
 

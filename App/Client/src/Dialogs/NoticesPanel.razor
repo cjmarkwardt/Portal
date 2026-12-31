@@ -1,0 +1,220 @@
+@inherits PortalPage
+@implements IAsyncDisposable
+@inject IPush Push
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    <div class="page-head">
+        @if (view.Notices.Any(notice => !notice.IsRead))
+        {
+            <button type="button" class="quiet" disabled="@Busy" @onclick="ReadAll">Mark All Read</button>
+        }
+        <button type="button" class="quiet" @onclick="OpenPreferences">Notice Preferences</button>
+    </div>
+    <div class="card notices">
+        @foreach (NoticeRow row in view.Notices)
+        {
+            <button type="button" class="ghost chat-row@(row.IsRead ? string.Empty : " unread")" @key="row.Id" @onclick="() => Open(row)">
+                <span class="chat-about">
+                    <span class="chat-name">@row.Title</span>
+                    <span class="muted">@row.Text</span>
+                </span>
+                <span class="muted when">@row.Time.ToLocalTime().ToString("MMM d, HH:mm")</span>
+            </button>
+        }
+        @if (view.Notices.Count == 0)
+        {
+            <p class="muted">No notices.</p>
+        }
+    </div>
+}
+
+@if (kinds is not null)
+{
+    <Dialog Title="Notice Preferences" Large="true" OnClose="() => kinds = null">
+        <form @onsubmit="Save">
+            @if (pushWas is not null)
+            {
+                <label class="check"><input type="checkbox" @bind="push" />Push In This Browser</label>
+            }
+            @foreach (NoticeKindRow kind in kinds)
+            {
+                <label class="check" @key="@($"{kind.Module}:{kind.Id}")">
+                    <input type="checkbox" checked="@IsChosen(kind)" @onchange="args => Choose(kind, args.Value is true)" />@kind.Name
+                </label>
+            }
+            @if (refusal is not null)
+            {
+                <p class="bad" role="alert">@refusal</p>
+            }
+            <div class="row">
+                <button disabled="@saving">Save</button>
+                <button type="button" class="quiet" @onclick="() => kinds = null">Close</button>
+            </div>
+        </form>
+    </Dialog>
+}
+
+@code {
+    private readonly TimeSpan every = TimeSpan.FromSeconds(10);
+    private readonly CancellationTokenSource stop = new();
+    private readonly Dictionary<NoticeKindRow, bool> changed = [];
+
+    private NoticesView? view;
+    private IReadOnlyList<NoticeKindRow>? kinds;
+    private string? refusal;
+    private bool? pushWas;
+    private bool push;
+    private bool saving;
+    private bool polling;
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync();
+        stop.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        if (Me.Local)
+        {
+            throw new ApiException("Log in with an account for notices.");
+        }
+
+        view = await Api.Get<NoticesView>("_portal/notices");
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!polling && view is not null)
+        {
+            polling = true;
+            _ = Poll(stop.Token);
+        }
+    }
+
+    private async Task Poll(CancellationToken cancellation)
+    {
+        using PeriodicTimer timer = new(every);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation))
+            {
+                await InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        NoticesView next = await Api.Get<NoticesView>("_portal/notices");
+                        bool moved = Unread(next) != Unread(view!);
+                        view = next;
+                        StateHasChanged();
+                        if (moved)
+                        {
+                            await Account.Refresh();
+                        }
+                    }
+                    catch (ApiException)
+                    {
+                        // Tried again at the next tick.
+                    }
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private int Unread(NoticesView notices)
+        => notices.Notices.Count(notice => !notice.IsRead);
+
+    private async Task ReadAll()
+    {
+        await Do("_portal/notices/read");
+        Flash.Show(null);
+        await Account.Refresh();
+    }
+
+    // A notice of the portal's opens its dialog in the place of this one; a module's goes to its page.
+    private async Task Open(NoticeRow row)
+    {
+        await Api.Post($"_portal/notices/{row.Id}/read");
+        await Account.Refresh();
+        if (row.Url.StartsWith('?'))
+        {
+            IReadOnlyDictionary<string, string> asked = PortalDialog.Read(row.Url);
+            if (asked.TryGetValue("dialog", out string? name))
+            {
+                Navigation.SwitchDialog(name, [.. asked.Where(pair => pair.Key != "dialog").Select(pair => (pair.Key, (string?)pair.Value))]);
+            }
+        }
+        else
+        {
+            Navigation.NavigateTo(row.Url);
+        }
+    }
+
+    private async Task OpenPreferences()
+    {
+        refusal = null;
+        changed.Clear();
+        try
+        {
+            NoticePreferencesView preferences = await Api.Get<NoticePreferencesView>("_portal/notices/preferences");
+            pushWas = await Push.IsOn();
+            push = pushWas == true;
+            kinds = preferences.Kinds;
+        }
+        catch (ApiException exception)
+        {
+            Flash.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+    }
+
+    private bool IsChosen(NoticeKindRow kind)
+        => changed.TryGetValue(kind, out bool chosen) ? chosen : kind.IsOn;
+
+    private void Choose(NoticeKindRow kind, bool on)
+        => changed[kind] = on;
+
+    private async Task Save()
+    {
+        saving = true;
+        refusal = null;
+        try
+        {
+            // Push first, while the browser still takes the press of the button as asking for it.
+            if (pushWas is { } was && was != push)
+            {
+                await Push.Set(push);
+                pushWas = push;
+            }
+
+            foreach ((NoticeKindRow kind, bool on) in changed)
+            {
+                Reply reply = await Api.Post("_portal/notices/preferences", new NoticeChoiceRequest { Module = kind.Module, Id = kind.Id, IsOn = on });
+                if (reply.IsError)
+                {
+                    throw new ApiException(reply.Message ?? "That did not work.");
+                }
+            }
+
+            kinds = null;
+        }
+        catch (ApiException exception)
+        {
+            refusal = exception.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

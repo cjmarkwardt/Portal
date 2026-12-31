@@ -32,4 +32,13 @@ public static class WorkerEnvironment
 
     /// <summary>The path a <see cref="ReadSource"/> is posted to, which answers with the file's bytes.</summary>
     public static readonly string Source = "source";
+
+    /// <summary>The path a <see cref="GitView" /> is posted to, which answers with the refs as git advertises them.</summary>
+    public static readonly string GitRefs = "git/refs";
+
+    /// <summary>
+    /// The path a fetch is posted to: the length of a <see cref="GitView" /> as JSON in four bytes, most significant
+    /// first, that JSON, then what git sent. Answers with what git answers.
+    /// </summary>
+    public static readonly string GitUpload = "git/upload";
 }

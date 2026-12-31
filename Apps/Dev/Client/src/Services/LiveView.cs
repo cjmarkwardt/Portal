@@ -34,6 +34,9 @@ public abstract class LiveView : ComponentBase, IDisposable
     /// <summary>Gets why it could not be loaded.</summary>
     protected string? Problem { get; private set; }
 
+    /// <summary>Gets how the server refused what is shown, when it did.</summary>
+    protected HttpStatusCode? Refusal { get; private set; }
+
     /// <summary>Gets who is looking.</summary>
     internal Session Session => State.Session!;
 
@@ -122,6 +125,7 @@ public abstract class LiveView : ComponentBase, IDisposable
                 if (at == Key)
                 {
                     Problem = null;
+                    Refusal = null;
                     Loaded = true;
                 }
                 else
@@ -137,6 +141,7 @@ public abstract class LiveView : ComponentBase, IDisposable
                 if (error.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 {
                     Loaded = false;
+                    Refusal = error.Status;
                 }
             }
             catch (Exception exception)

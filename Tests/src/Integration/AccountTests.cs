@@ -6,29 +6,28 @@ namespace Markwardt.Portal.Tests.Integration;
 public sealed class AccountTests
 {
     [Fact]
-    public async Task AnAccountChangesItsPasswordAndSignsOutEverywhere()
+    public async Task AnAccountChangesItsPasswordAndLogsOutEverywhere()
     {
         await using TestPortal portal = await TestPortal.Start();
         using Browser admin = await portal.Admin();
         await portal.Account("sam@example.test");
         using Browser sam = await portal.SignedIn("sam@example.test");
-        Assert.Equal(HttpStatusCode.Forbidden, (await sam.Call($"{portal.Url}/api/admin/users")).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await sam.Get($"{portal.Url}/admin/users")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sam.Call($"{portal.Url}/_portal/admin/users")).Status);
         using Browser again = await portal.SignedIn("sam@example.test");
 
         string next = "a brand new password";
         NewPasswordRequest change = new() { Current = portal.Password, Password = next, Again = next };
-        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/api/account/password", change with { Current = "a wrong password" })).Message);
-        Assert.Contains("differ", (await sam.Post($"{portal.Url}/api/account/password", change with { Again = "something else 123" })).Message);
-        Assert.Contains("at least 12", (await sam.Post($"{portal.Url}/api/account/password", change with { Password = "short", Again = "short" })).Message);
-        Assert.Contains("Password changed", (await sam.Do($"{portal.Url}/api/account/password", change)).Message);
-        Assert.True((await sam.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.False((await again.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.Equal("/login", (await again.Get($"{portal.Url}/account")).Address.AbsolutePath);
+        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/_portal/account/password", change with { Current = "a wrong password" })).Message);
+        Assert.Contains("differ", (await sam.Post($"{portal.Url}/_portal/account/password", change with { Again = "something else 123" })).Message);
+        Assert.Contains("at least 12", (await sam.Post($"{portal.Url}/_portal/account/password", change with { Password = "short", Again = "short" })).Message);
+        Assert.Contains("Password changed", (await sam.Do($"{portal.Url}/_portal/account/password", change)).Message);
+        Assert.True((await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.False((await again.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await again.Call($"{portal.Url}/_portal/account/passkeys")).Status);
 
         using Browser elsewhere = await portal.SignedIn("sam@example.test", next);
-        Assert.Equal("/login", (await sam.Do($"{portal.Url}/api/session/everywhere")).Url);
-        Assert.False((await elsewhere.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
+        await sam.Do($"{portal.Url}/_portal/session/everywhere");
+        Assert.False((await elsewhere.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
     }
 
     [Fact]
@@ -36,7 +35,7 @@ public sealed class AccountTests
     {
         await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures());
         using Browser admin = await portal.Admin();
-        string users = $"{portal.Url}/api/admin/users";
+        string users = $"{portal.Url}/_portal/admin/users";
         string id = await portal.Account("sam@example.test", "Sam");
         string page = $"{users}/{id}";
 
@@ -56,27 +55,28 @@ public sealed class AccountTests
         Assert.Equal(("samuel@example.test", "Samuel", true), (shown.Email, shown.Name, shown.IsVerified));
         await admin.Do($"{page}/email", new EmailRequest { Email = "sam@example.test" });
         Assert.False((await admin.Read<UserView>(page)).IsVerified);
-        Assert.Contains("/password?token=", (await admin.Do($"{page}/link")).Link);
+        string link = (await admin.Do($"{page}/link")).Link!;
+        Assert.StartsWith($"{portal.Url}/?dialog=password&token=", link);
 
         using Browser sam = await portal.SignedIn("sam@example.test");
         await admin.Do($"{page}/disable");
         Assert.Equal(("Disabled", "Samuel"), ((await admin.Read<UserView>(page)).State, (await admin.Read<UserView>(page)).Name));
-        Assert.False((await sam.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await sam.Call($"{portal.Url}/api/session", new SignInRequest { Email = "sam@example.test", Password = portal.Password })).Status);
+        Assert.False((await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await sam.Call($"{portal.Url}/_portal/session", new SignInRequest { Email = "sam@example.test", Password = portal.Password })).Status);
         Assert.Contains("Enable the account", (await admin.Post($"{page}/link")).Message);
         await admin.Do($"{page}/enable");
         using Browser back = await portal.SignedIn("sam@example.test");
 
-        Assert.Equal("/admin/users", (await admin.Do($"{page}/delete")).Url);
+        await admin.Do($"{page}/delete");
         Assert.DoesNotContain((await admin.Read<UsersView>(users)).Users, user => user.Id == id);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Call(page)).Status);
 
-        await admin.Do($"{portal.Url}/api/admin/system/local/off");
+        await admin.Do($"{portal.Url}/_portal/admin/system/local/off");
         string own = (await admin.Read<UsersView>(users)).Users.Single(user => user.Email == "admin@example.test").Id;
         Assert.Contains("last administrator", (await admin.Post($"{users}/{own}/delete")).Message);
         Assert.Contains("last administrator", (await admin.Post($"{users}/{own}/disable")).Message);
         Assert.Contains("last administrator", (await admin.Post($"{users}/{own}/roles", new RolesRequest { Roles = [] })).Message);
-        Assert.Contains("last administrator", (await admin.Post($"{portal.Url}/api/account/delete", new PasswordRequest { Password = portal.Password })).Message);
+        Assert.Contains("last administrator", (await admin.Post($"{portal.Url}/_portal/account/delete", new PasswordRequest { Password = portal.Password })).Message);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class AccountTests
         using Browser visitor = portal.Browser();
 
         (string Method, string Path)[] routes = [.. portal.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/api/admin/", StringComparison.Ordinal) == true)
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/_portal/admin/", StringComparison.Ordinal) == true)
             .SelectMany(endpoint => endpoint.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods, (endpoint, method) => (method, endpoint.RoutePattern.RawText!))];
         Assert.True(routes.Length > 20, routes.Length.ToString());
 
@@ -121,17 +121,17 @@ public sealed class AccountTests
 
         for (int attempt = 0; attempt < 5; attempt++)
         {
-            (HttpStatusCode wrong, _) = await guesser.Call($"{portal.Url}/api/session", new SignInRequest { Email = "admin@example.test", Password = "a wrong password" });
+            (HttpStatusCode wrong, _) = await guesser.Call($"{portal.Url}/_portal/session", new SignInRequest { Email = "admin@example.test", Password = "a wrong password" });
             Assert.Equal(HttpStatusCode.Unauthorized, wrong);
         }
 
-        Assert.Contains("Too many", (await guesser.Post($"{portal.Url}/api/session", new SignInRequest { Email = "admin@example.test", Password = portal.Password })).Message);
+        Assert.Contains("Too many", (await guesser.Post($"{portal.Url}/_portal/session", new SignInRequest { Email = "admin@example.test", Password = portal.Password })).Message);
 
         // A change needs the web app's header and to come from the portal's own page.
         SignUpView forgery = new() { ConfirmsEmail = false, MailLimit = 0, AddressLimit = 0 };
         foreach ((string? origin, bool header) in new (string?, bool)[] { ("http://evil.test", true), (portal.AppUrl("dev"), true), (null, true), (portal.Url, false) })
         {
-            using HttpRequestMessage forged = new(HttpMethod.Post, $"{portal.Url}/api/admin/signup") { Content = JsonContent.Create(forgery) };
+            using HttpRequestMessage forged = new(HttpMethod.Post, $"{portal.Url}/_portal/admin/signup") { Content = JsonContent.Create(forgery) };
             if (origin is not null)
             {
                 forged.Headers.Add("Origin", origin);
@@ -145,55 +145,80 @@ public sealed class AccountTests
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.Send(forged)).Status);
         }
 
-        Assert.True((await admin.Read<SignUpView>($"{portal.Url}/api/admin/signup")).ConfirmsEmail);
+        Assert.True((await admin.Read<SignUpView>($"{portal.Url}/_portal/admin/signup")).ConfirmsEmail);
 
-        (HttpStatusCode refused, _) = await guesser.Call($"{portal.Url}/api/forgot", new EmailRequest { Email = new string('a', 100_000) });
+        (HttpStatusCode refused, _) = await guesser.Call($"{portal.Url}/_portal/forgot", new EmailRequest { Email = new string('a', 100_000) });
         Assert.True(refused is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge, refused.ToString());
 
         Assert.Equal(HttpStatusCode.NotFound, (await admin.Get($"http://nothing.portal.test:{portal.Config.Port}/")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/api/users")).Status);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await guesser.Call($"{portal.Url}/api/account/name", new NameRequest { Name = "x" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/_portal/users")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await guesser.Call($"{portal.Url}/_portal/account/name", new NameRequest { Name = "x" })).Status);
 
         // What earlier portals had for adding users and approving them is gone.
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/api/admin/users", new NameRequest { Name = "x" })).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/api/admin/invites")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/api/admin/roles")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/_portal/admin/users", new NameRequest { Name = "x" })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/_portal/admin/invites")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.Call($"{portal.Url}/_portal/admin/roles")).Status);
     }
 
     [Fact]
-    public async Task AForgottenPasswordIsResetByMail()
+    public async Task AForgottenPasswordIsResetByAMailedCode()
     {
         await using TestPortal portal = await TestPortal.Start();
         using Browser admin = await portal.Admin();
-        string mail = $"{portal.Url}/api/admin/mail";
-        string system = $"{portal.Url}/api/admin/system";
+        string mail = $"{portal.Url}/_portal/admin/mail";
+        string system = $"{portal.Url}/_portal/admin/system";
         await admin.Do(mail, new MailServer { Host = "127.0.0.1", Port = portal.Smtp.Port, Security = "none", From = "portal@example.test", FromName = "Portal" });
         await admin.Do($"{mail}/test", new EmailRequest { Email = "admin@example.test" });
         Assert.Contains("Portal test message", Assert.Single(portal.Smtp.Messages));
 
         await portal.Account("sam@example.test");
         using Browser old = await portal.SignedIn("sam@example.test");
+        using Browser asker = portal.Browser();
         using Browser stranger = portal.Browser();
-        string answer = (await stranger.Do($"{portal.Url}/api/forgot", new EmailRequest { Email = "sam@example.test" })).Message!;
-        Assert.Contains("on its way", answer);
-        Assert.Equal(answer, (await stranger.Do($"{portal.Url}/api/forgot", new EmailRequest { Email = "nobody@example.test" })).Message);
-        Assert.Equal(answer, (await stranger.Do($"{portal.Url}/api/forgot", new EmailRequest { Email = "admin@example.test" })).Message);
+        Reply answer = await asker.Do($"{portal.Url}/_portal/forgot", new EmailRequest { Email = "sam@example.test" });
+        Assert.Contains("mailed a code", answer.Message);
+        Assert.True(answer.NeedsCode);
+        Assert.Equal(answer, await stranger.Do($"{portal.Url}/_portal/forgot", new EmailRequest { Email = "nobody@example.test" }));
+        Assert.Equal(answer, await stranger.Do($"{portal.Url}/_portal/forgot", new EmailRequest { Email = "admin@example.test" }));
 
-        string token = Regex.Match(await portal.Smtp.Receive("sam@example.test", "/password?token="), "/password\\?token=([A-Za-z0-9_-]+)").Groups[1].Value;
-        Assert.Equal("sam@example.test", (await stranger.Read<LinkView>($"{portal.Url}/api/password?token={token}")).Email);
+        string code = await portal.Smtp.Code("sam@example.test");
         string next = "a brand new password";
-        Assert.Contains("Password saved", (await stranger.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = token, Password = next, Again = next })).Message);
-        Assert.Equal(HttpStatusCode.BadRequest, (await stranger.Call($"{portal.Url}/api/password?token={token}")).Status);
-        Assert.False((await old.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
+        ResetRequest reset = new() { Code = code, Password = next, Again = next };
+        Assert.Contains("differ", (await asker.Post($"{portal.Url}/_portal/forgot/code", reset with { Again = "something else 123" })).Message);
+        Assert.Contains("at least 12", (await asker.Post($"{portal.Url}/_portal/forgot/code", reset with { Password = "short", Again = "short" })).Message);
+        Assert.Contains("Password saved", (await asker.Do($"{portal.Url}/_portal/forgot/code", reset)).Message);
+        Assert.Contains("no longer works", (await asker.Post($"{portal.Url}/_portal/forgot/code", reset)).Message);
+        Assert.False((await old.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
         using Browser sam = await portal.SignedIn("sam@example.test", next);
 
         MailView history = await admin.Read<MailView>(mail);
         Assert.True(history.IsSetUp);
         Assert.Equal(["sam@example.test"], history.Recent.Select(row => row.To));
+
+        // What was sent is not kept, as it held a code.
+        Assert.Equal(0, await portal.Services.GetRequiredService<IDatabase>().Scalar<long>("SELECT COUNT(*) FROM mail WHERE status = 'sent' AND (text IS NOT NULL OR html IS NOT NULL)"));
         Assert.False((await admin.Read<SystemView>(system)).CanUpdate);
         portal.GitHub.Publish("cjmarkwardt/Portal", "v9.0.0", [1], "Markwardt.Portal");
         Assert.Contains("Checked for updates", (await admin.Do($"{system}/check")).Message);
         Assert.Equal("9.0.0", (await admin.Read<SystemView>(system)).Latest);
+    }
+
+    [Theory]
+    [InlineData("admin@example.test")]
+    [InlineData("free@example.test")]
+    public async Task EndingACodeDoesNotTellWhetherItsAddressHadAnAccount(string address)
+    {
+        await using TestPortal portal = await TestPortal.Start();
+        using Browser admin = await portal.Admin();
+        await portal.SetUpMail();
+        await portal.Account("sam@example.test", "Sam");
+        using Browser sam = await portal.SignedIn("sam@example.test");
+        await sam.Do($"{portal.Url}/_portal/account/email", new ChangeEmailRequest { Email = address, Password = portal.Password });
+        string next = "a brand new password";
+
+        await sam.Do($"{portal.Url}/_portal/account/password", new NewPasswordRequest { Current = portal.Password, Password = next, Again = next });
+
+        Assert.Equal("That code is wrong.", (await sam.Post($"{portal.Url}/_portal/account/email/code", new CodeRequest { Code = "000000" })).Message);
     }
 
     [Fact]
@@ -203,38 +228,43 @@ public sealed class AccountTests
         using Browser admin = await portal.Admin();
         string id = await portal.Account("sam@example.test", "Sam");
         using Browser sam = await portal.SignedIn("sam@example.test");
-        string page = $"{portal.Url}/api/admin/users/{id}";
+        string page = $"{portal.Url}/_portal/admin/users/{id}";
         await admin.Do($"{page}/verify", new VerifyRequest { Verified = true, Name = "Sam" });
 
         // A verification is of a name, so it goes when that changes.
-        await sam.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Sam" });
-        Assert.True((await sam.Read<MeView>($"{portal.Url}/api/me")).IsVerified);
+        await sam.Do($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Sam" });
+        Assert.True((await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).IsVerified);
         await portal.Account("lee@example.test", "Lee");
-        Assert.Contains("taken", (await sam.Post($"{portal.Url}/api/account/name", new NameRequest { Name = "lee" })).Message);
-        await sam.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Samantha" });
-        MeView renamed = await sam.Read<MeView>($"{portal.Url}/api/me");
+        Assert.Contains("taken", (await sam.Post($"{portal.Url}/_portal/account/name", new NameRequest { Name = "lee" })).Message);
+        await sam.Do($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Samantha" });
+        MeView renamed = await sam.Read<MeView>($"{portal.Url}/_portal/viewer");
         Assert.Equal(("Samantha", false), (renamed.Name, renamed.IsVerified));
 
         ChangeEmailRequest move = new() { Email = "new@example.test", Password = portal.Password };
-        Assert.Contains("Mail is not set up", (await sam.Post($"{portal.Url}/api/account/email", move)).Message);
+        Assert.Contains("Mail is not set up", (await sam.Post($"{portal.Url}/_portal/account/email", move)).Message);
         await portal.SetUpMail();
-        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/api/account/email", move with { Password = "a wrong password" })).Message);
-        string answer = (await sam.Do($"{portal.Url}/api/account/email", move)).Message!;
+        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/_portal/account/email", move with { Password = "a wrong password" })).Message);
+        // Another's address is answered the same, and nothing is mailed to it.
+        Reply refused = await sam.Do($"{portal.Url}/_portal/account/email", move with { Email = "admin@example.test" });
+        Reply answer = await sam.Do($"{portal.Url}/_portal/account/email", move);
+        Assert.Equal(refused, answer);
+        Assert.True(answer.NeedsCode);
         await portal.Smtp.Receive("sam@example.test", "Your address is being changed");
-        string token = Regex.Match(await portal.Smtp.Receive("new@example.test", "/email?token="), "/email\\?token=([A-Za-z0-9_-]+)").Groups[1].Value;
+        CodeRequest entered = new() { Code = await portal.Smtp.Code("new@example.test") };
+        Assert.DoesNotContain(portal.Smtp.Messages, message => message.Contains("To: admin@example.test", StringComparison.Ordinal));
 
-        // Another's address is answered the same, and the link is of no use to another account.
-        Assert.Equal(answer, (await sam.Do($"{portal.Url}/api/account/email", move with { Email = "admin@example.test" })).Message);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Call($"{portal.Url}/api/email?token={token}")).Status);
-        Assert.Equal("sam@example.test", (await sam.Read<MeView>($"{portal.Url}/api/me")).Email);
-        Assert.Equal("new@example.test", (await sam.Read<EmailChangeView>($"{portal.Url}/api/email?token={token}")).Email);
-        await sam.Do($"{portal.Url}/api/email", new TokenRequest { Token = token });
-        Assert.Equal("new@example.test", (await sam.Read<MeView>($"{portal.Url}/api/me")).Email);
+        // The code is of no use to another account, or to the same one in another browser.
+        Assert.Contains("no longer works", (await admin.Post($"{portal.Url}/_portal/account/email/code", entered)).Message);
+        using Browser elsewhere = await portal.SignedIn("sam@example.test");
+        Assert.Contains("no longer works", (await elsewhere.Post($"{portal.Url}/_portal/account/email/code", entered)).Message);
+        Assert.Equal("sam@example.test", (await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).Email);
+        await sam.Do($"{portal.Url}/_portal/account/email/code", entered);
+        Assert.Equal("new@example.test", (await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).Email);
 
-        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/api/account/delete", new PasswordRequest { Password = "a wrong password" })).Message);
-        Assert.Equal("/login", (await sam.Do($"{portal.Url}/api/account/delete", new PasswordRequest { Password = portal.Password })).Url);
-        Assert.False((await sam.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.DoesNotContain((await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users, user => user.Id == id);
+        Assert.Contains("wrong", (await sam.Post($"{portal.Url}/_portal/account/delete", new PasswordRequest { Password = "a wrong password" })).Message);
+        Assert.Null((await sam.Do($"{portal.Url}/_portal/account/delete", new PasswordRequest { Password = portal.Password })).Url);
+        Assert.False((await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.DoesNotContain((await admin.Read<UsersView>($"{portal.Url}/_portal/admin/users")).Users, user => user.Id == id);
     }
 
     [Fact]
@@ -246,12 +276,12 @@ public sealed class AccountTests
         using Browser first = await portal.SignedIn("first@example.test");
         using Browser second = await portal.SignedIn("second@example.test");
 
-        Assert.False((await first.Read<MeView>($"{portal.Url}/api/me")).NeedsName);
-        Assert.True((await second.Read<MeView>($"{portal.Url}/api/me")).NeedsName);
-        await first.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Sam" });
-        Assert.Contains("taken", (await second.Post($"{portal.Url}/api/account/name", new NameRequest { Name = "Sam" })).Message);
-        await second.Do($"{portal.Url}/api/account/name", new NameRequest { Name = "Sim" });
-        Assert.False((await second.Read<MeView>($"{portal.Url}/api/me")).NeedsName);
+        Assert.False((await first.Read<MeView>($"{portal.Url}/_portal/viewer")).NeedsName);
+        Assert.True((await second.Read<MeView>($"{portal.Url}/_portal/viewer")).NeedsName);
+        await first.Do($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Sam" });
+        Assert.Contains("taken", (await second.Post($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Sam" })).Message);
+        await second.Do($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Sim" });
+        Assert.False((await second.Read<MeView>($"{portal.Url}/_portal/viewer")).NeedsName);
     }
 
     [Fact]
@@ -260,7 +290,7 @@ public sealed class AccountTests
         await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures());
         using Browser admin = await portal.Admin();
         string id = await portal.Account("sam@example.test", "Sam", new HeldRole("fixture", "reporter"));
-        IPortal module = portal.Services.GetRequiredService<IModulePortals>().Create("fixture", Path.Combine(portal.Config.DataFolder, "apps", "fixture", "data"));
+        IPortal module = portal.Services.GetRequiredService<IModulePortals>().Create("fixture");
         using Browser sam = await portal.SignedIn("sam@example.test");
         await sam.Get($"{portal.AppUrl("fixture")}/");
 
@@ -269,7 +299,7 @@ public sealed class AccountTests
         Assert.Equal(["reports"], seen.Permissions);
         Assert.Contains(await module.Users.List(), user => user.Id == id);
 
-        await admin.Do($"{portal.Url}/api/admin/users/{id}/disable");
+        await admin.Do($"{portal.Url}/_portal/admin/users/{id}/disable");
 
         PortalUser disabled = (await module.Users.Get(id))!;
         Assert.Equal(("Sam", true), (disabled.Name, disabled.IsDisabled));

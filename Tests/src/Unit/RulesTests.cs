@@ -81,14 +81,25 @@ public sealed class RulesTests
     }
 
     [Fact]
-    public void PortalCookiesNeverReachOrComeFromApps()
+    public void TheLoginCookieIsOfTheWholeDomain()
     {
         PortalCookies cookies = new(Make.Config());
 
-        Assert.Equal("__Host-portal_app", cookies.App);
-        Assert.Equal("theme=dark; other=1", cookies.Without("__Host-portal_app=secret; theme=dark; portal_session=x; other=1"));
-        Assert.Null(cookies.Confine("__Host-portal_app=forged; Path=/"));
-        Assert.Equal("a=1; Path=/", cookies.Confine("a=1; Domain=example.test; Path=/"));
+        CookieOptions options = cookies.Options(TimeSpan.FromDays(1));
+
+        // Not __Host-, which a browser gives to one host alone.
+        Assert.Equal("__Secure-portal_session", cookies.Session);
+        Assert.Equal((Make.Config().Domain, true, true, "/", SameSiteMode.Lax), (options.Domain, options.Secure, options.HttpOnly, options.Path, options.SameSite));
+    }
+
+    [Fact]
+    public void InDevelopmentTheCookieNeedsNoHttpsAndADomainOfOneLabelGetsNone()
+    {
+        PortalCookies cookies = new(Make.Config() with { Scheme = "http", Domain = "localhost" });
+
+        Assert.Equal("portal_session", cookies.Session);
+        Assert.Equal((null, false), (cookies.Options().Domain, cookies.Options().Secure));
+        Assert.Equal("portal.localhost", new PortalCookies(Make.Config() with { Scheme = "http", Domain = "portal.localhost" }).Options().Domain);
     }
 
     [Fact]
@@ -249,21 +260,6 @@ public sealed class RulesTests
     }
 
     [Fact]
-    public void SignInCodesWorkOnceAndBriefly()
-    {
-        FakeTime time = new();
-        AuthorizationCodes codes = new(time);
-        AuthorizationCode code = new("u1", "s1", "notes", "state");
-        string first = codes.Issue(code);
-        string late = codes.Issue(code);
-
-        Assert.Equal(code, codes.Redeem(first));
-        Assert.Null(codes.Redeem(first));
-        time.Advance(TimeSpan.FromMinutes(2));
-        Assert.Null(codes.Redeem(late));
-    }
-
-    [Fact]
     public void LostRightsEndOpenConnections()
     {
         ConnectionRegistry registry = new();
@@ -279,26 +275,23 @@ public sealed class RulesTests
         Assert.Equal(["first", "second"], ended);
     }
 
-    [Theory]
-    [InlineData("""{"id":"notes","name":"Notes","publicPaths":["/s/*"],}""", true)]
-    [InlineData("""{"id":"Notes","name":"Notes"}""", false)]
-    [InlineData("""{"id":"notes","name":" "}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","publicPaths":["/*/x"]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","permissions":[{"id":"access","name":"A"}]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","settings":[{"id":"a","name":"A"},{"id":"a","name":"B"}]}""", false)]
-    [InlineData("""{"id":"notes","name":"Notes","settings":null}""", false)]
-    [InlineData("""{"name":"Notes"}""", false)]
-    [InlineData("null", false)]
-    public void ManifestsAreChecked(string json, bool valid)
+    [Fact]
+    public void ManifestsAreChecked()
     {
-        if (valid)
-        {
-            Assert.Equal("notes", PortalManifest.Parse(json).Id);
-        }
-        else
-        {
-            Assert.Throws<FormatException>(() => PortalManifest.Parse(json));
-        }
+        PortalManifest notes = new() { Id = "notes", Name = "Notes", PublicPaths = ["/s/*"], LoopbackPorts = [8000] };
+        PortalManifest[] wrong =
+        [
+            notes with { Id = "Notes" },
+            notes with { Name = " " },
+            notes with { PublicPaths = ["/*/x"] },
+            notes with { Permissions = [new() { Id = "access", Name = "A" }] },
+            notes with { Settings = [new() { Id = "a", Name = "A" }, new() { Id = "a", Name = "B" }] },
+            notes with { Settings = null! },
+            notes with { LoopbackPorts = [0] },
+        ];
+
+        notes.Validate();
+        Assert.All(wrong, manifest => Assert.Throws<FormatException>(manifest.Validate));
     }
 
     [Fact]

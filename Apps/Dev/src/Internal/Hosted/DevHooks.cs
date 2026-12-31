@@ -11,7 +11,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="exporting">Writes what an account has.</param>
 /// <param name="upgrade">Deletes what was made before Spaces.</param>
 /// <param name="runners">Removes the runners of an account taken back by the owner of its address.</param>
-internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database, IPeople people, IPausing pausing, IAccountRemoval removal, IAccountStop stopping, IAccountExport exporting, ILegacyUpgrade upgrade, IRunnerService runners) : IPortalModuleHooks
+/// <param name="tokens">Revokes the access tokens of git with them.</param>
+internal sealed class DevHooks([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IDatabase database, IPeople people, IPausing pausing, IAccountRemoval removal, IAccountStop stopping, IAccountExport exporting, ILegacyUpgrade upgrade, IRunnerService runners, IGitTokens tokens) : IPortalModuleHooks
 {
     private readonly string records = "dev.db";
 
@@ -51,10 +52,7 @@ internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database,
                     runners.Remove(runner.Id);
                 }
 
-                foreach (SubscriptionData subscription in store.Global.Subscriptions.Where(item => item.UserId == userId).ToList())
-                {
-                    store.Global.Subscriptions.Remove(subscription.Id);
-                }
+                tokens.Forget(userId);
             },
             cancellation);
 
@@ -85,6 +83,21 @@ internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database,
         await store.Hold(
             async file =>
             {
+                // Tokens stay as they are now, as logins do: one revoked since the backup would otherwise work again.
+                GlobalState current = new();
+                if (File.Exists(file))
+                {
+                    try
+                    {
+                        await database.Load(file, current.All, cancellation);
+                    }
+                    catch (Exception exception) when (exception is SqliteException or JsonException)
+                    {
+                        // What cannot be read holds nothing to keep, and must not stand in the way of a restore.
+                        current = new();
+                    }
+                }
+
                 foreach (string suffix in (string[])["-wal", "-shm", "-journal", ""])
                 {
                     File.Delete(file + suffix);
@@ -110,6 +123,16 @@ internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database,
                     runner.Taken.Clear();
                 }
 
+                foreach (GitTokenData token in state.GitTokens.ToList())
+                {
+                    state.GitTokens.Remove(token.Id);
+                }
+
+                foreach (GitTokenData token in current.GitTokens)
+                {
+                    state.GitTokens.Add(token);
+                }
+
                 List<DocumentWrite> writes = [.. state.All.SelectMany(documents => documents.Commit())];
                 if (writes.Count > 0)
                 {
@@ -120,8 +143,11 @@ internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database,
     }
 
     /// <inheritdoc />
-    public Task Settled(CancellationToken cancellation = default)
-        => upgrade.Run(cancellation);
+    public async Task Settled(CancellationToken cancellation = default)
+    {
+        await upgrade.Run(cancellation);
+        await DropOldNotices(cancellation);
+    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<PortalDataItem>> DataItems(CancellationToken cancellation = default)
@@ -130,4 +156,30 @@ internal sealed class DevHooks(IPortal portal, IStore store, IDatabase database,
                 .Select(entry => new PortalDataItem { Id = entry.Id, Name = entry.Name, Groups = DataGroups.OfSuite, BackupGroup = DataGroups.Backups })
                 .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)],
             cancellation);
+
+    // What Dev kept for notices of its own, before they were the portal's, which nothing reads or deletes otherwise.
+    private async Task DropOldNotices(CancellationToken cancellation)
+    {
+        string file = Path.Combine(portal.DataFolder, records);
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        Documents<JsonObject>[] old = [new("notification", item => (string)item["id"]!), new("subscription", item => (string)item["id"]!)];
+        await database.Load(file, old, cancellation);
+        foreach (Documents<JsonObject> documents in old)
+        {
+            foreach (string id in documents.Select(item => (string)item["id"]!).ToList())
+            {
+                documents.Remove(id);
+            }
+        }
+
+        List<DocumentWrite> writes = [.. old.SelectMany(documents => documents.Commit())];
+        if (writes.Count > 0)
+        {
+            await database.Save(file, writes, cancellation);
+        }
+    }
 }

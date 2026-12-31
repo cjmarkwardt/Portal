@@ -23,15 +23,15 @@ public sealed class WaitingTests
     {
         await using Rig rig = await Rig.Create();
         await rig.Store.Run(() => rig.Store.Global.Engines.Find(rig.EngineId)!.BlockedUntil = rig.Time.GetUtcNow().AddDays(1));
-        async Task<int> Told() => (await rig.Send("owner", new GetNotifications())).Notifications.Count(notice => notice.Text.EndsWith("for the default agent", StringComparison.Ordinal));
+        int Told() => rig.Notices.Sent.Count(item => item.UserId == "owner" && item.Notice.Text.EndsWith("for the default agent", StringComparison.Ordinal));
         string change = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
         await rig.Tick();
         await rig.Tick();
 
-        Assert.Equal(1, await Told());
-        Assert.DoesNotContain((await rig.Send("developer", new GetNotifications())).Notifications, notice => notice.Text.Contains("default agent", StringComparison.Ordinal));
+        Assert.Equal(1, Told());
+        Assert.DoesNotContain(rig.Notices.Of("developer"), notice => notice.Text.Contains("default agent", StringComparison.Ordinal));
     }
 
     [Fact]

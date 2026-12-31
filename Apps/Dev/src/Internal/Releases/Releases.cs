@@ -352,6 +352,7 @@ internal sealed class Releases(IStore store, IReleaseScripts scripts, IDeploymen
         else
         {
             suite.Releases.Remove(release.Id);
+            notifier.Withdraw($"release:{release.Id}");
         }
 
         Forget(suite, release);
@@ -558,7 +559,11 @@ internal sealed class Releases(IStore store, IReleaseScripts scripts, IDeploymen
         release.IsRebuilding = false;
         scripts.DropFix(suite, release);
         Forget(suite, release);
-        notifier.Notify([release.RunUserId], $"{suite.Products.Find(release.ProductId)!.Name} {release.Version}", "The release failed", $"releases/{release.Id}");
+        ProductData product = suite.Products.Find(release.ProductId)!;
+        notifier.Tell(
+            suite,
+            Notice(suite, release, NoticeKinds.Started, "The release failed"),
+            access.Actual<IReadOnlyList<string>>(() => access.Has(suite.Data, release.RunUserId, PermissionKeys.Report, product) ? [release.RunUserId] : []));
         machine.PumpMerges(suite);
     }
 
@@ -772,20 +777,16 @@ internal sealed class Releases(IStore store, IReleaseScripts scripts, IDeploymen
         release.IsPublished = true;
         release.Time = time.GetUtcNow();
         ProductData product = suite.Products.Find(release.ProductId)!;
-        List<string> trackers = [release.UserId];
+        List<ChangeData> included = [];
         foreach (ChangeData change in release.ChangeIds.Select(suite.Changes.Find).OfType<ChangeData>().Where(change => change.LineId == release.LineId && change.State == ChangeState.Merged))
         {
             change.State = ChangeState.Released;
             change.ReleaseId = release.Id;
             machine.Touch(change, null);
-            trackers.AddRange(change.FollowerIds.Except(change.UnfollowerIds));
+            included.Add(change);
         }
 
-        notifier.Notify(
-            access.Actual<IReadOnlyList<string>>(() => [.. trackers.Where(id => access.Has(suite.Data, id, PermissionKeys.SeeChanges, product))]),
-            $"{product.Name} {release.Version}",
-            "Released",
-            $"releases/{release.Id}");
+        Released(suite, product, release, included);
         machine.PumpMerges(suite);
 
         // Only a new release is deployed, never one made again.
@@ -794,6 +795,23 @@ internal sealed class Releases(IStore store, IReleaseScripts scripts, IDeploymen
             deployments.Start(suite, release);
         }
     }
+
+    // Whoever started it is told of it as theirs, and those of the changes in it as activity on those.
+    private void Released(SuiteState suite, ProductData product, ReleaseData release, IReadOnlyList<ChangeData> included)
+    {
+        IReadOnlyList<string> Allowed(IEnumerable<string> userIds)
+            => access.Actual<IReadOnlyList<string>>(() => [.. userIds.Distinct().Where(id => access.Has(suite.Data, id, PermissionKeys.Report, product))]);
+
+        IReadOnlyList<string> starters = Allowed([release.UserId, release.RunUserId]);
+        notifier.Tell(suite, Notice(suite, release, NoticeKinds.Started, "Released"), starters);
+        HashSet<string> followers = [.. Allowed(included.SelectMany(change => change.FollowedByIds)).Except(starters)];
+        PortalNotice activity = Notice(suite, release, NoticeKinds.Activity, "Released");
+        notifier.Tell(suite, activity with { IsAsked = true }, followers);
+        notifier.Tell(suite, activity, Allowed(included.Select(change => change.ReporterId)).Except(starters).Except(followers));
+    }
+
+    private PortalNotice Notice(SuiteState suite, ReleaseData release, string kind, string text)
+        => new() { Kind = kind, Thing = $"release:{release.Id}", Title = $"{suite.Products.Find(release.ProductId)!.Name} {release.Version}", Text = text, Path = $"_/releases/{release.Id}" };
 
     private IEnumerable<string> BuiltAgainst(SuiteState suite, LineData line, IReadOnlyList<VersionLink> direct)
     {

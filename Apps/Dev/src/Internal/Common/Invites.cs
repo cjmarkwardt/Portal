@@ -15,7 +15,7 @@ internal interface IInvites
 /// <param name="roles">Who may give which role.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="people">The users.</param>
-internal sealed class Invites(IStore store, IPortal portal, IRoleLimits roles, IAccess access, IPeople people) : IInvites
+internal sealed class Invites(IStore store, [FromKeyedServices(DevModule.Key)] IPortal portal, IRoleLimits roles, IAccess access, IPeople people) : IInvites
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<PortalInvite>> Sync(CancellationToken cancellation = default)

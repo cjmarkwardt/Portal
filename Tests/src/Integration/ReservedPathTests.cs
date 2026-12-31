@@ -16,24 +16,22 @@ public sealed class ReservedPathTests
 
         using Browser visitor = portal.Browser();
         JsonElement unknown = await visitor.Read<JsonElement>($"{portal.Url}/_portal/me");
-        Assert.Equal((false, "/login"), (unknown.GetProperty("signedIn").GetBoolean(), unknown.GetProperty("signInUrl").GetString()));
+        Assert.Equal((false, false, false), (unknown.GetProperty("signedIn").GetBoolean(), unknown.GetProperty("isAdmin").GetBoolean(), unknown.GetProperty("isLocal").GetBoolean()));
         unknown = await visitor.Read<JsonElement>($"{app}/_portal/me");
-        Assert.Equal((false, "/_portal/signin", string.Empty), (unknown.GetProperty("signedIn").GetBoolean(), unknown.GetProperty("signInUrl").GetString(), unknown.GetProperty("email").GetString()));
+        Assert.Equal((false, string.Empty), (unknown.GetProperty("signedIn").GetBoolean(), unknown.GetProperty("email").GetString()));
 
-        using HttpRequestMessage navigation = new(HttpMethod.Get, $"{app}/");
-        navigation.Headers.Add("Sec-Fetch-Dest", "document");
-        navigation.Headers.Accept.ParseAdd("text/html");
-        await sam.Send(navigation);
+        // The one login holds at every address.
         foreach (string host in (string[])[portal.Url, app])
         {
             JsonElement me = await sam.Read<JsonElement>($"{host}/_portal/me");
             Assert.Equal(
-                ("Sam", "sam@example.test", $"{portal.Url}/account", $"{portal.Url}/messages", $"{portal.Url}/logout", 0),
-                (me.GetProperty("name").GetString(), me.GetProperty("email").GetString(), me.GetProperty("accountUrl").GetString(),
-                    me.GetProperty("messagesUrl").GetString(), me.GetProperty("signOutUrl").GetString(), me.GetProperty("messages").GetInt32()));
+                ("Sam", "sam@example.test", false, false, 0),
+                (me.GetProperty("name").GetString(), me.GetProperty("email").GetString(), me.GetProperty("isAdmin").GetBoolean(),
+                    me.GetProperty("isLocal").GetBoolean(), me.GetProperty("messages").GetInt32()));
         }
 
-        Assert.False((await portal.Local().Read<JsonElement>($"{portal.Config.LocalUrl}/_portal/me")).GetProperty("signedIn").GetBoolean());
+        JsonElement here = await portal.Local().Read<JsonElement>($"{portal.Config.LocalUrl}/_portal/me");
+        Assert.Equal((false, true, true), (here.GetProperty("signedIn").GetBoolean(), here.GetProperty("isAdmin").GetBoolean(), here.GetProperty("isLocal").GetBoolean()));
         Assert.Equal(HttpStatusCode.NotFound, (await sam.Get($"{portal.Url}/_portal/nothing")).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await sam.Get($"{app}/_portal/nothing")).Status);
     }
@@ -48,16 +46,16 @@ public sealed class ReservedPathTests
         using Browser member = await portal.SignedIn("sam@example.test");
         using Browser verifier = await portal.SignedIn("vera@example.test");
         using Browser visitor = portal.Browser();
-        await visitor.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = "Una", Email = "una@example.test", Password = portal.Password });
-        string waiting = (await admin.Read<UsersView>($"{portal.Url}/api/admin/users")).Users.Single(user => user.Email == "una@example.test").Id;
+        await visitor.Do($"{portal.Url}/_portal/signup", new SignUpRequest { Name = "Una", Email = "una@example.test", Password = portal.Password });
+        string waiting = (await admin.Read<UsersView>($"{portal.Url}/_portal/admin/users")).Users.Single(user => user.Email == "una@example.test").Id;
 
         (HttpStatusCode status, string body) = await visitor.Call($"{portal.Url}/_portal/people?ids={sam},{waiting},nobody");
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.DoesNotContain("@", body);
         JsonElement person = Assert.Single(JsonDocument.Parse(body).RootElement.EnumerateArray().ToList());
-        Assert.Equal(("Sam", false, JsonValueKind.Null), (person.GetProperty("name").GetString(), person.GetProperty("canVerify").GetBoolean(), person.GetProperty("messageUrl").ValueKind));
+        Assert.Equal(("Sam", false, false), (person.GetProperty("name").GetString(), person.GetProperty("canVerify").GetBoolean(), person.GetProperty("canMessage").GetBoolean()));
         Assert.True((await verifier.Read<JsonElement>($"{portal.Url}/_portal/people?ids={sam}"))[0].GetProperty("canVerify").GetBoolean());
-        Assert.Equal($"{portal.Url}/messages?to={sam}", (await verifier.Read<JsonElement>($"{portal.Url}/_portal/people?ids={sam}"))[0].GetProperty("messageUrl").GetString());
+        Assert.True((await verifier.Read<JsonElement>($"{portal.Url}/_portal/people?ids={sam}"))[0].GetProperty("canMessage").GetBoolean());
 
         string verify = $"{portal.Url}/_portal/people/{sam}/verify";
         VerifyRequest mark = new() { Verified = true, Name = "Sam" };
@@ -80,19 +78,15 @@ public sealed class ReservedPathTests
         }
 
         Assert.Contains("name changed", (await verifier.Post(verify, mark with { Name = "Sim" })).Message);
-        Assert.False((await member.Read<MeView>($"{portal.Url}/api/me")).IsVerified);
+        Assert.False((await member.Read<MeView>($"{portal.Url}/_portal/viewer")).IsVerified);
         Assert.Equal(HttpStatusCode.OK, (await verifier.Call(verify, mark)).Status);
-        Assert.True((await member.Read<MeView>($"{portal.Url}/api/me")).IsVerified);
+        Assert.True((await member.Read<MeView>($"{portal.Url}/_portal/viewer")).IsVerified);
 
         // A module's host takes it too, from its own pages alone.
         string app = portal.AppUrl("open");
-        using HttpRequestMessage navigation = new(HttpMethod.Get, $"{app}/");
-        navigation.Headers.Add("Sec-Fetch-Dest", "document");
-        navigation.Headers.Accept.ParseAdd("text/html");
-        await verifier.Send(navigation);
         Assert.Equal(HttpStatusCode.OK, (await verifier.Call($"{app}/_portal/people/{sam}/verify", mark with { Verified = false })).Status);
-        Assert.False((await member.Read<MeView>($"{portal.Url}/api/me")).IsVerified);
-        Assert.Equal(HttpStatusCode.Forbidden, (await verifier.Call($"{portal.Url}/api/admin/users")).Status);
+        Assert.False((await member.Read<MeView>($"{portal.Url}/_portal/viewer")).IsVerified);
+        Assert.Equal(HttpStatusCode.Forbidden, (await verifier.Call($"{portal.Url}/_portal/admin/users")).Status);
     }
 
     [Fact]
@@ -102,7 +96,7 @@ public sealed class ReservedPathTests
         using Browser admin = await portal.Admin();
         string id = await portal.Account("sam@example.test", "Sam");
         using Browser sam = await portal.SignedIn("sam@example.test");
-        string upload = $"{portal.Url}/api/account/avatar";
+        string upload = $"{portal.Url}/_portal/account/avatar";
 
         byte[] large = [.. Pictures.Png(64, 64), .. new byte[200 * 1024]];
         foreach (byte[] wrong in new[] { Encoding.UTF8.GetBytes("<svg onload='alert(1)'/>"), Pictures.Png(64, 32), Pictures.Png(8, 8), Pictures.Png(1024, 1024), large, [] })
@@ -110,11 +104,11 @@ public sealed class ReservedPathTests
             Assert.NotEqual(HttpStatusCode.OK, await Upload(portal, sam, upload, wrong));
         }
 
-        Assert.Null((await sam.Read<MeView>($"{portal.Url}/api/me")).Avatar);
+        Assert.Null((await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).Avatar);
         using Browser visitor = portal.Browser();
         Assert.NotEqual(HttpStatusCode.OK, await Upload(portal, visitor, upload, Pictures.Png(64, 64)));
         Assert.Equal(HttpStatusCode.OK, await Upload(portal, sam, upload, Pictures.Png(64, 64)));
-        string version = (await sam.Read<MeView>($"{portal.Url}/api/me")).Avatar!;
+        string version = (await sam.Read<MeView>($"{portal.Url}/_portal/viewer")).Avatar!;
 
         foreach (string host in (string[])[portal.Url, portal.AppUrl("open"), portal.AppUrl("fixture")])
         {
@@ -126,7 +120,7 @@ public sealed class ReservedPathTests
             Assert.True(picture.Headers.CacheControl!.MaxAge > TimeSpan.FromDays(1));
         }
 
-        await admin.Do($"{portal.Url}/api/admin/users/{id}/avatar/remove");
+        await admin.Do($"{portal.Url}/_portal/admin/users/{id}/avatar/remove");
         Assert.Equal(HttpStatusCode.NotFound, (await visitor.Get($"{portal.Url}/_portal/avatar/{id}?v={version}")).Status);
     }
 

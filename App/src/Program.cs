@@ -10,8 +10,7 @@ internal static class Program
     {
         int code = await new Cli(Console.In, Console.Out, !Console.IsInputRedirected).Run(args);
 
-        // A module may have left threads running, which would keep the process alive: after a test-load, or when the
-        // portal is to be started anew.
+        // A module may have left threads running, which would keep the process alive when the portal is to be started anew.
         System.Environment.Exit(code);
         return code;
     }

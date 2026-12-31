@@ -10,7 +10,7 @@ namespace Markwardt.Portal.Dev;
 internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, IReleases releases, IPeople people, IVisits visits) : IEndpoints
 {
     /// <inheritdoc />
-    public void Map(WebApplication app)
+    public void Map(IEndpointRouteBuilder app)
     {
         string root = DevRoutes.Releases + "{suiteId}/{productId}/";
         app.MapGet(root + "latest", (HttpContext context, string suiteId, string productId, int? major, int? minor)

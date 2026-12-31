@@ -3,11 +3,12 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Requests about actions, secrets and runs.</summary>
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
+/// <param name="access">The permissions.</param>
 /// <param name="actions">The runs.</param>
 /// <param name="people">The users.</param>
 /// <param name="worker">Reads what actions files define.</param>
 /// <param name="voices">Names people.</param>
-internal sealed class ActionHandlers(IStore store, IGuard guard, IActions actions, IPeople people, IWorkerClient worker, IVoices voices) : IHandlers
+internal sealed class ActionHandlers(IStore store, IGuard guard, IAccess access, IActions actions, IPeople people, IWorkerClient worker, IVoices voices) : IHandlers
 {
     private readonly Regex variable = new(@"^[A-Za-z_][A-Za-z0-9_]{0,99}\z");
 
@@ -109,7 +110,9 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
                 }
 
                 ActionTarget target = actions.Target(suite, product, request.LineId, request.ReleaseId, request.ChangeId);
-                bool isActive = product.State == LifeState.Active && suite.Data.State == LifeState.Active && target.Line.State == LifeState.Active;
+                // Whoever only reads a change does nothing with it, running its actions included.
+                bool isActive = product.State == LifeState.Active && suite.Data.State == LifeState.Active && target.Line.State == LifeState.Active
+                    && (request.ChangeId is null || access.Has(suite.Data, caller.Id, PermissionKeys.Report, product));
                 return (new ReadActions { Suite = suite.Ref, Tree = target.Tree }, isActive && actions.MayRun(suite, product, caller.Id));
             },
             cancellation);
@@ -153,7 +156,7 @@ internal sealed class ActionHandlers(IStore store, IGuard guard, IActions action
         string userId = caller.Require().Id;
         if (request.ChangeId is not null)
         {
-            guard.Require(suite, caller, PermissionKeys.SeeChanges, product);
+            guard.Require(suite, caller, PermissionKeys.Report, product);
         }
 
         return actions.MayRun(suite, product, userId) ? (suite, product, userId) : throw DevException.Forbidden("Running actions needs seeing the files.");

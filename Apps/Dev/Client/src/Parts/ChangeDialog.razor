@@ -355,6 +355,6 @@
             LabelIds = [.. labelIds],
             Dependencies = [.. depends.Select(item => new DependencyChoice { ChangeId = item.ChangeId, Strict = item.Strict })],
         });
-        Navigation.NavigateTo($"changes/{made.Id}");
+        Navigation.NavigateTo($"_/changes/{made.Id}");
     }
 }

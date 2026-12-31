@@ -37,6 +37,8 @@ global using Microsoft.AspNetCore.Http.Features;
 global using Microsoft.AspNetCore.Identity;
 global using Microsoft.AspNetCore.ResponseCompression;
 global using Microsoft.AspNetCore.Routing;
+global using Microsoft.AspNetCore.Routing.Matching;
+global using Microsoft.AspNetCore.StaticFiles;
 global using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 global using Microsoft.Data.Sqlite;
 global using Microsoft.Extensions.DependencyInjection;

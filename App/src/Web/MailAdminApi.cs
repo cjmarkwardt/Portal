@@ -8,10 +8,10 @@ internal sealed class MailAdminApi(IMailService mail) : IEndpointGroup
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/mail", Show);
-        endpoints.MapPost("/api/admin/mail", Save);
-        endpoints.MapPost("/api/admin/mail/test", Test);
-        endpoints.MapPost("/api/admin/mail/{id:long}/retry", Retry);
+        endpoints.MapGet("/_portal/admin/mail", Show);
+        endpoints.MapPost("/_portal/admin/mail", Save);
+        endpoints.MapPost("/_portal/admin/mail/test", Test);
+        endpoints.MapPost("/_portal/admin/mail/{id:long}/retry", Retry);
     }
 
     private async Task<MailView> Show(CancellationToken cancellation)

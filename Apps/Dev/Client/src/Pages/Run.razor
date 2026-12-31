@@ -1,11 +1,12 @@
-@page "/runs/{Id}"
+@page "/_/runs/{Id}"
 @inherits LiveView
 @implements IAsyncDisposable
 @inject IDevScripts Scripts
 @inject ILocalRunner Local
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (run is not null)
     {
+        <OnScreen Things="@([$"run:{run.Id}"])" />
         @if (InPanel)
         {
             <div class="row">

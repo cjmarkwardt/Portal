@@ -64,6 +64,6 @@
     private async Task Release()
     {
         IdResult made = await Api.Send(new MakeRelease { LineId = LineId, Notes = notes, Links = [.. links.Values] });
-        Navigation.NavigateTo($"releases/{made.Id}");
+        Navigation.NavigateTo($"_/releases/{made.Id}");
     }
 }

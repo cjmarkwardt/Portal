@@ -6,27 +6,34 @@ namespace Markwardt.Portal.Fixture;
 /// </summary>
 internal sealed class FixtureModule : IPortalModule
 {
+    /// <summary>Gets the module's identifier.</summary>
+    internal const string Key = "fixture";
+
     /// <inheritdoc />
-    public void Add(WebApplicationBuilder builder)
+    public PortalManifest Manifest { get; } = new()
     {
-        builder.Services.AddSingleton<IPortalModuleHooks, Hooks>();
-        builder.Services.AddHostedService<StartNote>();
-        if (builder.Configuration["Settings:behavior"] == "start")
-        {
-            builder.Services.AddHostedService<FailingService>();
-        }
+        Id = Key,
+        Name = "Fixture",
+        Description = "A module for tests.",
+        Permissions = [new() { Id = "reports", Name = "Reports" }],
+        Roles = [new() { Id = "reader", Name = "Reader" }, new() { Id = "reporter", Name = "Reporter", Permissions = ["reports"] }],
+        PublicPaths = ["/open"],
+        DataGroups = [new() { Id = "files", Name = "Files" }, new() { Id = "archive", Name = "Archive", IsOptional = true }],
+        Settings = [new() { Id = "word", Name = "Word", Default = "first" }, new() { Id = "behavior", Name = "Behavior", Default = "fine" }, new() { Id = "api-key", Name = "API Key", Secret = true }],
+    };
+
+    /// <inheritdoc />
+    public void Add(IServiceCollection services)
+    {
+        services.AddKeyedSingleton<IPortalModuleHooks, Hooks>(Key);
+        services.AddKeyedTransient<IHostedService, StartNote>(Key);
+        services.AddKeyedTransient<IHostedService, FailingService>(Key);
     }
 
     /// <inheritdoc />
-    public void Use(WebApplication app)
+    public void Map(IEndpointRouteBuilder app)
     {
-        if (app.Configuration["Settings:behavior"] == "load")
-        {
-            throw new InvalidOperationException("The fixture was told not to load.");
-        }
-
-        app.UseWebSockets();
-        app.MapGet("/", (IConfiguration configuration) => configuration["Settings:word"]);
+        app.MapGet("/", ([FromKeyedServices(Key)] IPortal portal) => portal.Setting("word"));
         app.MapGet("/throw", string () => throw new InvalidOperationException("The fixture was asked to throw."));
         app.MapGet("/open", (HttpContext context) => context.PortalUser?.Email ?? "anonymous");
         app.MapGet("/reports", () => "reports").RequirePermission("reports");
@@ -36,7 +43,6 @@ internal sealed class FixtureModule : IPortalModule
             Permissions = context.PortalUser?.Permissions ?? [],
             context.PortalIdentity?.PortalUrl,
             context.PortalIdentity?.AppUrl,
-            Apps = (context.PortalIdentity?.Apps ?? []).Select(other => other.Name),
         }));
         app.MapGet("/request", (HttpContext context) => Results.Json(new
         {
@@ -44,13 +50,7 @@ internal sealed class FixtureModule : IPortalModule
             Client = context.Connection.RemoteIpAddress?.ToString(),
             Cookie = context.Request.Headers.Cookie.ToString(),
         }));
-        app.MapGet("/cookie", (HttpContext context) =>
-        {
-            context.Response.Cookies.Append("theme", "dark", new CookieOptions { Domain = "portal.test" });
-            context.Response.Cookies.Append("portal_session", "taken over");
-            return "set";
-        });
-        app.MapPost("/visit", async (IPortal portal, CancellationToken cancellation) =>
+        app.MapPost("/visit", async ([FromKeyedServices(Key)] IPortal portal, CancellationToken cancellation) =>
         {
             string file = Path.Combine(portal.DataFolder, "visits");
             int visits = File.Exists(file) ? int.Parse(await File.ReadAllTextAsync(file, cancellation), CultureInfo.InvariantCulture) : 0;
@@ -78,7 +78,7 @@ internal sealed class FixtureModule : IPortalModule
 /// <summary>
 /// Leaves files that say what the module was told of.
 /// </summary>
-internal sealed class Hooks(IPortal portal) : IPortalModuleHooks
+internal sealed class Hooks([FromKeyedServices(FixtureModule.Key)] IPortal portal) : IPortalModuleHooks
 {
     /// <inheritdoc />
     public async Task Settled(CancellationToken cancellation = default)
@@ -135,7 +135,7 @@ internal sealed class Hooks(IPortal portal) : IPortalModuleHooks
 /// <summary>
 /// Notes each start and whether it was a start in maintenance.
 /// </summary>
-internal sealed class StartNote(IPortal portal) : IHostedService
+internal sealed class StartNote([FromKeyedServices(FixtureModule.Key)] IPortal portal) : IHostedService
 {
     /// <inheritdoc />
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -149,11 +149,11 @@ internal sealed class StartNote(IPortal portal) : IHostedService
 /// <summary>
 /// Fails as the module starts.
 /// </summary>
-internal sealed class FailingService : IHostedService
+internal sealed class FailingService([FromKeyedServices(FixtureModule.Key)] IPortal portal) : IHostedService
 {
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
-        => throw new InvalidOperationException("The fixture was told not to start.");
+        => portal.Setting("behavior") == "start" ? throw new InvalidOperationException("The fixture was told not to start.") : Task.CompletedTask;
 
     /// <inheritdoc />
     public Task StopAsync(CancellationToken cancellationToken)

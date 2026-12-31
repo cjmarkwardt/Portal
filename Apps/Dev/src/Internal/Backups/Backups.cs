@@ -75,7 +75,7 @@ internal interface IBackups
 /// <param name="maintenance">Says when nothing is written.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Backups(IPortal portal, IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IPeople people, INotifier notifier, IReleases releases, IDeployments deployments, IActions actions, IAccountRemoval removal, IMaintenance maintenance, TimeProvider time, ILogger<Backups> logger) : IBackups
+internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IDatabase database, IWorkerClient worker, ISuiteFolders folders, IAccess access, IPeople people, INotifier notifier, IReleases releases, IDeployments deployments, IActions actions, IAccountRemoval removal, IMaintenance maintenance, TimeProvider time, ILogger<Backups> logger) : IBackups
 {
     private readonly SemaphoreSlim one = new(1, 1);
     private readonly int kept = 7;
@@ -486,11 +486,14 @@ internal sealed class Backups(IPortal portal, IStore store, IDatabase database, 
                 if (error is not null && entry.BackupError is null && store.Suite(suiteId) is { } suite)
                 {
                     IReadOnlyList<string> owners = access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]);
-                    notifier.Notify(
-                        [.. owners.Union(people.All.Where(user => user.IsAdmin).Select(user => user.Id))],
-                        $"{suite.Data.Name}: the backup failed",
-                        error,
-                        $"suites/{suite.Id}");
+                    notifier.Tell(
+                        suite,
+                        new() { Kind = NoticeKinds.Backups, Thing = $"backup:{suiteId}", Title = suite.Data.Name, Text = $"The backup failed. {error}", Path = $"_/suites/{suite.Id}" },
+                        owners.Union(people.All.Where(user => user.IsAdmin).Select(user => user.Id)));
+                }
+                else if (error is null && entry.BackupError is not null)
+                {
+                    notifier.Withdraw($"backup:{suiteId}");
                 }
 
                 entry.BackupError = error;
@@ -566,14 +569,6 @@ internal sealed class Backups(IPortal portal, IStore store, IDatabase database, 
                 SuiteState suite = store.Suite(suiteId) ?? throw DevException.Missing("The suite");
                 Settle(suite);
                 suite.Data.Invites.Clear();
-                if (kept.Data.UrlId.Length > 0 && suite.Data.UrlId != kept.Data.UrlId)
-                {
-                    notifier.Notify(
-                        access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(id => access.IsOwner(suite.Data, id))]),
-                        $"{suite.Data.Name}: new URL ID",
-                        "Another suite has its old one now.",
-                        $"suites/{suite.Id}");
-                }
             },
             cancellation);
     }

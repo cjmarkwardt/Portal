@@ -23,6 +23,6 @@ internal sealed record PersonView
     /// <summary>Gets a value indicating whether whoever asks may give or remove the checkmark.</summary>
     public bool CanVerify { get; init; }
 
-    /// <summary>Gets where a message to this account is written, when whoever asks can write one.</summary>
-    public string? MessageUrl { get; init; }
+    /// <summary>Gets a value indicating whether whoever asks can write this account a message.</summary>
+    public bool CanMessage { get; init; }
 }

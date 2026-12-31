@@ -5,7 +5,7 @@ internal sealed class GlobalState
 {
     /// <summary>Creates an empty state.</summary>
     public GlobalState()
-        => All = [MetaDocuments, Suites, DeletedSuites, DeletedAccounts, Accounts, Runners, RunnerNames, Engines, ImageEngines, Agents, Notifications, Subscriptions, Outbox, Controls, Uploads];
+        => All = [MetaDocuments, Suites, DeletedSuites, DeletedAccounts, Accounts, Runners, RunnerNames, Engines, ImageEngines, Agents, Outbox, Controls, Uploads, GitTokens];
 
     /// <summary>Every kind of document.</summary>
     public IReadOnlyList<IDocuments> All { get; }
@@ -37,12 +37,6 @@ internal sealed class GlobalState
     /// <summary>Personal agents.</summary>
     public Documents<AgentData> Agents { get; } = new("agent", item => item.Id);
 
-    /// <summary>Notifications.</summary>
-    public Documents<NotificationData> Notifications { get; } = new("notification", item => item.Id);
-
-    /// <summary>Browsers that get push messages.</summary>
-    public Documents<SubscriptionData> Subscriptions { get; } = new("subscription", item => item.Id);
-
     /// <summary>Requests waiting for the worker.</summary>
     public Documents<OutboxData> Outbox { get; } = new("outbox", item => item.Id);
 
@@ -51,6 +45,9 @@ internal sealed class GlobalState
 
     /// <summary>Gets the files attached lately by those whose uploads are limited.</summary>
     public Documents<UploadData> Uploads { get; } = new("upload", item => item.Id);
+
+    /// <summary>Gets the personal access tokens git logs in with.</summary>
+    public Documents<GitTokenData> GitTokens { get; } = new("git-token", item => item.Id);
 
     /// <summary>Settings and counters.</summary>
     public MetaData Meta => MetaDocuments.Find("meta") ?? MetaDocuments.Add(new() { Id = "meta" });

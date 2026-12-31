@@ -1,0 +1,77 @@
+@inherits PortalPage
+
+@if (Step == "code")
+{
+    <p>Enter the code we mailed you. If none arrives, reset your password.</p>
+    <form @onsubmit="Confirm">
+        <label for="register-code">Code</label>
+        <input id="register-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required @bind="typed" />
+        <button disabled="@Busy">Confirm</button>
+    </form>
+    <p class="row">
+        <a href="@Navigation.DialogAddress("register", ("code", Invite))">Start Over</a>
+        <a href="@Navigation.DialogAddress("forgot", ("code", Invite))">Forgot Password?</a>
+    </p>
+}
+else if (Loaded)
+{
+    @if (!done)
+    {
+        <form @onsubmit="Send">
+            <label for="register-name">Display Name</label>
+            <input id="register-name" type="text" autocomplete="nickname" maxlength="80" required @bind="name" />
+            <label for="register-email">Email</label>
+            <input id="register-email" type="email" autocomplete="username" required @bind="email" />
+            <label for="register-password">Password (@Me.MinimumPassword+ Characters)</label>
+            <input id="register-password" type="password" autocomplete="new-password" required @bind="password" />
+            <button disabled="@Busy">Register</button>
+        </form>
+    }
+    <p class="row">
+        <a href="@Navigation.DialogAddress("login", ("code", Invite))">Login</a>
+    </p>
+    <Legal />
+}
+
+@code {
+    private string name = string.Empty;
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string typed = string.Empty;
+    private bool done;
+
+    /// <summary>Gets or sets the code of the invite registered through.</summary>
+    [Parameter]
+    public string? Invite { get; set; }
+
+    /// <summary>Gets or sets the step: none for the details, or <c>code</c> for the one mailed.</summary>
+    [Parameter]
+    public string? Step { get; set; }
+
+    private async Task Send()
+    {
+        if (await Do("_portal/signup", new SignUpRequest { Name = name, Email = email, Password = password, Invite = Invite }) is not { IsError: false, Url: null } reply)
+        {
+            return;
+        }
+
+        if (reply.NeedsCode)
+        {
+            typed = string.Empty;
+            Navigation.SwitchDialog("register", ("code", Invite), ("step", "code"));
+            return;
+        }
+
+        // An account that may log in at once has, which closes this; otherwise the answer says what happens next.
+        done = true;
+        await Account.Refresh();
+    }
+
+    private async Task Confirm()
+    {
+        if (await Do("_portal/signup/code", new CodeRequest { Code = typed }) is { IsError: false, Url: null })
+        {
+            await Account.Refresh();
+        }
+    }
+}

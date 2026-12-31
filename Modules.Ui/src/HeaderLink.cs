@@ -16,7 +16,4 @@ public sealed record HeaderLink(string Text, string Url)
     /// <summary>Not shown: the account menu is one flat list. Kept so that modules built against it still compile.</summary>
     [Obsolete("The account menu is one flat list, so this is not shown.")]
     public string? Group { get; init; }
-
-    /// <summary>How many there are of what it leads to, or null to say nothing.</summary>
-    public int? Count { get; init; }
 }

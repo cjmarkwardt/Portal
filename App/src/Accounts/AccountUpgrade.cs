@@ -14,24 +14,13 @@ internal interface IAccountUpgrade
 }
 
 /// <inheritdoc />
-internal sealed class AccountUpgrade(IUserStore users, IRoleStore roles, IModuleCatalog catalog, ISettingsStore settings) : IAccountUpgrade
+internal sealed class AccountUpgrade(IUserStore users) : IAccountUpgrade
 {
-    private readonly string setting = "upgrade.roles";
+    /// <inheritdoc />
+    public Task Prepare(CancellationToken cancellation = default)
+        => users.IndexNames(cancellation);
 
     /// <inheritdoc />
-    public async Task Prepare(CancellationToken cancellation = default)
-    {
-        await users.IndexNames(cancellation);
-        if (await settings.Get(setting, cancellation) is null)
-        {
-            await roles.Upgrade([.. catalog.Modules.Select(module => module.Manifest)], cancellation);
-        }
-    }
-
-    /// <inheritdoc />
-    public async Task Settle(CancellationToken cancellation = default)
-    {
-        await users.AdmitWaiting(cancellation);
-        await settings.Set(setting, "done", cancellation);
-    }
+    public Task Settle(CancellationToken cancellation = default)
+        => users.AdmitWaiting(cancellation);
 }

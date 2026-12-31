@@ -15,6 +15,6 @@ public sealed class DevScriptsTests
         await scripts.Show("first");
         await scripts.Show("second");
 
-        Assert.Equal($"./js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}", Assert.Single(asked));
+        Assert.Equal($"./_content/Markwardt.Portal.Dev.Client/js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}", Assert.Single(asked));
     }
 }

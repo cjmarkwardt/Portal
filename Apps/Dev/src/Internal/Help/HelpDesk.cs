@@ -36,7 +36,8 @@ internal interface IHelpDesk
 /// <param name="limits">The engine limits.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits limits, TimeProvider time, ILogger<HelpDesk> logger) : IHelpDesk, IDisposable
+/// <param name="portal">Says when the module stops.</param>
+internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits limits, [FromKeyedServices(DevModule.Key)] IPortal portal, TimeProvider time, ILogger<HelpDesk> logger) : IHelpDesk, IDisposable
 {
     private readonly TimeSpan patience = TimeSpan.FromMinutes(5);
 
@@ -54,7 +55,8 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
     /// <inheritdoc />
     public void Answer(string suiteId, string userId, AgentLeaf leaf, string prompt, string instructions)
     {
-        CancellationTokenSource asking = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token);
+        CancellationToken stopping = portal.Stopping;
+        CancellationTokenSource asking = CancellationTokenSource.CreateLinkedTokenSource(stopped.Token, stopping);
         CancellationToken cancellation = asking.Token;
         asked[(suiteId, userId)] = asking;
         string runnerId = leaf.Engine.ComputerId!;
@@ -73,7 +75,7 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
             Instructions = instructions,
             AllowsWeb = true,
         };
-        Task task = Task.Run(() => Ask((suiteId, userId), runnerId, question, asking, cancellation), CancellationToken.None);
+        Task task = Task.Run(() => Ask((suiteId, userId), runnerId, question, asking, stopping, cancellation), CancellationToken.None);
         answering[task] = true;
         task.ContinueWith(done => answering.TryRemove(done, out _), TaskScheduler.Default);
     }
@@ -108,7 +110,7 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
         stopped.Dispose();
     }
 
-    private async Task Ask((string SuiteId, string UserId) chat, string runnerId, RunnerQuery question, CancellationTokenSource asking, CancellationToken cancellation = default)
+    private async Task Ask((string SuiteId, string UserId) chat, string runnerId, RunnerQuery question, CancellationTokenSource asking, CancellationToken stopping, CancellationToken cancellation = default)
     {
         KeyValuePair<(string SuiteId, string UserId), CancellationTokenSource> own = new(chat, asking);
         try
@@ -130,7 +132,7 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
             }
 
             // The module is going away: the question stays unanswered.
-            if (stopped.IsCancellationRequested)
+            if (stopped.IsCancellationRequested || stopping.IsCancellationRequested)
             {
                 return;
             }

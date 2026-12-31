@@ -1,11 +1,11 @@
 namespace Markwardt.Portal.Modules;
 
 /// <summary>
-/// What the portal asks of a running module. A module registers one as a singleton service; every member does nothing unless overridden.
+/// What the portal asks of an enabled module. A module registers one as a singleton keyed by its identifier; every member does nothing unless overridden.
 /// </summary>
 public interface IPortalModuleHooks
 {
-    /// <summary>Called on the running module before maintenance starts, to pause work so that nothing writes to the module's data.</summary>
+    /// <summary>Called before maintenance starts, to pause work so that nothing writes to the module's data.</summary>
     /// <param name="cancellation">A token to cancel the operation.</param>
     /// <returns>Once paused.</returns>
     Task EnterMaintenance(CancellationToken cancellation = default)
@@ -59,7 +59,7 @@ public interface IPortalModuleHooks
     Task Backup(string folder, CancellationToken cancellation = default)
         => Task.CompletedTask;
 
-    /// <summary>Takes back what <see cref="Backup" /> wrote. Called while in maintenance; the module is restarted afterwards.</summary>
+    /// <summary>Takes back what <see cref="Backup" /> wrote. Called while in maintenance; the module's background work is started anew when maintenance ends.</summary>
     /// <param name="folder">The module's folder in the backup.</param>
     /// <param name="cancellation">A token to cancel the operation.</param>
     /// <returns>Once restored.</returns>

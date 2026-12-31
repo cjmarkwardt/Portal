@@ -9,20 +9,7 @@
 }
 else
 {
-    @if (problems.Count > 0)
-    {
-        <ul>
-            @foreach (string problem in problems)
-            {
-                <li class="bad">@problem</li>
-            }
-        </ul>
-        <button type="button" class="danger" @onclick="() => Ask(true)">Restart Anyway</button>
-    }
-    else
-    {
-        <button type="button" class="@Class" disabled="@asking" @onclick="() => Ask(false)">@Text</button>
-    }
+    <button type="button" class="@Class" disabled="@asking" @onclick="Ask">@Text</button>
     @if (failure is not null)
     {
         <p class="bad">@failure</p>
@@ -32,7 +19,6 @@ else
 @code {
     private readonly CancellationTokenSource gone = new();
 
-    private IReadOnlyList<string> problems = [];
     private string? instance;
     private string? failure;
     private bool asking;
@@ -52,15 +38,13 @@ else
         gone.Dispose();
     }
 
-    private async Task Ask(bool anyway)
+    private async Task Ask()
     {
         asking = true;
         failure = null;
         try
         {
-            RestartReply reply = await Api.Post<RestartReply>("api/admin/system/restart", new RestartRequest { Anyway = anyway });
-            problems = reply.Problems;
-            instance = reply.Instance;
+            instance = (await Api.Post<RestartReply>("_portal/admin/system/restart", new { })).Instance;
         }
         catch (ApiException exception)
         {
@@ -88,7 +72,7 @@ else
                 Dictionary<string, string>? ping = await Http.GetFromJsonAsync<Dictionary<string, string>>("_portal/ping", cancellation);
                 if (ping is not null && ping["instance"] != ended)
                 {
-                    Navigation.NavigateTo("admin/settings", forceLoad: true);
+                    Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
                     return;
                 }
             }

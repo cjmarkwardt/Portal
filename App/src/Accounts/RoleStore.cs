@@ -20,8 +20,6 @@ internal interface IRoleStore
     /// <returns>Once saved.</returns>
     Task Set(string userId, IReadOnlyCollection<HeldRole> roles, IReadOnlyCollection<string> modules, CancellationToken cancellation = default);
 
-    /// <summary>Gives users the roles of modules whose permissions their custom roles all granted, so that nobody gains any.</summary>
-    Task Upgrade(IReadOnlyList<PortalManifest> modules, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -58,36 +56,5 @@ internal sealed class RoleStore(IDatabase database) : IRoleStore
         }
 
         return database.Batch(statements, cancellation);
-    }
-
-    /// <inheritdoc />
-    public async Task Upgrade(IReadOnlyList<PortalManifest> modules, CancellationToken cancellation = default)
-    {
-        foreach (PortalManifest module in modules)
-        {
-            ILookup<string, string> granted = (await database.Query(
-                "SELECT u.user_id, p.permission FROM role_permissions p JOIN user_roles u ON u.role_id = p.role_id WHERE p.app_id = $app",
-                row => (User: row.GetString(0), Permission: row.GetString(1)),
-                [("$app", module.Id)],
-                cancellation)).ToLookup(grant => grant.User, grant => grant.Permission);
-            foreach (IGrouping<string, string> user in granted)
-            {
-                HashSet<string> had = [.. user];
-
-                // A module that is not open was only used with the access permission, without which a role would be a gain.
-                if (!module.Open && !had.Contains("access"))
-                {
-                    continue;
-                }
-
-                foreach (ManifestRole role in module.OfferedRoles.Where(role => (role.Permissions.Count > 0 || !module.Open) && role.Permissions.All(had.Contains)))
-                {
-                    await database.Execute(
-                        "INSERT OR IGNORE INTO user_grants(user_id, scope, role) VALUES($user, $scope, $role)",
-                        [("$user", user.Key), ("$scope", module.Id), ("$role", role.Id)],
-                        cancellation);
-                }
-            }
-        }
     }
 }

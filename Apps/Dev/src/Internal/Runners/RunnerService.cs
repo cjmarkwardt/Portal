@@ -122,7 +122,7 @@ internal sealed class RunnerService : IRunnerService
     private readonly ConcurrentDictionary<string, Staged> staged = new();
     private readonly ConcurrentDictionary<string, Task<ReportAnswer>> images = new();
     private readonly IStore store;
-    private readonly IHostApplicationLifetime lifetime;
+    private readonly IPortal portal;
     private readonly IPairing pairing;
     private readonly IRunnerDownloads downloads;
     private readonly IPeople people;
@@ -165,12 +165,12 @@ internal sealed class RunnerService : IRunnerService
     /// <param name="link">Which runners are connected.</param>
     /// <param name="time">The clock.</param>
     /// <param name="updates">The updates that need no AI.</param>
-    /// <param name="lifetime">Says when the module stops.</param>
+    /// <param name="portal">Says when the module stops.</param>
     /// <param name="maintenance">Says when no work is given out.</param>
-    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IReleaseScripts scripts, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, IHostApplicationLifetime lifetime, IMaintenance maintenance)
+    public RunnerService(IStore store, IPairing pairing, IRunnerDownloads downloads, IPeople people, IAccess access, IBriefs briefs, IJobs jobs, IActions actions, IChangeMachine machine, IReleases releases, IReleaseScripts scripts, IEngineLimits limits, IEngines engines, IRemovals removals, ILineRules lines, IWorkerClient worker, IRunnerAsks asks, IRunnerLink link, TimeProvider time, IFreeUpdates updates, [FromKeyedServices(DevModule.Key)] IPortal portal, IMaintenance maintenance)
     {
         this.store = store;
-        this.lifetime = lifetime;
+        this.portal = portal;
         this.maintenance = maintenance;
         this.pairing = pairing;
         this.downloads = downloads;
@@ -365,10 +365,10 @@ internal sealed class RunnerService : IRunnerService
             }
 
             // A held request ends when the module stops, which the portal does not wait long for.
-            using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.ApplicationStopping);
+            using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, portal.Stopping);
             await Task.WhenAny(signalled, Task.Delay(left, time, ending.Token));
             cancellation.ThrowIfCancellationRequested();
-            if (lifetime.ApplicationStopping.IsCancellationRequested)
+            if (portal.Stopping.IsCancellationRequested)
             {
                 return Answer(found, asked, false);
             }
@@ -388,7 +388,7 @@ internal sealed class RunnerService : IRunnerService
 
                 ProductData product = suite.Products.Find(run.ProductId)!;
                 if (!actions.MayRun(suite, product, run.UserId) || !SeesSources(suite, run.UserId, suite.Lines.Find(run.LineId)!)
-                    || (run.ChangeId is not null && !access.Has(suite.Data, run.UserId, PermissionKeys.SeeChanges, product)))
+                    || (run.ChangeId is not null && !access.Has(suite.Data, run.UserId, PermissionKeys.Report, product)))
                 {
                     actions.Finish(suite, run, false, "You may no longer run it.");
                     throw DevException.Forbidden("You may no longer run it.");
@@ -535,7 +535,7 @@ internal sealed class RunnerService : IRunnerService
         }
 
         Task<ReportAnswer> answered = images.GetOrAdd(key, _ => asks.Ask(runnerId, query, imageLimit, CancellationToken.None));
-        using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.ApplicationStopping);
+        using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, portal.Stopping);
         await Task.WhenAny(answered, Task.Delay(imageWait, time, ending.Token));
         cancellation.ThrowIfCancellationRequested();
         if (!answered.IsCompleted)

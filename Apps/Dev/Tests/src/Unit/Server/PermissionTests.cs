@@ -160,7 +160,7 @@ public sealed class PermissionTests
     }
 
     [Fact]
-    public async Task SourceOpenToAnyoneGivesItWithoutSigningInAndNothingElse()
+    public async Task SourceOpenToAnyoneGivesItAndItsChangesToReadWithoutSigningIn()
     {
         await using Rig rig = await Rig.Create();
         string change = await rig.Report();
@@ -168,9 +168,10 @@ public sealed class PermissionTests
         await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Source = Source.Everyone, Visibility = Visibility.Public });
 
         ProductView product = await rig.Send(null, new GetProduct { ProductId = rig.ProductId });
-        Assert.Equal(new[] { PermissionKeys.Download, PermissionKeys.SeeFiles }.Order(), product.Can.Order());
+        Assert.Equal(new[] { PermissionKeys.Download, PermissionKeys.SeeChanges, PermissionKeys.SeeFiles }.Order(), product.Can.Order());
         await rig.Send(null, new ListFiles { Target = new() { ProductId = rig.ProductId, LineId = rig.LineId }, Path = "" });
-        await Assert.ThrowsAsync<DevException>(() => rig.Send(null, new GetChange { ChangeId = change }));
+        await rig.Send(null, new GetChange { ChangeId = change });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send(null, new AddComment { ChangeId = change, Text = "Me too." }));
     }
 
     [Fact]

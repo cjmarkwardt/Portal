@@ -11,7 +11,7 @@ Having a runner is a matter of the computer, not of an account: actions need not
 computer once, on that computer, and several accounts can register the same one, each with engines of its own on it that
 the others neither see nor change. Engines exist only on registered runners. Unregistering, possible from anywhere,
 takes the runner's engines out of every level; a runner that is off learns it when it next connects, and then forgets
-that account's keys, sign-ins and files.
+that account's keys, logins and files.
 
 ## Reaching it from the browser
 
@@ -29,10 +29,10 @@ once Dev answers there with that same address, never going from HTTPS to HTTP. A
 updating itself, which the old address serves too.
 
 Registering the computer to an account starts there too: the page gets a short-lived pairing code from Dev and hands it
-to the runner. A local action is handed over the same way, as a ticket that signs in for that one run, so it works on a
+to the runner. A local action is handed over the same way, as a ticket that logs in for that one run, so it works on a
 runner registered to no account.
 
-A registration's sign-in can only fetch what its user may see and send back the results of its own jobs, since the
+A registration's login can only fetch what its user may see and send back the results of its own jobs, since the
 scripts it runs could read it.
 
 ## While Dev is away
@@ -71,7 +71,7 @@ there prove it knows the token, so that the token is never sent to another progr
 The first fetch of a large product takes many minutes, so an action's run shows what the runner is doing and how far
 the download is. Dev takes a run whose runner has asked for and reported nothing for two minutes to be lost. What has
 arrived stays, so running again continues from there. Actions run with the user's rights, with the desktop session's
-display even when the runner started before anyone signed in.
+display even when the runner started before anyone logged in.
 
 ## Release scripts
 
@@ -85,8 +85,8 @@ brought for it is then removed.
 For AI work it runs the same worker the server does, isolated the same way, brings the change's files to it and sends
 what the AI altered back to Dev, also with each status update. A file over 8 MB, such as a release's build, goes in
 parts. Each account's work is kept apart from the others'. It
-also answers what only it can: a provider's models, sign-in and usage, one-off questions to an engine, and images. It
-installs the tool an engine's provider needs, and keeps each sign-in and API key on the computer.
+also answers what only it can: a provider's models, login and usage, one-off questions to an engine, and images. It
+installs the tool an engine's provider needs, and keeps each login and API key on the computer.
 
 The folder it prepared is given up once the worker has the files. When a change is merged or cancelled Dev tells it to
 remove its copy and environment (a cancelled one's conversation stays), except that the copy of the change last merged
@@ -95,7 +95,7 @@ Spaces is deleted Dev tells it to remove everything it keeps for that suite, onc
 
 A computer has to be ready for isolation before an engine can be added. The virtual machine is there only while some
 registration has an engine; image engines need none. A runner with an engine or image engine has its user's services
-linger, so it starts with the computer and keeps running signed out, or shows the command that makes it. Engines need
+linger, so it starts with the computer and keeps running logged out, or shows the command that makes it. Engines need
 Linux; on Windows the runner only runs actions and is not registered.
 
 ## Limits

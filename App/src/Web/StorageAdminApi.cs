@@ -14,19 +14,19 @@ internal sealed class StorageAdminApi(
     IStorageGate gate,
     IModuleHost modules,
     IAppStore apps,
-    IRestart restart) : IEndpointGroup
+    IRestart restart, IAdminNotices admins) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/storage", (Delegate)Show);
-        endpoints.MapPost("/api/admin/storage/spaces", Add);
-        endpoints.MapPost("/api/admin/storage/spaces/{id}/remove", Remove);
-        endpoints.MapPost("/api/admin/storage/assign", Assign);
-        endpoints.MapPost("/api/admin/storage/minimum", SetMinimum);
-        endpoints.MapPost("/api/admin/storage/backup", (Delegate)Backup);
-        endpoints.MapPost("/api/admin/storage/restore", Restore);
-        endpoints.MapPost("/api/admin/maintenance", Maintain);
+        endpoints.MapGet("/_portal/admin/storage", (Delegate)Show);
+        endpoints.MapPost("/_portal/admin/storage/spaces", Add);
+        endpoints.MapPost("/_portal/admin/storage/spaces/{id}/remove", Remove);
+        endpoints.MapPost("/_portal/admin/storage/assign", Assign);
+        endpoints.MapPost("/_portal/admin/storage/minimum", SetMinimum);
+        endpoints.MapPost("/_portal/admin/storage/backup", (Delegate)Backup);
+        endpoints.MapPost("/_portal/admin/storage/restore", Restore);
+        endpoints.MapPost("/_portal/admin/maintenance", Maintain);
     }
 
     private async Task<StorageView> Show(HttpContext context)
@@ -74,6 +74,7 @@ internal sealed class StorageAdminApi(
     {
         Idle();
         await spaces.Remove(id, cancellation);
+        await admins.Check(cancellation);
         return Replies.Done("Space removed.");
     }
 
@@ -88,6 +89,7 @@ internal sealed class StorageAdminApi(
         if (request.Module == PortalData.App && request.Groups.Contains(PortalData.Backups))
         {
             await backups.MakeDue(CancellationToken.None);
+            await admins.Check(CancellationToken.None);
         }
 
         return Replies.Done("Saved.");
@@ -96,11 +98,16 @@ internal sealed class StorageAdminApi(
     private async Task<IResult> SetMinimum(MinimumRequest request, CancellationToken cancellation)
     {
         await spaces.SetMinimum(request.Gigabytes, cancellation);
+        await admins.Check(cancellation);
         return Replies.Done("Saved.");
     }
 
     private async Task<IResult> Backup(HttpContext context)
-        => await backups.Make(context.RequestAborted) is { } error ? Replies.Refused(error) : Replies.Done("Backed up.");
+    {
+        string? error = await backups.Make(context.RequestAborted);
+        await admins.Check(context.RequestAborted);
+        return error is null ? Replies.Done("Backed up.") : Replies.Refused(error);
+    }
 
     private async Task<IResult> Restore(HttpContext context, RestoreRequest request)
     {

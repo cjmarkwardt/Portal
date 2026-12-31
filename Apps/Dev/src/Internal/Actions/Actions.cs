@@ -194,7 +194,7 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
     public void Finish(SuiteState suite, RunData run, bool success, string? error)
     {
         End(run, success, error);
-        Notify(run, success);
+        Notify(suite, run, success);
     }
 
     /// <inheritdoc />
@@ -209,7 +209,7 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
         End(run, false, $"Stopped by {voices.Mark(userId)}.");
         if (run.UserId != userId)
         {
-            Notify(run, false);
+            Notify(suite, run, false);
         }
     }
 
@@ -220,6 +220,7 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
         foreach (RunData old in suite.Runs.Where(run => run.State is RunState.Succeeded or RunState.Failed && (run.Ended ?? run.Time) < before).ToList())
         {
             suite.Runs.Remove(old.Id);
+            notifier.Withdraw($"run:{old.Id}");
         }
     }
     private void End(RunData run, bool success, string? error)
@@ -231,8 +232,8 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
         run.Ended = time.GetUtcNow();
     }
 
-    private void Notify(RunData run, bool success)
-        => notifier.Notify([run.UserId], $"{run.ActionName} on {run.Target}", success ? "The run succeeded" : "The run failed", $"runs/{run.Id}");
+    private void Notify(SuiteState suite, RunData run, bool success)
+        => notifier.Tell(suite, new() { Kind = NoticeKinds.Started, Thing = $"run:{run.Id}", Title = $"{run.ActionName} on {run.Target}", Text = success ? "The run succeeded" : "The run failed", Path = $"_/runs/{run.Id}" }, [run.UserId]);
 
     // What a run on the line is said to be on.
     private string LineName(ProductData product, LineData line)

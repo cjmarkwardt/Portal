@@ -7,7 +7,7 @@ public sealed class UpdateTests
     {
         await using TestPortal portal = await TestPortal.Start(installed: true, modules: Published.Fixtures());
         using Browser admin = await portal.Admin();
-        string system = $"{portal.Url}/api/admin/system";
+        string system = $"{portal.Url}/_portal/admin/system";
         portal.GitHub.Publish(portal.Config.UpdateRepository, "v99.0.0", portal.Executable, PortalInstallation.AssetName);
 
         Reply queued = await admin.Do($"{system}/update");
@@ -28,8 +28,9 @@ public sealed class UpdateTests
 
         await portal.Restart(() => Updated(executable));
 
-        Assert.True(portal.Services.GetRequiredService<IAppManager>().IsUndoing);
-        Assert.True(portal.Services.GetRequiredService<IRestart>().IsRequested);
+        // The portal does not run without one of its modules: it ends, and what runs it starts it again.
+        await portal.Stopped();
+        Assert.Contains("Fixture did not start: ", portal.Services.GetRequiredService<IAppManager>().Failure);
         string pending = await File.ReadAllTextAsync(Beside(executable, "update.pending"));
         Assert.Contains("Fixture did not start: ", pending);
         Assert.Contains("told not to start", pending);
@@ -41,13 +42,19 @@ public sealed class UpdateTests
             using Process script = Process.Start("/bin/sh", [Beside(executable, "recover.sh")]);
             await script.WaitForExitAsync();
             Assert.Equal("previous", await File.ReadAllTextAsync(executable));
+
+            // The version before is one whose module starts.
+            await using SqliteConnection database = new($"Data Source={Path.Combine(portal.Config.DataFolder, "portal.db")};Pooling=false");
+            await database.OpenAsync();
+            await using SqliteCommand mended = database.CreateCommand();
+            mended.CommandText = "DELETE FROM app_settings WHERE app_id = 'fixture' AND name = 'behavior'";
+            await mended.ExecuteNonQueryAsync();
         });
 
-        // It says why, and runs the rest without the module that does not start there either.
+        // It says why the update was undone.
         Assert.Contains("Fixture did not start", await portal.Services.GetRequiredService<IPortalUpdater>().Failure());
         IAppManager apps = portal.Services.GetRequiredService<IAppManager>();
-        Assert.Equal((AppState.Failed, AppState.Running), (apps.State("fixture"), apps.State("open")));
-        Assert.False(portal.Services.GetRequiredService<IRestart>().IsRequested);
+        Assert.Equal((true, true, null), (apps.IsRunning("fixture"), apps.IsRunning("open"), apps.Failure));
     }
 
     [Fact]
@@ -67,44 +74,66 @@ public sealed class UpdateTests
     }
 
     [Fact]
-    public async Task AModuleThatNeverRanDoesNotUndoAnUpdate()
-    {
-        await using TestPortal portal = await TestPortal.Start(installed: true, modules: Published.Fixtures());
-        string executable = portal.Services.GetRequiredService<PortalInstallation>().Executable!;
-        await portal.Services.GetRequiredService<IAppStore>().SetSetting("fixture", "behavior", "start");
-        await portal.Services.GetRequiredService<ISettingsStore>().Set("module.ran.fixture", "0");
-
-        await portal.Restart(() => Updated(executable));
-
-        Assert.False(portal.Services.GetRequiredService<IAppManager>().IsUndoing);
-        Assert.False(File.Exists(Beside(executable, "update.pending")));
-        Assert.Equal(AppState.Failed, portal.Services.GetRequiredService<IAppManager>().State("fixture"));
-    }
-
-    [Fact]
     public async Task TheModulesOfAnEarlierPortalKeepTheirSubdomainsAndSettings()
     {
         await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures(), seed: Earlier);
         using Browser admin = await portal.Admin();
         ISettingsStore settings = portal.Services.GetRequiredService<ISettingsStore>();
 
-        ModulesView view = await admin.Read<ModulesView>($"{portal.Url}/api/admin/modules");
+        ModulesView view = await admin.Read<ModulesView>($"{portal.Url}/_portal/admin/modules");
 
         Assert.Equal(
             [("fixture", "dev1.portal.test", "Running"), ("open", "chat.portal.test", "Disabled")],
             view.Modules.Select(module => (module.Id, module.Address.Split(':')[0], module.State)));
         Assert.Equal("kept", (await admin.Get($"{portal.AppUrl("dev1")}/")).Body);
-        // A custom role becomes the module roles whose permissions it had all of, and those waiting may sign in.
-        Assert.Equal([new HeldRole("fixture", "reader")], await portal.Services.GetRequiredService<IRoleStore>().Held("u1"));
+
+        // Those waiting for approval may sign in.
         IUserStore users = portal.Services.GetRequiredService<IUserStore>();
-        await Until(async () => (await users.Find("u2"))!.IsActive && await settings.Get("upgrade.roles") == "done");
+        await Until(async () => (await users.Find("u2"))!.IsActive);
         using Browser waited = await portal.SignedIn("waiting@example.test");
         await Until(async () => await settings.Get("github.token") is null);
+    }
 
-        // What the earlier version reads is left as it was, for a fall back to it.
+    [Fact]
+    public async Task WhatIsNoLongerUsedIsTakenOutOfAnEarlierDatabase()
+    {
+        await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures(), seed: Earlier);
         Database database = new(Path.Combine(portal.Config.DataFolder, "portal.db"));
-        Assert.Equal(3, await database.Scalar<long>("SELECT COUNT(*) FROM apps WHERE version <> ''"));
-        Assert.Equal("0.1.58", await database.Scalar<string>("SELECT version FROM apps WHERE id = 'fixture'"));
+
+        // Sessions are the last to be made over.
+        await Until(async () => await database.Scalar<long>("SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name IN ('parent', 'app_id')") == 0);
+
+        Assert.Equal(0, await database.Scalar<long>("SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name IN ('manifest', 'version', 'bundled')"));
+        Assert.Equal(0, await database.Scalar<long>("SELECT COUNT(*) FROM sqlite_master WHERE name = 'role_permissions'"));
+        Assert.Equal(0, await database.Scalar<long>("SELECT COUNT(*) FROM pragma_table_info('mail') WHERE name IN ('app_id', 'sender_name', 'sender_address')"));
+        Assert.Equal(["of-the-portal"], await database.Query("SELECT id FROM sessions WHERE user_id = 'u1'", row => row.GetString(0)));
+        Assert.Equal("dev1", (await portal.Services.GetRequiredService<IAppStore>().Find("fixture"))!.Subdomain);
+        using Browser admin = await portal.Admin();
+        Assert.Equal("kept", (await admin.Get($"{portal.AppUrl("dev1")}/")).Body);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatIsUndoneLeavesTheDatabaseAsTheVersionBeforeReadsIt()
+    {
+        await using TestPortal portal = await TestPortal.Start(installed: true, modules: Published.Fixtures(), seed: async config =>
+        {
+            await Earlier(config);
+            await using SqliteConnection database = new($"Data Source={Path.Combine(config.DataFolder, "portal.db")};Pooling=false");
+            await database.OpenAsync();
+            await using SqliteCommand failing = database.CreateCommand();
+            failing.CommandText = "INSERT INTO app_settings(app_id, name, value) VALUES('fixture', 'behavior', 'start')";
+            await failing.ExecuteNonQueryAsync();
+
+            // The first start is that of an update.
+            await Updated(Path.Combine(Path.GetDirectoryName(config.DataFolder)!, "Markwardt.Portal"));
+        });
+        Database after = new(Path.Combine(portal.Config.DataFolder, "portal.db"));
+
+        await portal.Stopped();
+        Assert.NotNull(portal.Services.GetRequiredService<IAppManager>().Failure);
+        Assert.Equal("0.1.58", await after.Scalar<string>("SELECT version FROM apps WHERE id = 'fixture'"));
+        Assert.Equal(1, await after.Scalar<long>("SELECT COUNT(*) FROM sqlite_master WHERE name = 'role_permissions'"));
+        Assert.Equal(2, await after.Scalar<long>("SELECT COUNT(*) FROM sessions"));
     }
 
     // What the portal does once its modules run is not waited for when it starts.
@@ -134,6 +163,8 @@ public sealed class UpdateTests
             CREATE TABLE app_settings(app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(app_id, name));
             CREATE TABLE role_permissions(role_id INTEGER NOT NULL REFERENCES roles(id) ON DELETE CASCADE, app_id TEXT NOT NULL REFERENCES apps(id) ON DELETE CASCADE, permission TEXT NOT NULL, PRIMARY KEY(role_id, app_id, permission));
             CREATE TABLE settings(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, parent TEXT REFERENCES sessions(id) ON DELETE CASCADE, app_id TEXT REFERENCES apps(id) ON DELETE CASCADE, renewed INTEGER NOT NULL);
+            CREATE TABLE mail(id INTEGER PRIMARY KEY AUTOINCREMENT, app_id TEXT, sender_name TEXT, sender_address TEXT, recipient TEXT NOT NULL, reply_to TEXT, subject TEXT NOT NULL, text TEXT, html TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL, error TEXT, created INTEGER NOT NULL);
             INSERT INTO apps(id, repository, subdomain, manifest, version, bundled) VALUES('fixture', '', 'dev1', '{}', '0.1.58', 1);
             INSERT INTO apps(id, repository, subdomain, manifest, version, enabled, bundled) VALUES('open', '', 'chat', '{}', '0.1.58', 0, 1);
             INSERT INTO apps(id, repository, subdomain, manifest, version) VALUES('sample', 'owner/sample', 'sample', '{}', '1.0.0');
@@ -143,6 +174,8 @@ public sealed class UpdateTests
             INSERT INTO users(id, email, password, created) VALUES('u1', 'u1@example.test', 'hash', 0);
             INSERT INTO users(id, email, password, created, disabled, pending) VALUES('u2', 'waiting@example.test', $waiting, 0, 1, 1);
             INSERT INTO user_roles(user_id, role_id) VALUES('u1', 2);
+            INSERT INTO sessions(id, user_id, renewed) VALUES('of-the-portal', 'u1', 9999999999);
+            INSERT INTO sessions(id, user_id, parent, app_id, renewed) VALUES('of-a-module', 'u1', 'of-the-portal', 'fixture', 9999999999);
             """;
         create.Parameters.AddWithValue("$waiting", new Passwords().Hash("correct horse battery"));
         await create.ExecuteNonQueryAsync();

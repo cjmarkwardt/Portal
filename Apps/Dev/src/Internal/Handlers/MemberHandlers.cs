@@ -11,7 +11,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="people">The users.</param>
 /// <param name="time">The clock.</param>
 /// <param name="removals">Takes out agents that may no longer be in a suite.</param>
-internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, ILineRules lines, IInvites invites, IPortal portal, IPeople people, TimeProvider time, IRemovals removals) : IHandlers
+/// <param name="notifier">Takes back what was told to those removed.</param>
+internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access, IRoleLimits roles, ILineRules lines, IInvites invites, [FromKeyedServices(DevModule.Key)] IPortal portal, IPeople people, TimeProvider time, IRemovals removals, INotifier notifier) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -202,6 +203,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
 
         RequireOwner(suite.Data);
         removals.Prune(suite);
+        notifier.Withdraw(suite, request.UserId);
     }
 
     private void RequireOwner(SuiteData data)
@@ -227,7 +229,7 @@ internal sealed class MemberHandlers(IStore store, IGuard guard, IAccess access,
                 Uses = request.Uses,
                 Expires = request.Expires,
                 AllowsSignUp = true,
-                ReturnPath = $"/suites/{request.SuiteId}",
+                ReturnPath = $"/_/suites/{request.SuiteId}",
             },
             cancellation);
         await store.Run(() => Managing(request.SuiteId, caller, request.Role).Data.Invites.Add(new() { Id = link.Id, Role = request.Role, MakerId = user.Id }), cancellation);

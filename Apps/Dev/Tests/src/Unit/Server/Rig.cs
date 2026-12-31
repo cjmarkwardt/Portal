@@ -9,6 +9,7 @@ internal sealed class Rig : IAsyncDisposable
     public static readonly string AppUrl = "https://portal.test/dev";
 
     private readonly Dictionary<string, PortalUser> users = new();
+    private readonly CancellationTokenSource stopping = new();
 
     private Rig(string folder)
     {
@@ -41,7 +42,7 @@ internal sealed class Rig : IAsyncDisposable
 
     public ManualTime Time { get; } = new();
 
-    /// <summary>The module's settings, taken in when it starts.</summary>
+    /// <summary>The module's settings that an administrator filled in.</summary>
     public Dictionary<string, string?> Settings { get; } = new();
 
     public FakeWorker Worker { get; } = new();
@@ -183,12 +184,12 @@ internal sealed class Rig : IAsyncDisposable
 
     public T Get<T>()
         where T : notnull
-        => App.Services.GetRequiredService<T>();
+        => App.Services.GetKeyedService<T>(DevModule.Key) ?? App.Services.GetRequiredService<T>();
 
     public async Task<T> Send<T>(string? user, IRequest<T> request, Assumption? assumption = null, string? address = null)
     {
         await Runner.Take();
-        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption, Address = address, SessionId = user is null ? null : $"session-{user}" });
+        Task<T> sending = Get<IRpc>().Send(request, new() { User = user is null ? null : users[user], AppUrl = AppUrl, PortalUrl = "https://portal.test/", Assumption = assumption, Address = address });
         await Serve(sending);
         return await sending;
     }
@@ -303,15 +304,14 @@ internal sealed class Rig : IAsyncDisposable
         return id;
     }
 
-    /// <summary>Gets what push messages are sent with.</summary>
-    public Mock<IPushSender> Push { get; } = new();
-
-    /// <summary>Gets the sign-ins that have ended.</summary>
-    public HashSet<string> SignedOut { get; } = [];
+    /// <summary>Gets the notices the portal was asked to send and take back.</summary>
+    public FakeNotices Notices { get; } = new();
 
     public async ValueTask DisposeAsync()
     {
+        await stopping.CancelAsync();
         await App.DisposeAsync();
+        stopping.Dispose();
         Directory.Delete(Folder, true);
     }
 
@@ -343,38 +343,35 @@ internal sealed class Rig : IAsyncDisposable
         addresses.Setup(item => item.Hash(It.IsAny<IPAddress>())).Returns((IPAddress address) => $"hashed {address}");
         portal.Setup(item => item.Addresses).Returns(addresses.Object);
 
-        Mock<IPortalSessions> sessions = new();
-        sessions.Setup(item => item.IsSignedIn(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string id, CancellationToken _) => !SignedOut.Contains(id));
-        portal.Setup(item => item.Sessions).Returns(sessions.Object);
-        Push.Setup(item => item.CreateKey()).Returns("key");
+        portal.Setup(item => item.Notices).Returns(Notices);
+        DevModule module = new();
+        portal.Setup(item => item.Stopping).Returns(() => stopping.Token);
+        portal.Setup(item => item.Setting(It.IsAny<string>()))
+            .Returns((string id) => Settings.GetValueOrDefault(id) ?? module.Manifest.Settings.Single(setting => setting.Id == id).Default);
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production", ContentRootPath = Folder });
         builder.Logging.ClearProviders();
-        builder.Configuration.AddInMemoryCollection(Settings);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton<IStartupFilter>(new Identity(users));
-        App = PortalSetup.Build(
-            new DevModule(),
-            builder,
-            new() { AppId = "dev", AppName = "Dev", DataFolder = Path.Combine(Folder, "data"), IsHosted = true },
-            _ => portal.Object,
-            services =>
-            {
-                // With a socket the module talks to the real worker behind it.
-                if (socket is null)
-                {
-                    services.AddSingleton<IWorkerClient>(Worker);
-                }
 
-                services.AddSingleton<TimeProvider>(Time);
-                services.AddSingleton(Push.Object);
+        // As the portal puts a module into its app: the module's services, and the portal as the module sees it.
+        builder.Services.AddKeyedSingleton<IPortal>(DevModule.Key, portal.Object);
+        builder.Services.AddPortalPermissions();
+        module.Add(builder.Services);
 
-                // Tests drive the worker's events and what is due themselves.
-                foreach (ServiceDescriptor hosted in services.Where(item => item.ImplementationType == typeof(WorkerService) || item.ImplementationType == typeof(SchedulerService)).ToList())
-                {
-                    services.Remove(hosted);
-                }
-            });
+        // With a socket the module talks to the real worker behind it.
+        if (socket is null)
+        {
+            builder.Services.AddSingleton<IWorkerClient>(Worker);
+        }
+
+        builder.Services.AddSingleton<TimeProvider>(Time);
+
+        // The module's background work is left unstarted: tests drive the worker's events and what is due themselves.
+        App = builder.Build();
+        App.UseAuthentication();
+        App.UseAuthorization();
+        module.Map(App);
         Get<IEventProcessor>();
         if (listen)
         {
@@ -398,7 +395,7 @@ internal sealed class Rig : IAsyncDisposable
                         context.Connection.RemoteIpAddress = address;
                     }
 
-                    context.Features.Set(new PortalIdentity { User = users.GetValueOrDefault(name), PortalUrl = "https://portal.test/", AppUrl = AppUrl, SessionId = name.Length > 0 ? $"session-{name}" : null });
+                    context.Items[typeof(PortalIdentity)] = new PortalIdentity { User = users.GetValueOrDefault(name), PortalUrl = "https://portal.test/", AppUrl = AppUrl };
                     return proceed(context);
                 });
                 next(app);

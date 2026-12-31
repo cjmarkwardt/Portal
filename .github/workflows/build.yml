@@ -42,6 +42,10 @@ jobs:
       - name: Verify formatting
         run: dotnet format --verify-no-changes
 
+      # The browser tests of the portal drive this headless Chromium, of the version the Playwright package names.
+      - name: Install the test browser
+        run: pwsh Tests/bin/Debug/net10.0/playwright.ps1 install --with-deps --only-shell chromium
+
       - name: Test
         run: dotnet test Tests/Tests.csproj --configuration Debug
 

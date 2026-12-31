@@ -80,6 +80,28 @@ internal sealed class FakeWorker : IWorkerClient
         }
     }
 
+    /// <summary>What git is answered with.</summary>
+    public byte[] Served { get; set; } = [];
+
+    /// <summary>The views git was asked of.</summary>
+    public List<GitView> Views { get; } = [];
+
+    /// <inheritdoc />
+    public async Task<Stream> Serve(GitView view, Stream? request, CancellationToken cancellation = default)
+    {
+        if (request is not null)
+        {
+            await request.CopyToAsync(Stream.Null, cancellation);
+        }
+
+        lock (gate)
+        {
+            Views.Add(view);
+        }
+
+        return new MemoryStream(Served);
+    }
+
     private TResponse Answer<TResponse>(IRequest<TResponse> request)
         => Answers.TryGetValue(request.GetType(), out Func<object, object>? answer)
             ? (TResponse)answer(request)

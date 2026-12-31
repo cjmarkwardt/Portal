@@ -19,7 +19,4 @@ public sealed record ModuleRow
 
     /// <summary>Gets what it is doing.</summary>
     public required string State { get; init; }
-
-    /// <summary>Gets what last went wrong.</summary>
-    public string? Error { get; init; }
 }

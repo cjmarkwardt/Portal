@@ -1,0 +1,40 @@
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <p class="bad">@Problem</p>
+}
+else if (check is not null)
+{
+    <h2>Join @check.Module</h2>
+    if (Account.Me is { SignedIn: true } me)
+    {
+        <p class="muted">@me.Email</p>
+        <button type="button" disabled="@Busy" @onclick="Accept">Join</button>
+    }
+    else
+    {
+        <p class="row">
+            @if (Account.Me is not { InMaintenance: true })
+            {
+                <a class="button" href="@Navigation.DialogAddress("register", ("code", Code))">Register</a>
+            }
+            <a class="button quiet" href="@Navigation.DialogAddress("login", ("code", Code))">Login</a>
+        </p>
+    }
+}
+
+@code {
+    private InviteCheck? check;
+
+    /// <summary>Gets or sets the code of the invite.</summary>
+    [Parameter]
+    public string? Code { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => check = await Api.Get<InviteCheck>($"_portal/invite?code={Uri.EscapeDataString(Code ?? string.Empty)}");
+
+    private Task Accept()
+        => Do("_portal/invite/accept", new TokenRequest { Token = Code });
+}

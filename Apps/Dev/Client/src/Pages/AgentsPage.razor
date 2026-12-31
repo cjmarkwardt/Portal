@@ -1,6 +1,6 @@
-@page "/agents"
+@page "/_/agents"
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null)
     {
         <header class="page-head">
@@ -46,20 +46,6 @@
     private AgentInfo? edited;
     private bool editing;
     private string? open;
-
-    /// <summary>Gets or sets what an older address asked for, which may be a page of its own now.</summary>
-    [SupplyParameterFromQuery]
-    public string? Tab { get; set; }
-
-    /// <inheritdoc />
-    protected override void OnInitialized()
-    {
-        base.OnInitialized();
-        if (Tab is "runners" or "computer")
-        {
-            Navigation.NavigateTo("runners", replace: true);
-        }
-    }
 
     /// <inheritdoc />
     protected override async Task Load()

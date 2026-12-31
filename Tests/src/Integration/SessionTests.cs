@@ -16,11 +16,9 @@ public sealed class SessionTests
 
         Session session = (await sessions.Find(secret))!;
         Assert.False(await sessions.Renew(session));
-        Assert.False(sessions.IsAging(session));
 
         time.Advance(TimeSpan.FromDays(399));
         session = (await sessions.Find(secret))!;
-        Assert.True(sessions.IsAging(session));
         Assert.True(await sessions.Renew(session));
         Assert.False(await sessions.Renew((await sessions.Find(secret))!));
 
@@ -34,40 +32,35 @@ public sealed class SessionTests
     }
 
     [Fact]
-    public async Task MonthsLaterNothingAsksForThePasswordUntilSigningOut()
+    public async Task MonthsLaterNothingAsksForThePasswordUntilLoggingOut()
     {
         FakeTime time = new();
         await using TestPortal portal = await TestPortal.Start(time, modules: Published.Fixtures());
         using Browser admin = await portal.Admin();
         string app = portal.AppUrl("fixture");
 
+        // A visit to any address renews the one cookie, which is set for every address of the domain.
         time.Advance(TimeSpan.FromDays(200));
-        using HttpResponseMessage home = await admin.Http.GetAsync($"{portal.Url}/");
-        Assert.Contains(home.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("portal_session=", StringComparison.Ordinal) && cookie.Contains("max-age=34560000", StringComparison.Ordinal));
+        using HttpResponseMessage visit = await admin.Http.GetAsync($"{app}/");
+        string cookie = Assert.Single(visit.Headers.GetValues("Set-Cookie"));
+        Assert.StartsWith("portal_session=", cookie);
+        Assert.Contains("max-age=34560000", cookie);
+        Assert.Contains("domain=portal.test", cookie);
+        Assert.Contains("httponly", cookie);
+        Assert.Contains("samesite=lax", cookie);
 
-        // A module can be changed without the password being asked again.
-        await admin.Do($"{portal.Url}/api/admin/modules/fixture/settings", new SettingsRequest());
-        await admin.Get($"{app}/");
-        string before = admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value;
-
-        // Much later an opened page goes by way of the portal and back, without stopping there.
         time.Advance(TimeSpan.FromDays(200));
-        using HttpRequestMessage navigation = new(HttpMethod.Get, $"{app}/");
-        navigation.Headers.Add("Sec-Fetch-Dest", "document");
-        navigation.Headers.Accept.ParseAdd("text/html");
-        (HttpStatusCode status, string body, Uri address) = await admin.Send(navigation);
-        Assert.Equal((HttpStatusCode.OK, $"{app}/"), (status, address.ToString()));
-        Assert.Equal("first", body);
         Assert.Contains("admin@example.test", (await admin.Call($"{app}/who")).Body);
-        Assert.NotEqual(before, admin.Handler.CookieContainer.GetCookies(new Uri(app))["portal_app"]!.Value);
+        Assert.Equal("admin@example.test", (await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).Email);
 
-        // A link for another account does not sign this browser out.
+        // A link for another account does not log this browser out.
         string link = await portal.Services.GetRequiredService<IAccountService>().MakeLink(await portal.Account("sam@example.test"));
-        await admin.Do($"{portal.Url}/api/password", new NewPasswordRequest { Token = link.Split("token=")[1], Password = portal.Password, Again = portal.Password });
-        Assert.Equal("admin@example.test", (await admin.Read<MeView>($"{portal.Url}/api/me")).Email);
+        await admin.Do($"{portal.Url}/_portal/password", new NewPasswordRequest { Token = link.Split("token=")[1], Password = portal.Password, Again = portal.Password });
+        Assert.Equal("admin@example.test", (await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).Email);
 
-        await admin.Delete($"{portal.Url}/api/session");
-        (_, _, Uri after) = await admin.Get($"{app}/");
-        Assert.Equal("/login", after.AbsolutePath);
+        // Logging out at one address ends it at all of them.
+        await admin.Delete($"{app}/_portal/session");
+        Assert.False((await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await admin.Call($"{app}/who")).Status);
     }
 }

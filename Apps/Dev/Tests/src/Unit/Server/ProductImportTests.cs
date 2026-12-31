@@ -29,8 +29,8 @@ public sealed class ProductImportTests
         ProductView made = await rig.Send("owner", new GetProduct { ProductId = id });
         Assert.Equal("Thing", made.Name);
         Assert.Single(made.Lines);
-        Notification told = (await Told(rig)).Single(item => item.Title == "Thing: imported");
-        Assert.Equal($"products/{id}", told.Url);
+        PortalNotice told = await Told(rig);
+        Assert.Equal(("Imported", $"_/products/{id}"), (told.Text, told.Path));
         await rig.Store.Run(() => Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(rig.Store.Global.Outbox.Select(item => item.Json))));
     }
 
@@ -46,8 +46,8 @@ public sealed class ProductImportTests
         Assert.Equal((id, "Thing", "The repository is empty."), (failed.Id, failed.Name, failed.Problem));
         Assert.Equal((source.Url, "gone", "me"), (failed.Url, failed.Branch, failed.UserName));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new GetProduct { ProductId = id }));
-        Notification told = (await Told(rig)).Single(item => item.Title == "Thing: the import failed");
-        Assert.Equal(("The repository is empty.", $"suites/{rig.SuiteId}"), (told.Text, told.Url));
+        PortalNotice told = await Told(rig);
+        Assert.Equal(("The import failed. The repository is empty.", $"_/suites/{rig.SuiteId}"), (told.Text, told.Path));
         await Until(() => Task.FromResult(rig.Worker.Of<DeleteRepository>().Any(item => item.ProductId == id)));
         await rig.Store.Run(() => Assert.DoesNotContain("secret", System.Text.Json.JsonSerializer.Serialize(rig.Store.Suite(rig.SuiteId)!.Imports.ToList())));
 
@@ -126,7 +126,7 @@ public sealed class ProductImportTests
         await Import(rig, "Thing");
         await Until(async () => (await Suite(rig)).Imports.Count == 0);
 
-        Assert.Equal("Submodules left out: vendor/a, vendor/b", (await Told(rig)).Single(item => item.Title == "Thing: imported").Text);
+        Assert.Equal("Imported. Submodules left out: vendor/a, vendor/b", (await Told(rig)).Text);
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class ProductImportTests
         fetching.SetResult();
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new GetProduct { ProductId = id }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", cancel));
-        Assert.DoesNotContain(await Told(rig), item => item.Title.StartsWith("Thing", StringComparison.Ordinal));
+        Assert.DoesNotContain(rig.Notices.Of("owner"), item => item.Title == "Thing");
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed class ProductImportTests
         Assert.Contains("restarted", failed.Problem);
         Assert.Equal(source.Url, failed.Url);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new GetProduct { ProductId = id }));
-        Assert.Contains("restarted", (await Told(rig)).Single(item => item.Title == "Thing: the import failed").Text);
+        Assert.Contains("restarted", (await Told(rig)).Text);
     }
 
     [Fact]
@@ -265,8 +265,12 @@ public sealed class ProductImportTests
     private static Task<SuiteView> Suite(Rig rig, string user = "owner")
         => rig.Send(user, new GetSuite { SuiteId = rig.SuiteId });
 
-    private static async Task<IReadOnlyList<Notification>> Told(Rig rig)
-        => (await rig.Send("owner", new GetNotifications())).Notifications;
+    // It is sent once the change is saved, which the list of imports may be seen ahead of.
+    private static async Task<PortalNotice> Told(Rig rig)
+    {
+        await Until(() => Task.FromResult(rig.Notices.Of("owner").Any(item => item.Title == "Thing")));
+        return rig.Notices.Of("owner").Single(item => item.Title == "Thing");
+    }
 
     private static async Task Until(Func<Task<bool>> done)
     {

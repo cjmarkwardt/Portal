@@ -7,6 +7,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <IsPackable>false</IsPackable>
+    <OutputType>Library</OutputType>
     <RootNamespace>Markwardt.Portal.Dev</RootNamespace>
     <AssemblyName>Markwardt.Portal.Dev</AssemblyName>
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
@@ -18,7 +19,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Modules.csproj" />
-    <ProjectReference Include="Client\Dev.Client.csproj" />
     <ProjectReference Include="Shared\Dev.Shared.csproj" />
     <ProjectReference Include="Protocol\Dev.Protocol.csproj" />
   </ItemGroup>

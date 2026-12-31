@@ -10,7 +10,7 @@ public sealed class LiveViewTests
     public async Task WhatIsRefusedLaterIsNoLongerShown(HttpStatusCode? status, string expected)
     {
         Mock<IDevState> state = new();
-        state.Setup(item => item.Load(It.IsAny<CancellationToken>())).ReturnsAsync(new Session { PortalUrl = "http://portal.test", SignInUrl = "http://portal.test/login" });
+        state.Setup(item => item.Load(It.IsAny<CancellationToken>())).ReturnsAsync(new Session());
         ServiceCollection services = new();
         services.AddSingleton(state.Object);
         services.AddSingleton(Mock.Of<IDevApi>());

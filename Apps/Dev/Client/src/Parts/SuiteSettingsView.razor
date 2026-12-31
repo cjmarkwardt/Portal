@@ -37,7 +37,7 @@
                                 <option value="@item">@item</option>
                             }
                         </select>
-                        <p class="muted small">Public is listed with releases for anyone. Open also lets signed-in users report.</p>
+                        <p class="muted small">Public is listed with releases for anyone. Open also lets logged-in users report.</p>
                         <label for="settings-source">Source</label>
                         <select id="settings-source" @bind="source" @bind:after="Edited">
                             @foreach (Source item in Enum.GetValues<Source>())

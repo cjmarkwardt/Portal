@@ -1,3 +1,4 @@
+global using System.Buffers.Binary;
 global using System.Collections.Concurrent;
 global using System.ComponentModel;
 global using System.Diagnostics;
@@ -15,5 +16,6 @@ global using Markwardt.LiveAi;
 global using Markwardt.Portal.Dev.Protocol;
 global using Markwardt.Portal.Dev.Shared;
 global using Markwardt.Portal.Dev.Worker;
+global using Microsoft.AspNetCore.Http.Features;
 global using Whisper.net;
 global using Whisper.net.Ggml;

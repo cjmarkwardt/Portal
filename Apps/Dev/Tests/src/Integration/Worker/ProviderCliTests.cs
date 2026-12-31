@@ -4,10 +4,10 @@ public sealed class ProviderCliTests
 {
     [Theory]
     [InlineData(ProviderKind.Claude, "auth status", null, null)]
-    [InlineData(ProviderKind.Claude, "nothing", null, "Claude is not signed in on the server.")]
+    [InlineData(ProviderKind.Claude, "nothing", null, "Claude is not logged in on the server.")]
     [InlineData(ProviderKind.Claude, "nothing", "a-key", null)]
     [InlineData(ProviderKind.Codex, "login status|debug models", null, null)]
-    [InlineData(ProviderKind.Codex, "debug models", null, "Codex is not signed in on the server.")]
+    [InlineData(ProviderKind.Codex, "debug models", null, "Codex is not logged in on the server.")]
     [InlineData(ProviderKind.Codex, "login status", null, "The models of Codex could not be read on the server.")]
     public async Task OnlyASignedInToolIsTrustedForItsModels(ProviderKind provider, string succeeds, string? apiKey, string? problem)
     {

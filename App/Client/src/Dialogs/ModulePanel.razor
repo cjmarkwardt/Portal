@@ -1,0 +1,107 @@
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p><p><a href="@Navigation.DialogAddress("admin")">Modules</a></p></div>
+}
+else if (view is not null && view.Module.Id == Id)
+{
+    ModuleRow module = view.Module;
+    <h2>@module.Name</h2>
+    <div class="card">
+        <p>@view.Description</p>
+        <p>
+            <State Value="@module.State" /><br />
+            <a href="@($"{module.Url}/")" target="_top">@module.Url</a>
+        </p>
+        @if (view.IsEnabled)
+        {
+            <button type="button" class="quiet" disabled="@Busy" @onclick='() => Do($"{Path}/disable")'>Disable</button>
+        }
+        else
+        {
+            <button type="button" disabled="@Busy" @onclick='() => Do($"{Path}/enable")'>Enable</button>
+        }
+    </div>
+    @if (view.Settings.Count > 0)
+    {
+        <div class="card">
+            <h2>Settings</h2>
+            <form @onsubmit="SaveSettings">
+                @foreach (SettingView setting in view.Settings)
+                {
+                    <label for="setting-@setting.Id">@setting.Name</label>
+                    <input id="setting-@setting.Id" type="@(setting.IsSecret ? "password" : "text")" autocomplete="new-password"
+                           placeholder="@(setting.IsSecret ? setting.IsSet ? "Unchanged" : "Not Set" : string.Empty)"
+                           value="@values.GetValueOrDefault(setting.Id)" @onchange="change => values[setting.Id] = change.Value?.ToString() ?? string.Empty" />
+                    <div class="muted">@setting.Description</div>
+                    @if (setting.IsSet)
+                    {
+                        <label class="check">
+                            <input type="checkbox" checked="@reset.Contains(setting.Id)" @onchange="change => Reset(setting.Id, change.Value is true)" />
+                            Reset
+                        </label>
+                    }
+                }
+                <button disabled="@Busy">Save</button>
+            </form>
+        </div>
+    }
+    <div class="card">
+        <form @onsubmit="SaveSubdomain">
+            <label for="subdomain">Subdomain</label>
+            <input id="subdomain" type="text" required @bind="subdomain" />
+            <button disabled="@Busy">Save</button>
+        </form>
+    </div>
+    <div class="card">
+        <h2>Log</h2>
+        <pre>@view.Log</pre>
+    </div>
+}
+
+@code {
+    private readonly Dictionary<string, string> values = [];
+    private readonly HashSet<string> reset = [];
+
+    private ModuleDetail? view;
+    private string subdomain = string.Empty;
+
+    /// <summary>Gets or sets the module.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    private string Path => $"_portal/admin/modules/{Uri.EscapeDataString(Id)}";
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        ModuleDetail loaded = await Api.Get<ModuleDetail>(Path);
+        view = loaded;
+        subdomain = loaded.Subdomain;
+        reset.Clear();
+        values.Clear();
+        foreach (SettingView setting in loaded.Settings)
+        {
+            values[setting.Id] = setting.Value;
+        }
+    }
+
+    private void Reset(string setting, bool on)
+    {
+        if (on)
+        {
+            reset.Add(setting);
+        }
+        else
+        {
+            reset.Remove(setting);
+        }
+    }
+
+    private Task SaveSettings()
+        => Do($"{Path}/settings", new SettingsRequest { Values = values, Reset = [.. reset] });
+
+    private Task SaveSubdomain()
+        => Do($"{Path}/subdomain", new SubdomainRequest { Subdomain = subdomain });
+}

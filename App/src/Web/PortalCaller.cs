@@ -11,12 +11,6 @@ internal sealed record PortalCaller
     /// <summary>Gets what the caller may do.</summary>
     public Access Access { get; init; } = new();
 
-    /// <summary>Gets the origin of the host asked, which a change has to come from.</summary>
-    public required string Origin { get; init; }
-
-    /// <summary>Gets a value indicating whether the host is a module's rather than the portal's.</summary>
-    public bool OnModule { get; init; }
-
     /// <summary>Gets a value indicating whether this is local administration.</summary>
     public bool IsLocal { get; init; }
 }

@@ -47,6 +47,28 @@ internal sealed class FakeSmtp : IDisposable
         throw new TimeoutException($"No mail to {to} with '{containing}' arrived among:\n{string.Join('\n', Messages.Select(Readable))}");
     }
 
+    /// <summary>Waits for the code mail of an address that is the given one in order, and returns its code.</summary>
+    public async Task<string> Code(string to, int nth = 1)
+    {
+        Stopwatch waited = Stopwatch.StartNew();
+        while (waited.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            string[] codes = [.. Messages.Select(Readable)
+                .Where(message => message.Contains($"To: {to}", StringComparison.Ordinal))
+                .Select(message => Regex.Match(message, "Your code is ([0-9]{6})"))
+                .Where(match => match.Success)
+                .Select(match => match.Groups[1].Value)];
+            if (codes.Length >= nth)
+            {
+                return codes[nth - 1];
+            }
+
+            await Task.Delay(100);
+        }
+
+        throw new TimeoutException($"Code {nth} to {to} did not arrive among:\n{string.Join('\n', Messages.Select(Readable))}");
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

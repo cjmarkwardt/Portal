@@ -13,7 +13,7 @@ internal interface IMaintenance
 /// <inheritdoc />
 /// <param name="portal">The portal, which says whether it is in maintenance.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Maintenance(IPortal portal, TimeProvider time) : IMaintenance
+internal sealed class Maintenance([FromKeyedServices(DevModule.Key)] IPortal portal, TimeProvider time) : IMaintenance
 {
     // The portal says it is in maintenance once every module has entered it; one that never does is given up on.
     private readonly TimeSpan entering = TimeSpan.FromMinutes(2);

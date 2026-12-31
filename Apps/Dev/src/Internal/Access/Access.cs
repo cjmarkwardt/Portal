@@ -297,6 +297,12 @@ internal sealed class Access : IAccess
             return source == Source.Everyone || RoleOf(suite, userId, product) >= (source == Source.Members ? Role.Reporter : Role.Developer);
         }
 
+        // Changes go with the source, to read: taking part in them takes a role, which "report" asks for.
+        if (key == PermissionKeys.SeeChanges && Has(suite, userId, PermissionKeys.SeeFiles, product))
+        {
+            return true;
+        }
+
         if (key == PermissionKeys.Download && VisibilityOf(suite, product) != Visibility.Private)
         {
             return true;

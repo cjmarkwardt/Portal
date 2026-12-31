@@ -61,7 +61,7 @@ public sealed class SightTests
         Assert.Null(reporter.Pause);
         Assert.Null(reporter.FailureReason);
         Assert.DoesNotContain("Secret", Json(reporter), StringComparison.Ordinal);
-        Assert.DoesNotContain("Secret", Json(await rig.Send("reporter", new GetNotifications())), StringComparison.Ordinal);
+        Assert.DoesNotContain("Secret", Json(rig.Notices.Of("reporter")), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -84,19 +84,6 @@ public sealed class SightTests
         {
             await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", list));
         }
-    }
-
-    [Fact]
-    public async Task AVisitorOfAPublicSuiteSeesNoChanges()
-    {
-        await using Rig rig = await Rig.Create();
-        string id = await Worked(rig);
-        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Open, Source = Source.Everyone });
-
-        Assert.NotEmpty((await rig.Send(null, new ListSuites())).Suites);
-        await Assert.ThrowsAsync<DevException>(() => rig.Send(null, new GetChange { ChangeId = id }));
-        Assert.Empty((await rig.Send(null, new ListChanges { SuiteId = rig.SuiteId })).Changes);
-        Assert.DoesNotContain((await rig.Send(null, new Search { SuiteId = rig.SuiteId, Text = "list" })).Results, result => result.Kind == "change");
     }
 
     [Fact]

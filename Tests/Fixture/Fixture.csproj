@@ -4,6 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OutputType>Library</OutputType>
     <RootNamespace>Markwardt.Portal.Fixture</RootNamespace>
     <AssemblyName>Fixture</AssemblyName>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

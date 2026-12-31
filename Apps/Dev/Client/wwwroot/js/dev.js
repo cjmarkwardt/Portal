@@ -82,52 +82,6 @@ function wave(samples) {
     return bytes;
 }
 
-async function worker() {
-    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        throw new Error("This browser cannot receive notifications. On an iPhone, add the site to the home screen first.");
-    }
-    await navigator.serviceWorker.register("service-worker.js");
-    return navigator.serviceWorker.ready;
-}
-
-function encode(buffer) {
-    return btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function describe(subscription) {
-    return { endpoint: subscription.endpoint, p256dh: encode(subscription.getKey("p256dh")), auth: encode(subscription.getKey("auth")) };
-}
-
-export async function subscription() {
-    if (!("serviceWorker" in navigator)) {
-        return null;
-    }
-    const registration = await navigator.serviceWorker.getRegistration();
-    const current = await registration?.pushManager?.getSubscription();
-    return current ? describe(current) : null;
-}
-
-export async function subscribe(key) {
-    if (await Notification.requestPermission() !== "granted") {
-        throw new Error("The browser does not allow notifications from this site.");
-    }
-    const registration = await worker();
-    const bytes = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), character => character.charCodeAt(0));
-    let current = await registration.pushManager.getSubscription();
-    current ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-    return describe(current);
-}
-
-export async function unsubscribe() {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    const current = await registration?.pushManager?.getSubscription();
-    if (!current) {
-        return null;
-    }
-    await current.unsubscribe();
-    return current.endpoint;
-}
-
 export async function copy(text) {
     await navigator.clipboard.writeText(text);
 }

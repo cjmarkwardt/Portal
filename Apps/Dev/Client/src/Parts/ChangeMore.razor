@@ -3,7 +3,7 @@
 @inject NavigationManager Navigation
 
 <More>
-    @if (Session.User is not null)
+    @if (Can(PermissionKeys.Report))
     {
         <Act Text="@(Summary.Followed ? "Unfollow" : "Follow")" Icon="star" Run="@(() => Page.Do(new SetFollowing { ChangeId = Summary.Id, Followed = !Summary.Followed }))" />
     }
@@ -182,7 +182,7 @@
     private async Task Replicate()
     {
         IdResult made = await Api.Send(new Replicate { ChangeId = Summary.Id, LineId = lineId });
-        Navigation.NavigateTo($"changes/{made.Id}");
+        Navigation.NavigateTo($"_/changes/{made.Id}");
     }
 
     private async Task AskCancel()
@@ -198,7 +198,7 @@
 
     private async Task Delete()
     {
-        string target = Summary.LineId is { } line ? $"lines/{line}" : $"suites/{Summary.SuiteId}";
+        string target = Summary.LineId is { } line ? $"_/lines/{line}" : $"_/suites/{Summary.SuiteId}";
         await Api.Send(new DeleteChange { ChangeId = Summary.Id });
         Navigation.NavigateTo(target);
     }

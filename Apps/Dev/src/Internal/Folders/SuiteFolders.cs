@@ -34,7 +34,7 @@ internal interface ISuiteFolders
 /// <inheritdoc />
 /// <param name="portal">The portal.</param>
 /// <param name="logger">The log.</param>
-internal sealed class SuiteFolders(IPortal portal, ILogger<SuiteFolders> logger) : ISuiteFolders
+internal sealed class SuiteFolders([FromKeyedServices(DevModule.Key)] IPortal portal, ILogger<SuiteFolders> logger) : ISuiteFolders
 {
     /// <inheritdoc />
     public async Task<string?> Find(string group, string suiteId, CancellationToken cancellation = default)

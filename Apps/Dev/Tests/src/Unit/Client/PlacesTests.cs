@@ -2,19 +2,19 @@ namespace Markwardt.Portal.Dev.Tests;
 
 public sealed class PlacesTests
 {
-    private readonly string suiteUrl = "suites/tools";
+    private readonly string suiteUrl = "tools";
 
-    private readonly string productUrl = "suites/tools/products/editor";
+    private readonly string productUrl = "tools/editor";
 
-    private readonly string lineUrl = "suites/tools/products/editor/lines/2.0";
+    private readonly string lineUrl = "tools/editor/lines/2.0";
 
-    private readonly string changeUrl = "suites/tools/products/editor/changes/4";
+    private readonly string changeUrl = "tools/editor/changes/4";
 
     private readonly Mock<IDevApi> api = new();
 
     private readonly Mock<IAddressBook> addresses = new();
 
-    private readonly Session signedIn = new() { PortalUrl = "https://portal.test/", SignInUrl = "https://portal.test/login", User = new() { Id = "u", Name = "Ada" } };
+    private readonly Session signedIn = new() { User = new() { Id = "u", Name = "Ada" } };
 
     public PlacesTests()
     {
@@ -26,7 +26,7 @@ public sealed class PlacesTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("agents")]
+    [InlineData("_/agents")]
     [InlineData("?tab=notices")]
     public async Task APageOutsideEverySuiteHasNothingAboveItOrInItsMenu(string address)
     {
@@ -122,7 +122,7 @@ public sealed class PlacesTests
         Answer<GetProduct, ProductView>(Product());
         Answer<GetLine, LineView>(new()
         {
-            Line = new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl },
+            Line = new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl, FilesAddress = $"{lineUrl}/files" },
             ProductName = "Editor",
             Kind = ProductKind.Maintained,
             State = LifeState.Active,
@@ -140,7 +140,7 @@ public sealed class PlacesTests
     [Fact]
     public async Task ARollingProductOffersWhatItsLineDoes()
     {
-        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles, PermissionKeys.Download));
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report, PermissionKeys.SeeFiles, PermissionKeys.Download));
 
         Place place = await Find(productUrl, signedIn);
 
@@ -151,7 +151,7 @@ public sealed class PlacesTests
     [Fact]
     public async Task AReporterWhoIsNotAMemberIsOfferedNoMembers()
     {
-        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges) with { IsMember = false });
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report) with { IsMember = false });
 
         Place place = await Find(productUrl, signedIn);
 
@@ -163,8 +163,8 @@ public sealed class PlacesTests
     {
         Answer<GetProduct, ProductView>(Product() with
         {
-            Can = [PermissionKeys.SeeChanges, PermissionKeys.SeeFiles],
-            Lines = [new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl }],
+            Can = [PermissionKeys.SeeChanges, PermissionKeys.Report, PermissionKeys.SeeFiles],
+            Lines = [new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl, FilesAddress = $"{lineUrl}/files" }],
         });
 
         Place place = await Find(productUrl, signedIn);
@@ -183,6 +183,16 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task WhoOnlyReadsChangesWithTheSourceIsOfferedNoWorkOrSettings()
+    {
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.SeeFiles) with { IsMember = false });
+
+        Place place = await Find(productUrl, signedIn);
+
+        Assert.Equal(["Uses", "Files", "Download Zip"], place.Menu.Select(link => link.Text));
+    }
+
+    [Fact]
     public async Task AReleaseOffersItsFilesAndDownloadInItsMenu()
     {
         Answer<GetRelease, ReleaseView>(new()
@@ -194,7 +204,7 @@ public sealed class PlacesTests
             Output = string.Empty,
             Can = [PermissionKeys.SeeFiles],
         });
-        Answer<GetProduct, ProductView>(Product() with { Lines = [new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl }] });
+        Answer<GetProduct, ProductView>(Product() with { Lines = [new() { Id = "l", ProductId = "p", Name = "2.0", Address = lineUrl, FilesAddress = $"{lineUrl}/files" }] });
         Names($"{productUrl}/releases/2.0.1", AddressKind.Release, "v");
 
         Place place = await Find($"{productUrl}/releases/2.0.1", signedIn);
@@ -232,7 +242,7 @@ public sealed class PlacesTests
         });
         Answer<GetProduct, ProductView>(Product());
 
-        Place place = await Find("runs/r", signedIn);
+        Place place = await Find("_/runs/r", signedIn);
 
         Assert.Equal("Deploy", place.Title);
         Assert.Equal(["Suites", "Tools", "Editor"], place.Trail.Select(link => link.Text));
@@ -244,7 +254,7 @@ public sealed class PlacesTests
     public async Task TheProductOfASingleProductSuiteOffersWhatTheSuiteDoesAndLeavesItsLevelOut()
     {
         Answer<ListSuites, SuiteList>(new() { Suites = [new() { Id = "s", Name = "Tools", Address = suiteUrl, State = LifeState.Active, IsSingle = true }] });
-        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges) with { IsSingle = true });
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report) with { IsSingle = true });
         Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.RunAi, PermissionKeys.Resources, PermissionKeys.SuiteSettings) with { IsSingle = true });
 
         Place place = await Find(productUrl, signedIn);
@@ -294,7 +304,7 @@ public sealed class PlacesTests
         => new() { Id = "p", SuiteId = "s", Name = "Editor", Address = productUrl, UrlId = "editor", Kind = ProductKind.Maintained, State = LifeState.Active, IsMember = true, ApiUrl = string.Empty };
 
     private ProductView Rolling(params string[] can)
-        => Product() with { Kind = ProductKind.Rolling, Can = [.. can], Lines = [new() { Id = "l", ProductId = "p", Name = "Editor", Address = productUrl }] };
+        => Product() with { Kind = ProductKind.Rolling, Can = [.. can], Lines = [new() { Id = "l", ProductId = "p", Name = "Editor", Address = productUrl, FilesAddress = $"{productUrl}/files" }] };
 
     private ChangeView Change(IReadOnlyList<string> can)
         => new()

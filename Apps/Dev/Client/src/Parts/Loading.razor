@@ -1,15 +1,28 @@
 @* What a page shows instead of its content while there is none, and what went wrong with loading it again. *@
-@if (Problem is not null)
+@inject IDevState State
+@if (!Loaded && Refusal is not null && State.Session is { User: null })
 {
-    <div class="card flash bad" role="alert">@Problem</div>
+    @* What is not found may be private, so it says so and offers the login without asking for it. *@
+    @if (Refusal == HttpStatusCode.NotFound)
+    {
+        <div class="card flash bad" role="alert">@Problem</div>
+    }
+    <LoginNeeded Opens="@(Refusal != HttpStatusCode.NotFound)" />
 }
-@if (Loaded)
+else
 {
-    @ChildContent
-}
-else if (Problem is null)
-{
-    <div class="loading">Loading...</div>
+    @if (Problem is not null)
+    {
+        <div class="card flash bad" role="alert">@Problem</div>
+    }
+    @if (Loaded)
+    {
+        @ChildContent
+    }
+    else if (Problem is null)
+    {
+        <div class="loading">Loading...</div>
+    }
 }
 
 @code {
@@ -20,6 +33,10 @@ else if (Problem is null)
     /// <summary>Gets or sets what went wrong.</summary>
     [Parameter]
     public string? Problem { get; set; }
+
+    /// <summary>Gets or sets how the server refused what is shown, when it did.</summary>
+    [Parameter]
+    public HttpStatusCode? Refusal { get; set; }
 
     /// <summary>Gets or sets the content.</summary>
     [Parameter]

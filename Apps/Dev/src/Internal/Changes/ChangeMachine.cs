@@ -207,15 +207,20 @@ internal interface IChangeMachine
     void Note(ChangeData change, string text);
 
     /// <summary>
-    /// Notifies those who follow a change and may see what happened. Followers below Developer hear only of what they
-    /// may see, never of the AI work, how it went or why it waits.
+    /// Tells of what happened to a change those who follow it, who asked to hear, and whoever made or reported it.
     /// </summary>
     /// <param name="suite">The suite.</param>
     /// <param name="change">The change.</param>
     /// <param name="text">The text.</param>
-    /// <param name="actorId">Who did it, who has then seen it; null for Dev itself.</param>
-    /// <param name="isForAll">Whether it is of a comment, or of the change being opened, merged or cancelled.</param>
-    void Tell(SuiteState suite, ChangeData change, string text, string? actorId, bool isForAll = false);
+    /// <param name="actorId">Who did it, who is not told.</param>
+    void Activity(SuiteState suite, ChangeData change, string text, string? actorId);
+
+    /// <summary>Tells someone that a change waits for them, if they may see its work.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="change">The change.</param>
+    /// <param name="userId">Who can act on it.</param>
+    /// <param name="text">The text.</param>
+    void Needs(SuiteState suite, ChangeData change, string userId, string text);
 }
 
 /// <inheritdoc />
@@ -257,7 +262,6 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         // What is sent is part of the change's AI work, which all who see that see.
         prompt.IsPrivate = false;
         change.CreditIds.Add(prompt.UserId!);
-        change.FollowerIds.Add(prompt.UserId!);
         Touch(change, prompt.UserId);
         JobData? job = suite.Jobs.Find(change.JobId);
         if (change.State == ChangeState.Working && job is not null)
@@ -321,6 +325,10 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         job.LimitPause = false;
         job.Pausing = true;
         job.PausedBy = by;
+        if (job.UserId.Length > 0 && job.UserId != userId)
+        {
+            Needs(suite, change, job.UserId, $"Paused by {by}");
+        }
 
         // A runner that is not there cannot cut anything off, so the work is given up here and it is told when it is back.
         if (mode == PauseMode.Hard && job.ComputerId is { } away && job.Delivered is not null && !link.IsOnline(away))
@@ -807,7 +815,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             change.UpdateTried = null;
             change.UpdateFailure = why;
             EndUpdate(suite, change, job, $"The update stopped. {why}");
-            Tell(suite, change, "The update failed", null);
+            Started(suite, change, job.UserId, "The update failed");
             return;
         }
 
@@ -823,10 +831,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         Note(change, why);
         Touch(change, null);
         GoOnElsewhere(suite, change, job.UserId);
-        if (change.State == ChangeState.Paused)
-        {
-            Tell(suite, change, "The work waits", null);
-        }
+        Waited(suite, change, job.UserId);
     }
 
     /// <inheritdoc />
@@ -842,6 +847,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         {
             change.Loop = null;
             Automate(suite, change);
+            Started(suite, change, loop.UserId, "The loop finished");
             return;
         }
 
@@ -978,21 +984,14 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
             change.MergesDespite = false;
             change.HasFiles = change.HasFiles || hasChanges;
             change.Loop = null;
-            Tell(suite, change, "Merged", change.MergeUserId, isForAll: true);
+            notifier.Withdraw($"change:{change.Id}", NoticeKinds.Needs);
+            Started(suite, change, change.MergeUserId, "Merged");
+            Activity(suite, change, "Merged", change.MergeUserId);
 
             // What it altered stays in the repository, so only the copy is freed.
             jobs.Forget(suite, change);
             dependencies.Landed(suite, change);
             behind.Count(suite, change.LineId);
-            foreach (ChangeData waiting in dependencies.Dependents(suite, change.Id))
-            {
-                if (waiting.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
-                    && dependencies.Unmet(suite, waiting).All(item => item.On.State is ChangeState.Merged or ChangeState.Released))
-                {
-                    Tell(suite, waiting, "What it depends on is merged", null);
-                }
-            }
-
             Unblock(suite);
             PumpMerges(suite);
             return;
@@ -1007,19 +1006,21 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         else if (job.Pausing && !job.Restart && (change.Queued.Count > 0 || change.Loop is not null))
         {
             SetPaused(change, new() { Reason = job.LimitPause ? "Waiting: at the usage limit." : $"Paused by {job.PausedBy}", IsLimit = job.LimitPause, UserId = job.UserId });
+            Waited(suite, change, job.UserId);
         }
         else if (change.Queued.Count > 0)
         {
             StartNext(suite, change);
+            Waited(suite, change, job.UserId);
         }
         else
         {
             change.State = ChangeState.Ready;
             Loop(suite, change);
             Automate(suite, change);
-            if (change.State == ChangeState.Ready && change.Loop is null)
+            if (change.State != ChangeState.Working && change.Loop is null)
             {
-                Tell(suite, change, "The work is done", null);
+                Started(suite, change, job.UserId, "The work is done");
             }
         }
     }
@@ -1088,17 +1089,18 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         if (job.Restart || job.LimitPause)
         {
             GoOnElsewhere(suite, change, job.UserId);
-            if (change.State == ChangeState.Paused)
-            {
-                Tell(suite, change, "The work waits", null);
-            }
-
+            Waited(suite, change, job.UserId);
             return;
         }
 
         SetPaused(change, new() { Reason = job.PausedBy is null ? "Paused" : $"Paused by {job.PausedBy}" });
         Touch(change, null);
-        Tell(suite, change, change.Pause!.Reason, null);
+
+        // One asked for by someone was told of as it was asked.
+        if (job.PausedBy is null)
+        {
+            Needs(suite, change, job.UserId, "The work is paused");
+        }
     }
 
     /// <inheritdoc />
@@ -1125,7 +1127,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         {
             change.UpdateFailure = error;
             EndUpdate(suite, change, job, $"The update failed: {error}");
-            Tell(suite, change, "The update failed", null);
+            UpdateFailed(suite, change, job);
             return;
         }
 
@@ -1141,7 +1143,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         SetPaused(change, new() { Reason = error, IsFailure = true });
         Note(change, $"The work failed: {error}");
         Touch(change, null);
-        Tell(suite, change, "The work failed", null);
+        Started(suite, change, job.UserId, "The work failed");
     }
 
     /// <inheritdoc />
@@ -1190,12 +1192,66 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         => Thread(change, ThreadEntryKind.Note, "", text, [], null);
 
     /// <inheritdoc />
-    public void Tell(SuiteState suite, ChangeData change, string text, string? actorId, bool isForAll = false)
+    public void Activity(SuiteState suite, ChangeData change, string text, string? actorId)
     {
         ProductData product = suite.Products.Find(change.ProductId)!;
-        IReadOnlyList<string> users = access.Actual<IReadOnlyList<string>>(() => [.. change.FollowerIds.Except(change.UnfollowerIds)
-            .Where(id => id != actorId && access.Has(suite.Data, id, isForAll ? PermissionKeys.SeeChanges : PermissionKeys.SeeWork, product))]);
-        notifier.Notify(users, $"{product.Name} #{change.Number} {change.Title}", text, $"changes/{change.Id}");
+        IReadOnlyList<string> users = access.Actual<IReadOnlyList<string>>(() => [.. change.FollowedByIds.Append(change.ReporterId).Distinct()
+            .Where(id => id != actorId && access.Has(suite.Data, id, PermissionKeys.Report, product))]);
+        PortalNotice notice = Notice(suite, change, NoticeKinds.Activity, text);
+        notifier.Tell(suite, notice with { IsAsked = true }, users.Where(change.FollowedByIds.Contains));
+        notifier.Tell(suite, notice, users.Where(id => !change.FollowedByIds.Contains(id)));
+    }
+
+    /// <inheritdoc />
+    public void Needs(SuiteState suite, ChangeData change, string userId, string text)
+    {
+        ProductData product = suite.Products.Find(change.ProductId)!;
+        if (access.Actual(() => access.Has(suite.Data, userId, PermissionKeys.SeeWork, product)))
+        {
+            notifier.Tell(suite, Notice(suite, change, NoticeKinds.Needs, text), [userId]);
+        }
+    }
+
+    // How what someone started finished or failed.
+    private void Started(SuiteState suite, ChangeData change, string? userId, string text)
+    {
+        ProductData product = suite.Products.Find(change.ProductId)!;
+        if (userId is { Length: > 0 } && access.Actual(() => access.Has(suite.Data, userId, PermissionKeys.Report, product)))
+        {
+            notifier.Tell(suite, Notice(suite, change, NoticeKinds.Started, text), [userId]);
+        }
+    }
+
+    private PortalNotice Notice(SuiteState suite, ChangeData change, string kind, string text)
+        => new()
+        {
+            Kind = kind,
+            Thing = $"change:{change.Id}",
+            Title = $"{suite.Products.Find(change.ProductId)!.Name} #{change.Number} {change.Title}",
+            Text = text,
+            Path = $"_/changes/{change.Id}",
+        };
+
+    // Work that waits for an agent is taken up by itself, though its starter may want to choose another.
+    private void Waited(SuiteState suite, ChangeData change, string userId)
+    {
+        if (change is { State: ChangeState.Paused, Pause.IsLimit: true })
+        {
+            Needs(suite, change, userId, "The work waits for an agent");
+        }
+    }
+
+    // An update or merge that failed, told to who started it, and otherwise to who waits on it.
+    private void UpdateFailed(SuiteState suite, ChangeData change, JobData job)
+    {
+        if (job.UserId.Length > 0)
+        {
+            Started(suite, change, job.UserId, "The update failed");
+        }
+        else
+        {
+            Needs(suite, change, change.AutoMergeBy ?? change.AutoCompleteBy ?? change.ReporterId, "The update failed");
+        }
     }
 
     private void StartNext(SuiteState suite, ChangeData change)
@@ -1352,6 +1408,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.CompatibilityWarning = null;
         change.JobId = job.Id;
         jobs.Submit(suite, job);
+        notifier.Withdraw($"change:{change.Id}", NoticeKinds.Needs);
         return true;
     }
 
@@ -1384,6 +1441,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.JobId = job.Id;
         change.MergeRetryAt = null;
         jobs.Submit(suite, job);
+        notifier.Withdraw($"change:{change.Id}", NoticeKinds.Needs);
     }
 
     private void UpdateFreely(SuiteState suite, ChangeData change, string? userId)
@@ -1451,11 +1509,6 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.Missing.RemoveAll(includes.Contains);
         change.CheckpointBehind = false;
         change.ReadAgain |= change.Sessions.Count > 0;
-        if (userId is not null)
-        {
-            change.FollowerIds.Add(userId);
-        }
-
         Restart(change);
         Note(change, userId is null ? "Auto update brought it up to date." : $"{voices.Mark(userId)} updated it.");
         Touch(change, userId);
@@ -1504,12 +1557,12 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         if (userId is not null)
         {
             change.CreditIds.Add(userId);
-            change.FollowerIds.Add(userId);
         }
 
         Note(change, userId is null ? "Auto update started." : $"{voices.Mark(userId)} started an update.");
         Touch(change, userId);
         jobs.Submit(suite, job);
+        notifier.Withdraw($"change:{change.Id}", NoticeKinds.Needs);
     }
 
     private void Unblock(SuiteState suite, ChangeData change)
@@ -1594,11 +1647,6 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         Restart(change);
         GoOn(suite, change, job.Before ?? ChangeState.Ready);
 
-        // An auto update happens over and over, so followers hear only when one fails.
-        if (change.State != ChangeState.Working && job.UserId.Length > 0)
-        {
-            Tell(suite, change, "Updated", null);
-        }
     }
 
     // Takes an updated change on from the state it was in.
@@ -1779,7 +1827,7 @@ internal sealed class ChangeMachine(IAccess access, IBriefs briefs, IJobs jobs, 
         change.FailureReason = error;
         Note(change, $"The merge failed: {error}");
         Touch(change, null);
-        Tell(suite, change, "The merge failed", null);
+        Started(suite, change, change.MergeUserId, "The merge failed");
     }
 
     private string Instructions(SuiteState suite, ChangeData change, bool bringsIn = false)

@@ -1,10 +1,11 @@
 @* The account's runners as bars, this computer's first, each opening to what is on it. *@
-@page "/runners"
+@page "/_/runners"
 @inherits LiveView
 @inject ILocalRunner Local
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null)
     {
+        <OnScreen Things="@([.. view.Runners.SelectMany(runner => runner.Engines.Select(engine => $"engine:{engine.Engine.Id}").Concat(runner.ImageEngines.Select(engine => $"engine:{engine.Engine.Id}"))).Take(100)])" />
         <header class="page-head">
             <div class="page-title">
                 <h1>Runners</h1>
@@ -151,7 +152,7 @@
         </text>;
 
     private IEnumerable<string> EngineWarnings(Runner runner)
-        => runner.Engines.Where(engine => engine.Engine.NeedsSignIn).Select(engine => engine.Engine.UsesApiKey ? "Key Missing" : "Signed Out")
+        => runner.Engines.Where(engine => engine.Engine.NeedsSignIn).Select(engine => engine.Engine.UsesApiKey ? "Key Missing" : "Logged Out")
             .Concat(runner.ImageEngines.Where(engine => !engine.Engine.IsLocal && !engine.Engine.HasKey).Select(_ => "Key Missing"));
 
     private IEnumerable<string> RunnerWarnings(Runner runner)

@@ -14,7 +14,7 @@ if [ -z "$dotnet" ] || ! "$dotnet" --list-sdks | grep -q '^10\.'; then
   dotnet="$home/dotnet/dotnet"
 fi
 
-curl -fsSL "$url/runner/linux" -o "$home/package.zip"
+curl -fsSL "$url/_/runner/linux" -o "$home/package.zip"
 rm -rf "$home/app/install"
 mkdir -p "$home/app/install"
 if command -v unzip >/dev/null; then

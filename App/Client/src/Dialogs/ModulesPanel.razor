@@ -1,0 +1,34 @@
+@inherits PortalPage
+
+@if (Problem is not null)
+{
+    <div class="card"><p class="bad">@Problem</p></div>
+}
+else if (view is not null)
+{
+    <div class="card">
+        <table class="stack">
+            <thead><tr><th>Module</th><th>Address</th><th>State</th></tr></thead>
+            <tbody>
+                @foreach (ModuleRow module in view.Modules)
+                {
+                    <tr>
+                        <td>
+                            <a href="@Navigation.DialogAddress("admin", ("at", $"modules/{module.Id}"))">@module.Name</a>
+                        </td>
+                        <td data-label="Address"><a href="@($"{module.Url}/")" target="_top">@module.Address</a></td>
+                        <td data-label="State"><State Value="@module.State" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private ModulesView? view;
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => view = await Api.Get<ModulesView>("_portal/admin/modules");
+}

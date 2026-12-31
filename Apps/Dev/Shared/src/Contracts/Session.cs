@@ -8,23 +8,8 @@ public sealed record Session
     /// <summary>The viewer, or null for a visitor.</summary>
     public Me? User { get; init; }
 
-    /// <summary>The portal's address.</summary>
-    public required string PortalUrl { get; init; }
-
-    /// <summary>Where a visitor goes to sign in.</summary>
-    public required string SignInUrl { get; init; }
-
-    /// <summary>The modules for the header.</summary>
-    public IReadOnlyList<AppLink> Apps { get; init; } = [];
-
     /// <summary>Whether the viewer may create suites.</summary>
     public bool CanCreateSuites { get; init; } = false;
-
-    /// <summary>The public key for browser push.</summary>
-    public string? PushKey { get; init; }
-
-    /// <summary>How many notifications are unread.</summary>
-    public int Unread { get; init; } = 0;
 
     /// <summary>Gets the lower role the user has taken on, if any.</summary>
     public AssumedRole? Assumed { get; init; }

@@ -1,0 +1,77 @@
+@* Administration, in its dialog: its sections and their sub views, which the address names. *@
+@implements IDisposable
+@inject IAccount Account
+@inject NavigationManager Navigation
+
+<nav class="tabbar even" aria-label="Administration">
+    @foreach (HeaderLink area in sections)
+    {
+        <a class="@(area.Url == Section ? "active" : null)" href="@Navigation.DialogAddress("admin", ("at", area.Url))" aria-current="@(area.Url == Section ? "page" : null)" @key="area.Url">
+            @area.Text
+            @if (area.Url == "users" && Account.Me is { } me && me.Waiting + me.Reports > 0)
+            {
+                <span class="badge warn">@(me.Waiting + me.Reports)</span>
+            }
+            else if (area.Url == "settings" && Account.Me is { UpdateWaiting: true })
+            {
+                <span class="badge accent">Update</span>
+            }
+            else if (area.Url == "storage" && Account.Me is { StorageWarning: true })
+            {
+                <span class="badge warn" title="Storage Warning">!</span>
+            }
+        </a>
+    }
+</nav>
+@switch (Section)
+{
+    case "users":
+        <UsersPanel Id="@Item" />
+        break;
+    case "settings":
+        <SettingsPanel />
+        break;
+    case "storage":
+        <StoragePanel />
+        break;
+    default:
+        if (Item is { } module)
+        {
+            <ModulePanel Id="@module" />
+        }
+        else
+        {
+            <ModulesPanel />
+        }
+
+        break;
+}
+
+@code {
+    private readonly HeaderLink[] sections =
+    [
+        new("Modules", "modules"),
+        new("Users", "users"),
+        new("Settings", "settings"),
+        new("Storage", "storage"),
+    ];
+
+    /// <summary>Gets or sets the section, followed by what in it is shown, such as <c>users/ID</c>.</summary>
+    [Parameter]
+    public string? At { get; set; }
+
+    private string Section => At?.Split('/')[0] is { } named && sections.Any(area => area.Url == named) ? named : sections[0].Url;
+
+    private string? Item => At?.Split('/', 2) is [_, { Length: > 0 } item] ? item : null;
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Account.Changed -= Redraw;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => Account.Changed += Redraw;
+
+    private void Redraw()
+        => InvokeAsync(StateHasChanged);
+}

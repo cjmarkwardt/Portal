@@ -6,7 +6,7 @@ namespace Markwardt.Portal;
 internal static class PortalServer
 {
     /// <summary>Builds the portal, which the caller then starts.</summary>
-    public static async Task<WebApplication> Build(PortalConfig config, Action<IServiceCollection>? configure = null, CancellationToken cancellation = default)
+    public static async Task<WebApplication> Build(PortalConfig config, Action<IServiceCollection>? configure = null, IModuleCatalog? modules = null, CancellationToken cancellation = default)
     {
         Directory.CreateDirectory(config.DataFolder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
@@ -52,10 +52,11 @@ internal static class PortalServer
         services.AddSingleton<IReleaseSource, ReleaseSource>();
         services.AddSingleton<IAppStore, AppStore>();
         services.AddSingleton<ICommandRunner, CommandRunner>();
-        services.AddSingleton<IModuleCatalog>(_ => ModuleCatalog.BuiltIn());
+        IModuleCatalog catalog = modules ?? ModuleCatalog.BuiltIn();
+        services.AddSingleton(catalog);
         services.AddSingleton<IModuleFiles, ModuleFiles>();
-        services.AddSingleton<IModuleLoader, ModuleLoader>();
-        services.AddSingleton<IModuleRequests, ModuleRequests>();
+        services.AddSingleton<IModuleStates, ModuleStates>();
+        services.AddSingleton<IModuleLogs, ModuleLogs>();
         services.AddSingleton<IDrives, Drives>();
         services.AddSingleton<IFolderAccess, FolderAccess>();
         services.AddSingleton<IFileTree, FileTree>();
@@ -67,7 +68,6 @@ internal static class PortalServer
         services.AddSingleton<IPortalBackups, PortalBackups>();
         services.AddSingleton<IEndpointGroup, StorageAdminApi>();
         services.AddSingleton<IModulePortals, ModulePortals>();
-        services.AddSingleton<ICrashLog, CrashLog>();
 
         // Under systemd a worker is a service of its own; anywhere else it is a process of the portal.
         if (System.Environment.GetEnvironmentVariable(Installer.SupervisedVariable) == "1")
@@ -85,23 +85,22 @@ internal static class PortalServer
         services.AddSingleton<IPartUploads>(provider => new IPartUploads.Factory().Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPushSender, PushSender>();
         services.AddSingleton<IPushService, PushService>();
+        services.AddSingleton<IScreens, Screens>();
+        services.AddSingleton<INotices, Notices>();
+        services.AddSingleton<IAdminNotices, AdminNotices>();
         services.AddSingleton<IDataExport, DataExport>();
         services.AddSingleton<ILegalPages, LegalPages>();
         services.AddSingleton<IModuleHost, ModuleHost>();
         services.AddSingleton<IAccountHooks>(provider => provider.GetRequiredService<IModuleHost>());
         services.AddSingleton<IReservedApi, ReservedApi>();
-        services.AddSingleton<IModuleCheck, ModuleCheck>();
         services.AddSingleton<IAppManager, AppManager>();
         services.AddSingleton<IRestart, Restart>();
         services.AddSingleton<IPortalUpdater, PortalUpdater>();
         services.AddSingleton<IReachability, Reachability>();
         services.AddSingleton<IConnectionRegistry, ConnectionRegistry>();
-        services.AddSingleton<IAuthorizationCodes, AuthorizationCodes>();
         services.AddSingleton<IPortalCookies, PortalCookies>();
-        services.AddSingleton<IAppGateway, AppGateway>();
         services.AddSingleton<IClientFiles, ClientFiles>();
         services.AddSingleton<IPortalSite, PortalSite>();
-        services.AddSingleton<IEndpointGroup, AuthorizeEndpoint>();
         services.AddSingleton<IEndpointGroup, MeApi>();
         services.AddSingleton<IEndpointGroup, SessionApi>();
         services.AddSingleton<IEndpointGroup, AccountApi>();
@@ -110,12 +109,26 @@ internal static class PortalServer
         services.AddSingleton<IEndpointGroup, MailAdminApi>();
         services.AddSingleton<IEndpointGroup, SystemAdminApi>();
         services.AddSingleton<IEndpointGroup, MessageApi>();
+        services.AddSingleton<IEndpointGroup, NoticeApi>();
         services.AddSingleton<IEndpointGroup, MessageAdminApi>();
         services.AddSingleton<IEndpointGroup, LegalApi>();
         services.AddHostedService<MailDelivery>();
         services.AddHostedService<PeriodicTasks>();
         services.AddHostedService<PushDelivery>();
+
+        // Every module is in the container whether it is enabled or not, and each sees the portal as its own.
+        services.AddPortalPermissions();
+        services.AddSingleton<MatcherPolicy, ModuleMatcherPolicy>();
+        foreach (BuiltInModule module in catalog.Modules)
+        {
+            services.AddKeyedSingleton(module.Id, (provider, key) => provider.GetRequiredService<IModulePortals>().Create((string)key!));
+            module.Instance.Add(services);
+        }
+
         configure?.Invoke(services);
+
+        // After the above, which may clear where the portal logs to: a module's log is part of the portal.
+        services.AddSingleton<ILoggerProvider>(provider => provider.GetRequiredService<IModuleLogs>());
 
         WebApplication app = builder.Build();
         await app.Services.GetRequiredService<IDatabase>().Initialize(cancellation);
@@ -131,11 +144,9 @@ internal static class PortalServer
     private static void Route(WebApplication app, PortalConfig config)
     {
         PortalInstance instance = app.Services.GetRequiredService<PortalInstance>();
+        PortalInstallation installation = app.Services.GetRequiredService<PortalInstallation>();
         IPortalSite site = app.Services.GetRequiredService<IPortalSite>();
-        IAppStore apps = app.Services.GetRequiredService<IAppStore>();
-        IAppGateway gateway = app.Services.GetRequiredService<IAppGateway>();
-
-        IAppManager manager = app.Services.GetRequiredService<IAppManager>();
+        IClientFiles files = app.Services.GetRequiredService<IClientFiles>();
 
         app.Use(async (context, next) =>
         {
@@ -157,56 +168,73 @@ internal static class PortalServer
 
             if (context.Request.Path == Reachability.PingPath)
             {
-                await context.Response.WriteAsJsonAsync(new { instance = instance.Id });
+                await context.Response.WriteAsJsonAsync(new { instance = instance.Id, version = installation.Version });
                 return;
             }
 
-            // Only the portal is on the local port, never an app.
-            if (local)
-            {
-                await site.Invoke(context, next);
-                return;
-            }
-
-            string host = context.Request.Host.Host.TrimEnd('.').ToLowerInvariant();
-            if (host == config.PortalHost)
-            {
-                await site.Invoke(context, next);
-                return;
-            }
-
-            if (host.EndsWith($".{config.Domain}", StringComparison.Ordinal))
-            {
-                // While the portal is still starting the modules, requests for them wait, as they do while it is restarting.
-                await manager.Ready.WaitAsync(context.RequestAborted);
-                string subdomain = host[..^(config.Domain.Length + 1)];
-                if (await apps.FindBySubdomain(subdomain, context.RequestAborted) is { } found)
-                {
-                    await gateway.Handle(context, found, subdomain);
-                    return;
-                }
-            }
-
-            await Page.Message(context, StatusCodes.Status404NotFound, "Nothing Here", "There is no module at this address.", ($"{config.PortalUrl}/", "Portal"));
+            await next(context);
         });
+        app.Use(site.Invoke);
+        app.UseWebSockets();
+
+        FileExtensionContentTypeProvider types = new();
+        types.Mappings[".wasm"] = "application/wasm";
+        types.Mappings[".dat"] = "application/octet-stream";
+        types.Mappings[".blat"] = "application/octet-stream";
+        types.Mappings[".webmanifest"] = "application/manifest+json";
+        StaticFileOptions options = new()
+        {
+            FileProvider = files,
+            ContentTypeProvider = types,
+            ServeUnknownFileTypes = true,
+            DefaultContentType = "application/octet-stream",
+
+            // "private" keeps a proxy from replacing this: Cloudflare otherwise lets browsers keep scripts for hours.
+            OnPrepareResponse = served => served.Context.Response.Headers.CacheControl = "private, no-cache",
+        };
+
+        // Only the web app's own files, which hold nothing secret, so compressing them over HTTPS gives nothing away.
+        app.UseWhen(
+            context => context.Request.Path.Value is { } path && (path.StartsWith("/_framework/", StringComparison.Ordinal) || path.StartsWith("/_content/", StringComparison.Ordinal)),
+            branch => branch.UseResponseCompression());
+        app.UseStaticFiles(options);
+        app.UseRouting();
+        app.UseAuthentication();
+        app.UseAuthorization();
+
+        // The fallback below leaves out addresses that look like file names; a page opened at one, such as a version
+        // number, is still the web app's.
+        app.Use((context, next) =>
+        {
+            if (context.GetEndpoint() is null && HttpMethods.IsGet(context.Request.Method) && Path.HasExtension(context.Request.Path.Value)
+                && context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+            {
+                context.Request.Path = "/index.html";
+            }
+
+            return next(context);
+        });
+        app.UseStaticFiles(options);
 
         foreach (IEndpointGroup group in app.Services.GetServices<IEndpointGroup>())
         {
             group.Map(app);
         }
 
-        // On the portal's own host; a module's gateway answers the same on its host.
+        foreach (BuiltInModule module in app.Services.GetRequiredService<IModuleCatalog>().Modules)
+        {
+            module.Instance.Map(app.MapGroup(string.Empty).WithMetadata(new ModuleEndpoint(module.Id)));
+        }
+
         IReservedApi reserved = app.Services.GetRequiredService<IReservedApi>();
         app.Map($"{PortalProtocol.ReservedPath}/{{**rest}}", (RequestDelegate)(async context =>
         {
             Viewer? viewer = Viewer.Of(context);
-            bool local = context.Connection.LocalPort == config.LocalPort;
             PortalCaller caller = new()
             {
                 User = viewer?.User,
                 Access = viewer?.Access ?? new Access(),
-                Origin = local ? $"http://{context.Request.Host.Value}" : config.PortalUrl,
-                IsLocal = local,
+                IsLocal = context.Connection.LocalPort == config.LocalPort,
             };
             context.Request.Path.StartsWithSegments(PortalProtocol.ReservedPath, out PathString rest);
             if (!await reserved.Handle(context, rest, caller))
@@ -214,9 +242,6 @@ internal static class PortalServer
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
             }
         }));
-
-        // An address of the API that does not exist is not a page of the web app.
-        app.Map("/api/{**rest}", () => Results.NotFound());
-        app.MapPortalClient(app.Services.GetRequiredService<IClientFiles>());
+        app.MapFallbackToFile("index.html", options);
     }
 }

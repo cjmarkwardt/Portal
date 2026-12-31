@@ -1,135 +1,62 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Tells people what happened, in the app and by browser push.</summary>
+/// <summary>
+/// Tells people what happened, through the notices of the portal. Each only within <see cref="IStore.Run{T}" />, and
+/// done once that change is saved.
+/// </summary>
 internal interface INotifier
 {
-    /// <summary>The key browsers subscribe with; only within <see cref="IStore.Run{T}" />.</summary>
-    /// <returns>The public key.</returns>
-    string PushKey();
-
-    /// <summary>Notifies users; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <summary>Tells people of something.</summary>
+    /// <param name="suite">The suite it is of, whose banned are told nothing, or <see langword="null" />.</param>
+    /// <param name="notice">The notice, whose title and text may name people by mark.</param>
     /// <param name="userIds">Who.</param>
-    /// <param name="title">The title.</param>
-    /// <param name="text">The text.</param>
-    /// <param name="url">Where it leads, within the web app.</param>
-    void Notify(IEnumerable<string> userIds, string title, string text, string url);
+    void Tell(SuiteState? suite, PortalNotice notice, IEnumerable<string> userIds);
 
-    /// <summary>Takes back what someone was told of a suite; only within <see cref="IStore.Run{T}" />.</summary>
+    /// <summary>Takes back what was told of a thing, to everyone.</summary>
+    /// <param name="thing">The thing.</param>
+    /// <param name="kind">Only of this kind.</param>
+    void Withdraw(string thing, string? kind = null);
+
+    /// <summary>Takes back what was told of a suite and what is in it.</summary>
     /// <param name="suite">The suite.</param>
-    /// <param name="userId">Who.</param>
-    void Withdraw(SuiteState suite, string userId);
+    /// <param name="userId">From whom only.</param>
+    void Withdraw(SuiteState suite, string? userId = null);
 }
 
 /// <inheritdoc />
 /// <param name="store">The state.</param>
-/// <param name="push">The push messages.</param>
 /// <param name="portal">The portal.</param>
-/// <param name="time">The clock.</param>
-/// <param name="logger">The log.</param>
 /// <param name="voices">Puts current names in place of marks.</param>
-internal sealed class Notifier(IStore store, IPushSender push, IPortal portal, TimeProvider time, ILogger<Notifier> logger, IVoices voices) : INotifier
+internal sealed class Notifier(IStore store, [FromKeyedServices(DevModule.Key)] IPortal portal, IVoices voices) : INotifier
 {
     /// <inheritdoc />
-    public string PushKey()
-        => push.PublicKey(Key());
-
-    /// <inheritdoc />
-    public void Notify(IEnumerable<string> userIds, string title, string text, string url)
+    public void Tell(SuiteState? suite, PortalNotice notice, IEnumerable<string> userIds)
     {
-        // Those banned from the suite it is of are told nothing of it, whoever asks to tell them.
-        HashSet<string> banned = [.. store.Suites.Where(suite => suite.Data.Banned.Count > 0 && Leads(suite, url)).SelectMany(suite => suite.Data.Banned)];
-        List<string> users = [.. userIds.Distinct().Where(userId => !banned.Contains(userId))];
+        // Those banned from the suite are told nothing of it, whoever asks to tell them.
+        List<string> users = [.. userIds.Where(userId => userId.Length > 0 && suite?.Data.Banned.Contains(userId) != true).Distinct()];
         if (users.Count == 0)
         {
             return;
         }
 
-        foreach (string userId in users)
+        PortalNotice named = notice with
         {
-            store.Global.Notifications.Add(new() { Id = Ids.New(), UserId = userId, Title = title, Text = text, Url = url, Time = time.GetUtcNow() });
-            foreach (NotificationData old in store.Global.Notifications.Where(item => item.UserId == userId).OrderByDescending(item => item.Time).Skip(100).ToList())
-            {
-                store.Global.Notifications.Remove(old.Id);
-            }
-        }
-
-        List<SubscriptionData> targets = [.. store.Global.Subscriptions.Where(item => users.Contains(item.UserId))];
-        if (targets.Count == 0)
-        {
-            return;
-        }
-
-        string key = Key();
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new { title = voices.Named(title), text = voices.Named(text), url }, DevJson.Options);
-        store.Defer(deferred =>
-        {
-            // Push services can be slow, and nobody waits for them.
-            _ = Task.Run(() => Deliver(targets, payload, key), CancellationToken.None);
-            return Task.CompletedTask;
-        });
+            Title = voices.Named(notice.Title),
+            Text = voices.Named(notice.Text),
+            Scope = suite?.Id ?? "",
+            Names = [.. voices.Marked($"{notice.Title} {notice.Text}")],
+        };
+        store.Defer(cancellation => portal.Notices.Send(named, users, cancellation));
     }
 
     /// <inheritdoc />
-    public void Withdraw(SuiteState suite, string userId)
+    public void Withdraw(string thing, string? kind = null)
+        => store.Defer(cancellation => portal.Notices.Withdraw(thing, kind: kind, cancellation: cancellation));
+
+    /// <inheritdoc />
+    public void Withdraw(SuiteState suite, string? userId = null)
     {
-        foreach (NotificationData item in store.Global.Notifications.Where(item => item.UserId == userId && Leads(suite, item.Url)).ToList())
-        {
-            store.Global.Notifications.Remove(item.Id);
-        }
-    }
-
-    // Whether an address within the web app is of the suite or of something in it.
-    private bool Leads(SuiteState suite, string url)
-        => url.Split('?')[0].Split('/') is [string kind, string id] && kind switch
-        {
-            "suites" => id == suite.Id || id == suite.Data.UrlId,
-            "products" => suite.Products.Find(id) is not null || suite.Imports.Find(id) is not null,
-            "changes" => suite.Changes.Find(id) is not null,
-            "releases" => suite.Releases.Find(id) is not null,
-            "runs" => suite.Runs.Find(id) is not null,
-            _ => false,
-        };
-
-    private async Task Deliver(IReadOnlyList<SubscriptionData> targets, ReadOnlyMemory<byte> payload, string key, CancellationToken cancellation = default)
-    {
-        try
-        {
-            string subject = (await portal.App(cancellation)).PortalUrl;
-            foreach (SubscriptionData target in targets)
-            {
-                try
-                {
-                    // Push stops when the sign-in it was turned on in ends.
-                    if (target.SessionId.Length > 0 && !await portal.Sessions.IsSignedIn(target.SessionId, cancellation))
-                    {
-                        await store.Run(() => store.Global.Subscriptions.Remove(target.Id), cancellation);
-                        continue;
-                    }
-
-                    if (await push.Send(target, payload, key, subject, cancellation))
-                    {
-                        await store.Run(() => store.Global.Subscriptions.Remove(target.Id), cancellation);
-                    }
-                }
-                catch (Exception exception) when (exception is HttpRequestException or CryptographicException or UriFormatException or FormatException or OperationCanceledException)
-                {
-                    logger.LogDebug(exception, "A push message was not delivered.");
-                }
-            }
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "Push messages were not sent.");
-        }
-    }
-
-    private string Key()
-    {
-        if (store.Global.Meta.VapidKey.Length == 0)
-        {
-            store.Global.Meta.VapidKey = push.CreateKey();
-        }
-
-        return store.Global.Meta.VapidKey;
+        string scope = suite.Id;
+        store.Defer(cancellation => portal.Notices.Withdraw(scope: scope, userId: userId, cancellation: cancellation));
     }
 }

@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// Making an account.
+/// Registering.
 /// </summary>
 public sealed record SignUpRequest
 {
@@ -14,6 +14,6 @@ public sealed record SignUpRequest
     /// <summary>Gets the password.</summary>
     public required string Password { get; init; }
 
-    /// <summary>Gets the code of a module's invite.</summary>
-    public string? Code { get; init; }
+    /// <summary>Gets the code of the invite link of a module that led here.</summary>
+    public string? Invite { get; init; }
 }

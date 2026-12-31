@@ -1,10 +1,13 @@
 namespace Markwardt.Portal.Modules;
 
 /// <summary>
-/// The contents of <c>portal-app.json</c>, which describes a module to the portal.
+/// What a module tells the portal about itself.
 /// </summary>
 public sealed partial record PortalManifest
 {
+    [GeneratedRegex(@"^[a-z][a-z0-9-]{0,39}\z")]
+    private static partial Regex Identifier();
+
     /// <summary>Gets the permanent identifier of the app: lowercase letters, digits and hyphens, starting with a letter.</summary>
     public required string Id { get; init; }
 
@@ -29,10 +32,13 @@ public sealed partial record PortalManifest
     /// <summary>Gets the kinds of large data the module keeps in Spaces.</summary>
     public IReadOnlyList<ManifestDataGroup> DataGroups { get; init; } = [];
 
+    /// <summary>Gets the kinds of notices the module sends.</summary>
+    public IReadOnlyList<ManifestNoticeKind> NoticeKinds { get; init; } = [];
+
     /// <summary>
     /// Gets a value indicating whether anyone may open the module: visitors are served without an identity and every
-    /// signed-in user with one, without a role granting it. The module then checks everything itself. A visitor signs
-    /// in at <c>/_portal/signin?return=/path</c>.
+    /// signed-in user with one, without a role granting it. The module then checks everything itself. A visitor logs
+    /// in with the dialog <c>?dialog=login</c>.
     /// </summary>
     public bool Open { get; init; }
 
@@ -43,32 +49,14 @@ public sealed partial record PortalManifest
     public string? Worker { get; init; }
 
     /// <summary>
-    /// Reads and checks a manifest.
+    /// Gets the ports on the viewer's own computer that the module's pages talk to, which the content security policy
+    /// of the portal's web app then allows.
     /// </summary>
-    /// <param name="json">The text of the file.</param>
-    /// <returns>The manifest.</returns>
-    /// <exception cref="FormatException">The text is not a valid manifest.</exception>
-    public static PortalManifest Parse(string json)
-    {
-        PortalManifest manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<PortalManifest>(json, new JsonSerializerOptions(PortalProtocol.Json) { AllowTrailingCommas = true, ReadCommentHandling = JsonCommentHandling.Skip })
-                ?? throw new FormatException("The manifest is empty.");
-        }
-        catch (JsonException exception)
-        {
-            throw new FormatException($"The manifest is not valid: {exception.Message}", exception);
-        }
+    public IReadOnlyList<int> LoopbackPorts { get; init; } = [];
 
-        manifest.Validate();
-        return manifest;
-    }
-
-    [GeneratedRegex(@"^[a-z][a-z0-9-]{0,39}\z")]
-    private static partial Regex Identifier();
-
-    private void Validate()
+    /// <summary>Checks that the manifest makes sense.</summary>
+    /// <exception cref="FormatException">It does not.</exception>
+    public void Validate()
     {
         if (Id is null || !Identifier().IsMatch(Id))
         {
@@ -80,7 +68,7 @@ public sealed partial record PortalManifest
             throw new FormatException("The name is required and can have up to 80 characters.");
         }
 
-        if (Description is null || PublicPaths is null || Permissions is null || Settings is null || Roles is null || DataGroups is null)
+        if (Description is null || PublicPaths is null || Permissions is null || Settings is null || Roles is null || DataGroups is null || NoticeKinds is null || LoopbackPorts is null)
         {
             throw new FormatException("Lists and the description cannot be null.");
         }
@@ -95,10 +83,21 @@ public sealed partial record PortalManifest
             throw new FormatException("The worker is the file name of an assembly.");
         }
 
+        if (LoopbackPorts.Any(port => port is < 1 or > 65535))
+        {
+            throw new FormatException("A port is between 1 and 65535.");
+        }
+
         CheckIds("permission", Permissions.Select(permission => permission?.Id));
         CheckIds("setting", Settings.Select(setting => setting?.Id));
         CheckIds("role", Roles.Select(role => role?.Id));
         CheckIds("data group", DataGroups.Select(group => group?.Id));
+        CheckIds("notice kind", NoticeKinds.Select(kind => kind?.Id));
+        if (NoticeKinds.Any(kind => string.IsNullOrWhiteSpace(kind.Name)))
+        {
+            throw new FormatException("Every notice kind needs a name.");
+        }
+
         HashSet<string> permissions = [.. Permissions.Select(permission => permission.Id)];
         if (Roles.Any(role => string.IsNullOrWhiteSpace(role.Name) || role.Permissions is null || role.Permissions.Any(permission => !permissions.Contains(permission))))
         {

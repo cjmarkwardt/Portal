@@ -43,13 +43,13 @@ public sealed class RollingTests
         ProductView product = await rig.Send("owner", new GetProduct { ProductId = rig.ProductId });
 
         Assert.Equal(product.Address, Assert.Single(product.Lines).Address);
-        foreach (string path in (string[])[$"lines/{rig.LineId}", $"{product.Address}/lines/main"])
+        foreach (string path in (string[])[$"_/lines/{rig.LineId}", $"{product.Address}/lines/main"])
         {
             ResolvedAddress found = await rig.Send("owner", new ResolveAddress { Path = path });
             Assert.Equal((AddressKind.Product, rig.ProductId, product.Address), (found.Kind, found.Id, found.Path));
         }
 
-        foreach (string path in (string[])[$"{product.Address}/files", $"{product.Address}/lines/main/files", $"lines/{rig.LineId}/files"])
+        foreach (string path in (string[])[$"{product.Address}/files", $"{product.Address}/lines/main/files", $"_/lines/{rig.LineId}/files"])
         {
             ResolvedAddress found = await rig.Send("owner", new ResolveAddress { Path = path });
             Assert.Equal((AddressKind.Line, rig.LineId, true, $"{product.Address}/files"), (found.Kind, found.Id, found.IsFiles, found.Path));

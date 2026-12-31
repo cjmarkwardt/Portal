@@ -21,22 +21,22 @@ A member has a suite role, holding in all its products, or none. A role set on a
 replaces it there. Managers add, invite, remove and set the role of only those below them, and give only roles below
 their own; a manager of one product sets roles on that product alone. A member is picked from every account by typing.
 An invite link names the role, is good for a number of uses until a date, and dies once its maker may no longer give
-that role. Whoever signs up through it joins once their account is confirmed. Owners set any role, their own too, even
+that role. Whoever registers through it joins once their account is confirmed. Owners set any role, their own too, even
 on a product they are set lower on. A suite keeps a suite owner, unless its last one deletes their account.
 
 ## Who sees what
 
 Two settings, on a suite and followed by each product unless it sets its own:
 
-- **Visibility**: Private (members only, the default), Public (listed, and anyone, signed in or not, downloads
-  releases) or Open (Public, and any signed-in user is at least a Reporter on it, member or not, so no request treats
+- **Visibility**: Private (members only, the default), Public (listed, and anyone, logged in or not, downloads
+  releases) or Open (Public, and any logged-in user is at least a Reporter on it, member or not, so no request treats
   them apart).
-- **Source**: Developers (the default), Members (Reporters too) or Everyone (signed in or not; needs Public or Open).
+- **Source**: Developers (the default), Members (Reporters too) or Everyone (logged in or not; needs Public or Open).
   Developers and up always have it. Making something Private narrows Everyone to Members, said before saving.
 
-Source governs viewing and downloading files, of lines and changes, and running actions, but gives no sight of changes
-to those who are not Reporters. A private product's releases take a role or a download token. Changes and discussions
-take Reporter whatever the settings. Their AI work, prompts and why they paused or failed take Developer: the views,
+Source governs viewing and downloading files, of lines and changes, running actions, and reading changes and their
+discussions, which Reporters see whatever it says; taking part in them takes a role. A private product's releases take a
+role or a download token. Changes' AI work, prompts and why they paused or failed take Developer: the views,
 searches and notices leave these out on the server, so a Reporter sees the state alone, with the reason of a
 cancellation. Who lacks a product's source never gets it, through a change, the AI, a runner or a zip, beyond what
 comments quote. An open suite's Reporters have nothing at suite level: the suite shows because a product in it does.
@@ -98,18 +98,20 @@ suite, with its members.
 
 ## Notices
 
-Whoever adds, reports, comments on or prompts a change follows it until they unfollow, and anyone who sees it can
-follow it. (Following is for changes, tracking for suites.) Below Developer, notices are only of comments and of a
-change being opened, merged, released or cancelled. Those who triage hear of each new change.
+Only its Follow button makes someone follow a change, which takes a role. (Following is for changes, tracking for
+suites.) Dev's kinds of the portal's notices are what needs one (work waiting, paused by another or failed, a Deploy
+script to approve, an engine logged out), how what one started ended, failed suite backups, new reports for those who
+triage, and activity on changes one reported, which followers get whatever they chose. Nobody banned is told anything,
+and removing or banning someone takes the suite's notices back.
 
 ## Accounts
 
 Deleting an account deletes what is its own: engines, agents, runner registrations and names, Help conversations,
-memberships and follows, its invite links and the prompts it never shared. With its content, its comments, prompts,
+memberships and follows, access tokens, its invite links and the prompts it never shared. With its content, its comments, prompts,
 attachments, quoted words and what AI conversations and summaries say of it go too, as do reports nobody else built on.
 A change that was worked on, that others wrote in or that something depends on stays without those words, and an
 engine conversation that held them is dropped, so the next turn is briefed from what is left. Deletions are noted,
 beside the suite backups too, and done again to whatever is restored.
 
 A disabled account keeps its name and roles but is offered in no list of people to pick. Its engines are not used,
-and what it set to happen later is stopped. A suite with no owner who can sign in is marked for portal admins.
+and what it set to happen later is stopped. A suite with no owner who can log in is marked for portal admins.

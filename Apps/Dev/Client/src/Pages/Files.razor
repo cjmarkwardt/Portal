@@ -1,11 +1,15 @@
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     <div class="file-tools">
         <form class="search" role="search" @onsubmit="Find">
             <Icon Name="search" />
             <input type="search" aria-label="Search Files" placeholder="@(contents ? "Search Contents" : "Search Names")" @bind="query" @bind:event="oninput" />
         </form>
         <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
+        @if (!string.IsNullOrEmpty(ProductId))
+        {
+            <button type="button" class="quiet small" @onclick="() => cloning = true"><Icon Name="copy" />Clone</button>
+        }
     </div>
     <nav class="path" aria-label="Folder">
         <a href="@Link(string.Empty, null)">@(owner?.Name ?? "Files")</a>
@@ -112,7 +116,15 @@
     </div>
 </Loading>
 
+@if (cloning && !string.IsNullOrEmpty(ProductId))
+{
+    <Panel Title="Clone" OnClose="() => cloning = false">
+        <CloneAccess @key="ProductId" ProductId="@ProductId" />
+    </Panel>
+}
+
 @code {
+    private bool cloning;
     private IReadOnlyList<FileEntry> entries = [];
     private IReadOnlyList<SearchHit>? hits;
     private FileContent? content;

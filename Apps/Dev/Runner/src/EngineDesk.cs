@@ -153,7 +153,7 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
         catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
         {
             // What cannot be checked is left to be found out by the work.
-            log.WriteLine($"{DateTimeOffset.Now:u} A sign-in could not be checked. {exception.Message}");
+            log.WriteLine($"{DateTimeOffset.Now:u} A login could not be checked. {exception.Message}");
             return true;
         }
     }

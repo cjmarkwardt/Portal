@@ -1,0 +1,85 @@
+@* A product's address for git, and the viewer's personal access tokens. *@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
+    @if (view is not null)
+    {
+        <h2>Address</h2>
+        <div class="card"><CopyText Text="@($"git clone {view.Url}")" /></div>
+        <p class="muted small">
+            Read only.
+            @(view.NeedsToken ? "Git asks for a password: give it a token. Any user name will do." : "No token is needed.")
+        </p>
+        @if (Session.User is not null)
+        {
+            <div class="section-head">
+                <h2>Access Tokens <span class="count">@view.Tokens.Count</span></h2>
+                <button type="button" class="quiet" @onclick="() => { name = string.Empty; creating = true; }"><Icon Name="plus" />New</button>
+            </div>
+            <div class="card flush">
+                @if (view.Tokens.Count == 0)
+                {
+                    <Blank Icon="shield" Text="No tokens" />
+                }
+                <ul class="list">
+                    @foreach (GitToken token in view.Tokens)
+                    {
+                        <li class="with-links" @key="token.Id">
+                            <div class="item"><Icon Name="shield" /><span class="item-title">@token.Name</span><span class="item-end"><When Time="token.Created" /></span></div>
+                            <span class="links">
+                                <Act Text="Revoke" Class="ghost small danger" Confirm="@($"Revoke {token.Name}? What uses it stops working.")"
+                                     Run="@(() => Do(new RevokeGitToken { TokenId = token.Id }))" />
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </div>
+            <p class="muted small">A token gets whatever source your account does.</p>
+        }
+        else if (view.NeedsToken)
+        {
+            <p>Log in to make a token.</p>
+        }
+    }
+</Loading>
+
+@if (creating)
+{
+    <FormDialog Title="New Token" SubmitText="Create" OnSubmit="Create" OnClose="() => creating = false">
+        <label for="git-token-name">Name</label>
+        <input id="git-token-name" type="text" @bind="name" maxlength="80" required />
+    </FormDialog>
+}
+@if (secret is not null)
+{
+    <Dialog Title="Token" OnClose="() => secret = null">
+        <p>Copy it now: it is not shown again.</p>
+        <CopyText Text="@secret" />
+    </Dialog>
+}
+
+@code {
+    private CloneView? view;
+    private bool creating;
+    private string name = string.Empty;
+    private string? secret;
+
+    /// <summary>Gets or sets the product.</summary>
+    [Parameter, EditorRequired]
+    public string ProductId { get; set; } = string.Empty;
+
+    /// <inheritdoc />
+    protected override string Key => ProductId;
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        secret = null;
+        creating = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load() => view = await Api.Send(new GetClone { ProductId = ProductId });
+
+    private async Task Create() => secret = (await Do(new CreateGitToken { Name = name })).Text;
+}

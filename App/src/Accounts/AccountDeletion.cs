@@ -62,6 +62,7 @@ internal sealed class AccountDeletion(
                 ("INSERT INTO deletions(user_id, with_content, deleted) VALUES($id, $content, $now) ON CONFLICT(user_id) DO UPDATE SET with_content = MAX(with_content, excluded.with_content)", account),
                 ($"DELETE FROM message_files WHERE (message_id IS NULL AND user_id = $id) OR message_id IN ({doomed})", account),
                 ($"DELETE FROM messages WHERE id IN ({doomed})", account),
+                ("DELETE FROM codes WHERE user_id = $id", account),
             ],
             cancellation);
         foreach (string file in removed)

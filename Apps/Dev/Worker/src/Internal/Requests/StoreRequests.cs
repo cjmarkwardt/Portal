@@ -17,7 +17,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="updates">Updates done away from the server.</param>
 /// <param name="sources">Lists files to be served.</param>
 /// <param name="tidier">Removes what nothing needs.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates, ISourceStore sources, ITidier tidier, IChangeBranches branches, WorkerOptions options) : IRequestGroup
+/// <param name="lfs">Says where large files are.</param>
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates, ISourceStore sources, ITidier tidier, IChangeBranches branches, ILfs lfs, WorkerOptions options) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -54,6 +55,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         });
         routes.Add<ExportSources, SourceManifest>(async (request, cancellation) => await reader.Export(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ListSources, SourceListing>(async (request, cancellation) => await sources.List(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<FindLfs, LfsFound>(Find);
         routes.Add<TidySuite>(Tidy);
         routes.Add<FreeCopy, CopyFreed>(Free);
         routes.Add<ZipTree>(async (request, cancellation) => await reader.Zip(await Open(request.Suite, cancellation), request, cancellation));
@@ -63,6 +65,22 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
 
     private Task<SuiteSpace> Open(SuiteRef suite, CancellationToken cancellation)
         => sandbox.Open(suite, cancellation);
+
+    private async Task<LfsFound> Find(FindLfs request, CancellationToken cancellation)
+    {
+        SuiteSpace space = await Open(request.Suite, cancellation);
+        Dictionary<string, long> sizes = [];
+
+        foreach (string id in request.Ids.Distinct().Where(id => id.Length == 64 && id.All(char.IsAsciiHexDigitLower)))
+        {
+            if (new FileInfo(lfs.Location(space, request.ProductId.AsId(), id)) is { Exists: true, LinkTarget: null } file)
+            {
+                sizes[id] = file.Length;
+            }
+        }
+
+        return new LfsFound { Sizes = sizes };
+    }
 
     private async Task<CheckpointResult> Commit(Checkpoint request, CancellationToken cancellation)
     {

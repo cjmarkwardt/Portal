@@ -5,10 +5,39 @@ namespace Markwardt.Portal.Dev;
 /// </summary>
 internal sealed class DevModule : IPortalModule
 {
+    /// <summary>Gets the module's identifier, by which its classes take the portal's services.</summary>
+    internal const string Key = "dev";
+
     /// <inheritdoc />
-    public void Add(WebApplicationBuilder builder)
+    public PortalManifest Manifest { get; } = new()
     {
-        IServiceCollection services = builder.Services;
+        Id = Key,
+        Name = "Dev",
+        Description = "Collaborate on a suite of products: discuss work, have the AI do it and release it.",
+        Open = true,
+        Worker = "Markwardt.Portal.Dev.Worker.dll",
+        PublicPaths = ["/*"],
+        LoopbackPorts = DevRoutes.LocalPorts,
+        Settings =
+        [
+            new() { Id = "daily-upload-mb", Name = "Daily Attachment Limit (MB)", Description = "What an account or address below Developer in a suite may attach in 24 hours, over all suites.", Default = "200" },
+            new() { Id = "weekly-upload-mb", Name = "Weekly Attachment Limit (MB)", Description = "The same over 7 days.", Default = "500" },
+        ],
+        NoticeKinds = NoticeKinds.All,
+        Permissions = [new() { Id = "create-suites", Name = "Create Suites", Description = "Create suites." }],
+        DataGroups =
+        [
+            new() { Id = "repositories", Name = "Repositories" },
+            new() { Id = "releases", Name = "Release Files" },
+            new() { Id = "attachments", Name = "Attachments" },
+            new() { Id = "backups", Name = "Suite Backups", IsOptional = true },
+        ],
+        Roles = [new() { Id = "creator", Name = "Creator", Description = "Creates suites.", Permissions = ["create-suites"] }],
+    };
+
+    /// <inheritdoc />
+    public void Add(IServiceCollection services)
+    {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IDatabase, Database>();
         services.AddSingleton<IStore, Store>();
@@ -19,17 +48,19 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IAgentUpgrade, AgentUpgrade>();
         services.AddSingleton<ILineRules, LineRules>();
         services.AddSingleton<IRoleLimits, RoleLimits>();
+        services.AddSingleton<IGitTokens, GitTokens>();
+        services.AddSingleton<IGitRepositories, GitRepositories>();
+        services.AddSingleton<IGitLimits, GitLimits>();
         services.AddSingleton<IUrlIds, UrlIds>();
         services.AddSingleton<IAddresses, Addresses>();
         services.AddSingleton<IRollingLines, RollingLines>();
         services.AddSingleton<IGuard, Guard>();
         services.AddSingleton<IAttachments, Attachments>();
-        services.AddSingleton<IPartUploads>(provider => new IPartUploads.Factory().Create(provider.GetRequiredService<TimeProvider>()));
+        services.AddKeyedSingleton<IPartUploads>(Key, (provider, _) => new IPartUploads.Factory().Create(provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IInvites, Invites>();
         services.AddSingleton<IWorkerClient, WorkerClient>();
         services.AddSingleton<IOutbox, Outbox>();
         services.AddSingleton<IEventProcessor, EventProcessor>();
-        services.AddSingleton<IPushSender, PushSender>();
         services.AddSingleton<INotifier, Notifier>();
         services.AddSingleton<IEngineLimits, EngineLimits>();
         services.AddSingleton<IRunnerLink, RunnerLink>();
@@ -71,7 +102,7 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IAccountStop, AccountStop>();
         services.AddSingleton<IAccountExport, AccountExport>();
         services.AddSingleton<IPausing, Pausing>();
-        services.AddSingleton<IPortalModuleHooks, DevHooks>();
+        services.AddKeyedSingleton<IPortalModuleHooks, DevHooks>(Key);
         services.AddSingleton<IBrowser, Browser>();
         services.AddSingleton<IPairing, Pairing>();
         services.AddSingleton<IRunnerDownloads, RunnerDownloads>();
@@ -97,35 +128,27 @@ internal sealed class DevModule : IPortalModule
         services.AddSingleton<IHandlers, ReleaseHandlers>();
         services.AddSingleton<IHandlers, ActionHandlers>();
         services.AddSingleton<IHandlers, FileHandlers>();
+        services.AddSingleton<IHandlers, GitHandlers>();
         services.AddSingleton<IHandlers, RunnerHandlers>();
         services.AddSingleton<IHandlers, HelpHandlers>();
         services.AddSingleton<IWeb, Web>();
         services.AddSingleton<IEndpoints, PageEndpoints>();
         services.AddSingleton<IEndpoints, RunnerEndpoints>();
         services.AddSingleton<IEndpoints, ReleaseEndpoints>();
-        services.AddSingleton<IHostedService, WorkerService>();
-        services.AddSingleton<IHostedService, SchedulerService>();
+        services.AddSingleton<IEndpoints, GitEndpoints>();
+        services.AddKeyedTransient<IHostedService, WorkerService>(Key);
+        services.AddKeyedTransient<IHostedService, SchedulerService>(Key);
     }
 
     /// <inheritdoc />
-    public void Use(WebApplication app)
+    public void Map(IEndpointRouteBuilder endpoints)
     {
-        // Set ahead of the web app's own policy: its pages also talk to the runner on the viewer's computer.
-        string runner = string.Join(' ', DevRoutes.LocalPorts.Select(port => $"http://127.0.0.1:{port}"));
-        string policy = $"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' {runner}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
-        app.Use((context, next) =>
+        foreach (IEndpoints group in endpoints.ServiceProvider.GetServices<IEndpoints>())
         {
-            context.Response.Headers.ContentSecurityPolicy = policy;
-            return next(context);
-        });
-
-        foreach (IEndpoints endpoints in app.Services.GetServices<IEndpoints>())
-        {
-            endpoints.Map(app);
+            group.Map(endpoints);
         }
 
         // An unknown address of the API is not a page of the web app.
-        app.Map("api/{**rest}", () => Results.Json(new Dictionary<string, string> { ["error"] = "There is no such address." }, DevJson.Options, statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
-        app.MapPortalClient();
+        endpoints.Map("_/api/{**rest}", () => Results.Json(new Dictionary<string, string> { ["error"] = "There is no such address." }, DevJson.Options, statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
     }
 }

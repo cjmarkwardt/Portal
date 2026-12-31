@@ -7,12 +7,12 @@ public sealed class AddressBookTests
     [Fact]
     public async Task WhatWasJustAskedOrItsReadableFormIsNotAskedAgain()
     {
-        Answer("changes/c", "suites/s/products/p/changes/1");
+        Answer("_/changes/c", "s/p/changes/1");
         AddressBook book = new(api.Object);
 
-        await book.Find("changes/c");
-        await book.Find("changes/c");
-        ResolvedAddress found = await book.Find("suites/s/products/p/changes/1");
+        await book.Find("_/changes/c");
+        await book.Find("_/changes/c");
+        ResolvedAddress found = await book.Find("s/p/changes/1");
 
         Assert.Equal("c", found.Id);
         api.Verify(server => server.Send(It.IsAny<IRequest<ResolvedAddress>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -21,11 +21,11 @@ public sealed class AddressBookTests
     [Fact]
     public async Task WhatASuitesAddressOpensIsAskedAgain()
     {
-        Answer("suites/s", "suites/s/products/s");
+        Answer("s", "s");
         AddressBook book = new(api.Object);
 
-        await book.Find("suites/s");
-        await book.Find("suites/s");
+        await book.Find("s");
+        await book.Find("s");
 
         api.Verify(server => server.Send(It.IsAny<IRequest<ResolvedAddress>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
@@ -35,13 +35,28 @@ public sealed class AddressBookTests
     {
         api.SetupSequence(server => server.Send(It.IsAny<IRequest<ResolvedAddress>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DevError("No."))
-            .ReturnsAsync(new ResolvedAddress { Kind = AddressKind.Suite, Id = "s", SuiteId = "s", Path = "suites/s" });
+            .ReturnsAsync(new ResolvedAddress { Kind = AddressKind.Suite, Id = "s", SuiteId = "s", Path = "s" });
         AddressBook book = new(api.Object);
 
-        await Assert.ThrowsAsync<DevError>(() => book.Find("suites/s"));
+        await Assert.ThrowsAsync<DevError>(() => book.Find("s"));
 
-        Assert.Equal("s", (await book.Find("suites/s")).Id);
+        Assert.Equal("s", (await book.Find("s")).Id);
     }
+
+    [Theory]
+    [InlineData("", false, false)]
+    [InlineData("_/agents", false, false)]
+    [InlineData("_/runners", false, false)]
+    [InlineData("_/not-found", false, false)]
+    [InlineData("_/runs/r", false, false)]
+    [InlineData("css", true, true)]
+    [InlineData("agents", true, true)]
+    [InlineData("_/suites/s", true, true)]
+    [InlineData("runners/app", true, false)]
+    [InlineData("s/-/changes/1", true, false)]
+    [InlineData("_/changes/c", true, false)]
+    public void APathSaysByItsFormWhetherItMayNameASuiteOrWhatIsInOne(string path, bool isEntity, bool isSuiteRoot)
+        => Assert.Equal((isEntity, isSuiteRoot), (path.IsEntity, path.IsSuiteRoot));
 
     private void Answer(string asked, string path)
         => api.Setup(server => server.Send(It.Is<IRequest<ResolvedAddress>>(request => ((ResolveAddress)request).Path == asked), It.IsAny<CancellationToken>()))

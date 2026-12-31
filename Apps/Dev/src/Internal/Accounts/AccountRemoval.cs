@@ -34,8 +34,10 @@ internal interface IAccountRemoval
 /// <param name="dependencies">What changes wait on.</param>
 /// <param name="voices">How accounts are marked in what the AI says.</param>
 /// <param name="maintenance">Says when nothing is written.</param>
+/// <param name="tokens">The access tokens of git.</param>
+/// <param name="notifier">Takes back what was told of deleted changes.</param>
 /// <param name="logger">The log.</param>
-internal sealed class AccountRemoval(IPortal portal, IStore store, IPeople people, IRemovals removals, IRunnerService runners, IChangeMachine machine, IJobs jobs, IHelpDesk desk, IDependencies dependencies, IVoices voices, IMaintenance maintenance, ILogger<AccountRemoval> logger) : IAccountRemoval
+internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IPeople people, IRemovals removals, IRunnerService runners, IChangeMachine machine, IJobs jobs, IHelpDesk desk, IDependencies dependencies, IVoices voices, IMaintenance maintenance, IGitTokens tokens, INotifier notifier, ILogger<AccountRemoval> logger) : IAccountRemoval
 {
     private readonly SemaphoreSlim writing = new(1, 1);
     private readonly string file = "deleted-accounts.json";
@@ -201,21 +203,12 @@ internal sealed class AccountRemoval(IPortal portal, IStore store, IPeople peopl
             store.Global.RunnerNames.Remove(name.Id);
         }
 
-        foreach (SubscriptionData subscription in store.Global.Subscriptions.Where(item => item.UserId == userId).ToList())
-        {
-            store.Global.Subscriptions.Remove(subscription.Id);
-        }
-
-        foreach (NotificationData notification in store.Global.Notifications.Where(item => item.UserId == userId).ToList())
-        {
-            store.Global.Notifications.Remove(notification.Id);
-        }
-
         foreach (UploadData upload in store.Global.Uploads.Where(item => item.UserId == userId).ToList())
         {
             store.Global.Uploads.Remove(upload.Id);
         }
 
+        tokens.Forget(userId);
         store.Global.Accounts.Remove(userId);
     }
 
@@ -242,8 +235,7 @@ internal sealed class AccountRemoval(IPortal portal, IStore store, IPeople peopl
 
         foreach (ChangeData change in suite.Changes)
         {
-            change.FollowerIds.Remove(userId);
-            change.UnfollowerIds.Remove(userId);
+            change.FollowedByIds.Remove(userId);
             change.Seen.Remove(userId);
 
             // Nobody else ever saw these.
@@ -279,11 +271,6 @@ internal sealed class AccountRemoval(IPortal portal, IStore store, IPeople peopl
             {
                 product.Cycles.Remove(cycle);
             }
-        }
-
-        foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Title.Contains(mark, StringComparison.Ordinal) || item.Text.Contains(mark, StringComparison.Ordinal)).ToList())
-        {
-            store.Global.Notifications.Remove(notification.Id);
         }
 
         if (files.Count > 0)
@@ -326,10 +313,7 @@ internal sealed class AccountRemoval(IPortal portal, IStore store, IPeople peopl
         machine.Stop(suite, change);
         jobs.Forget(suite, change);
         suite.Changes.Remove(change.Id);
-        foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"changes/{change.Id}").ToList())
-        {
-            store.Global.Notifications.Remove(notification.Id);
-        }
+        notifier.Withdraw($"change:{change.Id}");
     }
 
     private void Strip(SuiteState suite, ChangeData change, string userId, string mark, HashSet<string> files)

@@ -1,6 +1,6 @@
 # Workers
 
-`WorkerHost` runs the program a module brings beside itself. `ModuleHost` starts it after the module's web app,
+`WorkerHost` runs the program a module brings beside itself. `ModuleHost` starts it after the module's background work,
 stops it when the module is disabled, and removes it when a new version of the module has none.
 
 ## Under systemd

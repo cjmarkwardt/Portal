@@ -51,7 +51,6 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IP
             Created = now,
             Updated = now,
             CreditIds = [reporterId],
-            FollowerIds = [reporterId],
             Seen = { [reporterId] = now },
             Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, AuthorRole = role, OwnerId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };

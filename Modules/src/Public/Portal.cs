@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Modules;
 
 /// <summary>
-/// The services the portal offers an app. Registered by <c>AddPortal</c>.
+/// The services the portal offers a module, each module having its own: take it with <c>[FromKeyedServices(id)]</c>.
 /// </summary>
 public interface IPortal
 {
@@ -23,8 +23,8 @@ public interface IPortal
     /// <summary>Gets where the module keeps its large data.</summary>
     IPortalSpaces Spaces { get; }
 
-    /// <summary>Gets the portal's sign-ins.</summary>
-    IPortalSessions Sessions { get; }
+    /// <summary>Gets the portal's notices.</summary>
+    IPortalNotices Notices { get; }
 
     /// <summary>Gets what turns IP addresses into the hashes they are kept as.</summary>
     IPortalAddresses Addresses { get; }
@@ -34,6 +34,17 @@ public interface IPortal
 
     /// <summary>Gets whether the version running is staying. Until then nothing may be deleted that the version before needs.</summary>
     bool IsSettled { get; }
+
+    /// <summary>
+    /// Gets what is cancelled when the module is stopped: when it is disabled, when maintenance begins or ends and when
+    /// the portal stops. Ask again after a start, as each run has its own.
+    /// </summary>
+    CancellationToken Stopping { get; }
+
+    /// <summary>Gets a setting of the module as it is now, which is its default until a portal admin fills it in.</summary>
+    /// <param name="id">The identifier of the setting in the manifest.</param>
+    /// <returns>The value, which is empty for a setting the manifest does not have.</returns>
+    string Setting(string id);
 
     /// <summary>
     /// Looks up the app's own name and addresses.

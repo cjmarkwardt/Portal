@@ -15,21 +15,21 @@ internal sealed class UserAdminApi(
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/users", List);
-        endpoints.MapGet("/api/admin/signup", ShowSignUp);
-        endpoints.MapPost("/api/admin/signup", Configure);
-        endpoints.MapGet("/api/admin/users/{id}", Show);
-        endpoints.MapPost("/api/admin/users/{id}/email", (string id, EmailRequest request, CancellationToken cancellation) => Change(accounts.SetEmail(id, request.Email, cancellation), "Email saved."));
-        endpoints.MapPost("/api/admin/users/{id}/name", (string id, NameRequest request, CancellationToken cancellation) => Change(accounts.SetName(id, request.Name, cancellation), "Name saved."));
-        endpoints.MapPost("/api/admin/users/{id}/roles", SetRoles);
-        endpoints.MapPost("/api/admin/users/{id}/disable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, true, cancellation), "Disabled."));
-        endpoints.MapPost("/api/admin/users/{id}/enable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, false, cancellation), "Enabled."));
-        endpoints.MapPost("/api/admin/users/{id}/confirm", (string id, CancellationToken cancellation) => Change(accounts.Confirm(id, cancellation), "Confirmed."));
-        endpoints.MapPost("/api/admin/users/{id}/verify", (string id, VerifyRequest request, CancellationToken cancellation) => Change(accounts.SetVerified(id, request.Verified, request.Name, cancellation), request.Verified ? "Verified." : "Verification removed."));
-        endpoints.MapPost("/api/admin/users/{id}/avatar/remove", (string id, CancellationToken cancellation) => Change(avatars.Remove(id, cancellation), "Avatar removed."));
-        endpoints.MapPost("/api/admin/users/{id}/link", MakeLink);
-        endpoints.MapPost("/api/admin/users/{id}/delete", Delete);
-        endpoints.MapGet("/api/admin/users/{id}/deletion", Warnings);
+        endpoints.MapGet("/_portal/admin/users", List);
+        endpoints.MapGet("/_portal/admin/signup", ShowSignUp);
+        endpoints.MapPost("/_portal/admin/signup", Configure);
+        endpoints.MapGet("/_portal/admin/users/{id}", Show);
+        endpoints.MapPost("/_portal/admin/users/{id}/email", (string id, EmailRequest request, CancellationToken cancellation) => Change(accounts.SetEmail(id, request.Email, cancellation), "Email saved."));
+        endpoints.MapPost("/_portal/admin/users/{id}/name", (string id, NameRequest request, CancellationToken cancellation) => Change(accounts.SetName(id, request.Name, cancellation), "Name saved."));
+        endpoints.MapPost("/_portal/admin/users/{id}/roles", SetRoles);
+        endpoints.MapPost("/_portal/admin/users/{id}/disable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, true, cancellation), "Disabled."));
+        endpoints.MapPost("/_portal/admin/users/{id}/enable", (string id, CancellationToken cancellation) => Change(accounts.SetDisabled(id, false, cancellation), "Enabled."));
+        endpoints.MapPost("/_portal/admin/users/{id}/confirm", (string id, CancellationToken cancellation) => Change(accounts.Confirm(id, cancellation), "Confirmed."));
+        endpoints.MapPost("/_portal/admin/users/{id}/verify", (string id, VerifyRequest request, CancellationToken cancellation) => Change(accounts.SetVerified(id, request.Verified, request.Name, cancellation), request.Verified ? "Verified." : "Verification removed."));
+        endpoints.MapPost("/_portal/admin/users/{id}/avatar/remove", (string id, CancellationToken cancellation) => Change(avatars.Remove(id, cancellation), "Avatar removed."));
+        endpoints.MapPost("/_portal/admin/users/{id}/link", MakeLink);
+        endpoints.MapPost("/_portal/admin/users/{id}/delete", Delete);
+        endpoints.MapGet("/_portal/admin/users/{id}/deletion", Warnings);
     }
 
     private async Task<UsersView> List(CancellationToken cancellation)
@@ -107,7 +107,7 @@ internal sealed class UserAdminApi(
     private async Task<IResult> Delete(string id, DeleteAccountRequest request, CancellationToken cancellation)
     {
         await accounts.Delete(id, request.WithContent, cancellation);
-        return Replies.Done("Deleted.", url: "/admin/users");
+        return Replies.Done("Deleted.");
     }
 
     private IReadOnlyList<RoleGroupView> Offered()

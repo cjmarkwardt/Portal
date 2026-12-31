@@ -8,11 +8,11 @@ internal sealed class MessageAdminApi(IMessagePolicy policy, IReportService repo
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/admin/messaging", (Delegate)Settings);
-        endpoints.MapPost("/api/admin/messaging", Configure);
-        endpoints.MapGet("/api/admin/reports", (Delegate)List);
-        endpoints.MapPost("/api/admin/reports/{id:long}/settle", Settle);
-        endpoints.MapGet("/api/admin/reports/{id:long}/files/{file}", File);
+        endpoints.MapGet("/_portal/admin/messaging", (Delegate)Settings);
+        endpoints.MapPost("/_portal/admin/messaging", Configure);
+        endpoints.MapGet("/_portal/admin/reports", (Delegate)List);
+        endpoints.MapPost("/_portal/admin/reports/{id:long}/settle", Settle);
+        endpoints.MapGet("/_portal/admin/reports/{id:long}/files/{file}", File);
     }
 
     private async Task<MessagingSettingsView> Settings(HttpContext context)

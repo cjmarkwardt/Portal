@@ -95,6 +95,8 @@ internal sealed class UserStore(IDatabase database, TimeProvider time) : IUserSt
             [
                 .. before,
                 ("DELETE FROM mail WHERE user_id = $id OR recipient COLLATE NOCASE IN (SELECT email FROM users WHERE id = $id)", user),
+                // Notices that name the account go with it, whoever's they are.
+                ("DELETE FROM notices WHERE instr(' ' || names || ' ', ' ' || $id || ' ') > 0", user),
                 ("DELETE FROM name_holds WHERE email IN (SELECT email FROM users WHERE id = $id)", user),
                 ("DELETE FROM users WHERE id = $id", user),
             ],

@@ -13,12 +13,26 @@ internal sealed class MeApi(
     IReportService reports,
     IMaintenance maintenance,
     IPortalBackups backups,
+    PortalInstallation installation,
     ISpaces spaces,
     PortalConfig config) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
-        => endpoints.MapGet("/api/me", (Delegate)Me);
+    {
+        endpoints.MapGet("/_portal/viewer", (Delegate)Me);
+        endpoints.MapGet("/_portal/boot", (Delegate)Boot);
+    }
+
+    private BootView Boot(HttpContext context)
+        => new()
+        {
+            Domain = config.Domain,
+            PortalUrl = config.PortalUrl,
+            Version = installation.Version,
+            Module = context.Connection.LocalPort != config.LocalPort && context.Items[PortalSite.Module] is AppRecord app ? app.Id : null,
+            Notice = maintenance.IsClosed ? maintenance.Notice : null,
+        };
 
     private async Task<MeView> Me(HttpContext context)
     {
@@ -27,22 +41,10 @@ internal sealed class MeApi(
         bool local = viewer is { User: null };
         bool admin = viewer?.Access.IsAdmin == true;
         IReadOnlyList<AppRecord> all = await apps.List(cancellation);
-        List<ModuleLink> modules = viewer is null || maintenance.IsClosed
-            ? []
-            : [.. all
-                .Where(app => app.IsEnabled && viewer.Access.CanOpen(app.Manifest))
-                .Select(app => new ModuleLink
-                {
-                    Name = app.Manifest.Name,
-                    Description = app.Manifest.Description,
-
-                    // An open module lets a visitor in, so whoever comes from here says that they are signed in.
-                    Url = app.Manifest.Open ? $"{config.Url(app.Subdomain)}{PortalProtocol.ReservedPath}/signin?return=%2F" : $"{config.Url(app.Subdomain)}/",
-                })];
-
-        // Without mail nothing but the mark on the Users tab tells of an account that waits.
+        // Only without mail does an account wait for an administrator, which the Users tab then marks.
         bool unmailed = admin && (await signUp.Settings(cancellation)).ConfirmsEmail && await mail.Settings(cancellation) is null;
         User? user = viewer?.User;
+        AppRecord? module = context.Connection.LocalPort != config.LocalPort ? context.Items[PortalSite.Module] as AppRecord : null;
         return new MeView
         {
             SignedIn = user is not null,
@@ -55,13 +57,14 @@ internal sealed class MeApi(
             IsVerified = user?.IsVerified == true,
             IsAdmin = admin,
             Roles = user is null ? [] : Roles(viewer!.Access, all),
-            Modules = modules,
             Waiting = unmailed ? (int)await users.CountUnconfirmed(cancellation) : 0,
             Reports = admin ? await reports.Count(cancellation) : 0,
             UpdateWaiting = admin && (updater.Queued is not null || (updater.CanUpdate && ReleaseVersion.IsNewer(await updater.Latest(cancellation), updater.Version))),
             MinimumPassword = passwords.MinimumLength,
             InMaintenance = maintenance.IsClosed,
             StorageWarning = admin && (await backups.Problem(cancellation) is not null || spaces.All.Any(space => !spaces.IsReachable(space))),
+            Module = module?.Manifest.Name,
+            MayOpen = module is null || module.Manifest.Open || viewer?.Access.CanOpen(module.Manifest) == true,
         };
     }
 

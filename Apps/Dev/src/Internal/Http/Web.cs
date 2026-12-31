@@ -28,7 +28,7 @@ internal interface IWeb
 /// <param name="access">Takes on the role the caller asks to be seen with.</param>
 /// <param name="portal">Hashes addresses, which are kept no other way.</param>
 /// <param name="logger">Reports what went wrong.</param>
-internal sealed class Web(IAccess access, IPortal portal, ILogger<Web> logger) : IWeb
+internal sealed class Web(IAccess access, [FromKeyedServices(DevModule.Key)] IPortal portal, ILogger<Web> logger) : IWeb
 {
     /// <inheritdoc />
     public Caller Caller(HttpContext context)
@@ -40,8 +40,6 @@ internal sealed class Web(IAccess access, IPortal portal, ILogger<Web> logger) :
             User = identity.User,
             AppUrl = identity.AppUrl,
             PortalUrl = identity.PortalUrl,
-            Apps = identity.Apps,
-            SessionId = identity.SessionId,
             Assumption = Assumption.Read(context.Request.Cookies[DevRoutes.AssumptionCookie]),
             Address = address is null || IPAddress.IsLoopback(address) ? null : portal.Addresses.Hash(address),
         };

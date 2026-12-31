@@ -72,12 +72,16 @@ code.link{display:block;overflow-wrap:anywhere;background:var(--sunken);border:1
 .dialog-back{position:fixed;inset:0;z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:9vh 1rem 2rem;background:rgba(10,11,14,.4);overflow-y:auto;animation:fade .12s;cursor:default;text-align:left;white-space:normal;font-size:14px;font-weight:400;color:var(--text)}
 .dialog{width:100%;max-width:30rem;background:var(--card);border-radius:.75rem;box-shadow:var(--raised)}
 .dialog:focus{outline:0}
-.dialog.wide{max-width:64rem}
+.dialog.wide,.dialog.large{max-width:64rem}
+.dialog-back:has(>.dialog.large){padding-top:5vh}
 .dialog-head{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.75rem .75rem .75rem 1.25rem;border-bottom:1px solid var(--line)}
 .dialog-head>*{margin:0}
 .dialog-body{padding:1.1rem 1.25rem 1.25rem}
 .dialog-body>:first-child,.dialog-body>form>:first-child{margin-top:0}
 .dialog-body>:last-child{margin-bottom:0}
+.popup button{display:flex;align-items:center;justify-content:flex-start;gap:.6rem;width:100%;min-height:0;margin:0;padding:.4rem .6rem;border:0;border-radius:.35rem;background:none;color:var(--text);font-weight:400}
+.popup button:hover:not(:disabled){background:var(--hover)}
+.popup button>.icon{color:var(--muted)}
 @keyframes fade{from{opacity:0}}
 .avatar{--tone:var(--muted);flex:none;display:inline-flex;align-items:center;justify-content:center;width:1.4rem;height:1.4rem;border-radius:50%;background:color-mix(in srgb,var(--tone) 22%,var(--card));color:color-mix(in srgb,var(--tone) 80%,var(--text));font-size:.68rem;font-weight:650;line-height:1;text-transform:uppercase}
 img.avatar{object-fit:cover;padding:0}
@@ -101,6 +105,8 @@ button.person-name:hover .person-text{text-decoration:underline}
 .menu-part>.menu-group{padding-top:0}
 /* The top right corner of a page: its first row makes way for it. A module whose first row is a grid places it itself. */
 main>.corner{float:right;position:relative;z-index:4;display:flex;align-items:center;gap:.25rem;margin:-.2rem 0 0 .75rem}
+/* A card that comes first stands beside the corner rather than under it; a flex one already does. */
+main>.corner+.card:not(.notice),main>.corner+.portal>.card:first-child{display:flow-root}
 .tools{max-width:22rem;margin-bottom:.75rem}
 .account-button{display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-width:0;text-decoration:none}
 .account-button,.account-button:hover:not(:disabled){margin:0;padding:.3rem .6rem;background:none;color:var(--text);font-weight:400;border:0;border-radius:2rem}
@@ -125,7 +131,10 @@ main>.corner{float:right;position:relative;z-index:4;display:flex;align-items:ce
 .tabbar{gap:0}.tabbar>button,.tabbar>a{padding-inline:.5rem}
 body{font-size:15px}
 .tools{max-width:none}
-.popup a{min-height:2.75rem}
+.popup a,.popup button{min-height:2.75rem}
+.dialog-back:has(>.dialog.large){padding:0;overflow:hidden}
+.dialog.large{display:flex;flex-direction:column;height:100%;margin:0;border-radius:0}
+.dialog.large>.dialog-body{flex:1;min-height:0;overflow-y:auto}
 main{--pad-top:1rem;--pad-side:.85rem;padding-bottom:2rem}main.narrow{margin-top:1rem}.card{padding:.95rem 1rem}
 input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],input[type=search],input[type=datetime-local],select{max-width:none;height:2.75rem;font-size:16px}
 textarea{font-size:16px}
@@ -145,5 +154,7 @@ table.stack,.stack tbody,.stack tr,.stack td{display:block}
 @media (max-width:63.99rem) and (min-width:48rem){
 main{--pad-top:1.25rem;--pad-side:1.25rem;padding-bottom:3rem}
 }
+.new-version{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);z-index:25;display:flex;align-items:center;gap:.75rem;padding:.4rem .5rem .4rem 1rem;background:var(--card);border-radius:.6rem;box-shadow:var(--raised);white-space:nowrap}
+.new-version>button{margin:0}
 @media (prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 @media print{.corner{display:none}}

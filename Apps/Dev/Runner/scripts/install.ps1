@@ -14,7 +14,7 @@ if (-not $dotnet -or -not (& $dotnet --list-sdks | Select-String '^10\.')) {
 }
 
 $package = Join-Path $runner 'package.zip'
-Invoke-WebRequest -UseBasicParsing "$Url/runner/windows" -OutFile $package
+Invoke-WebRequest -UseBasicParsing "$Url/_/runner/windows" -OutFile $package
 $app = Join-Path $runner 'app\install'
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 Expand-Archive $package $app

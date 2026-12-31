@@ -88,7 +88,7 @@ internal sealed class ProviderCli : IProviderCli
         {
             if (apiKey is null && !(await Run(command, signedIn, checkLimit, variables, cancellation)).Success)
             {
-                return $"{provider} is not signed in on {place}.";
+                return $"{provider} is not logged in on {place}.";
             }
 
             // Codex answers this from a list of its own when signed out, so it only counts after the sign-in.

@@ -1,50 +1,45 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// Puts the files packed into a module where they can be served and run from.
+/// Writes a module's worker, which is packed into its assembly, to where it runs from.
 /// </summary>
 internal interface IModuleFiles
 {
-    /// <summary>Writes a module's files into a folder, unless that was done before, and returns where they are.</summary>
+    /// <summary>Writes the files of this build of the module, once.</summary>
     /// <param name="module">The module.</param>
-    /// <param name="folder">The folder that gets one of its own for each build of the module.</param>
+    /// <param name="folder">Where the module's builds are kept.</param>
     /// <param name="cancellation">Cancels the writing.</param>
-    /// <exception cref="PortalException">They could not be written.</exception>
-    Task<LoadedModule> Extract(BuiltInModule module, string folder, CancellationToken cancellation = default);
+    /// <returns>The folder of the worker.</returns>
+    /// <exception cref="PortalException">The files could not be written.</exception>
+    Task<string> Extract(BuiltInModule module, string folder, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 internal sealed class ModuleFiles(PortalInstallation installation) : IModuleFiles
 {
-    /// <summary>Gets what starts the name of everything a module has packed.</summary>
-    public static string Prefix { get; } = "portal/";
+    /// <summary>Gets what the names of the packed files start with.</summary>
+    public static string Prefix { get; } = "portal/worker/";
 
     /// <inheritdoc />
-    public async Task<LoadedModule> Extract(BuiltInModule module, string folder, CancellationToken cancellation = default)
+    public async Task<string> Extract(BuiltInModule module, string folder, CancellationToken cancellation = default)
     {
         // The version names the folder for people; the build's own identifier keeps two builds of a version apart.
         string target = Path.Combine(folder, $"{installation.Version}-{module.Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8]}");
-        LoadedModule loaded = new() { Module = module, Folder = target };
+        string worker = Path.Combine(target, "worker");
         if (Directory.Exists(target))
         {
-            return loaded;
+            return worker;
         }
 
         string working = $"{target}.{Guid.NewGuid():N}";
         try
         {
-            Directory.CreateDirectory(Path.Combine(working, "files", "wwwroot"));
             Directory.CreateDirectory(Path.Combine(working, "worker"));
             foreach (string resource in module.Assembly.GetManifestResourceNames().Where(name => name.StartsWith(Prefix, StringComparison.Ordinal)))
             {
                 // Names of nested files may carry the separators of the machine that built the module.
                 string relative = resource[Prefix.Length..].Replace('\\', '/');
-                if (relative.StartsWith("wwwroot/", StringComparison.Ordinal))
-                {
-                    relative = $"files/{relative}";
-                }
-
-                string path = Path.GetFullPath(Path.Combine(working, relative));
+                string path = Path.GetFullPath(Path.Combine(working, "worker", relative));
                 if (!path.StartsWith(Path.GetFullPath(working) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 {
                     throw new PortalException("The module would write outside its folder.");
@@ -65,7 +60,7 @@ internal sealed class ModuleFiles(PortalInstallation installation) : IModuleFile
                 // Written by somebody else in the meantime.
             }
 
-            return loaded;
+            return worker;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

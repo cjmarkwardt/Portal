@@ -15,7 +15,7 @@ public sealed class MaintenanceTests
         Assert.Equal(HttpStatusCode.OK, (await admin.Get($"{open}/")).Status);
         using Process worker = Process.GetProcessById(await Worker(admin, open));
 
-        Assert.True((await sam.Post($"{portal.Url}/api/admin/maintenance", new MaintenanceRequest { On = true })).IsError);
+        Assert.True((await sam.Post($"{portal.Url}/_portal/admin/maintenance", new MaintenanceRequest { On = true })).IsError);
         Assert.False((await portal.Maintain(admin, true, "Back at noon.")).IsError);
 
         // The module was told while it ran, and then started anew, idle; its worker is gone.
@@ -26,32 +26,28 @@ public sealed class MaintenanceTests
         async Task Closed(Browser signedIn, Browser other)
         {
             using Browser visitor = portal.Browser();
-            foreach (string page in (string[])["/", "/signup", "/account", "/confirm?token=x", "/privacy"])
+            // The portal's pages are the web app as ever, which says so; what they ask for is what is refused.
+            foreach (string page in (string[])["/", "/privacy", "/terms", "/?dialog=login"])
             {
-                (HttpStatusCode status, string body, _) = await visitor.Get($"{portal.Url}{page}");
-                Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
-                Assert.Contains("Back at noon.", body);
-                Assert.Equal(HttpStatusCode.ServiceUnavailable, (await other.Get($"{portal.Url}{page}")).Status);
+                Assert.Contains("blazor.webassembly", (await visitor.Get($"{portal.Url}{page}")).Body);
+                Assert.Contains("blazor.webassembly", (await other.Get($"{portal.Url}{page}")).Body);
             }
 
-            Assert.Equal(HttpStatusCode.OK, (await visitor.Get($"{portal.Url}/login")).Status);
-
-            // The frame of that page asks who is looking.
+            // The frame of a page asks who is looking.
             Assert.Equal(HttpStatusCode.OK, (await visitor.Call($"{portal.Url}/_portal/me")).Status);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await visitor.Call($"{portal.Url}/api/signup", new SignUpRequest { Name = "New", Email = "new@example.test", Password = portal.Password })).Status);
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await other.Call($"{portal.Url}/api/account/name", new NameRequest { Name = "Other" })).Status);
-            Reply refused = await visitor.Post($"{portal.Url}/api/session", new SignInRequest { Email = "sam@example.test", Password = portal.Password });
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await visitor.Call($"{portal.Url}/_portal/signup", new SignUpRequest { Name = "New", Email = "new@example.test", Password = portal.Password })).Status);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await other.Call($"{portal.Url}/_portal/account/name", new NameRequest { Name = "Other" })).Status);
+            Reply refused = await visitor.Post($"{portal.Url}/_portal/session", new SignInRequest { Email = "sam@example.test", Password = portal.Password });
             Assert.Equal((true, "Back at noon."), (refused.IsError, refused.Message));
 
             // Closed to admins too, requests and APIs alike.
-            foreach (string address in (string[])[$"{fixture}/", $"{fixture}/open", $"{fixture}/_portal/me", $"{open}/worker", $"{open}/_portal/signin?return=%2F"])
+            foreach (string address in (string[])[$"{fixture}/", $"{fixture}/open", $"{open}/", $"{open}/worker"])
             {
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, (await signedIn.Get(address)).Status);
             }
 
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await signedIn.Call($"{fixture}/visit", new { })).Status);
-            Assert.True((await signedIn.Read<MeView>($"{portal.Url}/api/me")).InMaintenance);
-            Assert.Empty((await signedIn.Read<MeView>($"{portal.Url}/api/me")).Modules);
+            Assert.True((await signedIn.Read<MeView>($"{portal.Url}/_portal/viewer")).InMaintenance);
         }
 
         await Closed(admin, sam);
@@ -60,14 +56,14 @@ public sealed class MaintenanceTests
         using Browser still = portal.Browser();
         await Closed(again, still);
         Assert.Equal("working\nidle\nidle\n", await File.ReadAllTextAsync(Path.Combine(portal.FixtureData, "starts")));
-        Assert.Equal("Back at noon.", (await again.Read<SystemView>($"{portal.Url}/api/admin/system")).MaintenanceMessage);
+        Assert.Equal("Back at noon.", (await again.Read<SystemView>($"{portal.Url}/_portal/admin/system")).MaintenanceMessage);
 
         Assert.False((await portal.Maintain(again, false)).IsError);
         Assert.EndsWith("idle\nworking\n", await File.ReadAllTextAsync(Path.Combine(portal.FixtureData, "starts")));
         Assert.Equal(HttpStatusCode.OK, (await again.Get($"{fixture}/")).Status);
         Assert.NotEqual(worker.Id, await Worker(again, open));
         using Browser back = await portal.SignedIn("sam@example.test");
-        Assert.Equal(HttpStatusCode.OK, (await back.Get($"{portal.Url}/account")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await back.Call($"{portal.Url}/_portal/account/passkeys")).Status);
     }
 
     [Fact]

@@ -5,6 +5,24 @@ namespace Markwardt.Portal.Modules;
 /// </summary>
 public static class PortalExtensions
 {
+    extension(IServiceCollection services)
+    {
+        /// <summary>
+        /// Adds what <c>RequirePermission</c> and <see cref="PermissionAttribute" /> need: the user the portal names, as the
+        /// request's principal. The portal does this once for all modules.
+        /// </summary>
+        /// <returns>The services.</returns>
+        public IServiceCollection AddPortalPermissions()
+        {
+            services.AddAuthentication(PortalAuthenticationHandler.SchemeName)
+                .AddScheme<AuthenticationSchemeOptions, PortalAuthenticationHandler>(PortalAuthenticationHandler.SchemeName, null);
+            services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+            services.AddSingleton<IAuthorizationHandler, PermissionHandler>();
+            services.AddAuthorization();
+            return services;
+        }
+    }
+
     extension(HttpContext context)
     {
         /// <summary>Gets what the portal says about the request, or <see langword="null" /> when it did not come through the portal.</summary>

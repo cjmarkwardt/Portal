@@ -8,9 +8,6 @@ public sealed class TrackingTests
     private static async Task<IReadOnlyList<string>> Trackers(Rig rig, string user)
         => [.. (await rig.Send(user, new GetMembers { SuiteId = rig.SuiteId })).Trackers.Select(person => person.Id)];
 
-    private static async Task<IReadOnlyList<string>> Told(Rig rig, string user)
-        => [.. (await rig.Send(user, new GetNotifications())).Notifications.Select(item => item.Text)];
-
     [Fact]
     public async Task BeingAddedTracksASuiteAndUntrackingLastsUntilTheNextVisit()
     {
@@ -49,37 +46,5 @@ public sealed class TrackingTests
 
         Assert.Contains("reporter", await Trackers(rig, "manager"));
         Assert.Empty(await Trackers(rig, "developer"));
-    }
-
-    [Fact]
-    public async Task AFollowingReporterIsToldOfCommentsAndTheStepsAChangeTakesButNotOfTheAiWork()
-    {
-        await using Rig rig = await Rig.Create();
-        string id = await rig.Reported();
-        await rig.Send("developer", new OpenChange { ChangeId = id });
-        await rig.Send("developer", new AddComment { ChangeId = id, Text = "Looking." });
-        await rig.Send("developer", new SetLine { ChangeId = id, LineId = rig.LineId });
-        await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        await rig.Complete(id);
-        await rig.Send("developer", new SetComplete { ChangeId = id, Complete = true });
-        await rig.Send("developer", new MergeChange { ChangeId = id });
-        await rig.Complete(id, JobKind.Merge);
-
-        IReadOnlyList<string> reporter = await Told(rig, "reporter");
-
-        Assert.Equal(new[] { "Merged", "Opened", "developer commented" }.Order(StringComparer.Ordinal), reporter.Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public async Task UnfollowingEndsTheNotices()
-    {
-        await using Rig rig = await Rig.Create();
-        string id = await rig.Reported();
-        Assert.True((await rig.Change(id, "reporter")).Summary.Followed);
-
-        await rig.Send("reporter", new SetFollowing { ChangeId = id, Followed = false });
-        await rig.Send("developer", new CancelChange { ChangeId = id });
-
-        Assert.Empty(await Told(rig, "reporter"));
     }
 }

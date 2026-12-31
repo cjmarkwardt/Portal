@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Dev.csproj" />
+    <ProjectReference Include="..\Client\Dev.Client.csproj" />
     <ProjectReference Include="..\Shared\Dev.Shared.csproj" />
     <ProjectReference Include="..\Protocol\Dev.Protocol.csproj" />
     <ProjectReference Include="..\Worker\Dev.Worker.csproj" />

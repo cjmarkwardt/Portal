@@ -1,0 +1,234 @@
+@* The dialog the address asks for, over whatever page is shown, which stays as it is. *@
+@implements IDisposable
+@inject IAccount Account
+@inject IFlash Flash
+@inject IPortalApi Api
+@inject NavigationManager Navigation
+@inject IJSRuntime Script
+
+@if (Title is { } title)
+{
+    <Dialog Title="@title" Large="true" Kept="true" OnClose="Close">
+        <div class="portal@(IsForm ? " column" : string.Empty)">
+            @if (Flash.Current is { } notice)
+            {
+                <div class="card flash@(notice.IsError ? " bad" : string.Empty)" role="status">
+                    @notice.Message
+                    @if (notice.Link is not null)
+                    {
+                        <code class="link">@notice.Link</code>
+                    }
+                </div>
+            }
+            @if (Account.Me is not { } me)
+            {
+                <p class="loading">Loading...</p>
+            }
+            else if (Shown == "login")
+            {
+                <LoginForm Invite="@Value("code")" />
+            }
+            else if (Shown == "register")
+            {
+                <RegisterForm Invite="@Value("code")" Step="@Value("step")" />
+            }
+            else if (Shown == "forgot")
+            {
+                <ForgotForm Invite="@Value("code")" Step="@Value("step")" />
+            }
+            else if (Shown == "password")
+            {
+                <PasswordForm Token="@Value("token")" />
+            }
+            else if (Shown == "invite")
+            {
+                <InviteForm Code="@Value("code")" />
+            }
+            else if (Shown == "account")
+            {
+                <AccountPanel Step="@Value("step")" />
+            }
+            else if (Shown == "notices")
+            {
+                <NoticesPanel />
+            }
+            else if (Shown == "messages")
+            {
+                <MessagesPanel To="@Value("to")" />
+            }
+            else if (me.IsAdmin)
+            {
+                <AdminPanel At="@Value("at")" />
+            }
+            else
+            {
+                <p>Your account has no access to Admin.</p>
+            }
+        </div>
+    </Dialog>
+}
+else if (AsksName)
+{
+    <Dialog Title="Choose A Name" OnClose="() => dismissed = Account.Me?.Id">
+        <form @onsubmit="SaveName">
+            <label for="asked-name">Display Name</label>
+            <input id="asked-name" type="text" autocomplete="nickname" maxlength="80" required @bind="name" />
+            @if (problem is not null)
+            {
+                <p class="bad" role="alert">@problem</p>
+            }
+            <button disabled="@saving">Save</button>
+        </form>
+    </Dialog>
+}
+
+@code {
+    private IReadOnlyDictionary<string, string> query = new Dictionary<string, string>();
+    private IDisposable? changing;
+    private string? settled;
+    private string name = string.Empty;
+    private string? problem;
+    private string? dismissed;
+    private bool saving;
+
+    private string? Asked => Value("dialog");
+
+    // What is shown, which where a login is wanted first is the login. On the local port there is only Admin.
+    private string? Shown => Asked switch
+    {
+        null => null,
+        _ when Account.Me is { Local: true } => Asked == "admin" ? Asked : null,
+        "account" or "notices" or "messages" or "admin" when Account.Me is { SignedIn: false } => "login",
+        "login" or "register" or "forgot" or "password" or "invite" or "account" or "notices" or "messages" or "admin" => Asked,
+        _ => null,
+    };
+
+    private string? Title => Shown switch
+    {
+        "login" => "Login",
+        "register" => "Register",
+        "forgot" => "Reset Password",
+        "password" => "Set Password",
+        "invite" => "Invitation",
+        "account" => "Account",
+        "notices" => "Notices",
+        "messages" => "Messages",
+        "admin" => "Admin",
+        _ => null,
+    };
+
+    private bool IsForm => Shown is "login" or "register" or "forgot" or "password" or "invite";
+
+    // An account without a name of its own is asked for one, once per visit unless it is left for later.
+    private bool AsksName => Asked is null && Account.Me is { SignedIn: true, NeedsName: true } me && me.Id != dismissed;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Account.Changed -= Redraw;
+        Flash.Changed -= Redraw;
+        Navigation.LocationChanged -= Moved;
+        changing?.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        Account.Changed += Redraw;
+        Flash.Changed += Redraw;
+        Navigation.LocationChanged += Moved;
+        changing = Navigation.RegisterLocationChangingHandler(Changing);
+        query = PortalDialog.Read(Navigation.Uri);
+        try
+        {
+            await Account.Get();
+        }
+        catch (ApiException)
+        {
+            // What needs the portal says so itself.
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+        => Settle();
+
+    private string? Value(string key)
+        => query.GetValueOrDefault(key);
+
+    // There is nothing to log in or register for once logged in, so those close, or go on to the invite they were for.
+    private void Settle()
+    {
+        if (Asked is "login" or "register" && Account.Me is { SignedIn: true } && settled != Navigation.Uri)
+        {
+            settled = Navigation.Uri;
+            if (Value("code") is { } code)
+            {
+                Navigation.SwitchDialog("invite", ("code", code));
+            }
+            else
+            {
+                _ = Close();
+            }
+        }
+    }
+
+    // A link to a dialog opens it in an entry of its own, which going back closes; within one, the entry is replaced,
+    // so that going back closes the whole dialog.
+    private ValueTask Changing(LocationChangingContext context)
+    {
+        if (context.IsNavigationIntercepted && PortalDialog.Read(context.TargetLocation).ContainsKey("dialog"))
+        {
+            bool open = Asked is not null;
+            context.PreventNavigation();
+            Navigation.NavigateTo(context.TargetLocation, new NavigationOptions { ReplaceHistoryEntry = open, HistoryEntryState = open ? Navigation.HistoryEntryState : PortalDialog.Entry });
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task Close()
+    {
+        Flash.Show(null);
+        if (Navigation.HistoryEntryState == PortalDialog.Entry)
+        {
+            await Script.InvokeVoidAsync("history.back");
+        }
+        else
+        {
+            Navigation.NavigateTo(Navigation.DialogAddress(null), replace: true);
+        }
+    }
+
+    private void Moved(object? sender, LocationChangedEventArgs arguments)
+    {
+        IReadOnlyDictionary<string, string> next = PortalDialog.Read(Navigation.Uri);
+        bool moved = next.Count != query.Count || next.Any(pair => query.GetValueOrDefault(pair.Key) != pair.Value);
+        query = next;
+
+        // A page changing its own address leaves what the dialog says.
+        if (moved)
+        {
+            settled = null;
+            Flash.Move();
+        }
+
+        Redraw();
+    }
+
+    private void Redraw()
+        => InvokeAsync(StateHasChanged);
+
+    private async Task SaveName()
+    {
+        saving = true;
+        Reply reply = await Api.Post("_portal/account/name", new NameRequest { Name = name });
+        problem = reply.IsError ? reply.Message : null;
+        if (!reply.IsError)
+        {
+            await Account.Refresh();
+        }
+
+        saving = false;
+    }
+}

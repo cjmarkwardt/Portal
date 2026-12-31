@@ -3,27 +3,26 @@ namespace Markwardt.Portal;
 /// <summary>
 /// What a user does with their own account.
 /// </summary>
-internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, IPasskeyStore keys, IAvatarStore avatars, IPortalCookies cookies, IAccountDeletion deletion, IDataExport data, TimeProvider time) : IEndpointGroup
+internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, IPasskeyStore keys, IAvatarStore avatars, ICodes codes, IPortalCookies cookies, IAccountDeletion deletion, IDataExport data, TimeProvider time) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/api/account/name", SetName);
-        endpoints.MapPost("/api/account/email", (HttpContext context, ChangeEmailRequest request) => Steady.Take(RequestEmail(context, request)));
-        endpoints.MapPost("/api/account/password", ChangePassword);
-        endpoints.MapPost("/api/account/delete", Delete);
-        endpoints.MapGet("/api/account/deletion", (Delegate)Warnings);
-        endpoints.MapGet("/api/account/data", (Delegate)Data);
-        endpoints.MapPost("/api/account/avatar", (Delegate)SetAvatar);
-        endpoints.MapDelete("/api/account/avatar", (Delegate)RemoveAvatar);
-        endpoints.MapGet("/api/account/passkeys", (Delegate)List);
-        endpoints.MapPost("/api/account/passkeys/confirm", (Delegate)ProveWho);
-        endpoints.MapPost("/api/account/passkeys/begin", Begin);
-        endpoints.MapPost("/api/account/passkeys", Add);
-        endpoints.MapPost("/api/account/passkeys/{id}/name", Rename);
-        endpoints.MapDelete("/api/account/passkeys/{id}", Remove);
-        endpoints.MapGet("/api/email", ShowEmail);
-        endpoints.MapPost("/api/email", ConfirmEmail);
+        endpoints.MapPost("/_portal/account/name", SetName);
+        endpoints.MapPost("/_portal/account/email", (HttpContext context, ChangeEmailRequest request) => Steady.Take(RequestEmail(context, request)));
+        endpoints.MapPost("/_portal/account/email/code", ConfirmEmail);
+        endpoints.MapPost("/_portal/account/password", ChangePassword);
+        endpoints.MapPost("/_portal/account/delete", Delete);
+        endpoints.MapGet("/_portal/account/deletion", (Delegate)Warnings);
+        endpoints.MapGet("/_portal/account/data", (Delegate)Data);
+        endpoints.MapPost("/_portal/account/avatar", (Delegate)SetAvatar);
+        endpoints.MapDelete("/_portal/account/avatar", (Delegate)RemoveAvatar);
+        endpoints.MapGet("/_portal/account/passkeys", (Delegate)List);
+        endpoints.MapPost("/_portal/account/passkeys/confirm", (Delegate)ProveWho);
+        endpoints.MapPost("/_portal/account/passkeys/begin", Begin);
+        endpoints.MapPost("/_portal/account/passkeys", Add);
+        endpoints.MapPost("/_portal/account/passkeys/{id}/name", Rename);
+        endpoints.MapDelete("/_portal/account/passkeys/{id}", Remove);
     }
 
     private async Task<IResult> SetName(HttpContext context, NameRequest request)
@@ -35,9 +34,22 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
     private async Task<IResult> RequestEmail(HttpContext context, ChangeEmailRequest request)
     {
         Proof proof = await Shown(context, request.Password, request.Passkey);
-        return Replies.Done(await accounts.RequestEmail(Id(context), request.Email, proof, Session(context), context.RequestAborted)
-            ? "Address changed."
-            : "Check the new address for a link to confirm it.");
+        string cookie = cookies.Code(CodePurpose.Email);
+        if (await accounts.RequestEmail(Id(context), request.Email, proof, Session(context), Address(context), context.Request.Cookies[cookie], context.RequestAborted) is not { } secret)
+        {
+            return Replies.Done("Address changed.");
+        }
+
+        context.Response.Cookies.Append(cookie, secret, cookies.CodeOptions(codes.Lifetime));
+        return Replies.Done("Enter the code we mailed to the new address.", code: true);
+    }
+
+    private async Task<IResult> ConfirmEmail(HttpContext context, CodeRequest request)
+    {
+        string cookie = cookies.Code(CodePurpose.Email);
+        await accounts.ConfirmEmail(Id(context), context.Request.Cookies[cookie], request.Code, Session(context), Address(context), context.RequestAborted);
+        context.Response.Cookies.Delete(cookie, cookies.CodeOptions());
+        return Replies.Done("Address changed.");
     }
 
     private async Task<IResult> ChangePassword(HttpContext context, NewPasswordRequest request)
@@ -49,7 +61,7 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
 
         Proof proof = await Shown(context, request.Current, request.Passkey);
         await accounts.ChangePassword(Id(context), proof, request.Password, Session(context), context.RequestAborted);
-        return Replies.Done("Password changed. Other sessions signed out.");
+        return Replies.Done("Password changed. Other sessions logged out.");
     }
 
     private async Task<DeletionView> Warnings(HttpContext context)
@@ -63,7 +75,7 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
         Proof proof = await Shown(context, request.Password, request.Passkey);
         await accounts.DeleteOwn(Id(context), proof, Session(context), request.WithContent, context.RequestAborted);
         context.Response.Cookies.Delete(cookies.Session, cookies.Options());
-        return Replies.Done(url: "/login");
+        return Replies.Done();
     }
 
     private async Task<IResult> SetAvatar(HttpContext context)
@@ -118,17 +130,6 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
         return Replies.Done("Removed.");
     }
 
-    private async Task<IResult> ShowEmail(HttpContext context, string token = "")
-        => await accounts.FindEmailChange(Id(context), token, context.RequestAborted) is { } email
-            ? Results.Json(new EmailChangeView { Email = email })
-            : Replies.Refused("This link no longer works for this account.");
-
-    private async Task<IResult> ConfirmEmail(HttpContext context, TokenRequest request)
-    {
-        await accounts.ConfirmEmail(Id(context), request.Token ?? string.Empty, context.RequestAborted);
-        return Replies.Done("Address changed.");
-    }
-
     private async Task<Proof> Shown(HttpContext context, string? password, PasskeyAnswer? passkey)
         => passkey is null
             ? new Proof { Password = password ?? string.Empty }
@@ -138,6 +139,9 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
         => id.Length is > 0 and <= 2048 && id.Length % 2 == 0 && id.All(char.IsAsciiHexDigit)
             ? Convert.FromHexString(id)
             : throw new PortalException("There is no such passkey.");
+
+    private string Address(HttpContext context)
+        => context.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
 
     private string Id(HttpContext context)
         => Viewer.Of(context)!.User!.Id;

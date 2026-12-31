@@ -68,14 +68,6 @@
           "Sugiyama": "0.17.0"
         }
       },
-      "Microsoft.AspNetCore.Components.WebAssembly": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "2SnvLKQBKbFTwkA4vSqlVhrpeFkn9JnrHG7JSQ6o8hGgYtC74rXGaMn/YRM4cTRj217fON6lvX83GuPIUjhwsQ==",
-        "dependencies": {
-          "Microsoft.JSInterop.WebAssembly": "10.0.16"
-        }
-      },
       "Microsoft.CodeCoverage": {
         "type": "Transitive",
         "resolved": "17.13.0",
@@ -108,11 +100,6 @@
         "type": "Transitive",
         "resolved": "11.0.0",
         "contentHash": "RdBrj+XP4290tK/fegTdMQQkHLflX6ir2NagnjOGbi8T4QF+Vsz8To11xp2zy6sjp7eQVv/XXYGH2hZ43FED/w=="
-      },
-      "Microsoft.JSInterop.WebAssembly": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "xrW59tFACPK/yNflE/daEoj9wY8cDj+uLhMETkfgn4I48THLY5KPNfQ03WIjt1xlOn3dsKhoCFbVWSHcVYK+Hg=="
       },
       "Microsoft.TestPlatform.ObjectModel": {
         "type": "Transitive",
@@ -237,7 +224,6 @@
       "Markwardt.Portal.Dev": {
         "type": "Project",
         "dependencies": {
-          "Markwardt.Portal.Dev.Client": "[1.0.0, )",
           "Markwardt.Portal.Dev.Protocol": "[1.0.0, )",
           "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
           "Markwardt.Portal.Modules": "[1.0.0, )",
@@ -250,8 +236,7 @@
         "dependencies": {
           "Markdig": "[0.44.0, )",
           "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
-          "Markwardt.Portal.Modules.Ui": "[1.0.0, )",
-          "Microsoft.AspNetCore.Components.WebAssembly": "[10.0.16, )"
+          "Markwardt.Portal.Modules.Ui": "[1.0.0, )"
         }
       },
       "Markwardt.Portal.Dev.Protocol": {

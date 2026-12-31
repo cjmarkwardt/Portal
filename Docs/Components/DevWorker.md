@@ -56,7 +56,7 @@ back waits in the suite's folder only while its job is there.
 ## Engines
 
 Claude Code, Codex and local models are driven through the Live AI library, on the runner, rather than by driving an
-Auto Remote server, whose clients must run its exact version. Their programs and sign-ins stay on its computer, while their file and shell tools are confined to the change's isolated environment. Every message
+Auto Remote server, whose clients must run its exact version. Their programs and logins stay on its computer, while their file and shell tools are confined to the change's isolated environment. Every message
 of a run but the last is a status update, and the last is its summary. Which one is last is only known once more
 follows, so a message is reported when the AI calls a tool or says something else after it, not before: waiting for the
 next message would hold an update back through all the work after it. Should nothing more be said, that message is the
@@ -66,12 +66,12 @@ conversation belongs to one change and engine.
 A question that belongs to no change is asked in a conversation that is thrown away, with no tools, or with the web
 alone where it is a help question.
 
-Providers' tools are installed and signed in from Dev's pages, so nobody needs a terminal. The worker runs the
-providers' own installers, which put the tools in its home folder, and their own sign-in commands, each engine's in a
+Providers' tools are installed and logged in from Dev's pages, so nobody needs a terminal. The worker runs the
+providers' own installers, which put the tools in its home folder, and their own login commands, each engine's in a
 configuration folder of its own: Claude's gives a page and waits for the code that page shows, Codex's gives a page and
 a one-time code (device sign-in, which works from any machine's browser).
 
-Claude and Codex are asked for their models, with efforts, only when the tool is there and signed in (or has a key),
+Claude and Codex are asked for their models, with efforts, only when the tool is there and logged in (or has a key),
 since otherwise at most a list built into it can be had, and the page says why. A local server is asked for its own.
 Usage comes through Live AI, which says which limits cover one model alone. It sends a prompt of a few words on a cheap
 model before reading, so a reading costs a little of the subscription, and there is none while that prompt is refused,
@@ -83,7 +83,7 @@ Secrets are masked in everything a script prints, including one split between tw
 
 ## Development and tests
 
-The server's worker also turns dictated speech into text, with Whisper.
+The server's worker also turns dictated speech into text, with Whisper, and serves git clones.
 
 `DEV_SANDBOX=direct` runs everything on the computer itself without isolation, and `DEV_STAND_IN=1` replaces the
 AI with a scripted engine. Both are for tests and development only. Tests that boot a virtual machine run only with

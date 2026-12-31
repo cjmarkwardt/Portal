@@ -36,7 +36,14 @@ document.addEventListener("click", event => {
 });
 
 // A menu that opened over the page closes once something in it is followed.
-document.addEventListener("click", event => event.target.closest?.("[popover] a")?.closest("[popover]").hidePopover());
+document.addEventListener("click", event => {
+    const opened = event.target.closest?.("[popover] a")?.closest("[popover]");
+    if (opened?.matches(".person-card")) {
+        close();
+    } else {
+        opened?.hidePopover();
+    }
+});
 
 // Who is looking, or null where there is no portal to ask.
 export async function me() {
@@ -213,3 +220,62 @@ document.addEventListener("pointerout", event => {
         }
     }
 });
+
+// What the page shows is said at once when it changes, and again every little while it is in sight, along with which
+// counts are read anew.
+const frames = new Set();
+const tab = Math.random().toString(36).slice(2);
+let onScreen = [];
+let answers = [];
+let saying = 0;
+
+async function say() {
+    const waiting = answers;
+    answers = [];
+    let done = false;
+    try {
+        const things = document.visibilityState === "visible" ? onScreen : [];
+        const response = await fetch("/_portal/screen", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Portal": "1" },
+            body: JSON.stringify({ tab, things }),
+            keepalive: true,
+        });
+        done = response.ok;
+    } catch {
+        // Said again shortly.
+    }
+
+    waiting.forEach(answer => answer(done));
+}
+
+// Changes that come together are said together.
+export function look(things) {
+    onScreen = things;
+    clearTimeout(saying);
+    saying = setTimeout(say, 100);
+    return new Promise(answer => answers.push(answer));
+}
+
+export function attend(component) {
+    frames.add(component);
+}
+
+export function leave(component) {
+    frames.delete(component);
+}
+
+async function tick() {
+    if (onScreen.length > 0) {
+        await say();
+    }
+
+    if (document.visibilityState === "visible") {
+        for (const component of frames) {
+            component.invokeMethodAsync("Tick").catch(() => frames.delete(component));
+        }
+    }
+}
+
+setInterval(tick, 20000);
+document.addEventListener("visibilitychange", tick);

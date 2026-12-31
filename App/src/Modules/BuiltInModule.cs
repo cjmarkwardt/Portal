@@ -5,32 +5,33 @@ namespace Markwardt.Portal;
 /// </summary>
 internal sealed record BuiltInModule
 {
-    /// <summary>Gets the manifest packed into the module.</summary>
-    public required PortalManifest Manifest { get; init; }
+    /// <summary>Gets the module.</summary>
+    public required IPortalModule Instance { get; init; }
 
-    /// <summary>Gets the class that is the module.</summary>
-    public required Type Type { get; init; }
+    /// <summary>Gets what the module says about itself.</summary>
+    public PortalManifest Manifest => Instance.Manifest;
 
-    /// <summary>Gets the identifier.</summary>
+    /// <summary>Gets the module's permanent identifier.</summary>
     public string Id => Manifest.Id;
 
-    /// <summary>Gets the assembly of the module, which its files are packed into.</summary>
-    public Assembly Assembly => Type.Assembly;
+    /// <summary>Gets the assembly the module is in.</summary>
+    public Assembly Assembly => Instance.GetType().Assembly;
 
-    /// <summary>Reads the module of an assembly.</summary>
-    /// <param name="assembly">An assembly with one module and its manifest packed into it.</param>
+    /// <summary>Makes the module of an assembly.</summary>
+    /// <param name="assembly">The assembly.</param>
     /// <returns>The module.</returns>
-    /// <exception cref="PortalException">The assembly is not a module.</exception>
+    /// <exception cref="PortalException">The assembly does not hold exactly one module.</exception>
+    /// <exception cref="FormatException">The module's manifest does not make sense.</exception>
     public static BuiltInModule Read(Assembly assembly)
     {
         Type[] found = [.. assembly.GetTypes().Where(type => type is { IsAbstract: false, IsClass: true } && typeof(IPortalModule).IsAssignableFrom(type))];
-        using Stream? manifest = assembly.GetManifestResourceStream($"{ModuleFiles.Prefix}files/{PortalProtocol.ManifestFile}");
-        if (found.Length != 1 || manifest is null)
+        if (found.Length != 1)
         {
-            throw new PortalException($"{assembly.GetName().Name} needs exactly one class implementing {nameof(IPortalModule)} and a {PortalProtocol.ManifestFile} packed into it.");
+            throw new PortalException($"{assembly.GetName().Name} needs exactly one class implementing {nameof(IPortalModule)}.");
         }
 
-        using StreamReader reader = new(manifest);
-        return new BuiltInModule { Type = found[0], Manifest = PortalManifest.Parse(reader.ReadToEnd()) };
+        IPortalModule instance = (IPortalModule)Activator.CreateInstance(found[0], nonPublic: true)!;
+        instance.Manifest.Validate();
+        return new BuiltInModule { Instance = instance };
     }
 }

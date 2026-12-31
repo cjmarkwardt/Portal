@@ -26,14 +26,27 @@ internal sealed class AddressBook(IDevApi api) : IAddressBook
     {
         // Only the last is kept: what an address names can change with any renaming.
         // A suite's address opens its product only while it is a single product suite, so that answer is not kept.
-        bool isSuite = path.Split('/') is ["suites", _];
+        bool isSuite = path.IsSuiteRoot;
         bool isKnown = answer is { IsFaulted: false, IsCanceled: false }
-            && ((asked == path && !(isSuite && answer.IsCompleted)) || (answer.IsCompleted && answer.Result.Path == path));
+            && ((asked == path && !(isSuite && answer.IsCompleted)) || (!isSuite && answer.IsCompleted && answer.Result.Path == path));
         if (!isKnown)
         {
             (asked, answer) = (path, api.Send(new ResolveAddress { Path = path }, cancellation));
         }
 
         return await answer!;
+    }
+}
+
+/// <summary>What a path within Dev says by its form alone.</summary>
+internal static class AddressPaths
+{
+    extension(string path)
+    {
+        /// <summary>Gets a value indicating whether it may name a suite or what is in one, rather than a page of Dev's own.</summary>
+        public bool IsEntity => path.Split('/') is not ([""] or ["_", "agents" or "runners" or "not-found"] or ["_", "runs", _]);
+
+        /// <summary>Gets a value indicating whether it is a suite's address, which opens the suite or its single product.</summary>
+        public bool IsSuiteRoot => path.Split('/') is [{ Length: > 0 } and not "_"] or ["_", "suites", _];
     }
 }

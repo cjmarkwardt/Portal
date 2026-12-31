@@ -16,13 +16,12 @@ internal interface IAppStore
     Task<AppRecord?> FindBySubdomain(string subdomain, CancellationToken cancellation = default);
 
     /// <summary>Adds the modules the database does not have yet, each on the subdomain of its identifier when that is free.</summary>
-    /// <param name="version">The version of the portal.</param>
     /// <param name="reserved">The subdomain of the portal itself.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The identifiers of those added.</returns>
-    Task<IReadOnlyList<string>> Register(string version, string reserved, CancellationToken cancellation = default);
+    /// <returns>Once added.</returns>
+    Task Register(string reserved, CancellationToken cancellation = default);
 
-    /// <summary>Saves whether a module is enabled and what last went wrong.</summary>
+    /// <summary>Saves whether a module is enabled.</summary>
     Task Save(AppRecord app, CancellationToken cancellation = default);
 
     /// <summary>Tells whether another module has a subdomain as its own.</summary>
@@ -41,7 +40,7 @@ internal interface IAppStore
 /// <inheritdoc />
 internal sealed class AppStore(IDatabase database, IModuleCatalog catalog) : IAppStore
 {
-    private readonly string columns = "SELECT id, subdomain, enabled, error FROM apps";
+    private readonly string columns = "SELECT id, subdomain, enabled FROM apps";
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<AppRecord>> List(CancellationToken cancellation = default)
@@ -57,9 +56,8 @@ internal sealed class AppStore(IDatabase database, IModuleCatalog catalog) : IAp
             ?? (await database.Query($"{columns} WHERE id = (SELECT app_id FROM app_addresses WHERE subdomain = $subdomain)", Read, [("$subdomain", subdomain)], cancellation)).FirstOrDefault();
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> Register(string version, string reserved, CancellationToken cancellation = default)
+    public async Task Register(string reserved, CancellationToken cancellation = default)
     {
-        List<string> added = [];
         foreach (BuiltInModule module in catalog.Modules)
         {
             if (await database.Scalar<long>("SELECT COUNT(*) FROM apps WHERE id = $id", [("$id", module.Id)], cancellation) > 0)
@@ -73,23 +71,20 @@ internal sealed class AppStore(IDatabase database, IModuleCatalog catalog) : IAp
                 subdomain = $"{module.Id}-{number}";
             }
 
-            // The columns of earlier portals that have no default are filled as such a portal would.
+            // Columns of an earlier portal, which stay until this version is, have no default.
+            bool earlier = await database.Scalar<long>("SELECT COUNT(*) FROM pragma_table_info('apps') WHERE name = 'manifest'", cancellation: cancellation) > 0;
             await database.Execute(
-                "INSERT INTO apps(id, manifest, repository, subdomain, version, bundled) VALUES($id, $manifest, '', $subdomain, $version, 1)",
-                [("$id", module.Id), ("$manifest", JsonSerializer.Serialize(module.Manifest, PortalProtocol.Json)), ("$subdomain", subdomain), ("$version", version)],
+                earlier
+                    ? "INSERT INTO apps(id, subdomain, manifest, repository, version) VALUES($id, $subdomain, '{}', '', '')"
+                    : "INSERT INTO apps(id, subdomain) VALUES($id, $subdomain)",
+                [("$id", module.Id), ("$subdomain", subdomain)],
                 cancellation);
-            added.Add(module.Id);
         }
-
-        return added;
     }
 
     /// <inheritdoc />
     public async Task Save(AppRecord app, CancellationToken cancellation = default)
-        => await database.Execute(
-            "UPDATE apps SET enabled = $enabled, error = $error WHERE id = $id",
-            [("$id", app.Id), ("$enabled", app.IsEnabled), ("$error", app.Error)],
-            cancellation);
+        => await database.Execute("UPDATE apps SET enabled = $enabled WHERE id = $id", [("$id", app.Id), ("$enabled", app.IsEnabled)], cancellation);
 
     /// <inheritdoc />
     public async Task<bool> IsTaken(string subdomain, string id, CancellationToken cancellation = default)
@@ -124,6 +119,6 @@ internal sealed class AppStore(IDatabase database, IModuleCatalog catalog) : IAp
 
     private AppRecord? Read(SqliteDataReader row)
         => catalog.Find(row.GetString(0)) is { } module
-            ? new AppRecord { Manifest = module.Manifest, Subdomain = row.GetString(1), IsEnabled = row.GetBoolean(2), Error = row.IsDBNull(3) ? null : row.GetString(3) }
+            ? new AppRecord { Manifest = module.Manifest, Subdomain = row.GetString(1), IsEnabled = row.GetBoolean(2) }
             : null;
 }

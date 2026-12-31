@@ -41,6 +41,7 @@ internal static class WorkerHost
             ConnectCallback = async (context, cancellation) => new NetworkStream(await provider.GetRequiredService<IPublicNetwork>().Connect(context.DnsEndPoint.Host, context.DnsEndPoint.Port, cancellation), true)
         }));
         services.AddSingleton<ISourceStore, SourceStore>();
+        services.AddSingleton<IGitServer, GitServer>();
         services.AddSingleton<ISetupSources, SetupSources>();
         services.AddSingleton<ITidier, Tidier>();
         services.AddSingleton<IOpenSuites, OpenSuites>();
@@ -122,7 +123,76 @@ internal static class WorkerHost
             }
         });
         app.MapPost($"/{WorkerEnvironment.Source}", WriteSource);
+
+        if (!options.IsRunner)
+        {
+            app.Services.GetRequiredService<IGitServer>().Clear();
+            app.MapPost($"/{WorkerEnvironment.GitRefs}", AdvertiseRefs);
+            app.MapPost($"/{WorkerEnvironment.GitUpload}", UploadPack);
+        }
+
         return app;
+    }
+
+    private static async Task AdvertiseRefs(GitView view, HttpContext context, IOpenSuites open, IGitServer server, ILogger<Routes> logger)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        await Git(context, logger, async () => await server.Advertise(await Served(view, open, server, cancellation), view, context.Response.Body, cancellation));
+    }
+
+    // The request is what names the refs, then what git sent, whose size the server limits.
+    private static async Task UploadPack(HttpContext context, IOpenSuites open, IGitServer server, ILogger<Routes> logger)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+        {
+            size.MaxRequestBodySize = null;
+        }
+
+        await Git(context, logger, async () =>
+        {
+            byte[] length = new byte[4];
+            await context.Request.Body.ReadExactlyAsync(length, cancellation);
+            int count = BinaryPrimitives.ReadInt32BigEndian(length);
+            byte[] json = new byte[count is > 0 and <= 32 * 1024 * 1024 ? count : throw new WorkerException("The request cannot be read.")];
+            await context.Request.Body.ReadExactlyAsync(json, cancellation);
+            GitView view = JsonSerializer.Deserialize<GitView>(json, DevJson.Options) ?? throw new WorkerException("The request is empty.");
+            await server.Upload(await Served(view, open, server, cancellation), view, context.Request.Body, context.Response.Body, cancellation);
+        });
+    }
+
+    private static async Task<SuiteSpace> Served(GitView view, IOpenSuites open, IGitServer server, CancellationToken cancellation)
+    {
+        SuiteSpace space = await open.Open(view.Suite, false, cancellation);
+        return server.Exists(space, view.ProductId) ? space : await open.Open(view.Suite, true, cancellation);
+    }
+
+    // What was begun cannot be taken back, so a failure after that only shows as an answer cut off.
+    private static async Task Git(HttpContext context, ILogger<Routes> logger, Func<Task> serve)
+    {
+        context.Response.ContentType = "application/octet-stream";
+
+        try
+        {
+            await serve();
+        }
+        catch (Exception exception) when (!context.RequestAborted.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Serving a repository failed.");
+
+            if (context.Response.HasStarted)
+            {
+                context.Abort();
+            }
+            else
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or IOException)
+        {
+        }
     }
 
     // Content goes back as bytes; a suite is opened once for the many files one run fetches, and again when that fails.

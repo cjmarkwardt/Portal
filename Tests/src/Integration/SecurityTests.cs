@@ -16,7 +16,7 @@ public sealed class SecurityTests : IDisposable
         using Browser attacker = portal.Browser();
 
         (HttpStatusCode Status, string Body)[] answers = await Task.WhenAll(Enumerable.Range(0, 40)
-            .Select(attempt => attacker.Call($"{portal.Url}/api/session", new SignInRequest { Email = "kim@example.test", Password = $"wrong password {attempt}" })));
+            .Select(attempt => attacker.Call($"{portal.Url}/_portal/session", new SignInRequest { Email = "kim@example.test", Password = $"wrong password {attempt}" })));
 
         Assert.InRange(answers.Count(answer => answer.Body.Contains("is wrong", StringComparison.Ordinal)), 1, 5);
     }
@@ -34,7 +34,7 @@ public sealed class SecurityTests : IDisposable
         using Browser attacker = portal.Browser();
         for (int account = 0; account < 34; account++)
         {
-            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/api/forgot");
+            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/_portal/forgot");
             request.Content = JsonContent.Create(new EmailRequest { Email = $"user{account}@example.test" });
             request.Headers.Add("X-Portal", "1");
             request.Headers.Add("Origin", portal.Url);
@@ -42,7 +42,8 @@ public sealed class SecurityTests : IDisposable
             await attacker.Send(request);
         }
 
-        Assert.Equal(30, (await portal.Services.GetRequiredService<IMailService>().Recent()).Count);
+        // The new codes one network may ask for in an hour.
+        Assert.Equal(20, (await portal.Services.GetRequiredService<IMailService>().Recent()).Count);
     }
 
     [Fact]
@@ -57,22 +58,22 @@ public sealed class SecurityTests : IDisposable
         foreach (string email in (string[])["taken@example.test", "nobody@example.test"])
         {
             Stopwatch reset = Stopwatch.StartNew();
-            await visitor.Do($"{portal.Url}/api/forgot", new EmailRequest { Email = email });
+            await visitor.Do($"{portal.Url}/_portal/forgot", new EmailRequest { Email = email });
             Assert.True(reset.Elapsed >= floor, $"Reset for {email} took {reset.Elapsed}.");
 
             Stopwatch signUp = Stopwatch.StartNew();
-            await visitor.Do($"{portal.Url}/api/signup", new SignUpRequest { Name = email.Split('@')[0] + " new", Email = email, Password = portal.Password });
+            await visitor.Do($"{portal.Url}/_portal/signup", new SignUpRequest { Name = email.Split('@')[0] + " new", Email = email, Password = portal.Password });
             Assert.True(signUp.Elapsed >= floor, $"Sign-up for {email} took {signUp.Elapsed}.");
         }
     }
 
     [Theory]
     [InlineData("//api/admin/users")]
-    [InlineData("/api//admin/users")]
-    [InlineData("/api/admin%2Fusers")]
+    [InlineData("/_portal//admin/users")]
+    [InlineData("/_portal/admin%2Fusers")]
     [InlineData("/%2Fapi/admin/users")]
     [InlineData("/API/ADMIN/USERS/")]
-    [InlineData("/api/signup/../admin/users")]
+    [InlineData("/_portal/signup/../admin/users")]
     public async Task NoOtherSpellingOfAnAddressGetsAroundTheChecks(string path)
     {
         await using TestPortal portal = await TestPortal.Start();

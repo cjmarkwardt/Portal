@@ -44,7 +44,7 @@ internal interface IMessageService
 }
 
 /// <inheritdoc />
-internal sealed class MessageService(IDatabase database, IUserStore users, IMessagePolicy policy, IMessageFiles files, IPushService push, IAccountGate gate, TimeProvider time) : IMessageService
+internal sealed class MessageService(IDatabase database, IUserStore users, IMessagePolicy policy, IMessageFiles files, IPushService push, IScreens screens, IAccountGate gate, PortalConfig config, TimeProvider time) : IMessageService
 {
     private readonly int longest = 8000;
 
@@ -250,7 +250,19 @@ internal sealed class MessageService(IDatabase database, IUserStore users, IMess
             await database.Batch(statements, cancellation);
         }
 
-        push.Notify(userId, otherId);
+        // Nothing sounds for a conversation the recipient is reading.
+        if (!screens.IsShown(otherId, NoticeKinds.Portal, $"message:{userId}"))
+        {
+            // Who wrote, not what: the text stays between the two.
+            push.Queue(new()
+            {
+                UserId = otherId,
+                Title = (await users.Find(userId, cancellation))?.Name is { Length: > 0 } name ? name : "Portal",
+                Body = "New Message",
+                Url = $"{config.PortalUrl}/?dialog=messages&to={Uri.EscapeDataString(userId)}",
+                Tag = $"message:{userId}",
+            });
+        }
     }
 
     /// <inheritdoc />

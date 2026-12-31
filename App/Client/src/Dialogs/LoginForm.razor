@@ -1,0 +1,62 @@
+@inherits PortalPage
+@inject IDevice Device
+
+<form @onsubmit="Login">
+    <label for="login-email">Email</label>
+    <input id="login-email" type="email" autocomplete="username" required @bind="email" />
+    <label for="login-password">Password</label>
+    <input id="login-password" type="password" autocomplete="current-password" required @bind="password" />
+    <button disabled="@Busy">Login</button>
+</form>
+@if (passkeys)
+{
+    <p><button type="button" class="quiet" disabled="@Busy" @onclick="LoginWithPasskey">Login With Passkey</button></p>
+}
+<p class="row">
+    <a href="@Navigation.DialogAddress("forgot", ("code", Invite))">Forgot Password?</a>
+    @if (Account.Me is not { InMaintenance: true })
+    {
+        <a href="@Navigation.DialogAddress("register", ("code", Invite))">Register</a>
+    }
+</p>
+<Legal />
+
+@code {
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private bool passkeys;
+
+    /// <summary>Gets or sets the code of the invite being accepted, which the other steps carry on.</summary>
+    [Parameter]
+    public string? Invite { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => passkeys = await Device.HasPasskeys();
+
+    private Task Login()
+        => Enter("_portal/session", new SignInRequest { Email = email, Password = password });
+
+    private async Task LoginWithPasskey()
+    {
+        try
+        {
+            if (await Device.UsePasskey(await Api.Post<PasskeyChallenge>("_portal/passkey/options", new { })) is { } answer)
+            {
+                await Enter("_portal/session/passkey", new PasskeySignInRequest { Passkey = answer });
+            }
+        }
+        catch (ApiException exception)
+        {
+            Flash.Show(new Reply { Message = exception.Message, IsError = true });
+        }
+    }
+
+    private async Task Enter(string path, object body)
+    {
+        if (await Do(path, body) is { IsError: false })
+        {
+            await Account.Refresh();
+        }
+    }
+}

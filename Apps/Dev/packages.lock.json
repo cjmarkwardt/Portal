@@ -23,19 +23,6 @@
           "SQLitePCLRaw.core": "2.1.14"
         }
       },
-      "Markdig": {
-        "type": "Transitive",
-        "resolved": "0.44.0",
-        "contentHash": "X+CYMjcUnh/yO24wOSQxVFLiGqWrrtXJ5M7toHiM1Zk4Fg9UMLN5fkaq6FSOWH+mIprsHHgDMlq3MJhmrXalhg=="
-      },
-      "Microsoft.AspNetCore.Components.WebAssembly": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "2SnvLKQBKbFTwkA4vSqlVhrpeFkn9JnrHG7JSQ6o8hGgYtC74rXGaMn/YRM4cTRj217fON6lvX83GuPIUjhwsQ==",
-        "dependencies": {
-          "Microsoft.JSInterop.WebAssembly": "10.0.16"
-        }
-      },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",
         "resolved": "10.0.16",
@@ -48,11 +35,6 @@
         "type": "Transitive",
         "resolved": "11.0.0",
         "contentHash": "RdBrj+XP4290tK/fegTdMQQkHLflX6ir2NagnjOGbi8T4QF+Vsz8To11xp2zy6sjp7eQVv/XXYGH2hZ43FED/w=="
-      },
-      "Microsoft.JSInterop.WebAssembly": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "xrW59tFACPK/yNflE/daEoj9wY8cDj+uLhMETkfgn4I48THLY5KPNfQ03WIjt1xlOn3dsKhoCFbVWSHcVYK+Hg=="
       },
       "SQLitePCLRaw.bundle_e_sqlite3": {
         "type": "Transitive",
@@ -86,15 +68,6 @@
         "resolved": "0.17.0",
         "contentHash": "pBQucu6DG1fc1ElTLeBKR4FIPTAb/EDFsH4+XD1TKx1hN8AYAQq4t6kia3dkpbM7EJ42T8NWkyDp7v1fhlrtRA=="
       },
-      "Markwardt.Portal.Dev.Client": {
-        "type": "Project",
-        "dependencies": {
-          "Markdig": "[0.44.0, )",
-          "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
-          "Markwardt.Portal.Modules.Ui": "[1.0.0, )",
-          "Microsoft.AspNetCore.Components.WebAssembly": "[10.0.16, )"
-        }
-      },
       "Markwardt.Portal.Dev.Protocol": {
         "type": "Project",
         "dependencies": {
@@ -105,9 +78,6 @@
         "type": "Project"
       },
       "Markwardt.Portal.Modules": {
-        "type": "Project"
-      },
-      "Markwardt.Portal.Modules.Ui": {
         "type": "Project"
       }
     },

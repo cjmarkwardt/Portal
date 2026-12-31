@@ -493,6 +493,11 @@ internal sealed class Scheduler : IScheduler
             }
         }
 
+        foreach (string key in suite.Data.Notified.Except(waiting))
+        {
+            notifier.Withdraw($"agents:{suite.Id}:{key}");
+        }
+
         suite.Data.Notified.IntersectWith(waiting);
         foreach (string key in waiting.Where(key => !suite.Data.Notified.Contains(key)))
         {
@@ -504,7 +509,7 @@ internal sealed class Scheduler : IScheduler
                 nameof(SuiteJobKind.Titles) => "Titles and labels wait for an agent",
                 _ => "Work waits for the default agent",
             };
-            notifier.Notify(hosts, suite.Data.Name, what, $"suites/{suite.Data.UrlId}?tab=agents");
+            notifier.Tell(suite, new() { Kind = NoticeKinds.Needs, Thing = $"agents:{suite.Id}:{key}", Title = suite.Data.Name, Text = what, Path = $"_/suites/{suite.Id}?tab=agents" }, hosts);
             suite.Data.Notified.Add(key);
         }
     }
@@ -523,22 +528,26 @@ internal sealed class Scheduler : IScheduler
     {
         foreach (EngineData engine in store.Global.Engines.ToList())
         {
-            if (engine.IsUnready && !engine.IsOwnerTold)
-            {
-                notifier.Notify([engine.OwnerId!], engine.Name, engine.HasKey ? "The text engine lacks its API key" : "The text engine is signed out", "runners");
-            }
-
+            TellOwner(engine.Id, engine.OwnerId!, engine.Name, engine.HasKey ? "The text engine lacks its API key" : "The text engine is logged out", engine.IsUnready, engine.IsOwnerTold);
             engine.IsOwnerTold = engine.IsUnready;
         }
 
         foreach (ImageEngineData engine in store.Global.ImageEngines.ToList())
         {
-            if (engine.IsUnready && !engine.IsOwnerTold)
-            {
-                notifier.Notify([engine.OwnerId], engine.Name, "The image engine lacks its API key", "runners");
-            }
-
+            TellOwner(engine.Id, engine.OwnerId, engine.Name, "The image engine lacks its API key", engine.IsUnready, engine.IsOwnerTold);
             engine.IsOwnerTold = engine.IsUnready;
+        }
+    }
+
+    private void TellOwner(string engineId, string ownerId, string name, string text, bool isUnready, bool isTold)
+    {
+        if (isUnready && !isTold)
+        {
+            notifier.Tell(null, new() { Kind = NoticeKinds.Needs, Thing = $"engine:{engineId}", Title = name, Text = text, Path = "_/runners" }, [ownerId]);
+        }
+        else if (!isUnready && isTold)
+        {
+            notifier.Withdraw($"engine:{engineId}");
         }
     }
 

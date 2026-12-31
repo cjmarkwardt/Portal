@@ -38,7 +38,7 @@ internal interface IPeople
 /// <inheritdoc />
 /// <param name="portal">The portal.</param>
 /// <param name="store">The state, which keeps the identifiers of the accounts seen.</param>
-internal sealed class People(IPortal portal, IStore store) : IPeople
+internal sealed class People([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store) : IPeople
 {
     private Dictionary<string, PortalUser> users = [];
     private Dictionary<string, PortalUser> others = [];

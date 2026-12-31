@@ -5,6 +5,9 @@ namespace Markwardt.Portal.Client;
 /// </summary>
 internal interface IPortalApi
 {
+    /// <summary>Tells that the portal refused something for want of a login.</summary>
+    event Action? Unauthorized;
+
     /// <summary>Reads something.</summary>
     /// <exception cref="ApiException">The portal refused.</exception>
     Task<T> Get<T>(string path, CancellationToken cancellation = default);
@@ -24,8 +27,11 @@ internal interface IPortalApi
 }
 
 /// <inheritdoc />
-internal sealed class PortalApi(HttpClient http, NavigationManager navigation) : IPortalApi
+internal sealed class PortalApi(HttpClient http) : IPortalApi
 {
+    /// <inheritdoc />
+    public event Action? Unauthorized;
+
     /// <inheritdoc />
     public async Task<T> Get<T>(string path, CancellationToken cancellation = default)
         => await Read<T>(await Send(() => http.GetAsync(path, cancellation)), cancellation);
@@ -106,10 +112,10 @@ internal sealed class PortalApi(HttpClient http, NavigationManager navigation) :
                 // Not one of the portal's refusals, such as a page of whatever is in front of it.
             }
 
-            // The sign-in ended, such as by being disabled or signing out elsewhere.
-            if (response.StatusCode == HttpStatusCode.Unauthorized && !new Uri(navigation.Uri).AbsolutePath.StartsWith("/login", StringComparison.Ordinal))
+            // The login may have ended, such as by being disabled or logging out elsewhere.
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                navigation.NavigateTo($"login?return={Uri.EscapeDataString(new Uri(navigation.Uri).PathAndQuery)}", forceLoad: true);
+                Unauthorized?.Invoke();
             }
 
             throw new ApiException(reason ?? $"The portal answered {(int)response.StatusCode}.");

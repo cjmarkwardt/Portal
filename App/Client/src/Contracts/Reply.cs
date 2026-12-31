@@ -16,4 +16,7 @@ public sealed record Reply
 
     /// <summary>Gets where the browser goes next.</summary>
     public string? Url { get; init; }
+
+    /// <summary>Gets a value indicating whether a mailed code is to be entered next.</summary>
+    public bool NeedsCode { get; init; }
 }

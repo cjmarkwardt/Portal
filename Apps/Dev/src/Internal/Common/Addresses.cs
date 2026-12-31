@@ -3,6 +3,7 @@ namespace Markwardt.Portal.Dev;
 /// <summary>
 /// The readable addresses of things within Dev, each inside the one above it. Only within <see cref="IStore.Run{T}" />.
 /// What is stored or given to other programs uses permanent identifiers instead, so that renaming breaks none of it.
+/// A URL ID cannot hold an underscore, so Dev's own pages, under <c>_/</c>, take none of them.
 /// </summary>
 internal interface IAddresses
 {
@@ -11,7 +12,7 @@ internal interface IAddresses
     /// <returns>The path.</returns>
     string Suite(SuiteState suite);
 
-    /// <summary>A product's.</summary>
+    /// <summary>A product's, which for the one a single product suite shows is the suite's.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
     /// <returns>The path.</returns>
@@ -28,6 +29,12 @@ internal interface IAddresses
     /// <param name="line">The line.</param>
     /// <returns>The path.</returns>
     string Line(SuiteState suite, LineData line);
+
+    /// <summary>A line's files, which a rolling product has below itself.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="line">The line.</param>
+    /// <returns>The path.</returns>
+    string Files(SuiteState suite, LineData line);
 
     /// <summary>A release's, by its version, unless that version's address opens another.</summary>
     /// <param name="suite">The suite.</param>
@@ -54,28 +61,35 @@ internal sealed class Addresses : IAddresses
 {
     /// <inheritdoc />
     public string Suite(SuiteState suite)
-        => $"suites/{suite.Data.UrlId}";
+        => suite.Data.UrlId;
 
     /// <inheritdoc />
     public string Product(SuiteState suite, ProductData product)
-        => $"{Suite(suite)}/products/{product.UrlId}";
+        => suite.Sole?.Id == product.Id ? Suite(suite) : $"{Suite(suite)}/{product.UrlId}";
 
     /// <inheritdoc />
     public string Change(SuiteState suite, ChangeData change)
-        => $"{Product(suite, suite.Products.Find(change.ProductId)!)}/changes/{change.Number}";
+        => $"{Under(suite, suite.Products.Find(change.ProductId)!)}/changes/{change.Number}";
 
     /// <inheritdoc />
     public string Line(SuiteState suite, LineData line)
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
-        return product.Kind == ProductKind.Rolling ? Product(suite, product) : $"{Product(suite, product)}/lines/{LineName(product, line)}";
+        return product.Kind == ProductKind.Rolling ? Product(suite, product) : $"{Under(suite, product)}/lines/{LineName(product, line)}";
+    }
+
+    /// <inheritdoc />
+    public string Files(SuiteState suite, LineData line)
+    {
+        ProductData product = suite.Products.Find(line.ProductId)!;
+        return product.Kind == ProductKind.Rolling ? $"{Under(suite, product)}/files" : $"{Line(suite, line)}/files";
     }
 
     /// <inheritdoc />
     public string Release(SuiteState suite, ReleaseData release)
         => Shown(suite, release.ProductId, release.Version)?.Id == release.Id
-            ? $"{Product(suite, suite.Products.Find(release.ProductId)!)}/releases/{release.Version}"
-            : $"releases/{release.Id}";
+            ? $"{Under(suite, suite.Products.Find(release.ProductId)!)}/releases/{release.Version}"
+            : $"_/releases/{release.Id}";
 
     /// <inheritdoc />
     public string LineName(ProductData product, LineData line)
@@ -85,4 +99,8 @@ internal sealed class Addresses : IAddresses
     public ReleaseData? Shown(SuiteState suite, string productId, string version)
         => suite.Releases.Where(release => release.ProductId == productId && release.Version == version)
             .OrderByDescending(release => release.IsPublished).ThenByDescending(release => release.Time).FirstOrDefault();
+
+    // What is below a product names it, so where that is the suite's one product "-" stands in its place.
+    private string Under(SuiteState suite, ProductData product)
+        => $"{Suite(suite)}/{(suite.Sole?.Id == product.Id && product.UrlId == suite.Data.UrlId ? "-" : product.UrlId)}";
 }

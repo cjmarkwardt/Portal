@@ -46,10 +46,10 @@ internal sealed class DevPortal : IAsyncDisposable
     public async Task GiveBackups(string path)
     {
         Browser admin = Keep(await Portal.SignedIn("admin@example.test"));
-        await admin.Do($"{Portal.Url}/api/admin/storage/spaces", new SpaceRequest { Name = "Backups", Path = path });
-        StorageView view = await admin.Read<StorageView>($"{Portal.Url}/api/admin/storage");
+        await admin.Do($"{Portal.Url}/_portal/admin/storage/spaces", new SpaceRequest { Name = "Backups", Path = path });
+        StorageView view = await admin.Read<StorageView>($"{Portal.Url}/_portal/admin/storage");
         string space = view.Spaces.Single(candidate => candidate.Name == "Backups").Id;
-        await admin.Do($"{Portal.Url}/api/admin/storage/assign", new AssignRequest { Module = "dev", Groups = ["backups"], Space = space });
+        await admin.Do($"{Portal.Url}/_portal/admin/storage/assign", new AssignRequest { Module = "dev", Groups = ["backups"], Space = space });
     }
 
     /// <summary>Starts a runner of someone's, on which their engines run.</summary>

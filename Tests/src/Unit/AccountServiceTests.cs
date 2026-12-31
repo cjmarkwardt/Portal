@@ -6,7 +6,7 @@ public sealed class AccountServiceTests
     private readonly Mock<IRoleStore> roles = new();
     private readonly Mock<ISessionStore> sessions = new();
     private readonly Mock<ITokenStore> tokens = new();
-    private readonly Mock<IEmailChangeStore> emails = new();
+    private readonly Mock<ICodes> codes = new();
     private readonly Mock<IInviteStore> members = new();
     private readonly Mock<IInviteService> invites = new();
     private readonly Mock<IPasskeyStore> passkeys = new();
@@ -19,6 +19,7 @@ public sealed class AccountServiceTests
     private readonly Mock<IConnectionRegistry> connections = new();
     private readonly Mock<IAccountHooks> hooks = new();
     private readonly Mock<IAccountDeletion> deletion = new();
+    private readonly Mock<IAccessService> access = new();
     private readonly Mock<ISettingsStore> settings = new();
     private readonly AccountService accounts;
 
@@ -27,12 +28,16 @@ public sealed class AccountServiceTests
         throttle.Setup(t => t.IsAllowed(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
         throttle.Setup(t => t.Begin(It.IsAny<string>(), It.IsAny<string>())).Returns(Mock.Of<IDisposable>());
         roles.Setup(r => r.Held(It.IsAny<string>(), default)).ReturnsAsync([]);
+        access.Setup(a => a.For(It.IsAny<string>(), default)).ReturnsAsync(new Access { Held = [] });
         gate.Setup(g => g.Enter(It.IsAny<CancellationToken>())).ReturnsAsync(Mock.Of<IDisposable>());
         signUp.Setup(s => s.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new SignUpSettings());
         signUp.Setup(s => s.AllowsAddressChange(It.IsAny<string>())).Returns(true);
         passwords.Setup(p => p.Verify("hash", "current")).Returns(true);
         passwords.Setup(p => p.Hash("new password 123")).Returns("new");
-        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, emails.Object, members.Object, invites.Object, passkeys.Object, names.Object, signUp.Object, gate.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, hooks.Object, deletion.Object, new ModuleCatalog([]), settings.Object, Mock.Of<IMaintenance>(), Make.Config());
+        codes.SetupGet(c => c.Lifetime).Returns(TimeSpan.FromMinutes(10));
+        codes.Setup(c => c.Issue(It.IsAny<CodePurpose>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CodeSubject?>(), default))
+            .ReturnsAsync(new IssuedCode { Secret = "browser", Code = "123456" });
+        accounts = new(users.Object, roles.Object, sessions.Object, tokens.Object, codes.Object, members.Object, invites.Object, passkeys.Object, names.Object, signUp.Object, gate.Object, passwords.Object, throttle.Object, mail.Object, connections.Object, hooks.Object, deletion.Object, Mock.Of<INoticeStore>(), Mock.Of<INoticeKinds>(), access.Object, new ModuleCatalog([]), settings.Object, Mock.Of<IMaintenance>(), Make.Config());
     }
 
     [Fact]
@@ -80,14 +85,18 @@ public sealed class AccountServiceTests
 
         roles.Setup(r => r.Held("admin", default)).ReturnsAsync([HeldRole.Admin]);
         mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(Mail());
-        tokens.Setup(t => t.Create("member", TokenKind.Password, TimeSpan.FromHours(1), default)).ReturnsAsync("abc");
 
-        await accounts.RequestReset(admin.Email);
-        await accounts.RequestReset(disabled.Email);
-        await accounts.RequestReset("who@example.test");
+        // Each gets a secret all the same, so that the answer does not tell them apart.
+        foreach (string email in new[] { admin.Email, disabled.Email, "who@example.test" })
+        {
+            Assert.Equal("browser", await accounts.RequestReset(email, "1.1.1.1"));
+            codes.Verify(c => c.Issue(CodePurpose.Password, email, "1.1.1.1", null, null, default));
+        }
+
         mail.Verify(m => m.Queue(It.IsAny<OutgoingMail>(), default), Times.Never);
-        await accounts.RequestReset(member.Email);
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == member.Email && message.Text!.Contains("/password?token=abc")), default), Times.Once);
+        await accounts.RequestReset(member.Email, "1.1.1.1", "earlier");
+        codes.Verify(c => c.Issue(CodePurpose.Password, member.Email, "1.1.1.1", "earlier", It.Is<CodeSubject>(subject => subject.UserId == "member"), default));
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == member.Email && message.Text!.Contains("123456")), default), Times.Once);
 
         users.Setup(u => u.Find("disabled", default)).ReturnsAsync(disabled);
         await Assert.ThrowsAsync<PortalException>(() => accounts.MakeLink("disabled"));
@@ -99,7 +108,7 @@ public sealed class AccountServiceTests
     [InlineData(false, true, true)]
     public async Task APasswordLinkTakesPasskeysFromAnAccountThatWasNotConfirmed(bool unconfirmed, bool unproven, bool removed)
     {
-        tokens.Setup(t => t.Find("abc", TokenKind.Password, default)).ReturnsAsync("u1");
+        tokens.Setup(t => t.Find("abc", default)).ReturnsAsync("u1");
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsUnconfirmed = unconfirmed, IsUnproven = unproven });
 
         await accounts.UseLink("abc", "new password 123");
@@ -107,7 +116,8 @@ public sealed class AccountServiceTests
         users.Verify(u => u.Save(It.Is<User>(user => user.PasswordHash == "new" && user.IsConfirmed), default));
         passkeys.Verify(p => p.DeleteAll("u1", default), removed ? Times.Once : Times.Never);
         hooks.Verify(h => h.ForgetDevices("u1", default), removed ? Times.Once : Times.Never);
-        tokens.Verify(t => t.Delete("u1", null, default));
+        tokens.Verify(t => t.Delete("u1", default));
+        codes.Verify(c => c.End("u1", default));
         sessions.Verify(s => s.DeleteAll("u1", null, default));
     }
 
@@ -115,7 +125,7 @@ public sealed class AccountServiceTests
     public async Task ALinkThatIsNotOneSetsNothing()
     {
         passwords.Setup(p => p.Problem("short")).Returns("Too short.");
-        tokens.Setup(t => t.Find("abc", TokenKind.Password, default)).ReturnsAsync("u1");
+        tokens.Setup(t => t.Find("abc", default)).ReturnsAsync("u1");
 
         await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("abc", "short"));
         await Assert.ThrowsAsync<PortalException>(() => accounts.UseLink("other", "new password 123"));
@@ -126,16 +136,42 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task TheMailedLinkConfirmsOnlyWithThePassword()
+    public async Task AResetByCodeDoesWhatOneByLinkDoes()
     {
-        tokens.Setup(t => t.Find("abc", TokenKind.Confirm, default)).ReturnsAsync("u1");
-        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsUnconfirmed = true });
+        codes.Setup(c => c.Take(CodePurpose.Password, "browser", "123456", "1.1.1.1", null, default)).ReturnsAsync(new CodeSubject { UserId = "u1" });
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
 
-        await Assert.ThrowsAsync<PortalException>(() => accounts.ConfirmByLink("abc", "guess", "1.1.1.1"));
+        await accounts.ResetPassword("browser", "123456", "new password 123", "1.1.1.1");
+
+        users.Verify(u => u.Save(It.Is<User>(user => user.PasswordHash == "new" && user.IsConfirmed), default));
+        tokens.Verify(t => t.Delete("u1", default));
+        codes.Verify(c => c.End("u1", default));
+        sessions.Verify(s => s.DeleteAll("u1", null, default));
+        connections.Verify(c => c.RevokeUser("u1", null));
+    }
+
+    [Fact]
+    public async Task APasswordThatIsRefusedDoesNotUseUpTheCode()
+    {
+        passwords.Setup(p => p.Problem("short")).Returns("Too short.");
+
+        await Assert.ThrowsAsync<PortalException>(() => accounts.ResetPassword("browser", "123456", "short", "1.1.1.1"));
+
+        codes.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ACodeConfirmsTheAccountItWasMadeFor()
+    {
+        codes.Setup(c => c.Take(CodePurpose.Register, "browser", "123456", "1.1.1.1", null, default)).ReturnsAsync(new CodeSubject { UserId = "u1" });
+
+        // One replaced by registering again is gone.
+        await Assert.ThrowsAsync<PortalException>(() => accounts.ConfirmByCode("browser", "123456", "1.1.1.1"));
         users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
-        throttle.Verify(t => t.Fail("confirm:u1", "1.1.1.1"));
 
-        await accounts.ConfirmByLink("abc", "current", "1.1.1.1");
+        users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { IsUnconfirmed = true });
+        await accounts.ConfirmByCode("browser", "123456", "1.1.1.1");
+
         users.Verify(u => u.Save(It.Is<User>(user => !user.IsUnconfirmed), default));
         invites.Verify(i => i.Confirmed("u1", default));
     }
@@ -168,7 +204,8 @@ public sealed class AccountServiceTests
         await accounts.SetDisabled("u1", true);
 
         users.Verify(u => u.Save(It.Is<User>(user => user.IsDisabled), default));
-        tokens.Verify(t => t.Delete("u1", null, default));
+        tokens.Verify(t => t.Delete("u1", default));
+        codes.Verify(c => c.End("u1", default));
         sessions.Verify(s => s.DeleteAll("u1", null, default));
         connections.Verify(c => c.RevokeUser("u1", null));
         hooks.Verify(h => h.SetDisabled("u1", true, default));
@@ -248,25 +285,26 @@ public sealed class AccountServiceTests
     }
 
     [Fact]
-    public async Task ANewAddressIsConfirmedByMailAndWhetherItIsTakenDoesNotShow()
+    public async Task ANewAddressIsConfirmedByCodeAndWhetherItIsTakenDoesNotShow()
     {
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User());
         Proof proof = new() { Password = "current" };
-        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "new@example.test", proof, "s1"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "new@example.test", proof, "s1", "1.1.1.1"));
 
         mail.Setup(m => m.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(Mail());
-        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "u1@example.test", proof, "s1"));
+        await Assert.ThrowsAsync<PortalException>(() => accounts.RequestEmail("u1", "u1@example.test", proof, "s1", "1.1.1.1"));
         users.Setup(u => u.FindByEmail("taken@example.test", default)).ReturnsAsync(Make.User("u2"));
-        Assert.False(await accounts.RequestEmail("u1", "taken@example.test", proof, "s1"));
+        Assert.Equal("browser", await accounts.RequestEmail("u1", "taken@example.test", proof, "s1", "1.1.1.1"));
+        codes.Verify(c => c.Issue(CodePurpose.Email, "u1", "1.1.1.1", null, null, default));
 
         // The old address is warned either way, and the taken one hears nothing.
         mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "u1@example.test"), default), Times.Once);
         mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "taken@example.test"), default), Times.Never);
 
-        emails.Setup(e => e.Create("u1", "new@example.test", default)).ReturnsAsync("abc");
-        Assert.False(await accounts.RequestEmail("u1", "new@example.test", proof, "s1"));
+        Assert.Equal("browser", await accounts.RequestEmail("u1", "new@example.test", proof, "s1", "1.1.1.1"));
 
-        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains("/email?token=abc")), default));
+        codes.Verify(c => c.Issue(CodePurpose.Email, "u1", "1.1.1.1", null, It.Is<CodeSubject?>(subject => subject != null && subject.Email == "new@example.test" && subject.Session == "s1"), default));
+        mail.Verify(m => m.Queue(It.Is<OutgoingMail>(message => message.To == "new@example.test" && message.Text!.Contains("123456")), default));
         users.Verify(u => u.Save(It.IsAny<User>(), default), Times.Never);
     }
 
@@ -276,7 +314,7 @@ public sealed class AccountServiceTests
         signUp.Setup(s => s.Settings(It.IsAny<CancellationToken>())).ReturnsAsync(new SignUpSettings { ConfirmsEmail = false });
         users.Setup(u => u.Find("u1", default)).ReturnsAsync(Make.User() with { Name = "Sam", IsVerified = true });
 
-        Assert.True(await accounts.RequestEmail("u1", "new@example.test", new Proof { Password = "current" }, "s1"));
+        Assert.Null(await accounts.RequestEmail("u1", "new@example.test", new Proof { Password = "current" }, "s1", "1.1.1.1"));
 
         users.Verify(u => u.Save(It.Is<User>(user => user.Email == "new@example.test" && user.IsUnproven && !user.IsVerified), default));
     }

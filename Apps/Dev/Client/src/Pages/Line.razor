@@ -1,5 +1,5 @@
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (line is not null && product is not null)
     {
         <PageHead ShowsPath="true" Title="@(line.Kind == ProductKind.Rolling ? line.ProductName : line.Line.Name)">
@@ -79,7 +79,7 @@
                 case "releases" when !line.Can.May(PermissionKeys.Download) && !line.Can.May(PermissionKeys.SeeChanges):
                     <div class="card">
                         <Blank Icon="folder" Text="Source">
-                            <a class="button" href="@($"{line.Line.Address}/files")">Files</a>
+                            <a class="button" href="@line.Line.FilesAddress">Files</a>
                         </Blank>
                     </div>
                     break;

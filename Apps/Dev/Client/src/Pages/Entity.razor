@@ -1,13 +1,10 @@
 @* Where suites and what is in them are: finds what the address names and shows it, at its readable address. *@
-@page "/suites/{*Path}"
-@page "/products/{*Path}"
-@page "/lines/{*Path}"
-@page "/changes/{*Path}"
-@page "/releases/{*Path}"
+@page "/{*Path}"
 @implements IDisposable
 @inject IAddressBook Addresses
 @inject NavigationManager Navigation
-<Loading Loaded="@(found is not null)" Problem="@problem">
+@inject IDevState State
+<Loading Loaded="@(found is not null)" Problem="@problem" Refusal="refusal">
     @switch (found)
     {
         case { Kind: AddressKind.Suite }:
@@ -36,6 +33,7 @@
 @code {
     private ResolvedAddress? found;
     private string? problem;
+    private System.Net.HttpStatusCode? refusal;
     private string? shown;
 
     // Where the files were opened from, which stays behind them and is where closing them goes back to.
@@ -51,17 +49,30 @@
 
     /// <inheritdoc />
     public void Dispose()
-        => Navigation.LocationChanged -= Moved;
+    {
+        Navigation.LocationChanged -= Moved;
+        State.Changed -= Retry;
+    }
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
         Navigation.LocationChanged += Moved;
+        State.Changed += Retry;
         await Follow();
     }
 
     private void Moved(object? sender, LocationChangedEventArgs args)
         => InvokeAsync(Follow);
+
+    // What was refused may be open to whoever looks now, and a suite's address may open something else.
+    private void Retry()
+    {
+        if (found is null ? problem is not null : shown?.IsSuiteRoot == true)
+        {
+            InvokeAsync(Follow);
+        }
+    }
 
     // What the last address showed stays until the next is known, so that the same thing is not started over.
     private async Task Follow()
@@ -74,11 +85,13 @@
             under = address;
         }
 
-        if (path == shown || path.Split('/')[0] is not ("suites" or "products" or "lines" or "changes" or "releases"))
+        // A suite's address is asked about each time: its single product mode decides what it opens.
+        if (!path.IsEntity || (path == shown && !path.IsSuiteRoot))
         {
             return;
         }
 
+        bool isAgain = path == shown;
         shown = path;
         try
         {
@@ -88,7 +101,7 @@
                 return;
             }
 
-            (found, problem, shown) = (next, null, next.Path);
+            (found, problem, refusal, shown) = (next, null, null, next.Path);
             if (next.Path != path)
             {
                 Navigation.NavigateTo(next.Path + (end < 0 ? string.Empty : address[end..]), replace: true);
@@ -96,12 +109,13 @@
         }
         catch (DevError error)
         {
-            if (shown != path)
+            // A server that could not be asked again takes nothing from what is shown.
+            if (shown != path || (isAgain && found is not null && error.Status is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)))
             {
                 return;
             }
 
-            (found, problem, shown) = (null, error.Message, null);
+            (found, problem, refusal, shown) = (null, error.Message, error.Status, null);
         }
 
         StateHasChanged();
@@ -111,7 +125,15 @@
         => @<Files @key="found!.Path" Address="@found!.Path" ProductId="@found!.ProductId"
                    LineId="@Only(AddressKind.Line)" ReleaseId="@Only(AddressKind.Release)" ChangeId="@Only(AddressKind.Change)" />;
 
-    private string Base => found!.Path[..found.Path.LastIndexOf("/files", StringComparison.Ordinal)];
+    // What the files are over. A single product suite's rolling product has its files below "-", and is shown without.
+    private string Base
+    {
+        get
+        {
+            string over = found!.Path[..found.Path.LastIndexOf("/files", StringComparison.Ordinal)];
+            return over.EndsWith("/-", StringComparison.Ordinal) ? over[..^2] : over;
+        }
+    }
 
     private bool CameFromBase => under == Base || under.StartsWith($"{Base}?", StringComparison.Ordinal);
 

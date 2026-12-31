@@ -1,25 +1,31 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// The log file of one module, which is moved aside when it grows large.
+/// The file one module's log goes to.
 /// </summary>
-internal sealed class ModuleLog(string file, TimeProvider time) : ILoggerProvider
+internal interface IModuleLog
+{
+    /// <summary>Writes an entry.</summary>
+    /// <param name="level">How serious it is.</param>
+    /// <param name="category">What it comes from.</param>
+    /// <param name="message">What happened.</param>
+    void Write(string level, string category, string message);
+}
+
+/// <inheritdoc />
+internal sealed class ModuleLog(string file, TimeProvider time) : IModuleLog
 {
     private readonly long largest = 5 * 1024 * 1024;
-
     private readonly Lock writing = new();
 
     /// <inheritdoc />
-    public ILogger CreateLogger(string categoryName)
-        => new Logger(this, categoryName);
-
-    /// <summary>Writes a line about the module.</summary>
     public void Write(string level, string category, string message)
     {
         lock (writing)
         {
             try
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 if (File.Exists(file) && new FileInfo(file).Length > largest)
                 {
                     File.Move(file, $"{file}.1", true);
@@ -29,30 +35,7 @@ internal sealed class ModuleLog(string file, TimeProvider time) : ILoggerProvide
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                // Logging never gets in the way of what is logged about, such as when the app was just deleted.
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public void Dispose()
-    {
-    }
-
-    private sealed class Logger(ModuleLog log, string category) : ILogger
-    {
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull
-            => null;
-
-        public bool IsEnabled(LogLevel logLevel)
-            => logLevel != LogLevel.None;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (IsEnabled(logLevel))
-            {
-                log.Write(logLevel.ToString().ToLowerInvariant(), category, exception is null ? formatter(state, exception) : $"{formatter(state, exception)}\n{exception}");
+                // Logging never gets in the way of what is logged about.
             }
         }
     }

@@ -38,8 +38,7 @@ internal sealed class MailStore(IDatabase database, TimeProvider time) : IMailSt
 
     /// <inheritdoc />
     public Task<IReadOnlyList<MailEntry>> Due(int most, CancellationToken cancellation = default)
-        // An earlier portal queued mail of modules too, which the portal no longer sends.
-        => database.Query($"{columns} WHERE app_id IS NULL AND status = 'queued' AND next_attempt <= $now ORDER BY next_attempt, id LIMIT $most", Read, [("$now", Now()), ("$most", most)], cancellation);
+        => database.Query($"{columns} WHERE status = 'queued' AND next_attempt <= $now ORDER BY next_attempt, id LIMIT $most", Read, [("$now", Now()), ("$most", most)], cancellation);
 
     /// <inheritdoc />
     public Task<IReadOnlyList<MailEntry>> Recent(int most, CancellationToken cancellation = default)
@@ -48,7 +47,8 @@ internal sealed class MailStore(IDatabase database, TimeProvider time) : IMailSt
     /// <inheritdoc />
     public async Task Update(long id, string status, int attempts, TimeSpan delay, string? error, CancellationToken cancellation = default)
         => await database.Execute(
-            "UPDATE mail SET status = $status, attempts = $attempts, next_attempt = $next, error = $error WHERE id = $id",
+            // What was sent may hold a code or a link, which there is no more use for.
+            "UPDATE mail SET status = $status, attempts = $attempts, next_attempt = $next, error = $error, text = CASE WHEN $status = 'sent' THEN NULL ELSE text END, html = CASE WHEN $status = 'sent' THEN NULL ELSE html END WHERE id = $id",
             [("$id", id), ("$status", status), ("$attempts", attempts), ("$next", Now() + (long)delay.TotalSeconds), ("$error", error)],
             cancellation);
 

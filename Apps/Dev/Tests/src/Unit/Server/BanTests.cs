@@ -154,12 +154,12 @@ public sealed class BanTests
         await using Rig rig = await Rig.Create();
         string change = await rig.Report("developer");
         await rig.Send("reporter", new AddComment { ChangeId = change, Text = "One." });
-        Assert.NotEmpty((await rig.Send("developer", new GetNotifications())).Notifications);
+        Assert.NotEmpty(rig.Notices.Of("developer"));
 
         await Ban(rig, "developer");
         await rig.Send("reporter", new AddComment { ChangeId = change, Text = "Two." });
 
-        Assert.Empty((await rig.Send("developer", new GetNotifications())).Notifications);
+        Assert.Empty(rig.Notices.Of("developer"));
     }
 
     [Fact]

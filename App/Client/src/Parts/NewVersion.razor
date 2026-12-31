@@ -1,0 +1,56 @@
+@* Offers the new version once the portal runs one. The page keeps what is on it until asked. *@
+@implements IDisposable
+@inject BootView Where
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@if (isNewer)
+{
+    <div class="new-version" role="status">
+        <span>A new version is ready.</span>
+        <button type="button" @onclick="() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true)">Reload</button>
+    </div>
+}
+
+@code {
+    private readonly TimeSpan every = TimeSpan.FromSeconds(30);
+    private readonly CancellationTokenSource gone = new();
+
+    private bool isNewer;
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        gone.Cancel();
+        gone.Dispose();
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => _ = Watch(gone.Token);
+
+    private async Task Watch(CancellationToken cancellation = default)
+    {
+        using PeriodicTimer timer = new(every);
+        try
+        {
+            while (!isNewer && await timer.WaitForNextTickAsync(cancellation))
+            {
+                try
+                {
+                    Dictionary<string, string>? ping = await Http.GetFromJsonAsync<Dictionary<string, string>>("_portal/ping", cancellation);
+                    isNewer = ping?.GetValueOrDefault("version") is { } version && version != Where.Version;
+                }
+                catch (Exception exception) when (exception is HttpRequestException or System.Text.Json.JsonException)
+                {
+                    // Not answering, such as while it restarts.
+                }
+            }
+
+            StateHasChanged();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+}

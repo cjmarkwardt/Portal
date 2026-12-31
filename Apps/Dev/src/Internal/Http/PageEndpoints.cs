@@ -12,7 +12,7 @@ namespace Markwardt.Portal.Dev;
 /// <param name="people">The users.</param>
 /// <param name="worker">The worker.</param>
 /// <param name="maintenance">Says when nothing is written.</param>
-internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, IPartUploads parts, IBrowser browser, IPeople people, IWorkerClient worker, IMaintenance maintenance) : IEndpoints
+internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard guard, IAccess access, IAttachments attachments, [FromKeyedServices(DevModule.Key)] IPartUploads parts, IBrowser browser, IPeople people, IWorkerClient worker, IMaintenance maintenance) : IEndpoints
 {
     private readonly long requestLimit = 4L * 1024 * 1024;
     private readonly long attachmentLimit = 101L * 1024 * 1024;
@@ -21,13 +21,14 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
     private readonly FileExtensionContentTypeProvider types = new();
 
     /// <inheritdoc />
-    public void Map(WebApplication app)
+    public void Map(IEndpointRouteBuilder app)
     {
         app.MapPost(DevRoutes.Rpc + "{name}", (HttpContext context, string name) => web.Answer(context, () => Request(context, name))).AllowAnonymous();
         app.MapPost(DevRoutes.Attachments, (HttpContext context, string suite, string name, string? upload, long? offset, long? size)
             => web.Answer(context, () => Upload(context, suite, name, upload, offset, size))).AllowAnonymous();
         app.MapGet(DevRoutes.Attachments + "/{id}", (HttpContext context, string id) => web.Answer(context, () => Attachment(context, id))).AllowAnonymous();
         app.MapPost(DevRoutes.Dictation, (HttpContext context, string suite, string product) => web.Answer(context, () => Dictate(context, suite, product))).AllowAnonymous();
+        app.MapGet(DevRoutes.ActionsSchema, () => Results.Stream(typeof(PageEndpoints).Assembly.GetManifestResourceStream("help/z-actions.schema.json")!, "application/schema+json")).AllowAnonymous();
         app.MapGet(DevRoutes.Zip, (HttpContext context, string product, string? line, string? release, string? change)
             => web.Answer(context, () => Zip(context, new() { ProductId = product, LineId = line, ReleaseId = release, ChangeId = change }))).AllowAnonymous();
     }

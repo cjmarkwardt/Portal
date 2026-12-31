@@ -28,8 +28,9 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
         {
             ProductName = product.Name,
             Name = suite.Data.Name,
-            Address = addresses.Product(suite, product),
-            NewAddress = $"{addresses.Suite(suite)}/products/{suite.Data.UrlId}",
+            // A product that already has the suite's URL ID is still found at its old address.
+            Address = product.UrlId == suite.Data.UrlId ? addresses.Suite(suite) : addresses.Product(suite, product),
+            NewAddress = addresses.Suite(suite),
             Roles = [.. suite.Data.Members
                 .Where(pair => pair.Value.ProductRoles.TryGetValue(product.Id, out Role own) && own != pair.Value.Role)
                 .Select(pair => new RoleChange { User = people.Person(pair.Key, suite.Data, product), From = pair.Value.Role, To = pair.Value.ProductRoles[product.Id] })

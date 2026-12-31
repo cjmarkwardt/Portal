@@ -1,5 +1,9 @@
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
+    @if (product is not null)
+    {
+        <OnScreen Things="@([$"reports:{product.Id}", $"import:{product.Id}"])" />
+    }
     @if (product is not null && BoardLine is { } board)
     {
         @* A rolling product is its one line, so its own page has the line's board, releases and uses. *@
@@ -421,7 +425,7 @@
     private async Task NewLine(int? major)
     {
         IdResult made = await Api.Send(new CreateLine { ProductId = Id, Major = major });
-        Navigation.NavigateTo($"lines/{made.Id}");
+        Navigation.NavigateTo($"_/lines/{made.Id}");
     }
 
     private void Close() => Navigation.NavigateTo(product!.Address, replace: true);
@@ -432,6 +436,6 @@
     {
         string suiteId = product!.SuiteId;
         await Api.Send(new DeleteProduct { ProductId = Id });
-        Navigation.NavigateTo($"suites/{suiteId}");
+        Navigation.NavigateTo($"_/suites/{suiteId}");
     }
 }

@@ -76,7 +76,7 @@ internal interface IStore
 /// <param name="folders">Where the suites are.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Store(IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, ISuiteFolders folders, TimeProvider time, ILogger<Store> logger) : IStore
+internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, ISuiteFolders folders, TimeProvider time, ILogger<Store> logger) : IStore
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, SuiteState> suites = [];

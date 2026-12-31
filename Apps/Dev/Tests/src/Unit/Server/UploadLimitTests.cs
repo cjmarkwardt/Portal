@@ -7,8 +7,8 @@ public sealed class UploadLimitTests
     private static async Task<Rig> Create()
     {
         Rig rig = await Rig.Create();
-        rig.Settings["Settings:daily-upload-mb"] = "1";
-        rig.Settings["Settings:weekly-upload-mb"] = "2";
+        rig.Settings["daily-upload-mb"] = "1";
+        rig.Settings["weekly-upload-mb"] = "2";
         await rig.Restart();
         return rig;
     }

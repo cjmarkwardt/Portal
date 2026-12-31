@@ -35,9 +35,6 @@ public sealed record MeView
     /// <summary>Gets the names of the roles.</summary>
     public IReadOnlyList<string> Roles { get; init; } = [];
 
-    /// <summary>Gets the modules that may be opened.</summary>
-    public IReadOnlyList<ModuleLink> Modules { get; init; } = [];
-
     /// <summary>Gets how many accounts wait for an administrator to confirm them, while no mail can.</summary>
     public int Waiting { get; init; }
 
@@ -55,4 +52,10 @@ public sealed record MeView
 
     /// <summary>Gets a value indicating whether storage or backups need an administrator.</summary>
     public bool StorageWarning { get; init; }
+
+    /// <summary>Gets the name of the module whose address this is.</summary>
+    public string? Module { get; init; }
+
+    /// <summary>Gets a value indicating whether the viewer may open the module whose address this is; true at the portal's own.</summary>
+    public bool MayOpen { get; init; } = true;
 }

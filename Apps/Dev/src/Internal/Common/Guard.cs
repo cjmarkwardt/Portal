@@ -24,11 +24,20 @@ internal interface IGuard
     /// <returns>The result.</returns>
     LineRef Line(string id, Caller caller);
 
-    /// <summary>A change the caller may see.</summary>
+    /// <summary>A change the caller may take part in, which is what anything done to one starts from.</summary>
     /// <param name="id">The id.</param>
     /// <param name="caller">Who asks.</param>
     /// <returns>The result.</returns>
     ChangeRef Change(string id, Caller caller);
+
+    /// <summary>
+    /// A change the caller may read, which whoever sees the product's source may too. Only for showing it: what is done
+    /// to a change takes <see cref="Change" />.
+    /// </summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    ChangeRef Readable(string id, Caller caller);
 
     /// <summary>A release the caller may see the notes of.</summary>
     /// <param name="id">The id.</param>
@@ -104,19 +113,11 @@ internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGua
 
     /// <inheritdoc />
     public ChangeRef Change(string id, Caller caller)
-    {
-        foreach (SuiteState suite in store.Suites)
-        {
-            if (suite.Changes.Find(id) is { } change && suite.Products.Find(change.ProductId) is { } product
-                && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
-            {
-                visits.Note(suite, caller);
-                return new(suite, product, change);
-            }
-        }
+        => Change(id, caller, PermissionKeys.Report);
 
-        throw DevException.Missing("The change");
-    }
+    /// <inheritdoc />
+    public ChangeRef Readable(string id, Caller caller)
+        => Change(id, caller, PermissionKeys.SeeChanges);
 
     /// <inheritdoc />
     public ReleaseRef Release(string id, Caller caller)
@@ -138,7 +139,7 @@ internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGua
     {
         if (!access.Has(suite.Data, caller.Id, key, product))
         {
-            throw DevException.Forbidden(caller.User is null ? "Sign in first." : "You may not do that.");
+            throw DevException.Forbidden(caller.User is null ? "Log in first." : "You may not do that.");
         }
     }
 
@@ -163,5 +164,19 @@ internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGua
         {
             throw new DevException("The line is retired.");
         }
+    }
+
+    private ChangeRef Change(string id, Caller caller, string key)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Changes.Find(id) is { } change && suite.Products.Find(change.ProductId) is { } product && access.Has(suite.Data, caller.Id, key, product))
+            {
+                visits.Note(suite, caller);
+                return new(suite, product, change);
+            }
+        }
+
+        throw DevException.Missing("The change");
     }
 }

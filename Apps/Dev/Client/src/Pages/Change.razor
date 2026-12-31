@@ -1,10 +1,11 @@
 @inherits LiveView
 @inject IDevScripts Scripts
 @inject IViewChoices Choices
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null && product is not null)
     {
         ChangeSummary change = view.Summary;
+        <OnScreen Things="@([$"change:{change.Id}"])" />
         <PageHead>
             <Name><span class="number">#@change.Number</span> @change.Title</Name>
             <Badges>
@@ -41,8 +42,8 @@
                 {
                     <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
                 }
-                @* A visitor finds only the download there. *@
-                @if (Session.User is not null || CanBrowse)
+                @* Whoever only reads finds the download alone there. *@
+                @if (view.Can.May(PermissionKeys.Report) || CanBrowse)
                 {
                     <ChangeMore @key="Id" View="view" Product="product" Session="Session" Page="this" />
                 }
@@ -391,7 +392,9 @@
         {
             string first = next.Comments.Count == 0 && next.Summary.State != ChangeState.Report && next.Can.May(PermissionKeys.SeeWork)
                 && (next.Can.May(PermissionKeys.RunAi) || next.Can.May(PermissionKeys.EditPrompts)) ? "work" : "discussion";
-            Navigation.NavigateTo($"{next.Summary.Address}?tab={first}", replace: true);
+            // What else the query says stays, such as a dialog of the portal's.
+            int query = Navigation.Uri.IndexOf('?');
+            Navigation.NavigateTo($"{next.Summary.Address}?tab={first}{(query < 0 ? string.Empty : $"&{Navigation.Uri[(query + 1)..]}")}", replace: true);
         }
 
         if (next.Summary.Unread && Session.User is not null)

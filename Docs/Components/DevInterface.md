@@ -1,7 +1,7 @@
 # Dev's web app
 
-`Client/` is a Blazor WebAssembly app, the only client, with desktop and mobile layouts. It sends requests as JSON to
-`api/rpc/<request>`, with the records of `Shared/` compiled into both sides, and waits on a number that moves with
+`Client/` is a library of Blazor components that the portal's web app shows at Dev's address: the only client, with
+desktop and mobile layouts. It sends requests as JSON to `_/api/rpc/<request>`, with the records of `Shared/` compiled into both sides, and waits on a number that moves with
 every change to know when to read again. Every rule is enforced by the module.
 
 ## Getting around
@@ -16,9 +16,9 @@ maintained product, change, each inside the one before) and what the page's menu
 alone (`Places`), apart from the page. Releases and runs are shown inside the level they belong to.
 
 Agents and engines are a person's own, so they are beside the suites, not inside one. Suites, Agents (the personal
-agents), Runners and Notices are each a page of their own with an entry in the frame's account menu, wherever one is in
-Dev; a visitor has only Suites. The menu shows the name over the email address. Its icon is the avatar, counting unread
-messages and notices together, and old addresses lead to the pages that replaced them (`Moved`).
+agents) and Runners are each a page of their own with an entry in the frame's account menu, wherever one is in Dev; a
+visitor has only Suites. A page says what it shows (`OnScreen`), so that no notice is made of what is being looked at,
+and one that needs a login asks for it (`LoginNeeded`).
 
 A page inside a suite starts with the same head (`PageHead`): the way up, what it is with its state, and its actions.
 On a suite, product or line the way up is a path, each part a link (`TitlePath`), from the suite down, so a suite's is
@@ -35,7 +35,7 @@ or has used and what needs attention; open, its parts are side by side: a runner
 limits, an agent's levels. The runner of the computer one is at comes first, tagged Local, with its setup and install
 command there, before there is one too. A runner is named after its computer until its owner renames it, and keeps the name
 when it registers again. The local one's bar starts open, reading Not Set Up before there is a runner, and a closed
-bar flags Signed Out, Key Missing or Setup Needed. Users are shown engines as text engines, beside image engines.
+bar flags Logged Out, Key Missing or Setup Needed. Users are shown engines as text engines, beside image engines.
 
 A window from 48rem wide has the room to show a suite, product or line at once, so their pages are full width, with
 what belongs together side by side: a suite its products and changes; a maintained product its lines, changes and
@@ -98,7 +98,8 @@ other (`StateSwitch`).
 ## Files
 
 The files of a line, release or change can be browsed, searched and previewed, and a zip of them downloaded, named by
-the product's current name and the line, version or change. A file is shown as it reads (`FileView`): markdown with its
+the product's current name and the line, version or change. **Clone** there gives the product's git address and the
+viewer's access tokens. A file is shown as it reads (`FileView`): markdown with its
 mermaid diagrams and the pictures it takes from the same files, pictures and SVGs as pictures, each with its source a
 click away where it is text. A picture from anywhere else stays a link, since loading it would tell its host who reads
 the page.
@@ -111,7 +112,6 @@ steps. The popups that make something with many settings (a suite, a change, a r
 their buttons in reach while the fields scroll, and once something is written close only by their buttons. Ctrl+Enter
 adds or reports.
 
-## Browser notifications
+## Home screen
 
-Notifications use browser push, so they arrive with the page closed. On an iPhone the site has to be added to the home
-screen first.
+Dev has a web app manifest, so it can be added to a home screen, which an iPhone needs before it allows push.

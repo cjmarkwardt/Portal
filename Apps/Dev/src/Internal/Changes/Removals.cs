@@ -39,12 +39,14 @@ internal interface IRemovals
 /// <param name="machine">The change states.</param>
 /// <param name="releases">The releases.</param>
 /// <param name="link">Tells the runners.</param>
-internal sealed class Removals(IStore store, IAccess access, IPeople people, IChangeMachine machine, IReleases releases, IRunnerLink link) : IRemovals
+/// <param name="notifier">Takes back what was told of engines.</param>
+internal sealed class Removals(IStore store, IAccess access, IPeople people, IChangeMachine machine, IReleases releases, IRunnerLink link, INotifier notifier) : IRemovals
 {
     /// <inheritdoc />
     public void Delete(EngineData engine)
     {
         store.Global.Engines.Remove(engine.Id);
+        notifier.Withdraw($"engine:{engine.Id}");
         foreach (AgentData agent in store.Global.Agents.ToList())
         {
             Strip(agent, target => target.EngineId == engine.Id);
@@ -88,6 +90,7 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
     public void Delete(ImageEngineData engine)
     {
         store.Global.ImageEngines.Remove(engine.Id);
+        notifier.Withdraw($"engine:{engine.Id}");
         foreach (AgentData agent in store.Global.Agents)
         {
             agent.Levels = [.. agent.Levels.Select(level => level.ImageEngineId == engine.Id ? level with { ImageEngineId = null, ImageModel = null, ImageQuality = null } : level)];

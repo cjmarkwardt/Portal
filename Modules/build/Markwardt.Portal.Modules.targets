@@ -1,17 +1,8 @@
 <Project>
-  <!-- What a module's project imports: its manifest, appsettings, static files (with those of a referenced Blazor
-       WebAssembly client) and worker are packed into its own assembly, where the portal takes them from. -->
+  <!-- What a module's project imports: its worker is packed into its own assembly, where the portal takes it from. -->
   <PropertyGroup>
-    <PortalPackWeb>true</PortalPackWeb>
     <_PortalWorkerFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', '$(Configuration)', 'portal-worker'))</_PortalWorkerFolder>
   </PropertyGroup>
-
-  <Import Project="Markwardt.Portal.Web.targets" />
-
-  <ItemGroup>
-    <!-- Inside the assembly, so that the modules of one portal do not fight over files beside it. -->
-    <Content Update="portal-app.json;appsettings.json;appsettings.Production.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
-  </ItemGroup>
 
   <!-- The worker is built before the module, and is nothing the module refers to. It is portable, whatever runtime the
        portal is published for. -->
@@ -21,7 +12,7 @@
 
   <!-- Published by this same build, so that nothing is built twice at once. Of the native libraries only those for
        Linux are packed. -->
-  <Target Name="_PortalWorker" Condition="'$(PortalWorkerProject)' != '' And '$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveProjectReferences">
+  <Target Name="_PortalWorker" Condition="'$(PortalWorkerProject)' != '' And '$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveProjectReferences" BeforeTargets="AssignTargetPaths">
     <RemoveDir Directories="$(_PortalWorkerFolder)" />
     <MSBuild Projects="$(PortalWorkerProject)" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(_PortalWorkerFolder)" RemoveProperties="RuntimeIdentifier" />
     <ItemGroup>
@@ -32,21 +23,11 @@
       <_PortalWorkerPath Include="@(_PortalWorkerFile)">
         <PortalPath>$([MSBuild]::MakeRelative('$(_PortalWorkerFolder)', '%(FullPath)'))</PortalPath>
       </_PortalWorkerPath>
-    </ItemGroup>
-  </Target>
-
-  <Target Name="PortalPackModule" Condition="'$(DesignTimeBuild)' != 'true'" DependsOnTargets="ResolveReferences;_PortalWebFiles;_PortalWorker" BeforeTargets="AssignTargetPaths">
-    <ItemGroup>
-      <EmbeddedResource Include="@(_PortalWebFile)" LogicalName="portal/wwwroot/%(_PortalWebFile.PortalPath)" WithCulture="false" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
       <EmbeddedResource Include="@(_PortalWorkerPath)" LogicalName="portal/worker/%(_PortalWorkerPath.PortalPath)" WithCulture="false" />
-
-      <_PortalFile Include="portal-app.json;appsettings.json;appsettings.Production.json" />
-      <_PortalFile Remove="@(_PortalFile)" Condition="!Exists('%(Identity)')" />
-      <EmbeddedResource Include="@(_PortalFile)" LogicalName="portal/files/%(_PortalFile.Filename)%(_PortalFile.Extension)" WithCulture="false" />
     </ItemGroup>
 
     <!-- What is packed is older than the last assembly, so the compiler is told when the list of it changes. -->
-    <WriteLinesToFile File="$(IntermediateOutputPath)portal.bundle" Lines="@(_PortalWebFile);@(_PortalWorkerPath);@(_PortalFile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)portal.bundle" Lines="@(_PortalWorkerPath)" Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
       <CustomAdditionalCompileInputs Include="$(IntermediateOutputPath)portal.bundle" />
       <FileWrites Include="$(IntermediateOutputPath)portal.bundle" />

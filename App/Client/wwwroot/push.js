@@ -1,4 +1,6 @@
-// Shows the notices of new messages, also while no page is open.
+// Shows notices and new messages, also while no page is open. A browser allows one of these for each address.
+
+self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("push", event => {
     let message = {};
@@ -7,13 +9,20 @@ self.addEventListener("push", event => {
     } catch {
         // Shown bare, since a browser asks that every push shows something.
     }
-    event.waitUntil(self.registration.showNotification(message.title ?? "Portal", { body: message.body, data: message.url, tag: message.url }));
+    // One with the tag of an earlier one takes its place without sounding again.
+    event.waitUntil(self.registration.showNotification(message.title || "Portal", {
+        body: message.body ?? "",
+        tag: message.tag ?? undefined,
+        data: { url: message.url ?? "", id: message.id ?? null },
+    }));
 });
 
 self.addEventListener("notificationclick", event => {
     event.notification.close();
-    const address = new URL(event.notification.data ?? "/messages", self.location.origin);
-    if (address.origin === self.location.origin) {
-        event.waitUntil(self.clients.openWindow(address.href));
+    const { url, id } = event.notification.data ?? {};
+    const work = [self.clients.openWindow(new URL(url || "/", self.location.origin).href)];
+    if (id) {
+        work.push(fetch(`/_portal/notices/${id}/read`, { method: "POST", headers: { "X-Portal": "1" } }));
     }
+    event.waitUntil(Promise.allSettled(work));
 });

@@ -52,7 +52,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
             // Local models are only installed: there is nothing to sign in to.
             if (request.Action != ProviderAction.Forget && !providers.Contains(request.Provider) && (request.Provider, request.Action) != (ProviderKind.Local, ProviderAction.Install))
             {
-                throw new WorkerException("That provider has no sign-in.");
+                throw new WorkerException("That provider has no login.");
             }
 
             await gate.WaitAsync(cancellation);
@@ -119,7 +119,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
                 await SignOut(provider, request.SignIn, cancellation);
                 break;
             case ProviderAction.Forget:
-                await Forget(request.SignIn ?? throw new WorkerException("The machine's own sign-in is not removed."), cancellation);
+                await Forget(request.SignIn ?? throw new WorkerException("The machine's own login is not removed."), cancellation);
                 break;
             default:
                 throw new WorkerException("That is not a step.");
@@ -195,7 +195,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
             return;
         }
 
-        problems[key] = $"The sign-in did not start. {LastLine(signIn.Output)}".Trim();
+        problems[key] = $"The login did not start. {LastLine(signIn.Output)}".Trim();
         signIn.Dispose();
     }
 
@@ -209,7 +209,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
         if (!signIns.TryGetValue(key, out ISignInProcess? signIn) || signIn.HasEnded)
         {
             Drop(key);
-            problems[key] = "That sign-in has ended. Start it again.";
+            problems[key] = "That login has ended. Start it again.";
             return;
         }
 
@@ -252,7 +252,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
             CliResult result = await cli.Run(cli.Find(Name(provider)), provider == ProviderKind.Claude ? ["auth", "logout"] : ["logout"], statusLimit, folders.Variables(signIn), cancellation);
             if (!result.Success)
             {
-                problems[(provider, signIn)] = $"The sign-out failed. {LastLine(result.Output)}".Trim();
+                problems[(provider, signIn)] = $"The logout failed. {LastLine(result.Output)}".Trim();
             }
         }
         catch (Win32Exception)
@@ -277,7 +277,7 @@ internal sealed class ProviderAccounts(IProviderCli cli, ISignInFolders folders)
         {
             if (failure is not null)
             {
-                problems[key] = failure.Length > 0 ? failure : "The sign-in ended.";
+                problems[key] = failure.Length > 0 ? failure : "The login ended.";
             }
 
             signIn.Dispose();

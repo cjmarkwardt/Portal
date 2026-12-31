@@ -12,9 +12,10 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 
 ## Getting around
 
-- The account icon at the top right opens a menu: **Suites**, **Agents**, **Runners** and **Notices**, each a page of
-  its own (a visitor has only **Suites**), and the portal, **Messages**, your account and **Sign Out** (or **Sign In**).
-  Other modules are reached through the portal. The number on the icon and on **Notices** counts unread notices.
+- The account icon at the top right opens a menu: **Suites**, **Agents** and **Runners**, each a page of its own (a
+  visitor has only **Suites**), then **Notices**, **Messages**, **Account** and **Logout**, or for a visitor **Login**
+  and **Register**. Notices, messages and the account open over the page you are on. The number on the icon counts
+  unread notices and messages. Other modules are not listed; each is reached at its own address.
 - The title of a suite, product or line page is its path from the suite, each part a link; a change, release or run has an arrow up.
 - On a wide screen a suite, product or line page shows its main things side by side. On a phone they are tabs under
   the title: **Products** and **Changes** on a suite, **Overview** and **Changes** on a product, **Changes**
@@ -26,12 +27,34 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
   once it has changed a file.
 - **Help**, in the Menu of any page inside a suite, opens this chat, for developers and up.
 
+## Addresses
+
+A suite's page is at `/<suite>` and a product's at `/<suite>/<product>`, by their URL IDs, with `changes/<number>`,
+`lines/<version>` and `releases/<version>` below a product. A single product suite is at `/<suite>`, with `-` in the
+product's place below it (`/<suite>/-/changes/5`); such links keep working after the mode is turned off, until a rename.
+Dev's own pages are under `/_/`, such as `/_/runners`. Editors can read the schema of `actions.json` at
+`/_/actions.schema.json`.
+
+## Cloning with git
+
+**Clone**, above a product's files, shows its address for git and your **Access Tokens**. The address is the
+product's page with `.git` after it (`git clone https://.../<suite>/<product>.git`, or `/<suite>.git` for a single
+product suite). It is read only: clone, fetch and Git LFS downloads work, pushing is refused.
+
+- Branches are the lines by version (`main` for a rolling product) and each unmerged change as `changes/<number>`;
+  releases are tags. The whole history comes with a clone.
+- Whoever may see the product's files (**Source**) may clone it. Where that is everyone, git needs nothing.
+  Otherwise it asks for a user name and password: any user name, with an access token as the password.
+- **New** makes a token, shown once. It can do what your account can at the time, and stops with **Revoke** or with
+  the account. Your password or login does not work with git.
+- Only a few clones without a token run at once; others wait, or are told to try again.
+
 ## Roles
 
 Each role can do everything the ones before it can. A role can be set per product under Members.
 
-- **Reporter**: sees changes and their discussions, reports, comments and downloads releases. Sees no AI work, prompts
-  or why work paused or failed, and files only where **Source** includes them.
+- **Reporter**: sees changes and their discussions, reports, comments, follows and downloads releases. Sees no AI
+  work, prompts or why work paused or failed, and files only where **Source** includes them.
 - **Developer**: runs AI work with any agent open to them, edits prompts, merges, sets labels and lines, replicates,
   cancels, deletes and moderates changes.
 - **Host**: also adds their own agents to the suite and sets their sharing, makes suite agents, sets default agents,
@@ -43,10 +66,15 @@ Each role can do everything the ones before it can. A role can be set per produc
 
 Owners set two things for a suite (**Settings**), which each product follows unless it sets its own:
 
-- **Visibility**: **Private** (members only, to begin with), **Public** (listed, and anyone, signed in or not,
-  downloads releases) or **Open** (public, and any signed-in user acts as a Reporter without being a member).
+- **Visibility**: **Private** (members only, to begin with), **Public** (listed, and anyone, logged in or not,
+  downloads releases) or **Open** (public, and any logged-in user acts as a Reporter without being a member).
 - **Source** (who views and downloads files): **Developers** (to begin with), **Members** (Reporters too) or
-  **Everyone** (anyone, signed in or not). Making something private turns Everyone into Members.
+  **Everyone** (anyone, logged in or not). Making something private turns Everyone into Members.
+
+Changes go with the source: whoever may see a product's files sees its changes too, with their files, discussions and
+attachments, visitors included where Source is Everyone. Without a role that is all: reporting, commenting, following
+and every other action take what they always do, and AI work and prompts take Developer. A banned account or address
+sees nothing.
 
 **View As**, in a suite, product or line page's `...` menu, tries out a lower role for yourself until you press
 **Stop** on the banner. Others are shown by display name, never by email address, in the color of their role in the suite.
@@ -197,7 +225,7 @@ server runs no AI. To get a suite its first agent:
    **Others Can Use My Changes** off.
 
 Runners and agents are bars that open one at a time; a closed one shows its state, what it holds or has used, and
-what needs attention, such as **Signed Out**, **Key Missing** or **Setup Needed**. A runner is named after its computer
+what needs attention, such as **Logged Out**, **Key Missing** or **Setup Needed**. A runner is named after its computer
 until you **Rename** it from the bar's menu, which also has **Unregister**.
 
 **Max Sessions**, on a text engine and on each level, caps how many pieces of work run at once there; empty means any
@@ -205,7 +233,7 @@ number. Short questions such as titles and help do not count. Work goes to anoth
 waits for room.
 
 A level's targets are in **groups**: Dev takes turns within the first, and goes to the next only while nothing in it is
-available. Dev never changes level by itself. A target is unavailable while its runner is off, its text engine is signed
+available. Dev never changes level by itself. A target is unavailable while its runner is off, its text engine is logged
 out, lacks its key or is at its limit, or may not be used there. Work with nothing available waits, says why, and
 carries on by itself.
 
@@ -222,7 +250,7 @@ not named and several of a group are numbered. A limit on one model holds back o
 A conversation is kept per text engine while a change stays on one agent. Another one is briefed from Dev's record of the
 change. Switching to another agent drops the conversations.
 
-A runner with a text engine starts with its computer and keeps running while signed out; on Linux it may show a
+A runner with a text engine starts with its computer and keeps running while you are logged out; on Linux it may show a
 command to run once for that. What it built stays for the next change of the same line. It also runs actions.
 
 The local runner shows its **Limits** as lines for **CPUs**, **Memory** and **Disk Per Suite**: what is in use now
@@ -242,9 +270,9 @@ registered there, do not cover actions, and a lower disk limit holds only for ne
 ## Members, instructions and labels
 
 - **Members**: add people with an account, or make an **Invite Link** with a role, a number of uses and days valid.
-  Someone without an account signs up through it and joins once their account is confirmed.
+  Someone without an account registers through it and joins once their account is confirmed.
 - **Ban** (managers, on someone below them): in a member's `...` menu, or on their report or comment. They lose their
-  role and all access to the suite, invite links included, and the addresses they used there are refused too, signed in
+  role and all access to the suite, invite links included, and the addresses they used there are refused too, logged in
   or not, public releases included, unless a member with a role asks from one. Members lists banned accounts and, apart
   from them, how many addresses are banned with each; unbanning does not give the role back. What they wrote stays.
   Only hashes of addresses are stored: used ones for a month, banned ones for three.
@@ -252,17 +280,28 @@ registered there, do not cover actions, and a lower disk limit holds only for ne
   product can add to its suite's.
 - **Labels**: suite or product labels. **Suggest** asks the AI for improvements to approve or dismiss.
 
-## Settings, backups and notices
+## Settings and backups
 
 - Suite **Settings** (owners): name, status interval, access, limits, compaction, Single Product, URL ID, retire and
   delete.
 - **Backups** on the Suites page (portal admins): the time between backups, leaving a suite out, **Back Up Now** and
   **Restore**, deleted suites included for 90 days. None are made until the portal's Storage gives them a Space.
-- The **Notices** page lists what needs your attention. **Follow** a change to hear of it (adding,
-  reporting, commenting or prompting follows it); below Developer that is comments and when it is opened, merged,
-  released or cancelled. Hosts
-  also hear when work waits for an agent, and an owner when their text engine is signed out or lacks its key.
 - **Voice Input**, in the arrow menu of a prompt or comment box and as a microphone in other forms, dictates into it. Developers and up of that product have it.
+
+## Logging in and notices
+
+- **Login** takes your email and password, or a passkey, and holds at every address of the site until **Logout**.
+  **Register** makes an account: where addresses are confirmed, enter the 6-digit code mailed to you, in the same
+  browser, within 10 minutes (where no mail is sent, an administrator confirms it). **Forgot Password?** mails a code
+  to choose a new one. **Account** has your name, avatar, email, password and passkeys.
+- **Notices** lists what needs your attention; opening one takes you there. **Notice Preferences** chooses the kinds
+  you get and turns on **Push In This Browser**, so they arrive with the page closed (on an iPhone, add the site to the
+  home screen first).
+- Dev's kinds are **Needs You** (work waiting, paused by someone else or failed, a Deploy script to approve, an engine
+  logged out), **What I Started** (how it ended), **Suite Backup Failures** and, off to start with, **New Reports**
+  (for those who triage) and **Activity On My Changes**.
+- **Follow**, in a change's `...` menu, tells you of activity on it whatever you chose. Nothing else follows a change,
+  and following takes a role.
 
 ## This help chat
 

@@ -49,7 +49,7 @@ public sealed class OpenReportingTests
         Assert.Equal((await rig.Change(change, "reporter")).Can.Order(), view.Can.Order());
         Assert.Equal("More.", Assert.Single(view.Comments).Text);
         Assert.Equal(rig.SuiteId, Assert.Single((await rig.Send("outsider", new ListSuites())).Suites).Id);
-        Assert.Equal(AddressKind.Suite, (await rig.Send("outsider", new ResolveAddress { Path = $"suites/{rig.SuiteId}" })).Kind);
+        Assert.Equal(AddressKind.Suite, (await rig.Send("outsider", new ResolveAddress { Path = $"_/suites/{rig.SuiteId}" })).Kind);
         Assert.True(Assert.Single((await rig.Send("outsider", new GetSuite { SuiteId = rig.SuiteId })).Products).CanReport);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new SendPrompt { ChangeId = change, Text = "Do it." }));
     }

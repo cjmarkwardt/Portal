@@ -1,22 +1,23 @@
-/* What only the portal's own pages need. */
-.page-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:1rem}
-.page-head>h1{margin:0 auto 0 0}
-.page-head>button{margin:0}
+/* What only the portal's own pages and dialogs need. Under .portal where a module's styles use the same names. */
+.portal .page-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:1rem}
+.portal .page-head>h2{margin:0 auto 0 0}
+.portal .page-head>button{margin:0}
+/* A short form keeps to a column in the middle of its large dialog. */
+.portal.column{max-width:22rem;margin:0 auto}
+.portal.column input{max-width:none}
 .legal{margin-top:1.5rem;font-size:.85rem}
 .legal>a{color:var(--muted)}
-main:has(>.prose){max-width:52rem}
-.prose h2{margin:1.5rem 0 .5rem}
+main:has(>.portal>.prose){max-width:52rem}
+.portal .prose h2{margin:1.5rem 0 .5rem}
 textarea.tall{min-height:min(60vh,40rem)}
 .message-text{white-space:pre-wrap;overflow-wrap:anywhere}
-main:has(>.halves){max-width:none}
-.halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
-.halves>.card{margin:0;min-width:0}
+.portal .halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start}
+.portal .halves>.card{margin:0;min-width:0}
 input.short{width:8rem;margin:0}
 form.row{margin-top:.75rem}
 form.row>label,form.row>button{margin:0}
 
-main:has(>.chat){max-width:none;padding-bottom:1rem}
-.chat{clear:both;display:grid;grid-template-columns:20rem minmax(0,1fr);gap:1rem;height:calc(100dvh - 6rem);min-height:24rem}
+.chat{display:grid;grid-template-columns:18rem minmax(0,1fr);gap:1rem;height:calc(100dvh - 17rem);min-height:20rem}
 .chat>.card{margin:0;min-height:0}
 .chat-list{overflow-y:auto;padding:.5rem}
 .chat-list>h3{margin:1rem .5rem .25rem;font-size:.82rem;font-weight:500;color:var(--muted)}
@@ -49,23 +50,29 @@ a.chat-row:hover,button.chat-row:hover:not(:disabled){background:var(--hover)}
 .chat-compose .badge button{font-size:1rem;line-height:1}
 .button.off{opacity:.5;cursor:default}
 
-main:has(.dialog) pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.with-side{display:grid;grid-template-columns:minmax(0,1fr) 24rem;gap:1rem;align-items:start}
-.with-side>aside>h2{line-height:2.1rem}
+.notices{padding:.5rem}
+.notices>p{margin:.5rem}
+.notices .chat-about>*{overflow-wrap:anywhere;white-space:normal}
+.notices .when{font-size:.78rem;white-space:nowrap}
+.notices .unread .chat-name{font-weight:700}
+.notices .unread .chat-name::before{content:"";display:inline-block;width:.5rem;height:.5rem;margin-right:.4rem;border-radius:50%;background:var(--accent)}
+
+.portal pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.portal .with-side{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:1rem;align-items:start}
+.portal .with-side>aside>h2{line-height:2.1rem}
 
 @media (max-width:63.99rem){
-.halves{grid-template-columns:1fr}
-.with-side{grid-template-columns:1fr}
-.with-side>aside{order:-1}
+.portal .halves{grid-template-columns:1fr}
+.portal .with-side{grid-template-columns:1fr}
+.portal .with-side>aside{order:-1}
 }
 @media (max-width:47.99rem){
 .chat{grid-template-columns:1fr;height:auto;min-height:0}
 .chat.open>.chat-list{display:none}
-.chat.open>.chat-view{height:calc(100dvh - 7rem)}
+.chat.open>.chat-view{height:calc(100dvh - 9rem)}
 .chat-head>.back{display:inline-flex}
 .chat-head>.grow{min-width:60%}
 .chat-head>button{margin-left:auto}
 .chat-head>button~button{margin-left:0}
 .chat-list{min-height:12rem}
-main:has(>.corner .note)>.tabbar{clear:both}
 }

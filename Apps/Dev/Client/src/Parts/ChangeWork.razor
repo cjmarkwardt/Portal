@@ -104,7 +104,7 @@
 {
     @if (View.Agents.Count == 0)
     {
-        <div class="card notice waiting"><Icon Name="spark" /><span class="grow">No agent to run AI work.</span><a href="@($"suites/{View.Summary.SuiteId}?tab=agents")">Agents</a></div>
+        <div class="card notice waiting"><Icon Name="spark" /><span class="grow">No agent to run AI work.</span><a href="@($"_/suites/{View.Summary.SuiteId}?tab=agents")">Agents</a></div>
     }
     else
     {

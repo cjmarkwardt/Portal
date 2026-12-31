@@ -15,6 +15,11 @@ internal interface IVoices
     /// <returns>The mark.</returns>
     string Mark(string userId);
 
+    /// <summary>Lists those a text names by mark.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The users.</returns>
+    IEnumerable<string> Marked(string text);
+
     /// <summary>Puts current display names in place of marks, in plain text.</summary>
     /// <param name="text">The text.</param>
     /// <returns>The text.</returns>
@@ -72,6 +77,10 @@ internal sealed class Voices(IPeople people) : IVoices
     /// <inheritdoc />
     public string Mark(string userId)
         => $"[[person:{userId}]]";
+
+    /// <inheritdoc />
+    public IEnumerable<string> Marked(string text)
+        => marks.Matches(text).Select(match => match.Groups[1].Value).Distinct();
 
     /// <inheritdoc />
     public string Named(string text)

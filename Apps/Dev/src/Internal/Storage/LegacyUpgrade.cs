@@ -21,7 +21,7 @@ internal interface ILegacyUpgrade
 /// <param name="jobs">Has runners drop their copies of changes.</param>
 /// <param name="maintenance">Says when nothing is written.</param>
 /// <param name="logger">The log.</param>
-internal sealed class LegacyUpgrade(IPortal portal, IStore store, IDatabase database, IWorkerClient worker, IRunnerLink link, IJobs jobs, IMaintenance maintenance, ILogger<LegacyUpgrade> logger) : ILegacyUpgrade
+internal sealed class LegacyUpgrade([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IDatabase database, IWorkerClient worker, IRunnerLink link, IJobs jobs, IMaintenance maintenance, ILogger<LegacyUpgrade> logger) : ILegacyUpgrade
 {
     private readonly SemaphoreSlim one = new(1, 1);
 
@@ -154,19 +154,6 @@ internal sealed class LegacyUpgrade(IPortal portal, IStore store, IDatabase data
 
     private void Forget(SuiteState suite)
     {
-        HashSet<string> addresses =
-        [
-            $"suites/{suite.Id}",
-            .. suite.Products.Select(product => $"products/{product.Id}"),
-            .. suite.Changes.Select(change => $"changes/{change.Id}"),
-            .. suite.Releases.Select(release => $"releases/{release.Id}"),
-            .. suite.Runs.Select(run => $"runs/{run.Id}"),
-        ];
-        foreach (NotificationData notification in store.Global.Notifications.Where(item => addresses.Contains(item.Url) || item.Url.StartsWith($"suites/{suite.Id}?", StringComparison.Ordinal)).ToList())
-        {
-            store.Global.Notifications.Remove(notification.Id);
-        }
-
         foreach (OutboxData item in store.Global.Outbox.Where(item => item.Json.Contains(suite.Id, StringComparison.Ordinal)).ToList())
         {
             store.Global.Outbox.Remove(item.Id);

@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Client;
 
 /// <summary>
-/// What the browser does: recording, push messages and the clipboard.
+/// What the browser does: recording, the clipboard and such.
 /// </summary>
 internal interface IDevScripts
 {
@@ -38,22 +38,6 @@ internal interface IDevScripts
     /// <summary>Drops a recording under way.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     Task Discard(CancellationToken cancellation = default);
-
-    /// <summary>Returns this browser's push subscription, or null.</summary>
-    /// <param name="cancellation">Ends the wait.</param>
-    /// <returns>The subscription.</returns>
-    Task<Subscribe?> Subscription(CancellationToken cancellation = default);
-
-    /// <summary>Turns push messages on in this browser.</summary>
-    /// <param name="key">The server's public key.</param>
-    /// <param name="cancellation">Ends the wait.</param>
-    /// <returns>The subscription to tell the server.</returns>
-    Task<Subscribe> Subscribe(string key, CancellationToken cancellation = default);
-
-    /// <summary>Turns push messages off in this browser.</summary>
-    /// <param name="cancellation">Ends the wait.</param>
-    /// <returns>The address that was subscribed, or null.</returns>
-    Task<string?> Unsubscribe(CancellationToken cancellation = default);
 
     /// <summary>Copies a text.</summary>
     /// <param name="text">The text.</param>
@@ -108,7 +92,7 @@ internal interface IDevScripts
 internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposable
 {
     // The file keeps its name from version to version, so a copy a browser still holds would miss what is new in it.
-    private readonly string address = $"./js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}";
+    private readonly string address = $"./_content/Markwardt.Portal.Dev.Client/js/dev.js?v={typeof(DevScripts).Assembly.ManifestModule.ModuleVersionId:N}";
 
     private IJSObjectReference? loaded;
 
@@ -139,18 +123,6 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task Discard(CancellationToken cancellation = default)
         => await Call("discard", cancellation);
-
-    /// <inheritdoc />
-    public async Task<Subscribe?> Subscription(CancellationToken cancellation = default)
-        => await (await Module(cancellation)).InvokeAsync<Subscribe?>("subscription", cancellation);
-
-    /// <inheritdoc />
-    public async Task<Subscribe> Subscribe(string key, CancellationToken cancellation = default)
-        => await (await Module(cancellation)).InvokeAsync<Subscribe>("subscribe", cancellation, key);
-
-    /// <inheritdoc />
-    public async Task<string?> Unsubscribe(CancellationToken cancellation = default)
-        => await (await Module(cancellation)).InvokeAsync<string?>("unsubscribe", cancellation);
 
     /// <inheritdoc />
     public async Task Copy(string text, CancellationToken cancellation = default)

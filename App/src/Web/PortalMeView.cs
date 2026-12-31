@@ -23,21 +23,18 @@ internal sealed record PortalMeView
     /// <summary>Gets a value indicating whether the account is asked for a name.</summary>
     public bool NeedsName { get; init; }
 
+    /// <summary>Gets how many notices are unread.</summary>
+    public int Notices { get; init; }
+
     /// <summary>Gets how many messages are unread.</summary>
     public int Messages { get; init; }
 
-    /// <summary>Gets the address of the portal.</summary>
-    public required string PortalUrl { get; init; }
+    /// <summary>Gets a value indicating whether the viewer has Admin.</summary>
+    public bool IsAdmin { get; init; }
 
-    /// <summary>Gets where the account is looked after.</summary>
-    public string? AccountUrl { get; init; }
+    /// <summary>Gets a value indicating whether this is local administration, which has no login.</summary>
+    public bool IsLocal { get; init; }
 
-    /// <summary>Gets where messages are.</summary>
-    public string? MessagesUrl { get; init; }
-
-    /// <summary>Gets where one signs out.</summary>
-    public string? SignOutUrl { get; init; }
-
-    /// <summary>Gets where a visitor signs in, which takes the page to come back to as <c>return</c>.</summary>
-    public string? SignInUrl { get; init; }
+    /// <summary>Gets a value indicating whether the portal is in maintenance, when nobody registers.</summary>
+    public bool InMaintenance { get; init; }
 }

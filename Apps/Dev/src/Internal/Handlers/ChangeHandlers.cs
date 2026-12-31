@@ -37,7 +37,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             item.Change.IsKept = request.Keep;
         });
         rpc.Run<GetReportOptions, ReportOptions>(Options);
-        rpc.Run<GetChange, ChangeView>((request, caller) => views.ChangePage(guard.Change(request.ChangeId, caller), caller));
+        rpc.Run<GetChange, ChangeView>((request, caller) => views.ChangePage(guard.Readable(request.ChangeId, caller), caller));
         rpc.Run<ListChanges, ChangeList>(List);
         rpc.Do<AddComment>(Comment);
         rpc.Do<EditComment>(Edit);
@@ -67,12 +67,11 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             string id = caller.Require().Id;
             if (request.Followed)
             {
-                change.FollowerIds.Add(id);
-                change.UnfollowerIds.Remove(id);
+                change.FollowedByIds.Add(id);
             }
             else
             {
-                change.UnfollowerIds.Add(id);
+                change.FollowedByIds.Remove(id);
             }
         });
         rpc.Add<Replicate, IdResult>(Replicate);
@@ -149,7 +148,6 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         }
 
         machine.Title(suite, change, first);
-        Announce(suite, product, change, user.Id, "Added");
         return new() { Id = change.Id };
     }
 
@@ -188,20 +186,30 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.LabelIds = Applicable(suite, product, request.LabelIds);
         change.OwnLabels = change.LabelIds.Count > 0 ? true : null;
         change.Mode = ChangeMode.Plan;
-        Announce(suite, product, change, user.Id, "Reported");
+        Announce(suite, product, user.Id);
         return new() { Id = change.Id };
     }
 
     private string Seen(string text, string? version)
         => text.Length > 0 && version?.ReplaceLineEndings(" ").Trim() is { Length: > 0 and <= 50 } seen ? $"{text}\n\nSeen in version {seen}." : text;
 
-    // Those who triage hear of a new change.
-    private void Announce(SuiteState suite, ProductData product, ChangeData change, string userId, string what)
-        => notifier.Notify(
-            suite.Data.Members.Keys.Where(id => id != userId && access.Has(suite.Data, id, PermissionKeys.Triage, product)),
-            $"{product.Name} #{change.Number} {change.Title}",
-            $"{what} in {product.Name} by {voices.Mark(userId)}",
-            $"changes/{change.Id}");
+    // Those who triage hear how many reports wait.
+    private void Announce(SuiteState suite, ProductData product, string userId)
+    {
+        int waiting = suite.Changes.Count(change => change.ProductId == product.Id && change.State == ChangeState.Report);
+        notifier.Tell(
+            suite,
+            new() { Kind = NoticeKinds.Reports, Thing = $"reports:{product.Id}", Title = product.Name, Text = waiting == 1 ? "1 report to triage" : $"{waiting} reports to triage", Path = $"_/products/{product.Id}" },
+            suite.Data.Members.Keys.Where(id => id != userId && access.Actual(() => access.Has(suite.Data, id, PermissionKeys.Triage, product))));
+    }
+
+    private void Triaged(SuiteState suite, string productId)
+    {
+        if (!suite.Changes.Any(change => change.ProductId == productId && change.State == ChangeState.Report))
+        {
+            notifier.Withdraw($"reports:{productId}");
+        }
+    }
 
     private void Open(OpenChange request, Caller caller)
     {
@@ -219,7 +227,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         pins.Pin(suite, change);
         machine.Touch(change, caller.Id);
         machine.Title(suite, change);
-        machine.Tell(suite, change, "Opened", caller.Id, isForAll: true);
+        Triaged(suite, product.Id);
     }
 
     // What is a person's own stays theirs: the reporter may edit what they reported while they may report.
@@ -454,10 +462,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             File = request.File,
             Line = request.Line,
         });
-        change.FollowerIds.Add(user.Id);
         change.CreditIds.Add(user.Id);
         machine.Touch(change, user.Id);
-        machine.Tell(suite, change, $"{voices.Mark(user.Id)} commented", user.Id, isForAll: true);
+        machine.Activity(suite, change, $"{voices.Mark(user.Id)} commented", user.Id);
     }
 
     private void Edit(EditComment request, Caller caller)
@@ -673,10 +680,16 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoMerge = false;
         jobs.Drop(suite, change, true);
         machine.Touch(change, caller.Id);
-        machine.Tell(suite, change, "Cancelled", caller.Id, isForAll: true);
+        notifier.Withdraw($"change:{change.Id}");
+        machine.Activity(suite, change, "Cancelled", caller.Id);
+        Triaged(suite, product.Id);
         foreach (ChangeData waiting in dependencies.Dependents(suite, change.Id).Where(other => other.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)))
         {
-            machine.Tell(suite, waiting, $"{dependencies.Name(suite, change, waiting)}, which it depends on, was cancelled", caller.Id);
+            // Whoever has work waiting on it, which now waits for good.
+            if ((waiting.Loop?.UserId ?? waiting.Queued.FirstOrDefault()?.UserId ?? waiting.AutoMergeBy ?? waiting.AutoCompleteBy) is { } starter && starter != caller.Id)
+            {
+                machine.Needs(suite, waiting, starter, $"{dependencies.Name(suite, change, waiting)}, which it depends on, was cancelled");
+            }
         }
     }
 
@@ -725,10 +738,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         machine.Stop(suite, change);
         jobs.Forget(suite, change);
         suite.Changes.Remove(change.Id);
-        foreach (NotificationData notification in rpcStore.Global.Notifications.Where(item => item.Url == $"changes/{change.Id}").ToList())
-        {
-            rpcStore.Global.Notifications.Remove(notification.Id);
-        }
+        notifier.Withdraw($"change:{change.Id}");
+        Triaged(suite, product.Id);
     }
 
     private void Complete(SetComplete request, Caller caller)

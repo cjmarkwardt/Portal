@@ -1,34 +1,30 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// Messages, their files and push, for the signed-in account. Every rule is the services'.
+/// Messages and their files, for the signed-in account. Every rule is the services'.
 /// </summary>
-internal sealed class MessageApi(IMessageService messages, IUploadService uploads, IPartUploads parts, IReportService reports, IPushService push) : IEndpointGroup
+internal sealed class MessageApi(IMessageService messages, IUploadService uploads, IPartUploads parts, IReportService reports, IAdminNotices admins) : IEndpointGroup
 {
     /// <summary>Gets the path files are uploaded to, whose size the endpoint itself limits.</summary>
-    public static string UploadPath { get; } = "/api/messages/files";
+    public static string UploadPath { get; } = "/_portal/messages/files";
 
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/messages", (Delegate)Overview);
-        endpoints.MapGet("/api/messages/people", People);
-        endpoints.MapGet("/api/messages/with/{id}", Conversation);
-        endpoints.MapPost("/api/messages/with/{id}", Send);
-        endpoints.MapPost("/api/messages/with/{id}/read", Read);
-        endpoints.MapDelete("/api/messages/{id:long}", Delete);
-        endpoints.MapPost("/api/messages/{id:long}/report", Report);
-        endpoints.MapPost("/api/messages/contacts/{id}", (HttpContext context, string id) => Contact(context, id, true));
-        endpoints.MapDelete("/api/messages/contacts/{id}", (HttpContext context, string id) => Contact(context, id, false));
-        endpoints.MapPost("/api/messages/blocks/{id}", (HttpContext context, string id) => Block(context, id, true));
-        endpoints.MapDelete("/api/messages/blocks/{id}", (HttpContext context, string id) => Block(context, id, false));
+        endpoints.MapGet("/_portal/messages", (Delegate)Overview);
+        endpoints.MapGet("/_portal/messages/people", People);
+        endpoints.MapGet("/_portal/messages/with/{id}", Conversation);
+        endpoints.MapPost("/_portal/messages/with/{id}", Send);
+        endpoints.MapPost("/_portal/messages/with/{id}/read", Read);
+        endpoints.MapDelete("/_portal/messages/{id:long}", Delete);
+        endpoints.MapPost("/_portal/messages/{id:long}/report", Report);
+        endpoints.MapPost("/_portal/messages/contacts/{id}", (HttpContext context, string id) => Contact(context, id, true));
+        endpoints.MapDelete("/_portal/messages/contacts/{id}", (HttpContext context, string id) => Contact(context, id, false));
+        endpoints.MapPost("/_portal/messages/blocks/{id}", (HttpContext context, string id) => Block(context, id, true));
+        endpoints.MapDelete("/_portal/messages/blocks/{id}", (HttpContext context, string id) => Block(context, id, false));
         endpoints.MapPost(UploadPath, (Delegate)Upload);
-        endpoints.MapGet("/api/messages/files/{id}", Download);
-        endpoints.MapDelete("/api/messages/files/{id}", Remove);
-        endpoints.MapGet("/api/messages/push", (Delegate)PushKey);
-        endpoints.MapPost("/api/messages/push", Subscribe);
-        endpoints.MapPost("/api/messages/push/state", State);
-        endpoints.MapPost("/api/messages/push/off", Unsubscribe);
+        endpoints.MapGet("/_portal/messages/files/{id}", Download);
+        endpoints.MapDelete("/_portal/messages/files/{id}", Remove);
     }
 
     private async Task<MessagesView> Overview(HttpContext context)
@@ -60,7 +56,8 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
 
     private async Task<IResult> Report(HttpContext context, long id)
     {
-        await reports.Report(Id(context), id, context.RequestAborted);
+        long report = await reports.Report(Id(context), id, context.RequestAborted);
+        await admins.MessageReported(report, Id(context), context.RequestAborted);
         return Replies.Done("Reported to the administrators.");
     }
 
@@ -143,24 +140,6 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
         return Replies.Done();
     }
 
-    private async Task<PushKeyView> PushKey(HttpContext context)
-        => new() { Key = await push.PublicKey(context.RequestAborted) };
-
-    private async Task<PushStateView> State(HttpContext context, PushRequest request)
-        => new() { On = await push.IsOn(Session(context), request.Endpoint, context.RequestAborted) };
-
-    private async Task<IResult> Subscribe(HttpContext context, PushRequest request)
-    {
-        await push.Subscribe(Id(context), Session(context), request, context.RequestAborted);
-        return Replies.Done();
-    }
-
-    private async Task<IResult> Unsubscribe(HttpContext context, PushRequest request)
-    {
-        await push.Unsubscribe(Id(context), request.Endpoint, context.RequestAborted);
-        return Replies.Done();
-    }
-
     /// <summary>Hands out a file only to be saved, never to be shown as a page of the portal.</summary>
     internal static IResult Attachment(HttpContext context, string path, string name)
     {
@@ -174,8 +153,5 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
 
     // Local administration has no account, so it has no messages.
     private string Id(HttpContext context)
-        => Viewer.Of(context)?.User?.Id ?? throw new PortalException("Sign in with an account for messages.");
-
-    private string Session(HttpContext context)
-        => Viewer.Of(context)!.Session!.Id;
+        => Viewer.Of(context)?.User?.Id ?? throw new PortalException("Log in with an account for messages.");
 }

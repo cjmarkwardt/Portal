@@ -1,7 +1,8 @@
 @inherits LiveView
-<Loading Loaded="Loaded" Problem="@Problem">
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (suite is not null)
     {
+        <OnScreen Things="Seen(suite)" />
         <PageHead ShowsPath="true" Title="@suite.Name">
             <Badges>
                 @if (suite.IsOwnerless)
@@ -119,7 +120,7 @@
 @if (creating)
 {
     <FormDialog Title="New Product" SubmitText="Create" Kept="@(name.Length > 0)" OnSubmit="Create" OnClose="() => creating = false">
-        <NameFields @bind-Name="name" @bind-UrlId="urlId" Prefix="products/" />
+        <NameFields @bind-Name="name" @bind-UrlId="urlId" Prefix="@($"/{suite!.Address}/")" />
         <NewProductFields Form="form" />
     </FormDialog>
 }
@@ -168,6 +169,10 @@
     /// <summary>Gets or sets the product whose changes are asked for.</summary>
     [SupplyParameterFromQuery(Name = "product")]
     public string? ProductFilter { get; set; }
+
+    // What of the notices about the suite is seen on its page.
+    private IReadOnlyList<string> Seen(SuiteView shown)
+        => [$"backup:{shown.Id}", .. new[] { "Merge", "Release", "Titles", "default" }.Select(key => $"agents:{shown.Id}:{key}"), .. shown.Imports.Select(import => $"import:{import.Id}")];
 
     /// <inheritdoc />
     protected override string Key => Id;
@@ -344,7 +349,7 @@
         // An imported product is not there to open until all of it is.
         if (source is null)
         {
-            Navigation.NavigateTo($"products/{made.Id}");
+            Navigation.NavigateTo($"_/products/{made.Id}");
         }
     }
 }

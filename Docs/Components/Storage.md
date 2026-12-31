@@ -45,11 +45,11 @@ followed when deleting.
 
 ## Maintenance
 
-The setting lasts through restarts and can carry a message to show. Only administrators can then sign in and use
-the portal; everyone else gets the maintenance page, sign-up included. Every module is closed to all,
+The setting lasts through restarts and can carry a message to show. Only administrators can then log in and use
+the portal; for everyone else its API refuses with the message, registration included. Every module is closed to all,
 administrators too. Turning it on closes the portal and the modules at once, and only then tells the running
 modules, stops their workers and restarts them idle, so that nothing is writing when a move or restore starts.
-They are still started, so that an update made meanwhile can tell whether they start.
+They are still started, so that an update made meanwhile is confirmed only if they start.
 Turning it off restarts them again and passes on the accounts disabled meanwhile.
 
 ## Portal backups
@@ -66,4 +66,4 @@ A restore first checks the backup and makes a backup of what is there now (three
 is taken back in one transaction, then each module's `Restore`, then accounts deleted since are deleted again from
 the deletion list kept beside the backups, and the portal restarts. What describes this computer now rather than
 then is kept: where Spaces are, the deletion list, sessions, push subscriptions, recent mail and the settings of
-maintenance, local admin, updates and backups. Password and email links are dropped.
+maintenance, local admin, updates and backups. Codes and password links are dropped.

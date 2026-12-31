@@ -8,33 +8,11 @@ public sealed class ModuleSupportTests : IDisposable
         => folder.Dispose();
 
     [Fact]
-    public async Task CrashesCountWhileTheyAreRecent()
-    {
-        FakeTime time = new();
-        CrashLog crashes = new(Make.Config(folder.Path), time);
-        await crashes.Starting("notes", "1.0.0");
-        Assert.Equal("1.0.0", await crashes.Interrupted("notes"));
-        crashes.Started("notes");
-        Assert.Null(await crashes.Interrupted("notes"));
-
-        crashes.Crashed("notes");
-        crashes.Crashed("notes");
-        Assert.False(await crashes.Repeated("notes"));
-        crashes.Crashed("notes");
-        Assert.True(await crashes.Repeated("notes"));
-        time.Advance(TimeSpan.FromHours(2));
-        Assert.False(await crashes.Repeated("notes"));
-
-        crashes.Clear("notes");
-        Assert.False(await crashes.Repeated("other"));
-    }
-
-    [Fact]
     public async Task ALogIsMovedAsideWhenItGrowsLarge()
     {
         string file = folder.File("app.log");
-        using ModuleLog log = new(file, new FakeTime());
-        log.CreateLogger("Notes").LogError(new InvalidOperationException("broke"), "Something {Kind}", "failed");
+        ModuleLog log = new(file, new FakeTime());
+        log.Write("error", "Notes", "Something failed");
         Assert.Contains("error: Notes: Something failed", await File.ReadAllTextAsync(file));
         await File.WriteAllTextAsync(file, new string('x', 6 * 1024 * 1024));
 
@@ -45,36 +23,58 @@ public sealed class ModuleSupportTests : IDisposable
     }
 
     [Fact]
-    public async Task ACheckThatDoesNotRunIsReported()
+    public async Task WhatAModuleLogsGoesIntoItsOwnLog()
     {
-        Mock<ICommandRunner> commands = new();
-        PortalConfig config = Make.Config(folder.Path);
-        ModuleCheck check = new(commands.Object, new AppFolders(config), new PortalInstallation { Executable = "/portal", Version = "1.0.0" }, config);
-        ModuleToCheck module = new() { Id = "notes", File = "app.dll", Settings = new Dictionary<string, string>() };
-        commands.Setup(c => c.Run("/portal", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync((1, "no such command"));
-        commands.Setup(c => c.Run("/portal.new", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((0, $"noise of a module\n{ModuleCheck.Marker}[{{\"id\":\"notes\",\"error\":\"Broken.\"}}]\n"));
+        AppFolders folders = new(Make.Config(folder.Path));
+        using ModuleLogs logs = new(Published.Fixtures(), folders, new FakeTime());
+        ILogger outside = logs.CreateLogger("Markwardt.Portal.PortalSite");
+        outside.LogError("Of the portal");
+        logs.CreateLogger("Markwardt.Portal.Fixture.Something").LogError("By its name");
+        using (logs.Enter("fixture"))
+        {
+            outside.LogError("While serving it");
+        }
 
-        await Assert.ThrowsAsync<PortalException>(() => check.Run([module], null));
-        Assert.Equal("Broken.", Assert.Single(await check.Run([module], "/portal.new")).Error);
-        Assert.Empty(await check.Run([], null));
-        Assert.Empty(Directory.GetFiles(folder.File("staging")));
+        string log = await File.ReadAllTextAsync(folders.Log("fixture"));
+
+        Assert.Contains("By its name", log);
+        Assert.Contains("While serving it", log);
+        Assert.DoesNotContain("Of the portal", log);
+        Assert.False(File.Exists(folders.Log("open")));
     }
 
     [Fact]
-    public async Task AModulesFilesAreWrittenOncePerBuild()
+    public async Task AModuleIsClosedOnceWhatIsInsideItHasLeft()
+    {
+        ModuleState state = new();
+        Assert.Null(state.Enter(() => { }));
+        state.Open();
+        CancellationToken stopping = state.Stopping;
+        bool aborted = false;
+        IDisposable inside = state.Enter(() => aborted = true)!;
+
+        Task closing = state.Close();
+
+        Assert.True(stopping.IsCancellationRequested);
+        Assert.False(state.IsRunning);
+        Assert.Null(state.Enter(() => { }));
+        inside.Dispose();
+        await closing;
+        Assert.False(aborted);
+    }
+
+    [Fact]
+    public async Task AModulesWorkerIsWrittenOncePerBuild()
     {
         ModuleFiles files = new(new PortalInstallation { Executable = null, Version = "1.0.0" });
 
-        LoadedModule first = await files.Extract(Published.Open(), folder.File("built"));
-        File.WriteAllText(Path.Combine(first.Files, "kept"), string.Empty);
-        LoadedModule again = await files.Extract(Published.Open(), folder.File("built"));
+        string first = await files.Extract(Published.Open(), folder.File("built"));
+        File.WriteAllText(Path.Combine(first, "kept"), string.Empty);
+        string again = await files.Extract(Published.Open(), folder.File("built"));
 
-        Assert.Equal(first.Folder, again.Folder);
-        Assert.StartsWith("1.0.0-", Path.GetFileName(first.Folder));
-        Assert.True(File.Exists(Path.Combine(first.Files, "kept")));
-        Assert.True(File.Exists(Path.Combine(first.Files, PortalProtocol.ManifestFile)));
-        Assert.True(File.Exists(Path.Combine(first.Worker, "OpenFixture.Worker.dll")));
+        Assert.Equal(first, again);
+        Assert.True(File.Exists(Path.Combine(first, "kept")));
+        Assert.True(File.Exists(Path.Combine(first, "OpenFixture.Worker.dll")));
         Assert.Single(Directory.GetDirectories(folder.File("built")));
         Assert.Throws<PortalException>(() => BuiltInModule.Read(typeof(PortalServer).Assembly));
     }
@@ -86,8 +86,8 @@ public sealed class ModuleSupportTests : IDisposable
         await database.Initialize();
         AppStore apps = new(database, Published.Fixtures());
 
-        Assert.Equal(["fixture", "open"], await apps.Register("1.0.0", "fixture"));
-        Assert.Empty(await apps.Register("2.0.0", "fixture"));
+        await apps.Register("fixture");
+        await apps.Register("fixture");
 
         Assert.Equal("fixture-2", (await apps.Find("fixture"))!.Subdomain);
         await apps.Move("open", "chat");

@@ -1,0 +1,71 @@
+<Project>
+  <!-- Gathers the files of the web app as they are served, those the WebAssembly project publishes, as items
+       _PortalWebFile with their path in PortalPath. -->
+  <!-- A referenced web app's published files, such as its WebAssembly, only exist once its own publish has been
+       asked for, which the SDK otherwise does after the module is compiled. -->
+  <Target Name="_PortalReferencedAssets" DependsOnTargets="ResolveReferences;ResolveStaticWebAssetsInputs">
+    <ItemGroup>
+      <_PortalReferencedProject Include="@(StaticWebAssetProjectConfiguration)" Condition="'%(StaticWebAssetProjectConfiguration.GetPublishAssetsTargets)' != ''" />
+    </ItemGroup>
+    <MSBuild Condition="'@(_PortalReferencedProject)' != ''"
+             Projects="@(_PortalReferencedProject)"
+             Targets="%(_PortalReferencedProject.GetPublishAssetsTargets)"
+             Properties="%(_PortalReferencedProject.AdditionalPublishProperties)"
+             RemoveProperties="%(_PortalReferencedProject.AdditionalPublishPropertiesToRemove);$(_GlobalPropertiesToRemoveFromProjectReferences)"
+             BuildInParallel="$(BuildInParallel)"
+             SkipNonexistentTargets="false">
+      <Output TaskParameter="TargetOutputs" ItemName="_PortalReferencedResult" />
+    </MSBuild>
+  </Target>
+
+  <Target Name="_PortalWebFiles" DependsOnTargets="ResolveStaticWebAssetsInputs;_PortalReferencedAssets">
+    <ItemGroup>
+      <!-- A hard fingerprint is part of the file's name, any other marker is not. -->
+      <_PortalOwn Include="@(StaticWebAsset)" Condition="'%(StaticWebAsset.AssetRole)' == 'Primary'">
+        <PortalPath>$([System.String]::new('%(StaticWebAsset.BasePath)/%(StaticWebAsset.RelativePath)').Replace('#[.{fingerprint}]!', '.%(StaticWebAsset.Fingerprint)'))</PortalPath>
+      </_PortalOwn>
+      <_PortalPublished Include="@(_PortalReferencedResult)" Condition="'%(_PortalReferencedResult.ResultType)' == 'StaticWebAsset' And '%(_PortalReferencedResult.AssetRole)' == 'Primary'">
+        <PortalPath>$([System.String]::new('%(_PortalReferencedResult.BasePath)/%(_PortalReferencedResult.RelativePath)').Replace('#[.{fingerprint}]!', '.%(_PortalReferencedResult.Fingerprint)'))</PortalPath>
+      </_PortalPublished>
+      <_PortalOwn Update="@(_PortalOwn)">
+        <PortalPath>$([System.Text.RegularExpressions.Regex]::Replace('%(PortalPath)', '#\[[^\]]*\][?!]?', '').Trim('/'))</PortalPath>
+      </_PortalOwn>
+      <_PortalPublished Update="@(_PortalPublished)">
+        <PortalPath>$([System.Text.RegularExpressions.Regex]::Replace('%(PortalPath)', '#\[[^\]]*\][?!]?', '').Trim('/'))</PortalPath>
+      </_PortalPublished>
+
+      <!-- What a publish made wins over what the build made; a page only the build made is still needed. -->
+      <_PortalAsset Include="@(_PortalPublished)" Condition="'%(_PortalPublished.AssetKind)' != 'Build'" />
+      <_PortalRest Include="@(_PortalOwn)" Condition="'%(_PortalOwn.AssetKind)' != 'Build'" />
+      <_PortalRest Remove="@(_PortalAsset)" MatchOnMetadata="PortalPath" />
+      <_PortalAsset Include="@(_PortalRest)" />
+      <_PortalPage Include="@(_PortalOwn)" Condition="'%(_PortalOwn.Extension)' == '.html'" />
+      <_PortalPage Remove="@(_PortalAsset)" MatchOnMetadata="PortalPath" />
+      <_PortalAsset Include="@(_PortalPage)" />
+
+      <!-- The two scripts a web app starts from are also packed under their plain names, so that it starts without
+           an import map, which the content security policy does not allow. -->
+      <_PortalPlain Include="@(_PortalAsset)" Condition="'%(_PortalAsset.PortalPath)' == '_framework/dotnet.%(_PortalAsset.Fingerprint).js'">
+        <PortalPath>_framework/dotnet.js</PortalPath>
+      </_PortalPlain>
+      <_PortalPlain Include="@(_PortalAsset)" Condition="'%(_PortalAsset.PortalPath)' == '_framework/blazor.webassembly.%(_PortalAsset.Fingerprint).js'">
+        <PortalPath>_framework/blazor.webassembly.js</PortalPath>
+      </_PortalPlain>
+
+      <_PortalHtml Include="@(_PortalAsset)" Condition="'%(_PortalAsset.Extension)' == '.html'">
+        <PortalCopy>$(IntermediateOutputPath)portal-pages/%(PortalPath)</PortalCopy>
+      </_PortalHtml>
+      <_PortalAsset Remove="@(_PortalHtml)" />
+    </ItemGroup>
+
+    <!-- Pages name the start script as it is packed, and carry no import map. -->
+    <WriteLinesToFile Condition="'@(_PortalHtml)' != ''" Overwrite="true" WriteOnlyWhenDifferent="true" File="%(_PortalHtml.PortalCopy)"
+                      Lines="$([MSBuild]::Escape($([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('%(_PortalHtml.FullPath)')), '&lt;script\s+type=&quot;importmap&quot;[^&gt;]*&gt;[^&lt;]*&lt;/script&gt;|#\[\.\{fingerprint\}\]|(?&lt;=_framework/blazor\.webassembly)\.[0-9a-z]+(?=\.js)', ''))))" />
+
+    <ItemGroup>
+      <_PortalWebFile Include="@(_PortalAsset->'%(FullPath)')" />
+      <_PortalWebFile Include="@(_PortalPlain->'%(FullPath)')" />
+      <_PortalWebFile Include="@(_PortalHtml->'%(PortalCopy)')" />
+    </ItemGroup>
+  </Target>
+</Project>

@@ -54,7 +54,7 @@ public sealed class SecurityTests
         await using Rig rig = await Rig.Create(listen: true);
         using HttpClient client = Client(rig, "owner");
 
-        using HttpResponseMessage response = await client.PostAsync("api/rpc/GetSession", new StringContent("{}"));
+        using HttpResponseMessage response = await client.PostAsync("_/api/rpc/GetSession", new StringContent("{}"));
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
@@ -104,6 +104,30 @@ public sealed class SecurityTests
         Assert.Equal(HttpStatusCode.OK, (await developer.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
         Assert.Equal(onPrompt ? HttpStatusCode.NotFound : HttpStatusCode.OK, (await reporter.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"{DevRoutes.Attachments}/{file.Id}")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("outsider")]
+    public async Task WhoReadsAChangeWithTheSourceGetsTheFilesOfItsDiscussionAlone(string? user)
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        using HttpClient uploader = Client(rig, "developer");
+        List<Attachment> files = [];
+        foreach (string name in (string[])["shot.png", "secret.png"])
+        {
+            using HttpResponseMessage uploaded = await uploader.PostAsync($"{DevRoutes.Attachments}?suite={rig.SuiteId}&name={name}", new ByteArrayContent([1, 2, 3]));
+            files.Add((await uploaded.Content.ReadFromJsonAsync<Attachment>(DevJson.Options))!);
+        }
+
+        await rig.Send("developer", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Discussion = "See.", DiscussionAttachmentIds = [files[0].Id], Prompt = "Look.", PromptAttachmentIds = [files[1].Id] });
+        using HttpClient reader = Client(rig, user);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"{DevRoutes.Attachments}/{files[0].Id}")).StatusCode);
+
+        await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = Visibility.Public, Source = Source.Everyone });
+
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync($"{DevRoutes.Attachments}/{files[0].Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync($"{DevRoutes.Attachments}/{files[1].Id}")).StatusCode);
     }
 
     [Fact]
@@ -168,8 +192,8 @@ public sealed class SecurityTests
         await using Rig rig = await Rig.Create(listen: true);
         using HttpClient stranger = Client(rig, ownPage: false);
 
-        using HttpResponseMessage unsigned = await stranger.PostAsJsonAsync("api/runner/PollJobs", new { version = "1.0.0" });
-        using HttpResponseMessage guessed = await stranger.PostAsJsonAsync("api/runner/PairRunner", new { code = "ABCDEFGHJK", machineId = "x", computerName = "x", platform = "linux" });
+        using HttpResponseMessage unsigned = await stranger.PostAsJsonAsync("_/api/runner/PollJobs", new { version = "1.0.0" });
+        using HttpResponseMessage guessed = await stranger.PostAsJsonAsync("_/api/runner/PairRunner", new { code = "ABCDEFGHJK", machineId = "x", computerName = "x", platform = "linux" });
 
         Assert.Equal(HttpStatusCode.Unauthorized, unsigned.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, guessed.StatusCode);
@@ -191,9 +215,9 @@ public sealed class SecurityTests
         (HttpClient other, _) = await Paired(rig, "manager");
         using HttpClient others = other;
 
-        using HttpResponseMessage early = await mine.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = started.Id });
+        using HttpResponseMessage early = await mine.PostAsJsonAsync("_/api/runner/GetSourceManifest", new { jobId = started.Id });
         RunnerJob job = await Runner(mine, new ClaimRun { RunId = started.Id });
-        using HttpResponseMessage stolen = await others.PostAsJsonAsync("api/runner/GetSourceManifest", new { jobId = job.Id });
+        using HttpResponseMessage stolen = await others.PostAsJsonAsync("_/api/runner/GetSourceManifest", new { jobId = job.Id });
         await Runner(mine, new GetSourceManifest { JobId = job.Id });
         Assert.Equal("// play", await mine.GetStringAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc"));
         Assert.Equal(HttpStatusCode.NotFound, (await others.GetAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc")).StatusCode);

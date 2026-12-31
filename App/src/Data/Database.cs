@@ -8,6 +8,14 @@ internal interface IDatabase
     /// <summary>Creates the tables that are missing.</summary>
     Task Initialize(CancellationToken cancellation = default);
 
+    /// <summary>
+    /// Takes out what this version no longer uses. Only once it is staying: the version before runs on the same database
+    /// until then, and needs it.
+    /// </summary>
+    /// <param name="cancellation">Cancels the removal.</param>
+    /// <returns>Once removed.</returns>
+    Task Prune(CancellationToken cancellation = default);
+
     /// <summary>Runs a statement and returns how many rows it changed.</summary>
     Task<int> Execute(string sql, IReadOnlyList<(string Name, object? Value)>? parameters = null, CancellationToken cancellation = default);
 
@@ -29,7 +37,7 @@ internal interface IDatabase
 
     /// <summary>
     /// Takes the data back from a copy, all of it or none. What says where large data is now, what has been deleted,
-    /// the state of the installation and current sign-ins are not put back to then; mailed links are dropped.
+    /// the state of the installation and current sign-ins are not put back to then; password links and codes are dropped.
     /// </summary>
     Task Restore(string path, CancellationToken cancellation = default);
 }
@@ -39,7 +47,7 @@ internal sealed class Database(string path) : IDatabase
 {
     // What describes this installation and its drives now, rather than what people keep in the portal.
     private readonly string[] kept = ["maintenance", "maintenance.message", "local_admin", "deletions.copy"];
-    private readonly string[] keptPrefixes = ["spaces.", "backup.", "restore.", "update.", "module.ran."];
+    private readonly string[] keptPrefixes = ["spaces.", "backup.", "restore.", "update."];
 
     private readonly string connectionString = new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, DefaultTimeout = 30 }.ToString();
 
@@ -49,7 +57,7 @@ internal sealed class Database(string path) : IDatabase
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await Execute("PRAGMA journal_mode=WAL", cancellation: cancellation);
 
-        // Changes to the schema only ever add to it, so that the previous version of the portal still runs after a fall back.
+        // Changes made here only ever add to the schema, so that the previous version of the portal still runs after a fall back.
         await Execute(Schema.Text, cancellation: cancellation);
         foreach ((string table, string column, string definition) in Schema.Columns)
         {
@@ -60,7 +68,41 @@ internal sealed class Database(string path) : IDatabase
         }
 
         await Execute(Schema.Indexes, cancellation: cancellation);
+
+        // These go at once, not after the update is confirmed: nothing may send or use them meanwhile.
+        if (await Has("mail", "app_id", cancellation))
+        {
+            // Mail a module queued, which nothing sends any more.
+            await Execute("DELETE FROM mail WHERE app_id IS NOT NULL", cancellation: cancellation);
+        }
+
+        if (await Has("tokens", "kind", cancellation))
+        {
+            // Links that confirmed a new account, which must not set passwords now that nothing tells them apart.
+            await Execute("DELETE FROM tokens WHERE kind <> ''", cancellation: cancellation);
+        }
+
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    /// <inheritdoc />
+    public async Task Prune(CancellationToken cancellation = default)
+    {
+        foreach ((string table, string column) in Schema.Unused)
+        {
+            if (await Has(table, column, cancellation))
+            {
+                await Execute($"ALTER TABLE {table} DROP COLUMN {column}", cancellation: cancellation);
+            }
+        }
+
+        await Execute("DROP TABLE IF EXISTS role_permissions", cancellation: cancellation);
+        await Execute("DROP TABLE IF EXISTS email_changes", cancellation: cancellation);
+        await Execute("DELETE FROM settings WHERE name LIKE 'module.ran.%' OR name = 'upgrade.roles'", cancellation: cancellation);
+        if (await Has("sessions", "parent", cancellation))
+        {
+            await RebuildSessions(cancellation);
+        }
     }
 
     /// <inheritdoc />
@@ -165,8 +207,8 @@ internal sealed class Database(string path) : IDatabase
                 continue;
             }
 
-            // A link that was used or replaced since would work again.
-            if (table is "tokens" or "email_changes")
+            // A link or code that was used or replaced since would work again.
+            if (table is "tokens" or "codes")
             {
                 await Run(connection, transaction, $"DELETE FROM main.{table}", null, cancellation);
                 continue;
@@ -196,8 +238,7 @@ internal sealed class Database(string path) : IDatabase
             await Run(connection, transaction, $"INSERT {(adds ? "OR IGNORE " : string.Empty)}INTO main.{table}({columns}) SELECT {columns} FROM backup.{table}{(filter.Length > 0 ? $" WHERE {filter}" : string.Empty)}", null, cancellation);
         }
 
-        await Run(connection, transaction, "DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users) OR (app_id IS NOT NULL AND app_id NOT IN (SELECT id FROM apps))", null, cancellation);
-        await Run(connection, transaction, "DELETE FROM sessions WHERE parent IS NOT NULL AND parent NOT IN (SELECT id FROM sessions)", null, cancellation);
+        await Run(connection, transaction, "DELETE FROM sessions WHERE user_id NOT IN (SELECT id FROM users)", null, cancellation);
         await Run(connection, transaction, "DELETE FROM push_subscriptions WHERE user_id NOT IN (SELECT id FROM users) OR session_id NOT IN (SELECT id FROM sessions)", null, cancellation);
 
         // Whatever else refers to what is not there, as the current mail of accounts made since does not.
@@ -207,6 +248,24 @@ internal sealed class Database(string path) : IDatabase
             {
                 await Run(connection, transaction, $"DELETE FROM main.{row[0]} WHERE rowid = {long.Parse(row[1], CultureInfo.InvariantCulture)}", null, cancellation);
             }
+        }
+
+        await transaction.CommitAsync(cancellation);
+    }
+
+    private async Task<bool> Has(string table, string column, CancellationToken cancellation)
+        => await Scalar<long>("SELECT COUNT(*) FROM pragma_table_info($table) WHERE name = $column", [("$table", table), ("$column", column)], cancellation) > 0;
+
+    // Columns that refer to other rows cannot be dropped, so the table is made anew with the sign-ins of the portal itself.
+    private async Task RebuildSessions(CancellationToken cancellation)
+    {
+        // Foreign keys off, so that dropping the old table takes no push subscriptions with it.
+        await using SqliteConnection connection = new(new SqliteConnectionStringBuilder(connectionString) { Pooling = false, ForeignKeys = false }.ToString());
+        await connection.OpenAsync(cancellation);
+        await using SqliteTransaction transaction = connection.BeginTransaction();
+        foreach (string statement in Schema.RebuildSessions)
+        {
+            await Run(connection, transaction, statement, null, cancellation);
         }
 
         await transaction.CommitAsync(cancellation);

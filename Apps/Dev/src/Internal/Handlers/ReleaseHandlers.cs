@@ -197,7 +197,7 @@ internal sealed class ReleaseHandlers(IGuard guard, IAccess access, IReleases re
         (SuiteState suite, ProductData product, ReleaseData release) = guard.Release(request.ReleaseId, caller);
         bool Has(string key)
             => access.Has(suite.Data, caller.Id, key, product);
-        if (!release.IsPublished && !Has(PermissionKeys.SeeChanges))
+        if (!release.IsPublished && !Has(PermissionKeys.Report))
         {
             throw DevException.Missing("The release");
         }

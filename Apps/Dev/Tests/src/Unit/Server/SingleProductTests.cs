@@ -15,11 +15,45 @@ public sealed class SingleProductTests
         SuiteView suite = await Suite(rig, id);
         ProductSummary only = Assert.Single(suite.Products);
         Assert.True(suite.IsSingle);
-        Assert.Equal(("Tool Box", "suites/toolbox/products/toolbox"), (only.Name, only.Address));
-        ResolvedAddress opened = await rig.Send("owner", new ResolveAddress { Path = "suites/toolbox" });
+        Assert.Equal(("Tool Box", "toolbox"), (only.Name, only.Address));
+        ResolvedAddress opened = await rig.Send("owner", new ResolveAddress { Path = "toolbox" });
         Assert.Equal((AddressKind.Product, only.Id, only.Address), (opened.Kind, opened.Id, opened.Path));
         Assert.True((await rig.Send("owner", new ListSuites())).Suites.Single(item => item.Id == id).IsSingle);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = id, Name = "Other", Kind = ProductKind.Rolling }));
+    }
+
+    [Fact]
+    public async Task ADashStandsForItsProductBelowTheSuite()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = await Make(rig, "Tool Box", "toolbox");
+        ProductSummary only = Assert.Single((await Suite(rig, id)).Products);
+        string line = (await rig.Send("owner", new GetProduct { ProductId = only.Id })).Lines[0].Id;
+        string change = (await rig.Send("owner", new AddChange { ProductId = only.Id, LineId = line, Discussion = "Wrong." })).Id;
+
+        ChangeSummary summary = (await rig.Change(change)).Summary;
+
+        Assert.Equal(("toolbox/-/changes/1", "toolbox", "toolbox"), (summary.Address, summary.ProductAddress, summary.LineAddress));
+        Assert.Equal("toolbox/-/files", Assert.Single((await rig.Send("owner", new GetProduct { ProductId = only.Id })).Lines).FilesAddress);
+        foreach (string path in (string[])[summary.Address, "toolbox/toolbox/changes/1"])
+        {
+            Assert.Equal((change, summary.Address), await Found(rig, path));
+        }
+
+        Assert.Equal((only.Id, "toolbox"), await Found(rig, "toolbox/-"));
+        Assert.Equal((line, "toolbox/-/files"), await Found(rig, "toolbox/-/files"));
+
+        // With the mode off such an address still opens what it did, until either is renamed.
+        await rig.Send("owner", new SetSingleProduct { SuiteId = id, IsSingle = false });
+        Assert.Equal((change, "toolbox/toolbox/changes/1"), await Found(rig, "toolbox/-/changes/1"));
+        await rig.Send("owner", new SetSuiteUrlId { SuiteId = id, UrlId = "box" });
+        await Assert.ThrowsAsync<DevException>(() => Found(rig, "box/-/changes/1"));
+    }
+
+    private static async Task<(string Id, string Path)> Found(Rig rig, string path)
+    {
+        ResolvedAddress found = await rig.Send("owner", new ResolveAddress { Path = path });
+        return (found.Id, found.Path);
     }
 
     [Fact]
@@ -62,7 +96,7 @@ public sealed class SingleProductTests
         SuiteView waiting = await Suite(rig, id);
         Assert.Equal((0, "Tool"), (waiting.Products.Count, Assert.Single(waiting.Imports).Name));
         Assert.True(Assert.Single((await rig.Send("owner", new ListSuites())).Suites, suite => suite.Id == id).IsImporting);
-        Assert.Equal(AddressKind.Suite, (await rig.Send("owner", new ResolveAddress { Path = "suites/tool" })).Kind);
+        Assert.Equal(AddressKind.Suite, (await rig.Send("owner", new ResolveAddress { Path = "tool" })).Kind);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetSuiteState { SuiteId = id, State = LifeState.Retired }));
 
         // What the suite is renamed to meanwhile, its product is called.
@@ -74,7 +108,7 @@ public sealed class SingleProductTests
 
         Assert.False(Assert.Single((await rig.Send("owner", new ListSuites())).Suites, suite => suite.Id == id).IsImporting);
         ProductSummary only = Assert.Single((await Suite(rig, id)).Products);
-        Assert.Equal(("Box", "suites/box/products/box"), (only.Name, only.Address));
+        Assert.Equal(("Box", "box"), (only.Name, only.Address));
         Assert.Equal("Tool", (await rig.Send("owner", new GetProduct { ProductId = only.Id })).Folder);
     }
 
@@ -103,8 +137,9 @@ public sealed class SingleProductTests
         Assert.Equal((false, true), (listed.IsImporting, listed.HasFailedImport));
         ProductImport failed = Assert.Single((await Suite(rig, id)).Imports);
         Assert.Equal("The repository is empty.", failed.Problem);
-        Notification told = (await rig.Send("owner", new GetNotifications())).Notifications.Single(item => item.Title == "Tool: the import failed");
-        Assert.Equal(("The repository is empty.", $"suites/{id}"), (told.Text, told.Url));
+        await Until(() => Task.FromResult(rig.Notices.Of("owner").Count > 0));
+        PortalNotice told = Assert.Single(rig.Notices.Of("owner"));
+        Assert.Equal(("Tool", "The import failed. The repository is empty.", $"_/suites/{id}"), (told.Title, told.Text, told.Path));
 
         rig.Worker.Answers.Remove(typeof(ImportRepository));
         await rig.Send("owner", new RetryProductImport { SuiteId = id, ProductId = failed.Id, Import = source });
@@ -126,7 +161,7 @@ public sealed class SingleProductTests
         await Until(() => Task.FromResult(!Directory.Exists(rig.SuiteFolder(id))));
         await Assert.ThrowsAsync<DevException>(() => Suite(rig, id));
         Assert.Single((await rig.Send("owner", new ListSuites())).Suites);
-        Assert.DoesNotContain((await rig.Send("owner", new GetNotifications())).Notifications, item => item.Url == $"suites/{id}");
+        Assert.DoesNotContain(rig.Notices.Of("owner"), item => item.Scope == id);
     }
 
     [Fact]
@@ -202,12 +237,12 @@ public sealed class SingleProductTests
         TextResult address = await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = "renamed" });
 
         ProductView product = await rig.Send("owner", new GetProduct { ProductId = rig.ProductId });
-        Assert.Equal(("Renamed", "renamed", "suites/renamed/products/renamed", "App"), (product.Name, product.UrlId, product.Address, product.Folder));
+        Assert.Equal(("Renamed", "renamed", "renamed", "App"), (product.Name, product.UrlId, product.Address, product.Folder));
         Assert.Equal(product.Address, address.Text);
 
         TextResult page = await Turn(rig, false);
 
-        Assert.Equal("suites/renamed", page.Text);
+        Assert.Equal("renamed", page.Text);
         SuiteView suite = await Suite(rig, rig.SuiteId);
         Assert.False(suite.IsSingle);
         Assert.Equal(("Renamed", "Renamed"), (suite.Name, Assert.Single(suite.Products).Name));

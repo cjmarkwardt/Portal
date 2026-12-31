@@ -20,7 +20,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="agentViews">Says what is missing for AI work.</param>
 /// <param name="visits">Notes where accounts ask from.</param>
 /// <param name="people">Who can sign in.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits, IPeople people) : IHandlers
+/// <param name="notifier">Takes back what was told of a deleted suite.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits, IPeople people, INotifier notifier) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -376,11 +377,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             () =>
             {
                 Permitted(request.SuiteId, caller, PermissionKeys.DeleteSuite);
-                foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"suites/{request.SuiteId}").ToList())
-                {
-                    store.Global.Notifications.Remove(notification.Id);
-                }
-
+                notifier.Withdraw(store.Suite(request.SuiteId)!);
                 store.Remove(request.SuiteId);
             },
             cancellation);

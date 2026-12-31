@@ -72,6 +72,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
         {
             Id = line.Id,
             Address = addresses.Line(suite, line),
+            FilesAddress = addresses.Files(suite, line),
             ProductId = line.ProductId,
             Name = product.Kind == ProductKind.Rolling ? product.Name : $"{line.Major}.{line.Minor}",
             Major = line.Major,
@@ -118,8 +119,9 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             LabelIds = [.. change.LabelIds],
             Reporter = people.Person(change.ReporterId, suite.Data, product),
             Updated = change.Updated,
-            Unread = caller.Id is { } id && (!change.Seen.TryGetValue(id, out DateTimeOffset seen) || seen < change.Updated),
-            Followed = caller.Id is { } follower && change.FollowerIds.Contains(follower) && !change.UnfollowerIds.Contains(follower),
+            // Nothing is kept of what those who only read have seen, so nothing is new to them.
+            Unread = caller.Id is { } id && access.Has(suite.Data, id, PermissionKeys.Report, product) && (!change.Seen.TryGetValue(id, out DateTimeOffset seen) || seen < change.Updated),
+            Followed = caller.Id is { } follower && change.FollowedByIds.Contains(follower),
             Comments = change.Comments.Count,
         };
     }

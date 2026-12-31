@@ -84,8 +84,8 @@ internal sealed class DataExport(
                 Created = Time(await database.Scalar<long>("SELECT created FROM users WHERE id = $id", own, cancellation)),
                 Roles = (await roles.Held(user.Id, cancellation)).Select(Named),
                 Passkeys = (await passkeys.List(user.Id, cancellation)).Select(key => new { key.Name, Created = key.CreatedAt }),
-                SignIns = await database.Query("SELECT renewed FROM sessions WHERE user_id = $id AND parent IS NULL", row => new { LastRenewed = Time(row.GetInt64(0)) }, own, cancellation),
-                PushBrowsers = await database.Query("SELECT endpoint, created FROM push_subscriptions WHERE user_id = $id", row => new { Endpoint = row.GetString(0), TurnedOn = Time(row.GetInt64(1)) }, own, cancellation),
+                SignIns = await database.Query("SELECT renewed FROM sessions WHERE user_id = $id", row => new { LastRenewed = Time(row.GetInt64(0)) }, own, cancellation),
+                PushBrowsers = await database.Query("SELECT endpoint, created, host FROM push_subscriptions WHERE user_id = $id", row => new { Endpoint = row.GetString(0), TurnedOn = Time(row.GetInt64(1)), At = row.GetString(2) }, own, cancellation),
                 Uploads = await database.Query("SELECT size, created FROM message_uploads WHERE user_id = $id", row => new { Bytes = row.GetInt64(0), Time = Time(row.GetInt64(1)) }, own, cancellation),
                 ModulesJoinedByInvite = await database.Query(
                     "SELECT i.app_id, m.joined FROM invite_members m JOIN invites i ON i.id = m.invite_id WHERE m.user_id = $id",
@@ -104,6 +104,24 @@ internal sealed class DataExport(
         await Messages(zip, user.Id, cancellation);
         await Json(
             zip,
+            "notices.json",
+            await database.Query(
+                "SELECT title, text, created, seen FROM notices WHERE user_id = $id ORDER BY id",
+                row => new { Title = row.GetString(0), Text = row.GetString(1), Time = Time(row.GetInt64(2)), Read = row.GetBoolean(3) },
+                own,
+                cancellation),
+            cancellation);
+        await Json(
+            zip,
+            "notice-preferences.json",
+            await database.Query(
+                "SELECT module, kind, is_on FROM notice_choices WHERE user_id = $id ORDER BY module, kind",
+                row => new { Module = row.GetString(0), Kind = row.GetString(1), On = row.GetBoolean(2) },
+                own,
+                cancellation),
+            cancellation);
+        await Json(
+            zip,
             "reports.json",
             await database.Query(
                 "SELECT text, sent, created FROM message_reports WHERE reporter_id = $id ORDER BY id",
@@ -117,7 +135,7 @@ internal sealed class DataExport(
             zip,
             "mail.json",
             await database.Query(
-                "SELECT recipient, subject, status, created FROM mail WHERE app_id IS NULL AND (user_id = $id OR recipient COLLATE NOCASE = $email) ORDER BY id",
+                "SELECT recipient, subject, status, created FROM mail WHERE user_id = $id OR recipient COLLATE NOCASE = $email ORDER BY id",
                 row => new { To = row.GetString(0), Subject = row.GetString(1), State = row.GetString(2), Time = Time(row.GetInt64(3)) },
                 [("$id", user.Id), ("$email", user.Email)],
                 cancellation),

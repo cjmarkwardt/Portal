@@ -1,11 +1,11 @@
 @* The frame of a page of the portal or a module: the account menu to get about, in the page's top right corner. There is no bar: each page has navigation of its own, and the corner sits at the end of its first row. *@
-@* The account menu asks the portal who is looking, so a module has nothing to do for it. The parameters about the viewer stand in where there is no portal to ask. *@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
 @inject NavigationManager Navigation
+@inject IPortalViewer Viewer
+@inject IPortalScreen Screen
 <div class="shell">
-    <main class="@(Narrow ? "narrow" : null)">
-        @* Signing in has nothing to get about to, so there is nothing in its corner. *@
+    <main>
         @if (HasMenu || Extra is not null)
         {
             <div class="corner">
@@ -17,10 +17,6 @@
                         @if (me is { SignedIn: true, Id: { } id })
                         {
                             <AccountAvatar Id="@id" Name="@Display" Version="@me.Avatar" />
-                        }
-                        else if (Display is { Length: > 0 })
-                        {
-                            <span class="avatar" aria-hidden="true">@char.ToUpperInvariant(Display[0])</span>
                         }
                         else
                         {
@@ -36,19 +32,15 @@
                         {
                             <div class="menu-part">
                                 <span class="menu-name">@Display</span>
-                                @if (Email is { } email && email != Display)
+                                @if (me?.Email is { } email && email != Display)
                                 {
                                     <span class="menu-group">@email</span>
                                 }
                             </div>
                         }
-                        @if (Home.Count + Above.Count + Menu.Count > 0)
+                        @if (Above.Count + Menu.Count > 0)
                         {
                             <div class="menu-part">
-                                @foreach (HeaderLink link in Home)
-                                {
-                                    <a href="@link.Url" target="_top" @key="link.Url"><Icon Name="@(link.Icon ?? "product")" />@link.Text</a>
-                                }
                                 @foreach (HeaderLink link in Above)
                                 {
                                     <a href="@link.Url" @key="link.Url"><Icon Name="@link.Icon" />@link.Text</a>
@@ -65,45 +57,46 @@
                                             <Icon Name="@link.Icon" />
                                         }
                                         <span class="text">@link.Text</span>
-                                        @if (link.Count is > 0)
-                                        {
-                                            <span class="count">@link.Count</span>
-                                        }
                                     </a>
                                 }
                             </div>
                         }
-                        @if (PortalLink is not null || Display is not null || SignIn is not null)
+                        @if (me is not null)
                         {
                             <div class="menu-part">
-                                @if (PortalLink is not null)
+                                @if (me is { SignedIn: true, IsLocal: false })
                                 {
-                                    <a href="@PortalLink" target="@(PortalLink == HomeUrl ? Target : "_top")"><Icon Name="module" />Portal</a>
+                                    <a href="@Navigation.DialogAddress("notices")">
+                                        <Icon Name="bell" /><span class="text">Notices</span>
+                                        @if (me.Notices > 0)
+                                        {
+                                            <span class="count">@me.Notices</span>
+                                        }
+                                    </a>
+                                    <a href="@Navigation.DialogAddress("messages")">
+                                        <Icon Name="message" /><span class="text">Messages</span>
+                                        @if (me.Messages > 0)
+                                        {
+                                            <span class="count">@me.Messages</span>
+                                        }
+                                    </a>
+                                    <a href="@Navigation.DialogAddress("account")"><Icon Name="person" />Account</a>
                                 }
-                                @if (Display is not null)
+                                @if (me.IsAdmin)
                                 {
-                                    @if (me?.MessagesUrl is { } messages)
-                                    {
-                                        <a href="@messages" target="@Target">
-                                            <Icon Name="message" /><span class="text">Messages</span>
-                                            @if (me.Messages > 0)
-                                            {
-                                                <span class="count">@me.Messages</span>
-                                            }
-                                        </a>
-                                    }
-                                    @if (AccountLink is not null)
-                                    {
-                                        <a href="@AccountLink" target="@Target"><Icon Name="person" />Account</a>
-                                    }
-                                    @if (SignOutLink is not null)
-                                    {
-                                        <a href="@SignOutLink" target="@Target"><Icon Name="exit" />Sign Out</a>
-                                    }
+                                    <a href="@Navigation.DialogAddress("admin")"><Icon Name="shield" />Admin</a>
                                 }
-                                else if (SignIn is not null)
+                                @if (me is { SignedIn: true, IsLocal: false })
                                 {
-                                    <a href="@SignIn" target="@Target"><Icon Name="enter" />Sign In</a>
+                                    <button type="button" @onclick="() => Viewer.Logout()"><Icon Name="exit" />Logout</button>
+                                }
+                                else if (me is { SignedIn: false, IsLocal: false })
+                                {
+                                    <a href="@Navigation.DialogAddress("login")"><Icon Name="enter" />Login</a>
+                                    @if (!me.InMaintenance)
+                                    {
+                                        <a href="@Navigation.DialogAddress("register")"><Icon Name="plus" />Register</a>
+                                    }
                                 }
                             </div>
                         }
@@ -121,49 +114,18 @@
 
 @code {
     private IJSObjectReference? script;
+    private DotNetObjectReference<PortalShell>? self;
     private AccountData? me;
-    private object? stamp;
+    private bool looked;
 
-    private bool HasMenu => Display is not null || SignInUrl is not null || PortalUrl is not null || Apps.Count + Menu.Count + Trail.Count > 0;
+    private bool HasMenu => me is not null || Menu.Count + Trail.Count > 0;
 
-    private string? Display => me is null ? UserName : me.SignedIn ? me.Name.Length > 0 ? me.Name : me.Email : null;
+    private string? Display => me is not { SignedIn: true } ? null : me.Name.Length > 0 ? me.Name : me.Email;
 
-    private string? Email => me is { SignedIn: true } ? me.Email : null;
-
-    private int Badge => (Unread ?? 0) + (me?.Messages ?? 0);
-
-    private string? PortalLink => PortalUrl ?? (Display is null && SignInUrl is null ? null : me?.PortalUrl);
-
-    private string? AccountLink => UserUrl ?? me?.AccountUrl;
-
-    private string? SignOutLink => SignOutUrl ?? me?.SignOutUrl;
-
-    // Signing in on a module comes back to the page it was asked on.
-    private string? SignIn => SignInUrl ?? (me is { SignedIn: false, SignInUrl: { } url }
-        ? $"{url}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}"
-        : null);
-
-    // A module without places of its own still needs a way to its start: its own entry among the modules.
-    private IReadOnlyList<HeaderLink> Home => Menu.Count == 0 ? [.. Apps.Where(app => IsHere(app.Url))] : [];
+    private int Badge => (me?.Notices ?? 0) + (me?.Messages ?? 0);
 
     // The levels above that the menu does not already lead to.
-    private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => link.Url != PortalUrl && Menu.All(entry => entry.Url != link.Url))];
-
-    /// <summary>Gets or sets anything that changes when who is looking may have, so that the portal is asked again.</summary>
-    [Parameter]
-    public object? Stamp { get; set; }
-
-    /// <summary>Gets or sets the site's name. Not shown, as there is no bar: kept so that modules built against it still work.</summary>
-    [Parameter]
-    public string Title { get; set; } = "Portal";
-
-    /// <summary>Gets or sets the site's icon. Not shown, like <see cref="Title" />.</summary>
-    [Parameter]
-    public string? Icon { get; set; }
-
-    /// <summary>Gets or sets where the site's home is, which tells whether the portal's link is one this site serves itself.</summary>
-    [Parameter]
-    public string HomeUrl { get; set; } = "./";
+    private IReadOnlyList<HeaderLink> Above => [.. Trail.Where(link => Menu.All(entry => entry.Url != link.Url))];
 
     /// <summary>Gets or sets the levels the site is nested in here, the outermost first, which the account menu lists.</summary>
     [Parameter]
@@ -173,17 +135,6 @@
     [Parameter]
     public RenderFragment? Tools { get; set; }
 
-    /// <summary>Gets or sets the address of the portal, or null to leave the link out.</summary>
-    [Parameter]
-    public string? PortalUrl { get; set; }
-
-    /// <summary>
-    /// Gets or sets the modules the viewer may open. The menu only offers the one shown, and only where
-    /// <see cref="Menu" /> has no places: the others are reached through the portal.
-    /// </summary>
-    [Parameter]
-    public IReadOnlyList<HeaderLink> Apps { get; set; } = [];
-
     /// <summary>Gets or sets the main places of this site, which the account menu lists.</summary>
     [Parameter]
     public IReadOnlyList<HeaderLink> Menu { get; set; } = [];
@@ -191,34 +142,6 @@
     /// <summary>Gets or sets the address of the place shown.</summary>
     [Parameter]
     public string? Current { get; set; }
-
-    /// <summary>Gets or sets how many notices are unread, which the account button shows.</summary>
-    [Parameter]
-    public int? Unread { get; set; }
-
-    /// <summary>Gets or sets the viewer's name, or null for a visitor.</summary>
-    [Parameter]
-    public string? UserName { get; set; }
-
-    /// <summary>Gets or sets where the viewer's account is.</summary>
-    [Parameter]
-    public string? UserUrl { get; set; }
-
-    /// <summary>Gets or sets where signing out is done.</summary>
-    [Parameter]
-    public string? SignOutUrl { get; set; }
-
-    /// <summary>Gets or sets where a visitor signs in.</summary>
-    [Parameter]
-    public string? SignInUrl { get; set; }
-
-    /// <summary>Gets or sets where the account links open: the whole window, unless the site serves them itself.</summary>
-    [Parameter]
-    public string Target { get; set; } = "_top";
-
-    /// <summary>Gets or sets a value indicating whether the content is a narrow column, such as a sign-in form.</summary>
-    [Parameter]
-    public bool Narrow { get; set; }
 
     /// <summary>Gets or sets what else is shown beside the account button.</summary>
     [Parameter]
@@ -228,41 +151,46 @@
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>Reads the counts again, which the script asks for every little while the page is in sight.</summary>
+    /// <returns>When they are known.</returns>
+    [JSInvokable]
+    public Task Tick()
+        => InvokeAsync(Ask);
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         Navigation.LocationChanged -= Moved;
+        Viewer.Changed -= Refresh;
+        Screen.Changed -= Look;
         if (script is not null)
         {
             try
             {
+                await script.InvokeVoidAsync("leave", self);
                 await script.DisposeAsync();
             }
             catch (JSDisconnectedException)
             {
             }
         }
+
+        self?.Dispose();
     }
 
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
-        stamp = Stamp;
         Navigation.LocationChanged += Moved;
+        Viewer.Changed += Refresh;
 
         // The script also places the menu by its button, and closes it once something in it is followed.
         script = await Script.InvokeAsync<IJSObjectReference>("import", ShellScript.Address);
+        self = DotNetObjectReference.Create(this);
+        await script.InvokeVoidAsync("attend", self);
+        Screen.Changed += Look;
         await Ask();
-    }
-
-    /// <inheritdoc />
-    protected override async Task OnParametersSetAsync()
-    {
-        if (!ReferenceEquals(stamp, Stamp))
-        {
-            stamp = Stamp;
-            await Ask();
-        }
+        await Say();
     }
 
     private async Task Ask()
@@ -274,11 +202,26 @@
         }
     }
 
+    private void Look()
+        => _ = InvokeAsync(Say);
+
+    // The portal is told what is on screen, and marks what was unread of it, so the counts are read again.
+    private async Task Say()
+    {
+        if (script is not null && me is { SignedIn: true, IsLocal: false } && (looked || Screen.Things.Count > 0))
+        {
+            looked = Screen.Things.Count > 0;
+            if (await script.InvokeAsync<bool>("look", Screen.Things))
+            {
+                await Ask();
+            }
+        }
+    }
+
     // Counts of what is unread are as fresh as the page shown.
     private void Moved(object? sender, LocationChangedEventArgs arguments)
-        => _ = InvokeAsync(Ask);
+        => Refresh();
 
-    // Every module has an address of its own.
-    private bool IsHere(string url)
-        => Uri.TryCreate(url, UriKind.Absolute, out Uri? address) && address.Authority == new Uri(Navigation.BaseUri).Authority;
+    private void Refresh()
+        => _ = InvokeAsync(Ask);
 }

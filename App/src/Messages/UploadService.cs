@@ -91,7 +91,7 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
                 // The account may have been deleted while the file arrived.
                 if (await users.Find(userId, cancellation) is not { IsActive: true })
                 {
-                    throw new PortalException("Sign in and try again.");
+                    throw new PortalException("Log in and try again.");
                 }
 
                 await database.Execute(

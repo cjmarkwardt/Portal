@@ -24,9 +24,9 @@ internal interface IUploadLimits
 
 /// <inheritdoc />
 /// <param name="store">The state.</param>
-/// <param name="configuration">The module's settings, which portal admins fill in.</param>
+/// <param name="portal">Holds the module's settings, which portal admins fill in.</param>
 /// <param name="time">The clock.</param>
-internal sealed class UploadLimits(IStore store, IConfiguration configuration, TimeProvider time) : IUploadLimits
+internal sealed class UploadLimits(IStore store, [FromKeyedServices(DevModule.Key)] IPortal portal, TimeProvider time) : IUploadLimits
 {
     private readonly long megabyte = 1024 * 1024;
     private readonly TimeSpan day = TimeSpan.FromDays(1);
@@ -60,5 +60,5 @@ internal sealed class UploadLimits(IStore store, IConfiguration configuration, T
 
     // What is not a number leaves the limit as it is to begin with, rather than none.
     private long Setting(string id, long usual)
-        => (long.TryParse(configuration[$"Settings:{id}"], out long given) && given >= 0 ? Math.Min(given, int.MaxValue) : usual) * megabyte;
+        => (long.TryParse(portal.Setting(id), out long given) && given >= 0 ? Math.Min(given, int.MaxValue) : usual) * megabyte;
 }

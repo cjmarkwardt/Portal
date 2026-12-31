@@ -78,7 +78,7 @@ public sealed class ProviderAccountsTests : IAsyncLifetime
         ProviderState refused = await Take(ProviderAction.SendCode, ProviderKind.Claude, "used#code");
 
         Assert.Equal(("That code wasn't accepted.", null, false), (refused.Problem, refused.SignInUrl, refused.IsSignedIn));
-        Assert.Equal("That sign-in has ended. Start it again.", (await Take(ProviderAction.SendCode, ProviderKind.Claude, "good#code")).Problem);
+        Assert.Equal("That login has ended. Start it again.", (await Take(ProviderAction.SendCode, ProviderKind.Claude, "good#code")).Problem);
         await Assert.ThrowsAsync<WorkerException>(() => Take(ProviderAction.SendCode, ProviderKind.Claude, "two\nlines"));
     }
 

@@ -204,11 +204,8 @@ internal sealed record ChangeData
     /// <summary>Who took part.</summary>
     public HashSet<string> CreditIds { get; set; } = [];
 
-    /// <summary>Who follows it.</summary>
-    public HashSet<string> FollowerIds { get; set; } = [];
-
-    /// <summary>Who stopped following it.</summary>
-    public HashSet<string> UnfollowerIds { get; set; } = [];
+    /// <summary>Those who pressed Follow, and so asked to hear what happens to it.</summary>
+    public HashSet<string> FollowedByIds { get; set; } = [];
 
     /// <summary>When each saw it.</summary>
     public Dictionary<string, DateTimeOffset> Seen { get; set; } = new();

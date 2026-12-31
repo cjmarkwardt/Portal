@@ -5,17 +5,22 @@ Documentation for this repository's own tooling and workflow.
 ## Layout
 
 - `App/` - the portal. `App/Client/` is its web app; the records it and the portal's API exchange are in
-  `App/Client/src/Contracts/`, compiled into both.
+  `App/Client/src/Contracts/`, compiled into both. `App/build/Web.targets` embeds the web app in the portal.
 - `Modules/` - `Markwardt.Portal.Modules`, the library modules are built with, including the build targets that
-  pack a module's files into its assembly.
-- `Modules.Ui/` - `Markwardt.Portal.Modules.Ui`, the components and styles the portal and modules share.
+  pack a module's worker into its assembly.
+- `Modules.Ui/` - `Markwardt.Portal.Modules.Ui`, the components and styles the web app and modules' pages share.
 - `Apps/` - the portal's modules, one project each in `Apps/<Name>/`, which `App/` references. `Apps/Dev/` holds further
-  projects beside its module: `Client/` (web app), `Worker/`, `Runner/`, `Shared/` and `Protocol/` (the records
+  projects beside its module: `Client/` (its pages), `Worker/`, `Runner/`, `Shared/` and `Protocol/` (the records
   of its web app, runner and worker) and `Tests/`.
 - `Tests/` - unit and integration tests. `Tests/Fixture/` and `Tests/OpenFixture/` are modules only tests give
   the portal: one that does what a test asks, and fails on demand, and an open one with a worker.
 - `Plans/Pending.md` - the one plan of pending changes, which are built together. It is deleted once they are built,
   and how they then work is described in `Docs/`.
+
+The browser tests (`Tests/src/Integration/BrowserTests.cs`) run the web app over HTTPS in headless Chromium: one login
+and passkeys across `www` and a module's address, and the refusal of another subdomain's requests. They need
+Playwright's Chromium, installed once with `pwsh playwright.ps1 install --only-shell chromium` in the tests' build
+output; the failure says how to do it without PowerShell.
 
 Dev's tests are their own project, `Apps/Dev/Tests/`, and are run beside `Tests/`. The one that needs virtual
 machines and a real AI only runs with `DEV_VM_TESTS=1`; it needs Incus and uses a Claude subscription.
@@ -25,9 +30,9 @@ machines and a real AI only runs with `DEV_VM_TESTS=1`; it needs Incus and uses 
 `Scripts/` holds file-based C# apps (`dotnet run Scripts/<Name>.cs`, from the root).
 
 - `Scripts/Publish.cs` - cuts a release (see Publishing below). A manual, human-only action.
-- `Scripts/Run.cs` - runs a development portal at `http://portal.localhost:5080`, managed at
-  `http://localhost:5081`, with its data in `Scripts/Support/Data/`; apps are at
-  `http://<subdomain>.localhost:5080`.
+- `Scripts/Run.cs` - runs a development portal at `http://www.portal.localhost:5080`, managed at
+  `http://localhost:5081`, with its data in `Scripts/Support/Data/`; modules are at
+  `http://<subdomain>.portal.localhost:5080`.
 
 ## Publishing
 

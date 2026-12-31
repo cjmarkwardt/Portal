@@ -32,7 +32,7 @@ internal sealed class FileHandlers(IStore store, IGuard guard, IBrowser browser,
             DiffChange? diff = await store.Run(
                 () =>
                 {
-                    (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+                    (SuiteState suite, ProductData product, ChangeData change) = guard.Readable(request.ChangeId, caller);
                     guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
                     return change.HasCopy && change.LineId is not null
                         ? new DiffChange { Suite = suite.Ref, ProductId = product.Id, ChangeId = change.Id, LineId = change.LineId }

@@ -5,12 +5,17 @@
 @inject NavigationManager Navigation
 @inject IDevScripts Scripts
 @inject IWordWrap Wrap
+@inject IPortalViewer Viewer
 
 <PageTitle>@(place is null || place.Title == "Dev" ? "Dev" : $"{place.Title} - Dev")</PageTitle>
+<HeadContent>
+    <link rel="manifest" href="_content/Markwardt.Portal.Dev.Client/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="_content/Markwardt.Portal.Dev.Client/icon-192.png" />
+    <link rel="apple-touch-icon" href="_content/Markwardt.Portal.Dev.Client/icon-192.png" />
+    <link rel="stylesheet" href="_content/Markwardt.Portal.Dev.Client/css/dev.css" />
+</HeadContent>
 @* Dev is no level of its own, so its name leads nowhere: the account menu has its places. *@
-<PortalShell Title="Dev" Icon="terminal" HomeUrl="" PortalUrl="@(session?.PortalUrl is { Length: > 0 } portal ? portal : null)" Apps="@Modules" Menu="@Sections" Current="@Current"
-             Unread="@session?.Unread"
-             UserName="@session?.User?.Name" UserUrl="@Portal("account")" SignOutUrl="@Portal("logout")" SignInUrl="@SignIn">
+<PortalShell Menu="@Sections" Current="@Current">
     @if (problem is not null)
     {
         <div class="card flash bad" role="alert">@problem <a href="@Navigation.Uri" target="_top">Reload</a></div>
@@ -61,9 +66,7 @@
     private string? helpSuite;
     private Action? askForHelp;
 
-    private IReadOnlyList<HeaderLink> Modules => session is null ? [] : [.. session.Apps.Select(app => new HeaderLink(app.Name, app.Url))];
-
-    // Offered wherever one is in Dev. A visitor may see public suites, and has no agents, runners or notices.
+    // Offered wherever one is in Dev. A visitor may see public suites, and has no agents or runners.
     private IReadOnlyList<HeaderLink> Sections
     {
         get
@@ -76,7 +79,7 @@
             HeaderLink suites = new("Suites", "./") { Icon = "suite" };
             return session.User is null
                 ? [suites]
-                : [suites, new("Agents", "agents") { Icon = "spark" }, new("Runners", "runners") { Icon = "computer" }, new("Notices", "notices") { Icon = "bell", Count = session.Unread }];
+                : [suites, new("Agents", "_/agents") { Icon = "spark" }, new("Runners", "_/runners") { Icon = "computer" }];
         }
     }
 
@@ -84,14 +87,10 @@
         => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/') switch
         {
             "" => "./",
-            "agents" => "agents",
-            "runners" => "runners",
-            "notices" => "notices",
+            "_/agents" => "_/agents",
+            "_/runners" => "_/runners",
             _ => null,
         };
-
-    // By way of the module's own address, so that signing in comes back to this page.
-    private string? SignIn => session is { User: null } ? $"{session.SignInUrl}?return={Uri.EscapeDataString($"/{Navigation.ToBaseRelativePath(Navigation.Uri)}")}" : null;
 
     // Whether the help chat can be asked here, which the menu of the page then offers.
     private bool Helps => place?.HelpSuiteId is { } helped && helped == helpSuite && session?.User is not null;
@@ -100,6 +99,7 @@
     public async ValueTask DisposeAsync()
     {
         State.SessionChanged -= Refresh;
+        Viewer.Changed -= Recheck;
         Navigation.LocationChanged -= Moved;
         if (watching is not null)
         {
@@ -117,6 +117,7 @@
         };
         await Wrap.Load();
         State.SessionChanged += Refresh;
+        Viewer.Changed += Recheck;
         Navigation.LocationChanged += Moved;
         // The width from which pages show their sections side by side.
         watching = await Scripts.Watch("(min-width: 48rem)", matches =>
@@ -137,14 +138,32 @@
         await Locate();
     }
 
-    private string? Portal(string page) => session?.PortalUrl is { Length: > 0 } portal ? $"{portal.TrimEnd('/')}/{page}" : null;
-
     // The session is read again with every change on the server, which may rename what the page shows or add to what its menu offers.
     private void Refresh()
     {
+        // The login ended elsewhere: the portal is asked, which loads the page anew without it.
+        if (session?.User is not null && State.Session?.User is null)
+        {
+            _ = Viewer.Refresh();
+        }
+
         session = State.Session;
         InvokeAsync(Locate);
     }
+
+    // Logging in happens in a dialog over the page, which is then filled in as the account may see it.
+    private void Recheck()
+        => InvokeAsync(async () =>
+        {
+            try
+            {
+                await State.Recheck();
+            }
+            catch (DevError)
+            {
+                // The watch for changes asks again.
+            }
+        });
 
     private void Moved(object? sender, LocationChangedEventArgs args)
         => InvokeAsync(Locate);

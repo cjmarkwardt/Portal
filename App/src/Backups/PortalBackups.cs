@@ -15,6 +15,9 @@ internal interface IPortalBackups
     /// <summary>Gets what is wrong with the backups, to warn admins of, or <see langword="null" />.</summary>
     Task<string?> Problem(CancellationToken cancellation = default);
 
+    /// <summary>Gets why backups are not being made, or a restore did not finish, or <see langword="null" />.</summary>
+    Task<string?> Failure(CancellationToken cancellation = default);
+
     /// <summary>Makes a backup now, and returns why it failed, if it did.</summary>
     Task<string?> Make(CancellationToken cancellation = default);
 
@@ -87,21 +90,27 @@ internal sealed class PortalBackups(
         => long.TryParse(await settings.Get(madeSetting, cancellation), CultureInfo.InvariantCulture, out long seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
     /// <inheritdoc />
-    public async Task<string?> Problem(CancellationToken cancellation = default)
+    public async Task<string?> Failure(CancellationToken cancellation = default)
     {
         if (await settings.Get(pendingSetting, cancellation) is { } pending)
         {
             return $"Restoring the backup {pending} did not finish. Restore again.";
         }
 
+        return spaces.Of(key) is not null && await settings.Get(errorSetting, cancellation) is { } error ? $"Backups are failing: {error}" : null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> Problem(CancellationToken cancellation = default)
+    {
+        if (await Failure(cancellation) is { } failure)
+        {
+            return failure;
+        }
+
         if (spaces.Of(key) is not { } space)
         {
             return null;
-        }
-
-        if (await settings.Get(errorSetting, cancellation) is { } error)
-        {
-            return $"Backups are failing: {error}";
         }
 
         if (spaces.Warning(key) is { } warning)
@@ -160,7 +169,7 @@ internal sealed class PortalBackups(
 
         await database.Check(Path.Combine(source, databaseName), cancellation);
         List<BuiltInModule> parts = [.. manifest.Modules.Select(catalog.Find).OfType<BuiltInModule>()];
-        if (parts.FirstOrDefault(module => modules.State(module.Id) != AppState.Running) is { } missing)
+        if (parts.FirstOrDefault(module => !modules.IsRunning(module.Id)) is { } missing)
         {
             throw new PortalException($"Enable {missing.Manifest.Name} first: it restores its own part.");
         }
@@ -239,7 +248,7 @@ internal sealed class PortalBackups(
             {
                 string part = Path.Combine(started, "modules", module.Id);
                 Directory.CreateDirectory(part, own);
-                if (modules.State(module.Id) == AppState.Running)
+                if (modules.IsRunning(module.Id))
                 {
                     if (!await modules.Ask(module.Id, "Backing up", hooks => hooks.Backup(part, cancellation)))
                     {

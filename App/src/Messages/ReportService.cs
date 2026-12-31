@@ -9,9 +9,9 @@ internal interface IReportService
     /// <summary>Gets how long a report's copy is kept.</summary>
     TimeSpan Lifetime { get; }
 
-    /// <summary>Reports a message the account received.</summary>
+    /// <summary>Reports a message the account received, and returns the report.</summary>
     /// <exception cref="PortalException">The account did not receive it, or reported it already.</exception>
-    Task Report(string userId, long messageId, CancellationToken cancellation = default);
+    Task<long> Report(string userId, long messageId, CancellationToken cancellation = default);
 
     /// <summary>Lists the reports to settle, the newest first.</summary>
     Task<IReadOnlyList<ReportRow>> List(CancellationToken cancellation = default);
@@ -28,7 +28,7 @@ internal interface IReportService
 }
 
 /// <inheritdoc />
-internal sealed class ReportService(IDatabase database, IUserStore users, IMessageFiles files, IAccountGate gate, TimeProvider time) : IReportService
+internal sealed class ReportService(IDatabase database, IUserStore users, IMessageFiles files, IAccountGate gate, INoticeStore notices, TimeProvider time) : IReportService
 {
     private readonly int mostOpen = 50;
 
@@ -36,7 +36,7 @@ internal sealed class ReportService(IDatabase database, IUserStore users, IMessa
     public TimeSpan Lifetime { get; } = TimeSpan.FromDays(30);
 
     /// <inheritdoc />
-    public async Task Report(string userId, long messageId, CancellationToken cancellation = default)
+    public async Task<long> Report(string userId, long messageId, CancellationToken cancellation = default)
     {
         using IDisposable pass = await gate.Enter(cancellation);
         (string Sender, string Text, long Created) message = (await database.Query(
@@ -76,6 +76,8 @@ internal sealed class ReportService(IDatabase database, IUserStore users, IMessa
 
             await database.Execute("INSERT INTO message_report_files(report_id, id, name, size) VALUES($report, $id, $name, $size)", [("$report", report), ("$id", id), ("$name", name), ("$size", size)], cancellation);
         }
+
+        return report;
     }
 
     /// <inheritdoc />
@@ -126,6 +128,7 @@ internal sealed class ReportService(IDatabase database, IUserStore users, IMessa
     {
         await database.Execute("DELETE FROM message_reports WHERE id = $id", [("$id", id)], cancellation);
         files.DeleteReport(id);
+        await notices.Withdraw(NoticeKinds.Portal, $"report:{id}", cancellation: cancellation);
     }
 
     /// <inheritdoc />

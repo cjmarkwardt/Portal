@@ -23,7 +23,8 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
         List<string> parts = [.. path.Split('/', StringSplitOptions.RemoveEmptyEntries)];
 
         // Only at these depths, as a suite or a product may itself be named "files".
-        bool isFiles = parts.Count is 3 or 5 or 7 && parts[^1] == "files";
+        bool isPermanent = parts is ["_", ..];
+        bool isFiles = (isPermanent ? parts.Count == 4 : parts.Count is 3 or 5) && parts[^1] == "files";
         if (isFiles)
         {
             parts.RemoveAt(parts.Count - 1);
@@ -31,19 +32,30 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
 
         ResolvedAddress found = parts switch
         {
-            ["suites", string suite] when !isFiles => Opened(Visible(suite, caller), caller),
-            ["suites", string suite, "products", string product] when !isFiles => Product(Named(Visible(suite, caller), product, caller).Product.Id, caller),
-            ["suites", string suite, "products", string product] => Line(OnlyLineId(Named(Visible(suite, caller), product, caller)), caller, isFiles),
-            ["suites", string suite, "products", string product, "changes", string number] => Change(ChangeId(Named(Visible(suite, caller), product, caller), number), caller),
-            ["suites", string suite, "products", string product, "lines", string name] => Line(LineId(Named(Visible(suite, caller), product, caller), name), caller, isFiles),
-            ["suites", string suite, "products", string product, "releases", string version] => Release(ReleaseId(Named(Visible(suite, caller), product, caller), version), caller),
-            ["products", string id] when !isFiles => Product(id, caller),
-            ["lines", string id] => Line(id, caller, isFiles),
-            ["changes", string id] => Change(id, caller),
-            ["releases", string id] => Release(id, caller),
+            ["_", "suites", string id] when !isFiles => Opened(Visible(id, caller), caller),
+            ["_", "products", string id] when !isFiles => Product(id, caller),
+            ["_", "lines", string id] => Line(id, caller, isFiles),
+            ["_", "changes", string id] => Change(id, caller),
+            ["_", "releases", string id] => Release(id, caller),
+            ["_", ..] => throw DevException.Missing("The page"),
+            [string suite] when !isFiles => Opened(Visible(suite, caller), caller),
+            [string suite, string product] when !isFiles => Product(Named(Visible(suite, caller), product, caller).Product.Id, caller),
+            [string suite, string product] => Line(OnlyLineId(Named(Visible(suite, caller), product, caller)), caller, isFiles),
+            [string suite, string product, "changes", string number] => Change(ChangeId(Named(Visible(suite, caller), product, caller), number), caller),
+            [string suite, string product, "lines", string name] => Line(LineId(Named(Visible(suite, caller), product, caller), name), caller, isFiles),
+            [string suite, string product, "releases", string version] => Release(ReleaseId(Named(Visible(suite, caller), product, caller), version), caller),
             _ => throw DevException.Missing("The page"),
         };
-        return isFiles ? found with { IsFiles = true, Path = $"{found.Path}/files" } : found;
+
+        // A rolling line's files are not below the address it is shown at.
+        return !isFiles ? found
+            : found with { IsFiles = true, Path = found.Kind == AddressKind.Line ? LineFiles(found.Id, caller) : $"{found.Path}/files" };
+    }
+
+    private string LineFiles(string id, Caller caller)
+    {
+        LineRef item = guard.Line(id, caller);
+        return addresses.Files(item.Suite, item.Line);
     }
 
     // A portal admin also sees the suites they could make themselves an owner of.
@@ -57,8 +69,10 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
     private ResolvedAddress Opened(SuiteState suite, Caller caller)
         => suite.Sole is { } sole && access.Sees(suite.Data, caller.Id, sole) ? Product(sole.Id, caller) : Suite(suite);
 
+    // "-" is the product with the suite's URL ID, as a single product suite's address has in the product's place.
     private ProductRef Named(SuiteState suite, string name, Caller caller)
-        => (suite.Products.FirstOrDefault(product => product.UrlId == name) ?? suite.Products.Find(name)) is { } found
+        => (name == "-" ? suite.Products.FirstOrDefault(product => product.UrlId == suite.Data.UrlId)
+            : suite.Products.FirstOrDefault(product => product.UrlId == name) ?? suite.Products.Find(name)) is { } found
             ? guard.Product(found.Id, caller)
             : throw DevException.Missing("The product");
 
@@ -102,7 +116,7 @@ internal sealed class AddressHandlers(IStore store, IGuard guard, IAccess access
 
     private ResolvedAddress Change(string id, Caller caller)
     {
-        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(id, caller);
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Readable(id, caller);
         return new() { Kind = AddressKind.Change, Id = change.Id, SuiteId = suite.Id, ProductId = product.Id, Path = addresses.Change(suite, change) };
     }
 

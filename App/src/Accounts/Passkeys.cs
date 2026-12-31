@@ -25,7 +25,7 @@ internal interface IPasskeys
 }
 
 /// <inheritdoc />
-internal sealed class Passkeys(IUserStore users, IPasskeyStore store, TimeProvider time, PortalConfig config) : IPasskeys
+internal sealed class Passkeys(IUserStore users, IPasskeyStore store, IAppStore apps, TimeProvider time, PortalConfig config) : IPasskeys
 {
     private readonly TimeSpan patience = TimeSpan.FromMinutes(5);
 
@@ -164,12 +164,25 @@ internal sealed class Passkeys(IUserStore users, IPasskeyStore store, TimeProvid
             AuthenticatorTimeout = patience,
             UserVerificationRequirement = "required",
             ResidentKeyRequirement = "required",
-            ValidateOrigin = origin => ValueTask.FromResult(!origin.CrossOrigin && IsPortal(origin.Origin)),
+            ValidateOrigin = async origin => !origin.CrossOrigin && await IsPortal(origin.Origin),
         }));
 
-    private bool IsPortal(string origin)
-        => Uri.TryCreate(origin, UriKind.Absolute, out Uri? from)
-            && Uri.Compare(from, new Uri(config.PortalUrl), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+    // The portal's own address and each module's, and no other subdomain, which may be served by another program.
+    private async ValueTask<bool> IsPortal(string origin)
+    {
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out Uri? from))
+        {
+            return false;
+        }
+
+        string host = from.Host.ToLowerInvariant();
+        string suffix = $".{config.Domain.ToLowerInvariant()}";
+        string? subdomain = host.EndsWith(suffix, StringComparison.Ordinal) ? host[..^suffix.Length] : null;
+        string? expected = host == config.PortalHost.ToLowerInvariant() ? config.PortalUrl
+            : subdomain is not null && await apps.FindBySubdomain(subdomain) is not null ? config.Url(subdomain)
+            : null;
+        return expected is not null && Uri.Compare(from, new Uri(expected), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+    }
 
     private sealed record Asked(Purpose Purpose, string State, string? UserId, string? Session, DateTimeOffset Expires);
 }

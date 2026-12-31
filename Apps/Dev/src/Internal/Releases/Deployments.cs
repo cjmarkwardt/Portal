@@ -146,6 +146,7 @@ internal sealed class Deployments(IStore store, IReleaseScripts scripts, IJobs j
             release.DeployFailure = null;
             release.Problem = null;
             scripts.DropFix(suite, release);
+            Started(suite, release, "Deployed");
         }
         else if (isBroken)
         {
@@ -190,7 +191,7 @@ internal sealed class Deployments(IStore store, IReleaseScripts scripts, IJobs j
         release.Deploy = DeployState.Failed;
         release.DeployFailure = error;
         scripts.DropFix(suite, release);
-        notifier.Notify([release.RunUserId], Name(suite, release), "The deploy failed", $"releases/{release.Id}");
+        Started(suite, release, "The deploy failed");
     }
 
     /// <inheritdoc />
@@ -205,6 +206,7 @@ internal sealed class Deployments(IStore store, IReleaseScripts scripts, IJobs j
         product.Approvals[release.LineId] = new() { Hash = hash, Content = release.DeployText!, UserId = userId, Time = time.GetUtcNow() };
         foreach (ReleaseData held in suite.Releases.Where(other => other.ProductId == product.Id && other.Deploy == DeployState.Held && other.DeployHash == hash).ToList())
         {
+            notifier.Withdraw($"release:{held.Id}", NoticeKinds.Needs);
             held.Deploy = DeployState.Waiting;
             Proceed(suite, held);
         }
@@ -235,6 +237,7 @@ internal sealed class Deployments(IStore store, IReleaseScripts scripts, IJobs j
             jobs.Cancel(suite, job);
         }
 
+        notifier.Withdraw($"release:{release.Id}", NoticeKinds.Needs);
         release.JobId = null;
         release.Deploy = DeployState.None;
         release.DeployFailure = null;
@@ -251,12 +254,24 @@ internal sealed class Deployments(IStore store, IReleaseScripts scripts, IJobs j
     {
         release.Deploy = DeployState.Held;
         ProductData product = suite.Products.Find(release.ProductId)!;
-        notifier.Notify(
-            access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(userId => access.Has(suite.Data, userId, PermissionKeys.ManageSecrets, product))]),
-            Name(suite, release),
-            "The Deploy script needs approval",
-            $"releases/{release.Id}");
+        notifier.Tell(
+            suite,
+            Notice(suite, release, NoticeKinds.Needs, "The Deploy script needs approval"),
+            access.Actual<IReadOnlyList<string>>(() => [.. suite.Data.Members.Keys.Where(userId => access.Has(suite.Data, userId, PermissionKeys.ManageSecrets, product))]));
     }
+
+    // Whoever has lost their role since is told nothing of it.
+    private void Started(SuiteState suite, ReleaseData release, string text)
+    {
+        ProductData product = suite.Products.Find(release.ProductId)!;
+        notifier.Tell(
+            suite,
+            Notice(suite, release, NoticeKinds.Started, text),
+            access.Actual<IReadOnlyList<string>>(() => access.Has(suite.Data, release.RunUserId, PermissionKeys.Report, product) ? [release.RunUserId] : []));
+    }
+
+    private PortalNotice Notice(SuiteState suite, ReleaseData release, string kind, string text)
+        => new() { Kind = kind, Thing = $"release:{release.Id}", Title = Name(suite, release), Text = text, Path = $"_/releases/{release.Id}" };
 
     private void Broken(SuiteState suite, ReleaseData release, string error)
     {

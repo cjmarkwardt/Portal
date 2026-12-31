@@ -85,10 +85,13 @@ public sealed class BackupTests
 
         foreach (string user in (string[])["owner", "admin"])
         {
-            Assert.Single((await rig.Send(user, new GetNotifications())).Notifications, notice => notice.Title == "Suite: the backup failed");
+            PortalNotice told = Assert.Single(rig.Notices.Of(user));
+            Assert.Equal(("backups", "Suite", $"_/suites/{rig.SuiteId}"), (told.Kind, told.Title, told.Path));
+            Assert.Contains("The disk is full.", told.Text, StringComparison.Ordinal);
         }
 
-        Assert.DoesNotContain((await rig.Send("manager", new GetNotifications())).Notifications, notice => notice.Title.EndsWith("the backup failed", StringComparison.Ordinal));
+        Assert.Single(rig.Notices.Sent, item => item.UserId == "owner");
+        Assert.DoesNotContain(rig.Notices.Sent, item => item.UserId == "manager");
         Assert.Contains("The disk is full.", (await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId })).BackupWarning, StringComparison.Ordinal);
         Assert.Null((await rig.Send("manager", new GetSuite { SuiteId = rig.SuiteId })).BackupWarning);
     }

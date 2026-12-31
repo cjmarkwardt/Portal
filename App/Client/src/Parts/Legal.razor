@@ -1,5 +1,6 @@
-@* The links to the pages anyone may read. *@
+@* The links to the pages anyone may read, which open beside the page. *@
+@inject BootView Where
 <p class="row legal">
-    <a href="privacy">Privacy</a>
-    <a href="terms">Terms</a>
+    <a href="@($"{Where.PortalUrl}/privacy")" target="_blank">Privacy</a>
+    <a href="@($"{Where.PortalUrl}/terms")" target="_blank">Terms</a>
 </p>

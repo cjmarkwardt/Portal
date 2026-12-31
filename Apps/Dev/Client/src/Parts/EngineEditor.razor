@@ -16,7 +16,7 @@
     }
     else
     {
-        <label for="engine-sign-in">Sign-In</label>
+        <label for="engine-sign-in">Login</label>
         <select id="engine-sign-in" @bind="account" @bind:after="() => apiKey = string.Empty">
             <option value="@ownAccount">Own Subscription</option>
             @foreach (EngineInfo other in Siblings.Where(other => other.Id != editing.Id && other.Provider == provider && !other.UsesApiKey))
@@ -38,7 +38,7 @@
             }
             else
             {
-                <Act Text="Save And Sign In" Class="quiet" Run="SaveFirst" />
+                <Act Text="Save And Login" Class="quiet" Run="SaveFirst" />
             }
         }
     }

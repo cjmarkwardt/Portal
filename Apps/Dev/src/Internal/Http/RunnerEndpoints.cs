@@ -7,13 +7,13 @@ namespace Markwardt.Portal.Dev;
 /// <param name="downloads">The runner packages.</param>
 /// <param name="asks">Takes the answers to what runners were asked.</param>
 /// <param name="portal">Says where Dev is, and whether it is in maintenance.</param>
-internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks, IPartUploads parts, IPortal portal) : IEndpoints
+internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerDownloads downloads, IRunnerAsks asks, [FromKeyedServices(DevModule.Key)] IPartUploads parts, [FromKeyedServices(DevModule.Key)] IPortal portal) : IEndpoints
 {
     private readonly long requestLimit = 16L * 1024 * 1024;
     private readonly long uploadLimit = 2L * 1024 * 1024 * 1024;
 
     /// <inheritdoc />
-    public void Map(WebApplication app)
+    public void Map(IEndpointRouteBuilder app)
     {
         app.MapPost(DevRoutes.Runner + "{name}", (HttpContext context, string name) => web.Answer(context, () => Request(context, name))).AllowAnonymous();
         app.MapGet(DevRoutes.RunnerBlob + "{jobId}", (HttpContext context, string jobId, string sha256)
@@ -86,7 +86,7 @@ internal sealed class RunnerEndpoints(IWeb web, IRunnerService runners, IRunnerD
     {
         string header = context.Request.Headers.Authorization.ToString();
         string token = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header["Bearer ".Length..].Trim() : "";
-        return await runners.Authenticate(token, context.RequestAborted) ?? throw new DevException("This runner is not signed in.", StatusCodes.Status401Unauthorized);
+        return await runners.Authenticate(token, context.RequestAborted) ?? throw new DevException("This runner is not logged in.", StatusCodes.Status401Unauthorized);
     }
 
     private async Task<IResult> Request(HttpContext context, string name)

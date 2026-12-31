@@ -1,5 +1,94 @@
-<Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
-    <Found Context="route">
-        <RouteView RouteData="route" DefaultLayout="typeof(Frame)" />
-    </Found>
-</Router>
+@implements IDisposable
+@inject BootView Where
+@inject IAccount Account
+@inject NavigationManager Navigation
+
+@if (asking)
+{
+    <p class="loading">Loading...</p>
+}
+else if (Gated is { } gated)
+{
+    <LayoutView Layout="typeof(Frame)">
+        <PageTitle>@gated.Module</PageTitle>
+        @if (gated.SignedIn)
+        {
+            <div class="card"><p>Your account has no access to @(gated.Module).</p></div>
+        }
+        else
+        {
+            <LoginNeeded />
+        }
+    </LayoutView>
+}
+else if (module is null)
+{
+    <Router AppAssembly="typeof(App).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+        <Found Context="route">
+            <RouteView RouteData="route" DefaultLayout="typeof(Frame)" />
+        </Found>
+    </Router>
+}
+else
+{
+    <Router AppAssembly="module.Pages" NotFoundPage="module.NotFound">
+        <Found Context="route">
+            <RouteView RouteData="route" DefaultLayout="module.Layout" />
+        </Found>
+    </Router>
+}
+@* Beside the page, not in it, so that neither is made anew for the other. *@
+<DialogHost />
+<NewVersion />
+
+@code {
+    private ModuleClient? module;
+    private bool asking;
+    private bool wasGated;
+
+    // A module's address, for someone who may not open the module.
+    private MeView? Gated => Where.Module is not null && Account.Me is { MayOpen: false } me ? me : null;
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Account.Changed -= Redraw;
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        module = ModuleClient.Of(Where.Module);
+        if (Where.Module is not null)
+        {
+            asking = true;
+            try
+            {
+                await Account.Get();
+            }
+            catch (ApiException)
+            {
+                // The module's pages say so themselves.
+            }
+
+            asking = false;
+        }
+
+        wasGated = Gated is not null;
+        Account.Changed += Redraw;
+    }
+
+    private void Redraw()
+    {
+        if (Gated is not null)
+        {
+            wasGated = true;
+        }
+        else if (wasGated && module is null)
+        {
+            // A module without pages here answers for itself, now that it may be opened.
+            wasGated = false;
+            Navigation.NavigateTo(Navigation.DialogAddress(null), forceLoad: true, replace: true);
+        }
+
+        InvokeAsync(StateHasChanged);
+    }
+}

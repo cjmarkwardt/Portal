@@ -2,7 +2,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime Script
 <div class="dialog-back" @onmousedown="Dismiss" @onmousedown:stopPropagation="true" @onkeydown="Key" @onkeydown:stopPropagation="true">
-    <div class="dialog@(Wide ? " wide" : string.Empty)" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1" @ref="panel" @onmousedown:stopPropagation="true">
+    <div class="dialog@(Large ? " large" : Wide ? " wide" : string.Empty)" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1" @ref="panel" @onmousedown:stopPropagation="true">
         <div class="dialog-head">
             <h2>@Title</h2>
             <button type="button" class="ghost" aria-label="Close" title="Close" @onclick="OnClose"><Icon Name="close" /></button>
@@ -22,6 +22,10 @@
     /// <summary>Gets or sets a value indicating whether the panel is wide.</summary>
     [Parameter]
     public bool Wide { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the panel is large, filling the screen of a phone.</summary>
+    [Parameter]
+    public bool Large { get; set; }
 
     /// <summary>Gets or sets what closes it.</summary>
     [Parameter]

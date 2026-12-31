@@ -77,7 +77,7 @@ internal sealed class EngineRules : IEngineRules
     public string? SignInOf(IEnumerable<EngineData> siblings, string engineId, ProviderKind provider)
         => siblings.FirstOrDefault(item => item.Id == engineId && item.Provider == provider && SignsIn(item)) is { } other
             ? other.SignInId
-            : throw new DevException("Choose a text engine of the same provider that signs in.");
+            : throw new DevException("Choose a text engine of the same provider that logs in.");
 
     /// <inheritdoc />
     public void SignIn(EngineData engine, IReadOnlyList<EngineData> siblings, string? of, bool signedIn)

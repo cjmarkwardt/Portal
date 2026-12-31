@@ -30,8 +30,8 @@ internal interface IInviteService
     /// </summary>
     Task<Invite?> Confirmed(string userId, CancellationToken cancellation = default);
 
-    /// <summary>Gets the link of an invite.</summary>
-    string Url(Invite invite);
+    /// <summary>Gets the link of an invite, which opens its module at the given subdomain.</summary>
+    string Url(Invite invite, string subdomain);
 }
 
 /// <inheritdoc />
@@ -107,8 +107,8 @@ internal sealed class InviteService(IInviteStore invites, TimeProvider time, Por
     }
 
     /// <inheritdoc />
-    public string Url(Invite invite)
-        => $"{config.PortalUrl}/invite?code={invite.Code}";
+    public string Url(Invite invite, string subdomain)
+        => $"{config.Url(subdomain)}/?dialog=invite&code={invite.Code}";
 
     private PortalException Gone()
         => new("This invite link no longer works.");

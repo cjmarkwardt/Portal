@@ -8,9 +8,9 @@ internal sealed class LegalApi(ILegalPages pages) : IEndpointGroup
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/pages/{which}", Show);
-        endpoints.MapGet("/api/admin/legal", (Delegate)Settings);
-        endpoints.MapPost("/api/admin/legal", Save);
+        endpoints.MapGet("/_portal/pages/{which}", Show);
+        endpoints.MapGet("/_portal/admin/legal", (Delegate)Settings);
+        endpoints.MapPost("/_portal/admin/legal", Save);
     }
 
     private async Task<IResult> Show(string which, CancellationToken cancellation)

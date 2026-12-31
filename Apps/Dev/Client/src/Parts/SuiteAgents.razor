@@ -73,7 +73,7 @@
     <FormDialog Title="Add Agent" SubmitText="Add" OnSubmit="Add" OnClose="() => adding = false" Disabled="@(view.Addable.Count == 0)">
         @if (view.Addable.Count == 0)
         {
-            <p class="muted">Make an agent on the <a href="agents">Agents</a> page first.</p>
+            <p class="muted">Make an agent on the <a href="_/agents">Agents</a> page first.</p>
         }
         else
         {

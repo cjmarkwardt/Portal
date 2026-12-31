@@ -1,0 +1,22 @@
+@* Stands where a page needs a login: asks for it in a dialog at the page's own address, which stays. *@
+@inject NavigationManager Navigation
+<div class="card login-needed">
+    <p>Log in to see this page.</p>
+    <a class="button" href="@Navigation.DialogAddress("login")">Login</a>
+</div>
+
+@code {
+    /// <summary>Gets or sets a value indicating whether the dialog opens by itself, rather than only at the link.</summary>
+    [Parameter]
+    public bool Opens { get; set; } = true;
+
+    /// <inheritdoc />
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // A dialog the address already asks for stays in front.
+        if (firstRender && Opens && !PortalDialog.Read(Navigation.Uri).ContainsKey(PortalDialog.Query[0]))
+        {
+            Navigation.NavigateTo(Navigation.DialogAddress("login"), replace: true);
+        }
+    }
+}

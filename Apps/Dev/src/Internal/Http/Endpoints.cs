@@ -5,5 +5,5 @@ internal interface IEndpoints
 {
     /// <summary>Adds them.</summary>
     /// <param name="app">The app.</param>
-    void Map(WebApplication app);
+    void Map(IEndpointRouteBuilder app);
 }

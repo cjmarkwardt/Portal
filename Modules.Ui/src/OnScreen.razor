@@ -1,0 +1,30 @@
+@* Says what the page has on screen, for as long as this is part of it. *@
+@implements IDisposable
+@inject IPortalScreen Screen
+
+@code {
+    private IDisposable? shown;
+    private string? said;
+
+    /// <summary>Gets or sets what is shown, as the notices about them name it.</summary>
+    [Parameter]
+    [EditorRequired]
+    public IReadOnlyList<string> Things { get; set; } = [];
+
+    /// <inheritdoc />
+    public void Dispose()
+        => shown?.Dispose();
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        string next = string.Join('\n', Things);
+        if (next != said)
+        {
+            said = next;
+            IDisposable? before = shown;
+            shown = Screen.Show(Things);
+            before?.Dispose();
+        }
+    }
+}

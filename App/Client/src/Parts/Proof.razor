@@ -43,7 +43,7 @@
         problem = null;
         try
         {
-            if (await Device.UsePasskey(await Api.Post<PasskeyChallenge>("api/account/passkeys/confirm", new { })) is { } answer)
+            if (await Device.UsePasskey(await Api.Post<PasskeyChallenge>("_portal/account/passkeys/confirm", new { })) is { } answer)
             {
                 await OnPasskey.InvokeAsync(answer);
             }

@@ -19,7 +19,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
 /// <param name="folders">Checks for room.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews, ISuiteFolders folders) : IHandlers
+/// <param name="notifier">Takes back what was told of a deleted product's changes.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews, ISuiteFolders folders, INotifier notifier) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -123,7 +124,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         (SuiteState suite, ProductData product) = guard.Product(productId, caller);
         bool Has(string key)
             => access.Has(suite.Data, caller.Id, key, product);
-        bool changes = Has(PermissionKeys.SeeChanges);
+        // Attempts at releases, unlike what came out, are for those who take part.
+        bool takesPart = Has(PermissionKeys.Report);
         bool managesSecrets = Has(PermissionKeys.ManageSecrets);
         return new()
         {
@@ -150,7 +152,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             SuiteCompactDays = suite.Data.CompactDays,
             IsMember = access.IsMember(suite.Data, caller.Id),
             Lines = views.Lines(suite, product.Id),
-            Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (changes || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
+            Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (takesPart || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Cycles = !Has(PermissionKeys.SeeWork) ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
             {
@@ -335,13 +337,11 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
 
         foreach (ChangeData change in suite.Changes.Where(change => change.ProductId == product.Id).ToList())
         {
-            foreach (NotificationData notification in store.Global.Notifications.Where(item => item.Url == $"changes/{change.Id}").ToList())
-            {
-                store.Global.Notifications.Remove(notification.Id);
-            }
-
+            notifier.Withdraw($"change:{change.Id}");
             suite.Changes.Remove(change.Id);
         }
+
+        notifier.Withdraw($"reports:{product.Id}");
 
         foreach (ChangeData change in suite.Changes)
         {
@@ -493,7 +493,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 Complete = In(ChangeState.Complete, ChangeState.Merging),
                 Unreleased = In(ChangeState.Merged),
             },
-            Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (seesChanges || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
+            Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (access.Has(suite.Data, caller.Id, PermissionKeys.Report, product) || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Uses = [.. line.Uses.Select(suite.Lines.Find).OfType<LineData>()
                 .Where(used => access.Sees(suite.Data, caller.Id, suite.Products.Find(used.ProductId)!))

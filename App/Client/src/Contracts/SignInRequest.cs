@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Api;
 
 /// <summary>
-/// Signing in.
+/// Logging in.
 /// </summary>
 public sealed record SignInRequest
 {
@@ -10,7 +10,4 @@ public sealed record SignInRequest
 
     /// <summary>Gets the password.</summary>
     public required string Password { get; init; }
-
-    /// <summary>Gets where to go afterwards.</summary>
-    public string? Return { get; init; }
 }

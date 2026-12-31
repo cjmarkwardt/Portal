@@ -21,7 +21,7 @@ public sealed class PortalBackupTests : IDisposable
         await portal.Assign(admin, "portal", "backups", await portal.Space(admin, "Backups", drive.File("backups")));
         Assert.Single(await backups.List());
         Assert.Contains("same drive", await backups.Problem());
-        Assert.True((await admin.Read<MeView>($"{portal.Url}/api/me")).StorageWarning);
+        Assert.True((await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).StorageWarning);
 
         await backups.MakeDue();
         Assert.Single(await backups.List());
@@ -89,8 +89,8 @@ public sealed class PortalBackupTests : IDisposable
         users = portal.Services.GetRequiredService<IUserStore>();
 
         // Still signed in and still in maintenance.
-        Assert.True((await admin.Read<MeView>($"{portal.Url}/api/me")).SignedIn);
-        Assert.True((await admin.Read<MeView>($"{portal.Url}/api/me")).InMaintenance);
+        Assert.True((await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).SignedIn);
+        Assert.True((await admin.Read<MeView>($"{portal.Url}/_portal/viewer")).InMaintenance);
         Assert.Equal("Kim", (await users.Find(keep))!.Name);
         Assert.Null(await users.FindByEmail("new@example.test"));
         Assert.Null(await users.Find(gone));

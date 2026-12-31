@@ -62,31 +62,4 @@ public sealed class WorkspaceTests
 
         Assert.StartsWith("<svg", drawn.Text.TrimStart(), StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void APushMessageCanBeReadWithTheSubscribersKey()
-    {
-        using ECDiffieHellman browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        ECParameters parameters = browser.ExportParameters(false);
-        byte[] point = [4, .. parameters.Q.X!, .. parameters.Q.Y!];
-        byte[] auth = RandomNumberGenerator.GetBytes(16);
-        PushSender sender = new(TimeProvider.System);
-
-        byte[] body = sender.Encrypt("hello"u8, Ids.Base64(point), Ids.Base64(auth)).ToArray();
-
-        // What a browser does with an aes128gcm message.
-        byte[] salt = body[..16];
-        byte[] serverPoint = body[21..(21 + body[20])];
-        using ECDiffieHellman server = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new() { X = serverPoint[1..33], Y = serverPoint[33..] } });
-        byte[] shared = browser.DeriveKeyFromHmac(server.PublicKey, HashAlgorithmName.SHA256, auth);
-        byte[] material = HMACSHA256.HashData(shared, (byte[])[.. "WebPush: info\0"u8, .. point, .. serverPoint, 1]);
-        byte[] prk = HMACSHA256.HashData(salt, material);
-        byte[] key = HMACSHA256.HashData(prk, (byte[])[.. "Content-Encoding: aes128gcm\0"u8, 1])[..16];
-        byte[] nonce = HMACSHA256.HashData(prk, (byte[])[.. "Content-Encoding: nonce\0"u8, 1])[..12];
-        byte[] cipher = body[(21 + body[20])..];
-        byte[] plain = new byte[cipher.Length - 16];
-        using AesGcm aes = new(key, 16);
-        aes.Decrypt(nonce, cipher[..^16], cipher[^16..], plain);
-        Assert.Equal("hello", Encoding.UTF8.GetString(plain[..^1]));
-    }
 }

@@ -215,7 +215,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                 RunnerData runner = Own(engine.ComputerId!, caller);
                 if (!rules.SignsIn(engine) || request.Action is ProviderAction.Install or ProviderAction.Forget)
                 {
-                    throw new DevException("That text engine does not sign in.");
+                    throw new DevException("That text engine does not log in.");
                 }
 
                 return (runner.Id, Query(runner, RunnerQueryKind.Account, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId, Action = request.Action, Code = request.Code });

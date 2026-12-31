@@ -1,7 +1,7 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// The settings of signing up, and counting against its daily limits. The counts are kept in memory alone, addresses
+/// The settings of registering, and counting against its daily limits. The counts are kept in memory alone, addresses
 /// as keyed hashes.
 /// </summary>
 internal interface ISignUpPolicy
@@ -81,7 +81,7 @@ internal sealed class SignUpPolicy(ISettingsStore settings, IPortalAddresses add
 
             if (mails && current.MailLimit > 0 && Counted("mail") >= current.MailLimit)
             {
-                throw new PortalException("Too many sign-ups today. Try again later.");
+                throw new PortalException("Too many registrations today. Try again later.");
             }
 
             Add(from);

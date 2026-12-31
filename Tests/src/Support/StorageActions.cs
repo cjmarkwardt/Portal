@@ -11,7 +11,7 @@ internal static class StorageActions
 
         public ISpaceMover Mover => portal.Services.GetRequiredService<ISpaceMover>();
 
-        public string StorageApi => $"{portal.Url}/api/admin/storage";
+        public string StorageApi => $"{portal.Url}/_portal/admin/storage";
 
         /// <summary>Gets the folder the fixture keeps its data in.</summary>
         public string FixtureData => Path.Combine(portal.Config.DataFolder, "apps", "fixture", "data");
@@ -32,7 +32,7 @@ internal static class StorageActions
 
         /// <summary>Turns maintenance mode on or off, which may be refused.</summary>
         public Task<Reply> Maintain(Browser admin, bool on, string message = "")
-            => admin.Post($"{portal.Url}/api/admin/maintenance", new MaintenanceRequest { On = on, Message = message });
+            => admin.Post($"{portal.Url}/_portal/admin/maintenance", new MaintenanceRequest { On = on, Message = message });
     }
 }
 

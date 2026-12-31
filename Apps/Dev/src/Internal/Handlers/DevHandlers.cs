@@ -3,10 +3,8 @@ namespace Markwardt.Portal.Dev;
 /// <summary>Requests about the viewer and the computer.</summary>
 /// <param name="store">The state.</param>
 /// <param name="access">The permissions.</param>
-/// <param name="notifier">The notifications.</param>
 /// <param name="worker">The worker.</param>
-/// <param name="voices">Names people in notices.</param>
-internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifier, IWorkerClient worker, IVoices voices) : IHandlers
+internal sealed class DevHandlers(IStore store, IAccess access, IWorkerClient worker) : IHandlers
 {
     // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
     private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
@@ -22,32 +20,6 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
             ? await worker.Send(new CheckHost(), cancellation)
             : throw DevException.Forbidden());
         rpc.Add<DrawDiagram, TextResult>((request, _, _) => Task.FromResult(Draw(request.Source)));
-        rpc.Run<GetNotifications, NotificationList>((_, caller) =>
-        {
-            string userId = caller.Require().Id;
-            return new()
-            {
-                Notifications = [.. store.Global.Notifications.Where(item => item.UserId == userId).OrderByDescending(item => item.Time)
-                    .Select(item => new Notification { Id = item.Id, Title = item.Title, Text = voices.Named(item.Text), Url = item.Url, Time = item.Time, IsRead = item.IsRead })],
-            };
-        });
-        rpc.Do<ReadNotifications>((_, caller) =>
-        {
-            string userId = caller.Require().Id;
-            foreach (NotificationData item in store.Global.Notifications.Where(item => item.UserId == userId))
-            {
-                item.IsRead = true;
-            }
-        });
-        rpc.Do<Subscribe>(Subscribe);
-        rpc.Do<Unsubscribe>((request, caller) =>
-        {
-            string userId = caller.Require().Id;
-            foreach (SubscriptionData item in store.Global.Subscriptions.Where(item => item.UserId == userId && item.Endpoint == request.Endpoint).ToList())
-            {
-                store.Global.Subscriptions.Remove(item.Id);
-            }
-        });
     }
 
     private Session Session(GetSession request, Caller caller)
@@ -62,12 +34,7 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
                 IsVerified = user.IsVerified,
                 IsPortalAdmin = user.IsAdmin,
             },
-            PortalUrl = caller.PortalUrl,
-            SignInUrl = $"{caller.AppUrl.TrimEnd('/')}/{DevRoutes.SignIn}",
-            Apps = [.. caller.Apps.Select(app => new AppLink { Name = app.Name, Url = app.Url })],
             CanCreateSuites = user?.Can("create-suites") == true,
-            PushKey = user is null ? null : notifier.PushKey(),
-            Unread = user is null ? 0 : store.Global.Notifications.Count(item => item.UserId == user.Id && !item.IsRead),
             Assumed = Assumed(caller),
         };
     }
@@ -93,23 +60,5 @@ internal sealed class DevHandlers(IStore store, IAccess access, INotifier notifi
         {
             throw new DevException($"The diagram cannot be drawn: {exception.Message}");
         }
-    }
-
-    private void Subscribe(Subscribe request, Caller caller)
-    {
-        string userId = caller.Require().Id;
-        if (!Uri.TryCreate(request.Endpoint, UriKind.Absolute, out Uri? endpoint) || endpoint.Scheme != Uri.UriSchemeHttps || request.Endpoint.Length > 2000
-            || request.P256dh.Length is < 80 or > 100 || request.Auth.Length is < 16 or > 40)
-        {
-            throw new DevException("That is not a push subscription.");
-        }
-
-        foreach (SubscriptionData old in store.Global.Subscriptions.Where(item => item.Endpoint == request.Endpoint)
-            .Concat(store.Global.Subscriptions.Where(item => item.UserId == userId).Skip(20)).ToList())
-        {
-            store.Global.Subscriptions.Remove(old.Id);
-        }
-
-        store.Global.Subscriptions.Add(new() { Id = Ids.New(), UserId = userId, Endpoint = request.Endpoint, P256dh = request.P256dh, Auth = request.Auth, SessionId = caller.SessionId ?? "" });
     }
 }

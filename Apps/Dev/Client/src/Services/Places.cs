@@ -31,8 +31,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         {
             return path switch
             {
-                ["suites" or "products" or "lines" or "changes" or "releases", _, ..] => await Entity(string.Join('/', path), session, cancellation),
-                ["runs", string id] => await Run(id, cancellation),
+                ["_", "runs", string id] => await Run(id, cancellation),
+                _ when string.Join('/', path) is { IsEntity: true } entity => await Entity(entity, session, cancellation),
                 _ => Outside(),
             };
         }
@@ -116,7 +116,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
     private async Task<Place> Product(ProductView product, Session session, CancellationToken cancellation = default)
     {
         string url = product.Address;
-        bool changes = product.Can.Contains(PermissionKeys.SeeChanges);
+        // Whoever only reads the changes, with the source, has no settings or work there.
+        bool takesPart = product.Can.Contains(PermissionKeys.Report);
         bool files = product.Can.Contains(PermissionKeys.SeeFiles);
 
         // The product a single product suite shows has what the suite has too.
@@ -133,11 +134,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         // Files belong to a line, so only a product that is its one line has them.
         if (files && line is not null)
         {
-            menu.Add(new("Files", $"{line.Address}/files") { Icon = "folder" });
+            menu.Add(new("Files", line.FilesAddress) { Icon = "folder" });
             menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });
         }
 
-        if (changes)
+        if (takesPart)
         {
             menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle" });
         }
@@ -148,7 +149,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         }
 
         // Who only reports, without being a member, does not see the members.
-        if (sole is null ? (changes && product.IsMember) || product.Can.Contains(PermissionKeys.ManageMembers) : sole.IsMember || sole.Can.Contains(PermissionKeys.ManageMembers))
+        if (sole is null ? (takesPart && product.IsMember) || product.Can.Contains(PermissionKeys.ManageMembers) : sole.IsMember || sole.Can.Contains(PermissionKeys.ManageMembers))
         {
             menu.Add(new("Members", $"{url}?tab=members") { Icon = "people" });
         }
@@ -177,7 +178,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             }
         }
 
-        if ((session.User is not null && changes) || (sole is not null && MaySettle(sole.Can)))
+        if ((session.User is not null && takesPart) || (sole is not null && MaySettle(sole.Can)))
         {
             menu.Add(new("Settings", $"{url}?tab=settings") { Icon = "settings" });
         }
@@ -211,7 +212,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
 
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
-            menu.Add(new("Files", $"{url}/files") { Icon = "folder" });
+            menu.Add(new("Files", line.Line.FilesAddress) { Icon = "folder" });
             menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={id}") { Icon = "download", Download = true });
         }
 
@@ -267,7 +268,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         if (product.Kind == ProductKind.Maintained)
         {
             LineSummary? own = product.Lines.FirstOrDefault(item => item.Id == release.LineId);
-            HeaderLink line = new(own?.Name ?? "Line", own?.Address ?? $"lines/{release.LineId}") { Icon = "line" };
+            HeaderLink line = new(own?.Name ?? "Line", own?.Address ?? $"_/lines/{release.LineId}") { Icon = "line" };
             trail.Add(line);
             up = UpToLine(line, product.Name);
         }
@@ -290,7 +291,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
         return new()
         {
             Title = run.ActionName,
-            Url = $"runs/{id}",
+            Url = $"_/runs/{id}",
             Trail = [Suites, .. await SuiteLinks(product.SuiteId, cancellation), new(product.Name, product.Address) { Icon = "product" }],
             Up = new(product.Name, product.Address) { Icon = "product" },
             HelpSuiteId = product.SuiteId,
@@ -305,7 +306,7 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
     {
         SuiteList suites = await api.Send(new ListSuites(), cancellation);
         SuiteSummary? found = suites.Suites.FirstOrDefault(suite => suite.Id == id);
-        return found is { IsSingle: true } ? [] : [new(found?.Name ?? "Suite", found?.Address ?? $"suites/{id}") { Icon = "suite" }];
+        return found is { IsSingle: true } ? [] : [new(found?.Name ?? "Suite", found?.Address ?? $"_/suites/{id}") { Icon = "suite" }];
     }
 
     // Whether the suite's agents are for the viewer: to run AI work with, to add to or to manage.

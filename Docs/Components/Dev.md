@@ -1,7 +1,7 @@
 # Dev
 
-`Apps/Dev/` is the module people collaborate in: it holds suites, products, changes, people, agents, releases and
-notifications. It never runs AI, git or a product's scripts itself: the server's worker does git, and AI work, releases
+`Apps/Dev/` is the module people collaborate in: it holds suites, products, changes, people, agents, releases, and
+sends its notices through the portal. It never runs AI, git or a product's scripts itself: the server's worker does git, and AI work, releases
 and actions run on people's runners.
 
 ## Records
@@ -12,7 +12,7 @@ are held in memory and changed one at a time. A change that throws is undone, an
 whole. The schema is one table, so it only ever grows.
 
 Runners, engines, image engines and personal agents belong to people, so they are in `dev.db`. Secrets are
-stored as they are in the suite's records; engines' API keys and sign-ins stay on their runners.
+stored as they are in the suite's records; engines' API keys and logins stay on their runners.
 
 ## Storage
 
@@ -31,14 +31,16 @@ their times. Runners are told to drop what they keep for it. Runner registration
 ## Suites and products
 
 A suite is a collection of products, each with its own repository and versions; nothing is tracked at the suite's root,
-and there is no shared folder or product. Dev does the git behind the pages, so users never see commits, and uses no
-GitHub: it keeps the repositories and releases itself. Every change to files goes through the AI, nobody edits them by
+and there is no shared folder or product. Dev does the git behind the pages, so its pages show no commits, and uses no
+GitHub: it keeps the repositories and releases itself, and its source can be cloned with git, read only. Every change to files goes through the AI, nobody edits them by
 hand, and nothing is undone: a new change handles it.
 
 ## Addresses
 
-Records refer to each other by permanent identifiers (GUIDs). Addresses are readable, each inside the one above:
-`suites/<id>/products/<id>`, then `changes/<number>`, `lines/<major.minor>` or `releases/<version>`. Suites and products have a URL ID that whoever may set them up or create them chooses and
+Records refer to each other by permanent identifiers (GUIDs). Addresses are readable: `/<suite>` and
+`/<suite>/<product>`, and below a product `changes/<number>`, `lines/<major.minor>`, `releases/<version>` or `files`.
+A single product suite's product is at `/<suite>`, with `-` in the product's place below it. What is Dev's own is under
+`/_/`, where no suite's name can reach. Suites and products have a URL ID that whoever may set them up or create them chooses and
 changes (generated when left empty): a suite's is unique on the server, a product's within its suite, and neither may
 be another's permanent identifier, since an address is looked up by both. While a suite or product is made, its URL ID
 follows the name (lowercase, hyphenated) until edited, and a button puts in a random one. Changes are numbered per
@@ -46,8 +48,9 @@ product, and no number is used twice.
 
 A renamed ID is not kept: old links stop working, or open whatever takes it next. So what is stored or given to
 other programs (notices, invites, downloads, the release API) uses the permanent identifiers, and an address made
-of those (`changes/<guid>`) always works and is replaced by the readable one. A version that was tried more than
-once opens the attempt that came out, else the newest; the others keep their `releases/<guid>` address.
+of those (`_/changes/<guid>`, `_/releases/<guid>`) always works and is replaced by the readable one. A version that
+was tried more than once opens the attempt that came out, else the newest; the others keep their `_/releases/<guid>`
+address.
 
 ## Product names and folders
 
@@ -99,7 +102,7 @@ promises (a released line takes patches only, an unreleased minor line stays bac
 that it belongs on a new minor or major line.
 
 A rolling product is its one line. The line is in the records like any other, but nobody sees or chooses it: its
-address is the product's (`lines/main` and `lines/<guid>` lead there), and its files are `.../products/<id>/files`.
+address is the product's (`lines/main` leads there), and its files are at the product's `files`.
 Its changes are always on it, including ones saved without a line. The product's page is the line's: board,
 releases, uses and instructions. What only maintained products can do, such as replicating, is left out.
 
@@ -144,14 +147,14 @@ than replaced by a request to continue.
 
 ## Engines and agents
 
-An engine is a provider and the way to it (a subscription sign-in, an API key or a local model server). It belongs to
+An engine is a provider and the way to it (a subscription login, an API key or a local model server). It belongs to
 one person, lives on a runner they registered and is never used directly: agent levels point at it. The server has
-none. Every subscription engine has a sign-in of its own, or shares that of another on the runner, so that work under
+none. Every subscription engine has a login of its own, or shares that of another on the runner, so that work under
 different subscriptions runs at once. Levels pick among the models the provider listed when the runner last read it, so
 they can be edited while it is off.
 
 Engines are made and edited from any computer, also while their runner is off; adding one, signing in or out and
-changing a key take the runner being on. A key or sign-in code passes through Dev to the runner and is not stored
+changing a key take the runner being on. A key or login code passes through Dev to the runner and is not stored
 there. An agent's default level is the one selected when it is picked, and an agent is available while any of its
 levels is. No agent is made for anyone.
 
@@ -173,7 +176,7 @@ The suite jobs (Merge, Release, Titles And Labels, Label Suggestions, Help) name
 cycles do, which take theirs among those their maker may use. A job or cycle with nothing assigned uses the default
 agent of the product, or else of the suite.
 
-A target is available while its runner is connected and ready for isolation, the engine is signed in or has its key,
+A target is available while its runner is connected and ready for isolation, the engine is logged in or has its key,
 it is under the limit that holds for the work, and it may be used there. Work puts files on the computer of the
 engine's owner, who therefore has to see the files of the product and of what its line uses. Another's engine is used
 only where its owner is a Host of the product, and through a suite agent only where they are a Host of the whole suite.
@@ -190,7 +193,7 @@ cycles pause.
 
 A job goes to the runner of the engine chosen for it. A runner holds one request open for each account registered on
 it, which the module answers only when something is queued: work, a pause or cancel, a change to its engines, or a
-question (models, usage, sign-in, a key, an image, or one for the AI alone). A question, with any key it carries, waits
+question (models, usage, login, a key, an image, or one for the AI alone). A question, with any key it carries, waits
 in memory until the runner takes it.
 
 A change stays on the agent and level it was given, or took from the default when work first started, and keeps its
@@ -211,7 +214,8 @@ something is available.
 Work with nothing available waits and says why, naming no engine, and goes on by itself once something is: a change is
 paused (the only pause that resumes unasked), a merge stays in its queue, a release or a title waits, and a cycle or
 loop passes until later. A waiting merge or release can be withdrawn. Hosts are told once when a merge, a release,
-titling or the default agent keeps work waiting, and an owner once, until it clears, when an engine or image engine is signed out or lacks its key.
+titling or the default agent keeps work waiting, and an owner once, until it clears, when a text engine is logged out
+or an engine lacks its key.
 
 Each status and summary in a change's thread keeps the agent and level by name and whose engine did it, so that it
 still says so when they are gone. A merge's also holds what the merge AI altered, shown to those who see the files.
@@ -441,7 +445,7 @@ tried over and over; after its own update fails it waits for the line to move. A
 delay last began, so a check is due once it has passed, and stays due while something runs or nothing can do the work.
 It is looked at on each tick, before a loop runs, and before queued prompts are started, which is what puts it ahead of
 them. Its job has no user: the change's agent is used as it is for anyone, so only where its owner is a Host, up to the
-engine's shared limit, and followers hear of it only when it fails.
+engine's shared limit, and only a failure is told, to who set it to merge or complete, else to who reported it.
 
 ## Change states
 
@@ -476,11 +480,11 @@ engine's shared limit, and followers hear of it only when it fails.
 
 A product's actions are whatever `actions.json` at the root of its files says, and nothing about them is kept in
 the records. Every state (line, release, change checkpoint) thus has its own, which change, review and merge like
-code, and the AI, told the format, can add them. Its schema is served at the module's `actions.schema.json`:
+code, and the AI, told the format, can add them. Its schema is served at Dev's `_/actions.schema.json`:
 
 ```json
 {
-  "$schema": "https://<dev address>/actions.schema.json",
+  "$schema": "https://<dev address>/_/actions.schema.json",
   "setup":  "Scripts/Setup.cs",
   "check":  "Scripts/Check.cs",
   "build":  "Scripts/Build.cs",
@@ -513,7 +517,7 @@ release files when a release is checked or built. Dev tells it only these, and t
 The worker is the only reader of the file, since it holds every state. The module asks it when actions are listed
 and again when one is run, so what runs is what the file says at that moment.
 
-Getting a product's source, signed in, is all it takes to run its actions on your own computer, on the newest state of
+Getting a product's source, logged in, is all it takes to run its actions on your own computer, on the newest state of
 a line, a release or the checkpoint of a change not yet merged. Actions work on Linux and Windows; a release's scripts
 run on Linux, so platforms needing toolchains or restrictive machines of their own, such as iPhone apps, are not
 supported. A run says which step it is on (getting files, restoring packages, building, running), shows what restoring
@@ -558,7 +562,7 @@ has to be safe to run again, and be one file with packages at fixed versions, wh
 The owner of an engine in the Release job's agent runs the suite's scripts on their computer and can read what they are
 given, which Hosts are told where they share such agents.
 
-Software reads them from `api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
+Software reads them from `_/api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
 `<version>` and `<version>/files/<name>`, each file with its size and checksum; "latest" leaves out retired releases.
 A product whose downloads are not public takes a download token, as a bearer token or `?token=`, which whoever manages
 its releases makes and revokes; only its hash is kept.
@@ -623,7 +627,7 @@ a restore, except that restoring a suite in place keeps those it has. Engines an
 a backup holds neither.
 
 Restoring a suite in place keeps its URL IDs and change numbers of now. One made again from a backup, deleted or lost,
-gets a new URL ID, with a notice, if another suite has its old one.
+gets a new URL ID if another suite has its old one.
 
 The portal's own backup holds `dev.db`. After restoring an older one, suites made since are found in their Spaces and
 listed again.

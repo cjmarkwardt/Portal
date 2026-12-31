@@ -10,14 +10,12 @@ public sealed class LegacyUpgradeTests
     {
         await using Rig rig = await Rig.Create();
         Old old = await Old.Make(rig);
-        await rig.Store.Run(() => rig.Store.Global.Notifications.Add(new() { Id = "n", UserId = "owner", Title = "Old", Text = "Old", Url = $"suites/{old.Id}", Time = rig.Time.GetUtcNow() }));
 
         await rig.Get<IPortalModuleHooks>().Settled();
 
         Assert.All(old.Own, path => Assert.False(Path.Exists(path), path));
         Assert.All(old.Foreign, path => Assert.True(File.Exists(path), path));
         Assert.Null(rig.Store.Global.Suites.Find(old.Id));
-        Assert.DoesNotContain(rig.Store.Global.Notifications, item => item.UserId == "owner" && item.Url == $"suites/{old.Id}");
         Assert.Equal(old.Location, Assert.Single(rig.Worker.Of<DeleteSuiteData>()).Suite.Location);
         ControlData told = Assert.Single(rig.Store.Global.Controls, control => control.Job?.Kind == RunnerJobKind.DropSuite);
         Assert.Equal((rig.Runner.Id, old.Id), (told.ComputerId, told.Job!.SuiteId));

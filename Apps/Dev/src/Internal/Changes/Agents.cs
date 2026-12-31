@@ -312,7 +312,7 @@ internal sealed class Agents(IStore store, IAccess access, IEngines engines, IEn
         return allowed.Count == 0 ? "Waiting: its agent may not be used here."
             : use.IsScript ? "Waiting for a runner of the Release agent."
             : allowed.Any(leaf => engines.IsReady(leaf.Engine) && limits.IsOver(leaf.Engine, IsOwn(leaf, use.UserId), leaf.Model)) ? "Waiting: at the usage limit."
-            : allowed.All(leaf => leaf.Engine.IsUnready) ? "Waiting: its agent needs signing in or a key."
+            : allowed.All(leaf => leaf.Engine.IsUnready) ? "Waiting: its agent needs logging in or a key."
             : allowed.Any(leaf => engines.IsReady(leaf.Engine) && IsFull(leaf)) ? "Waiting: at the session limit."
             : "Waiting for a runner.";
     }

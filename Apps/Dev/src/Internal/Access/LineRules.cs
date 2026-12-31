@@ -72,7 +72,7 @@ internal sealed class LineRules(IAccess access, IPeople people) : ILineRules
             throw Refused(user, used, access.SourceOf(suite.Data, user) switch
             {
                 Source.Everyone => "not everyone does",
-                Source.Members when access.IsOpen(suite.Data, user) && access.SourceOf(suite.Data, used) == Source.Members => "not every signed-in user does",
+                Source.Members when access.IsOpen(suite.Data, user) && access.SourceOf(suite.Data, used) == Source.Members => "not every logged-in user does",
                 _ => "not every reporter does",
             });
         }

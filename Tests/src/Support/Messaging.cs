@@ -17,16 +17,16 @@ internal static class Messaging
 
         /// <summary>Sends a message, which may be refused.</summary>
         public Task<Reply> Write(Browser from, string to, string text, string? file = null)
-            => from.Post($"{portal.Url}/api/messages/with/{to}", new SendMessageRequest { Text = text, Files = file is null ? [] : [file] });
+            => from.Post($"{portal.Url}/_portal/messages/with/{to}", new SendMessageRequest { Text = text, Files = file is null ? [] : [file] });
 
         /// <summary>Reads the messages with another account.</summary>
         public Task<ConversationView> Conversation(Browser of, string with)
-            => of.Read<ConversationView>($"{portal.Url}/api/messages/with/{with}");
+            => of.Read<ConversationView>($"{portal.Url}/_portal/messages/with/{with}");
 
         /// <summary>Uploads a file as the page does.</summary>
         public async Task<(HttpStatusCode Status, string Body)> Upload(Browser from, string to, string name, int bytes, string? address = null, bool own = true)
         {
-            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/api/messages/files?to={to}&name={Uri.EscapeDataString(name)}")
+            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/_portal/messages/files?to={to}&name={Uri.EscapeDataString(name)}")
             {
                 Content = new ByteArrayContent(new byte[bytes]),
             };
@@ -49,7 +49,7 @@ internal static class Messaging
         /// <summary>Uploads one part of a file as the page does with a large one.</summary>
         public async Task<(HttpStatusCode Status, string Body)> Part(Browser from, string to, long offset, long size, byte[] part)
         {
-            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/api/messages/files?to={to}&name=big.bin&upload={new string('d', 32)}&offset={offset}&size={size}")
+            using HttpRequestMessage request = new(HttpMethod.Post, $"{portal.Url}/_portal/messages/files?to={to}&name=big.bin&upload={new string('d', 32)}&offset={offset}&size={size}")
             {
                 Content = new ByteArrayContent(part),
             };

@@ -1,0 +1,68 @@
+@inherits PortalPage
+
+@if (done)
+{
+    <p class="row"><a href="@Navigation.DialogAddress("login", ("code", Invite))">Login</a></p>
+}
+else if (Step == "code")
+{
+    <p>If the account allows it, we mailed a code. Administrators cannot reset by email.</p>
+    <form @onsubmit="Save">
+        <label for="forgot-code">Code</label>
+        <input id="forgot-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required @bind="typed" />
+        <label for="forgot-password">New Password (@Account.Me?.MinimumPassword+ Characters)</label>
+        <input id="forgot-password" type="password" autocomplete="new-password" required @bind="password" />
+        <label for="forgot-again">Repeat Password</label>
+        <input id="forgot-again" type="password" autocomplete="new-password" required @bind="again" />
+        <button disabled="@Busy">Save</button>
+    </form>
+    <p class="row">
+        <a href="@Navigation.DialogAddress("forgot", ("code", Invite))">Send A New Code</a>
+        <a href="@Navigation.DialogAddress("login", ("code", Invite))">Login</a>
+    </p>
+}
+else
+{
+    <form @onsubmit="Send">
+        <label for="forgot-email">Email</label>
+        <input id="forgot-email" type="email" autocomplete="username" required @bind="email" />
+        <button disabled="@Busy">Send Code</button>
+    </form>
+    <p class="row"><a href="@Navigation.DialogAddress("login", ("code", Invite))">Login</a></p>
+}
+
+@code {
+    private string email = string.Empty;
+    private string typed = string.Empty;
+    private string password = string.Empty;
+    private string again = string.Empty;
+    private bool done;
+
+    /// <summary>Gets or sets the code of the invite being accepted, which the other steps carry on.</summary>
+    [Parameter]
+    public string? Invite { get; set; }
+
+    /// <summary>Gets or sets the step: none for the address, or <c>code</c> for the one mailed and the new password.</summary>
+    [Parameter]
+    public string? Step { get; set; }
+
+    private async Task Send()
+    {
+        if (await Do("_portal/forgot", new EmailRequest { Email = email }) is { IsError: false })
+        {
+            typed = string.Empty;
+            Navigation.SwitchDialog("forgot", ("code", Invite), ("step", "code"));
+        }
+    }
+
+    private async Task Save()
+    {
+        if (await Do("_portal/forgot/code", new ResetRequest { Code = typed, Password = password, Again = again }) is { IsError: false, Url: null })
+        {
+            done = true;
+
+            // Every login ended with the old password, this browser's too where it had one of the account's.
+            await Account.Refresh();
+        }
+    }
+}

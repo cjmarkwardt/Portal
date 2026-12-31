@@ -1,7 +1,7 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// Signing in and out, choosing a password by a link, and making and confirming an account.
+/// Logging in and out, registering, choosing a password one forgot, and the links that set a password or invite.
 /// </summary>
 internal sealed class SessionApi(
     IAccountService accounts,
@@ -11,26 +11,28 @@ internal sealed class SessionApi(
     ISessionStore sessions,
     IPasskeys passkeys,
     IAppStore apps,
+    ICodes codes,
     ILoginThrottle throttle,
     IPortalCookies cookies,
+    IAdminNotices admins,
     PortalConfig config) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/api/session", SignIn);
-        endpoints.MapPost("/api/session/passkey", SignInWithPasskey);
-        endpoints.MapPost("/api/passkey/options", (Delegate)PasskeyOptions);
-        endpoints.MapDelete("/api/session", (Delegate)SignOut);
-        endpoints.MapPost("/api/session/everywhere", (Delegate)SignOutEverywhere);
-        endpoints.MapPost("/api/forgot", (HttpContext context, EmailRequest request) => Steady.Take(Forgot(context, request)));
-        endpoints.MapGet("/api/password", ShowLink);
-        endpoints.MapPost("/api/password", SetPassword);
-        endpoints.MapGet("/api/confirm", ShowConfirmation);
-        endpoints.MapPost("/api/confirm", Confirm);
-        endpoints.MapPost("/api/signup", (HttpContext context, SignUpRequest request) => Steady.Take(SignUp(context, request)));
-        endpoints.MapGet("/api/invite", CheckInvite);
-        endpoints.MapPost("/api/invite/accept", Accept);
+        endpoints.MapPost("/_portal/session", SignIn);
+        endpoints.MapPost("/_portal/session/passkey", SignInWithPasskey);
+        endpoints.MapPost("/_portal/passkey/options", (Delegate)PasskeyOptions);
+        endpoints.MapDelete("/_portal/session", (Delegate)SignOut);
+        endpoints.MapPost("/_portal/session/everywhere", (Delegate)SignOutEverywhere);
+        endpoints.MapPost("/_portal/forgot", (HttpContext context, EmailRequest request) => Steady.Take(Forgot(context, request)));
+        endpoints.MapPost("/_portal/forgot/code", Reset);
+        endpoints.MapGet("/_portal/password", ShowLink);
+        endpoints.MapPost("/_portal/password", SetPassword);
+        endpoints.MapPost("/_portal/signup", (HttpContext context, SignUpRequest request) => Steady.Take(SignUp(context, request)));
+        endpoints.MapPost("/_portal/signup/code", Confirm);
+        endpoints.MapGet("/_portal/invite", CheckInvite);
+        endpoints.MapPost("/_portal/invite/accept", Accept);
     }
 
     private async Task<IResult> SignIn(HttpContext context, SignInRequest request)
@@ -44,7 +46,7 @@ internal sealed class SessionApi(
             return Replies.Refused(exception.Message, StatusCodes.Status401Unauthorized);
         }
 
-        return Replies.Done(url: LocalPath.Of(request.Return));
+        return Replies.Done();
     }
 
     private async Task<PasskeyChallenge> PasskeyOptions(HttpContext context)
@@ -70,7 +72,7 @@ internal sealed class SessionApi(
             return Replies.Refused(exception.Message, StatusCodes.Status401Unauthorized);
         }
 
-        return Replies.Done(url: LocalPath.Of(request.Return));
+        return Replies.Done();
     }
 
     private async Task<IResult> SignOut(HttpContext context)
@@ -81,29 +83,35 @@ internal sealed class SessionApi(
         }
 
         context.Response.Cookies.Delete(cookies.Session, cookies.Options());
-        return Replies.Done(url: "/login");
+        return Replies.Done();
     }
 
     private async Task<IResult> SignOutEverywhere(HttpContext context)
     {
         await accounts.SignOutEverywhere(Viewer.Of(context)!.User!.Id, context.RequestAborted);
         context.Response.Cookies.Delete(cookies.Session, cookies.Options());
-        return Replies.Done(url: "/login");
+        return Replies.Done();
     }
 
+    // The same answer whether or not the address has an account, the cookie for the code included.
     private async Task<IResult> Forgot(HttpContext context, EmailRequest request)
     {
-        string email = request.Email.Trim();
-        string address = $"reset|{Address(context)}";
+        string secret = await accounts.RequestReset(request.Email, Address(context), Previous(context, CodePurpose.Password), context.RequestAborted);
+        Keep(context, CodePurpose.Password, secret);
+        return Replies.Done("If the account allows it, we mailed a code. Administrators cannot reset by email.", code: true);
+    }
 
-        // Each request can send a message, so they are limited like failed sign-ins, and the answer is always the same.
-        if (email.Length <= 254 && throttle.IsAllowed($"reset:{email}", address))
+    private async Task<IResult> Reset(HttpContext context, ResetRequest request)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        if (request.Password != request.Again)
         {
-            throttle.Fail($"reset:{email}", address);
-            await accounts.RequestReset(email, context.RequestAborted);
+            throw new PortalException("The two passwords differ.");
         }
 
-        return Replies.Done("If the account allows it, a reset link is on its way. Administrators cannot reset by email.");
+        User before = await accounts.ResetPassword(Previous(context, CodePurpose.Password), request.Code, request.Password, Address(context), cancellation);
+        context.Response.Cookies.Delete(cookies.Code(CodePurpose.Password), cookies.CodeOptions());
+        return await Recovered(context, before, cancellation);
     }
 
     private async Task<IResult> ShowLink(HttpContext context, string token = "")
@@ -119,9 +127,12 @@ internal sealed class SessionApi(
             throw new PortalException("The two passwords differ.");
         }
 
-        User before = await accounts.UseLink(request.Token ?? string.Empty, request.Password, cancellation);
+        return await Recovered(context, await accounts.UseLink(request.Token ?? string.Empty, request.Password, cancellation), cancellation);
+    }
 
-        // Someone else's link, such as one an administrator tries, leaves this browser signed in.
+    private async Task<IResult> Recovered(HttpContext context, User before, CancellationToken cancellation)
+    {
+        // Someone else's link, such as one an administrator tries, leaves this browser logged in.
         if (Viewer.Of(context)?.User?.Id == before.Id)
         {
             context.Response.Cookies.Delete(cookies.Session, cookies.Options());
@@ -131,38 +142,43 @@ internal sealed class SessionApi(
         if (before.IsUnconfirmed)
         {
             Remember(context, await accounts.SignInAs(before.Id, cancellation));
-            return Replies.Done(url: await Destination(await invites.Confirmed(before.Id, cancellation), cancellation));
+            return Replies.Done("Password saved.", url: await Destination(await invites.Confirmed(before.Id, cancellation), cancellation));
         }
 
-        return Replies.Done("Password saved. You can sign in now.");
-    }
-
-    private async Task<IResult> ShowConfirmation(HttpContext context, string token = "")
-        => await accounts.FindByConfirmation(token, context.RequestAborted) is { } user
-            ? Results.Json(new LinkView { Email = user.Email })
-            : Replies.Refused("This link no longer works. Sign in, or sign up again.");
-
-    private async Task<IResult> Confirm(HttpContext context, ConfirmRequest request)
-    {
-        CancellationToken cancellation = context.RequestAborted;
-        User user = await accounts.ConfirmByLink(request.Token, request.Password, Address(context), cancellation);
-        Remember(context, await accounts.SignInAs(user.Id, cancellation));
-        return Replies.Done(url: await Destination(await invites.Confirmed(user.Id, cancellation), cancellation));
+        return Replies.Done("Password saved. You can log in now.");
     }
 
     private async Task<IResult> SignUp(HttpContext context, SignUpRequest request)
     {
         CancellationToken cancellation = context.RequestAborted;
-        Joining joining = await joins.SignUp(request.Name, request.Email, request.Password, request.Code, Address(context), cancellation);
+        Joining joining = await joins.SignUp(request.Name, request.Email, request.Password, request.Invite, Address(context), Previous(context, CodePurpose.Register), cancellation);
         if (joining.User is { } user)
         {
             Remember(context, await accounts.SignInAs(user.Id, cancellation));
             return Replies.Done(url: await Destination(joining.Invite, cancellation));
         }
 
-        return Replies.Done(joining.IsMailed
-            ? "Check your mail for a link to finish. If nothing arrives, reset your password."
-            : "Done. An administrator has to confirm your account before you can sign in.");
+        if (joining.Secret is { } secret)
+        {
+            Keep(context, CodePurpose.Register, secret);
+            return Replies.Done("Enter the code we mailed you. If none arrives, reset your password.", code: true);
+        }
+
+        if (joining.Waiting is { } waiting)
+        {
+            await admins.AccountWaits(waiting, cancellation);
+        }
+
+        return Replies.Done("Done. An administrator has to confirm your account before you can log in.");
+    }
+
+    private async Task<IResult> Confirm(HttpContext context, CodeRequest request)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        User user = await accounts.ConfirmByCode(Previous(context, CodePurpose.Register), request.Code, Address(context), cancellation);
+        context.Response.Cookies.Delete(cookies.Code(CodePurpose.Register), cookies.CodeOptions());
+        Remember(context, await accounts.SignInAs(user.Id, cancellation));
+        return Replies.Done(url: await Destination(await invites.Confirmed(user.Id, cancellation), cancellation));
     }
 
     private async Task<IResult> CheckInvite(HttpContext context, string code = "")
@@ -188,21 +204,22 @@ internal sealed class SessionApi(
         return Replies.Done(url: await Destination(invite, context.RequestAborted));
     }
 
-    // Where an invite leads: into its module, signed in there, or to the list of modules.
-    private async Task<string> Destination(Invite? invite, CancellationToken cancellation)
+    // Where an invite leads in its module, or null to stay.
+    private async Task<string?> Destination(Invite? invite, CancellationToken cancellation)
     {
-        if (invite?.AppId is not { } module || await apps.Find(module, cancellation) is not { } app)
-        {
-            return "/";
-        }
-
-        return app.Manifest.Open
-            ? $"{config.Url(app.Subdomain)}{PortalProtocol.ReservedPath}/signin?return={Uri.EscapeDataString(invite.ReturnPath)}"
-            : $"{config.Url(app.Subdomain)}{invite.ReturnPath}";
+        return invite?.AppId is { } module && await apps.Find(module, cancellation) is { } app
+            ? $"{config.Url(app.Subdomain)}{invite.ReturnPath}"
+            : null;
     }
 
     private void Remember(HttpContext context, string secret)
         => context.Response.Cookies.Append(cookies.Session, secret, cookies.Options(sessions.CookieLifetime));
+
+    private void Keep(HttpContext context, CodePurpose purpose, string secret)
+        => context.Response.Cookies.Append(cookies.Code(purpose), secret, cookies.CodeOptions(codes.Lifetime));
+
+    private string? Previous(HttpContext context, CodePurpose purpose)
+        => context.Request.Cookies[cookies.Code(purpose)];
 
     private string Address(HttpContext context)
         => context.Connection.RemoteIpAddress?.ToString() ?? string.Empty;

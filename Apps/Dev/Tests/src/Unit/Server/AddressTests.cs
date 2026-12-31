@@ -13,8 +13,8 @@ public sealed class AddressTests
         Assert.True(Guid.TryParse(suite.UrlId, out _));
         Assert.True(Guid.TryParse(product.UrlId, out _));
         Assert.NotEqual(rig.SuiteId, suite.UrlId);
-        Assert.Equal($"suites/{suite.UrlId}", suite.Address);
-        Assert.Equal($"suites/{suite.UrlId}/products/{product.UrlId}", product.Address);
+        Assert.Equal(suite.UrlId, suite.Address);
+        Assert.Equal($"{suite.UrlId}/{product.UrlId}", product.Address);
         Assert.Equal($"{product.Address}/lines/0.1", product.Lines[0].Address);
     }
 
@@ -44,7 +44,7 @@ public sealed class AddressTests
 
         await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = random });
 
-        Assert.Equal($"suites/{random}", (await Suite(rig)).Address);
+        Assert.Equal(random, (await Suite(rig)).Address);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateSuite { Name = "Other", UrlId = rig.SuiteId }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Other", Kind = ProductKind.Rolling, UrlId = rig.ProductId }));
         Assert.Single(await rig.Spaces.Items("repositories"));
@@ -62,7 +62,7 @@ public sealed class AddressTests
         string other = (await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "meadow" })).Id;
         string same = (await rig.Send("owner", new CreateProduct { SuiteId = other, Name = "Other", Kind = ProductKind.Rolling, UrlId = "harvest" })).Id;
 
-        Assert.Equal("suites/meadow/products/harvest", (await Product(rig, same)).Address);
+        Assert.Equal("meadow/harvest", (await Product(rig, same)).Address);
     }
 
     [Fact]
@@ -74,28 +74,31 @@ public sealed class AddressTests
 
         ResolvedAddress[] found =
         [
-            await Find(rig, "suites/orchard/products/harvest/changes/1"),
-            await Find(rig, $"changes/{change}"),
-            await Find(rig, $"suites/{rig.SuiteId}/products/{rig.ProductId}/changes/{change}"),
+            await Find(rig, "orchard/harvest/changes/1"),
+            await Find(rig, $"_/changes/{change}"),
+            await Find(rig, $"{rig.SuiteId}/{rig.ProductId}/changes/{change}"),
         ];
 
-        Assert.All(found, item => Assert.Equal((AddressKind.Change, change, "suites/orchard/products/harvest/changes/1"), (item.Kind, item.Id, item.Path)));
-        Assert.Equal(rig.SuiteId, (await Find(rig, "suites/orchard")).Id);
-        Assert.Equal(rig.ProductId, (await Find(rig, $"products/{rig.ProductId}")).Id);
-        ResolvedAddress files = await Find(rig, $"lines/{rig.LineId}/files");
-        Assert.Equal((AddressKind.Line, true, "suites/orchard/products/harvest/lines/0.1/files"), (files.Kind, files.IsFiles, files.Path));
+        Assert.All(found, item => Assert.Equal((AddressKind.Change, change, "orchard/harvest/changes/1"), (item.Kind, item.Id, item.Path)));
+        Assert.Equal(rig.SuiteId, (await Find(rig, "orchard")).Id);
+        Assert.Equal(rig.ProductId, (await Find(rig, $"_/products/{rig.ProductId}")).Id);
+        ResolvedAddress files = await Find(rig, $"_/lines/{rig.LineId}/files");
+        Assert.Equal((AddressKind.Line, true, "orchard/harvest/lines/0.1/files"), (files.Kind, files.IsFiles, files.Path));
         Assert.Equal(rig.LineId, (await Find(rig, files.Path)).Id);
     }
 
     [Theory]
-    [InlineData("suites/nowhere")]
+    [InlineData("nowhere")]
     [InlineData("suites/orchard/products/nothing")]
-    [InlineData("suites/orchard/products/harvest/changes/2")]
-    [InlineData("suites/orchard/products/harvest/lines/9.9")]
-    [InlineData("suites/orchard/products/harvest/releases/9.9.9")]
-    [InlineData("suites/orchard/files")]
-    [InlineData("suites/orchard/members")]
-    [InlineData("changes/nothing")]
+    [InlineData("orchard/harvest/changes/2")]
+    [InlineData("orchard/harvest/lines/9.9")]
+    [InlineData("orchard/harvest/releases/9.9.9")]
+    [InlineData("orchard/files")]
+    [InlineData("orchard/harvest/members")]
+    [InlineData("suites/orchard")]
+    [InlineData("_/nowhere")]
+    [InlineData("_")]
+    [InlineData("_/changes/nothing")]
     public async Task AnAddressOfNothingIsRefused(string path)
     {
         await using Rig rig = await Rig.Create();
@@ -105,6 +108,26 @@ public sealed class AddressTests
         await Assert.ThrowsAsync<DevException>(() => Find(rig, path));
     }
 
+    [Theory]
+    [InlineData("css")]
+    [InlineData("js")]
+    [InlineData("agents")]
+    [InlineData("runners")]
+    [InlineData("changes")]
+    [InlineData("files")]
+    [InlineData("portal")]
+    public async Task NoUrlIdIsKeptForDevsOwnPages(string name)
+    {
+        await using Rig rig = await Rig.Create();
+
+        await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = name });
+        await rig.Send("owner", new SetProductUrlId { ProductId = rig.ProductId, UrlId = name });
+
+        Assert.Equal((AddressKind.Suite, rig.SuiteId), ((await Find(rig, name)).Kind, (await Find(rig, name)).Id));
+        Assert.Equal(rig.ProductId, (await Find(rig, $"{name}/{name}")).Id);
+        Assert.Equal(rig.LineId, (await Find(rig, $"{name}/{name}/lines/0.1/files")).Id);
+    }
+
     [Fact]
     public async Task WhoMayNotSeeASuiteLearnsNothingFromItsAddresses()
     {
@@ -112,13 +135,13 @@ public sealed class AddressTests
         await Name(rig);
         string change = await rig.Report();
 
-        foreach (string path in (string[])["suites/orchard", "suites/orchard/products/harvest/changes/1", $"changes/{change}", $"products/{rig.ProductId}"])
+        foreach (string path in (string[])["orchard", "orchard/harvest/changes/1", $"_/changes/{change}", $"_/products/{rig.ProductId}"])
         {
             await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new ResolveAddress { Path = path }));
         }
 
-        DevException real = await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new ResolveAddress { Path = "suites/orchard" }));
-        DevException unknown = await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new ResolveAddress { Path = "suites/nowhere" }));
+        DevException real = await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new ResolveAddress { Path = "orchard" }));
+        DevException unknown = await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new ResolveAddress { Path = "nowhere" }));
         Assert.Equal(unknown.Message, real.Message);
     }
 
@@ -133,12 +156,12 @@ public sealed class AddressTests
         string suite = (await rig.Send("owner", new SetSuiteUrlId { SuiteId = rig.SuiteId, UrlId = "grove" })).Text;
         string product = (await rig.Send("owner", new SetProductUrlId { ProductId = rig.ProductId, UrlId = "pick" })).Text;
 
-        Assert.Equal(("suites/grove", "suites/grove/products/pick"), (suite, product));
-        await Assert.ThrowsAsync<DevException>(() => Find(rig, "suites/orchard"));
-        await Assert.ThrowsAsync<DevException>(() => Find(rig, "suites/grove/products/harvest"));
-        Assert.Equal(product, (await Find(rig, $"products/{rig.ProductId}")).Path);
+        Assert.Equal(("grove", "grove/pick"), (suite, product));
+        await Assert.ThrowsAsync<DevException>(() => Find(rig, "orchard"));
+        await Assert.ThrowsAsync<DevException>(() => Find(rig, "grove/harvest"));
+        Assert.Equal(product, (await Find(rig, $"_/products/{rig.ProductId}")).Path);
         await rig.Send("owner", new CreateSuite { Name = "Other", UrlId = "orchard" });
-        Assert.NotEqual(rig.SuiteId, (await Find(rig, "suites/orchard")).Id);
+        Assert.NotEqual(rig.SuiteId, (await Find(rig, "orchard")).Id);
     }
 
     [Fact]
@@ -169,7 +192,7 @@ public sealed class AddressTests
 
         SearchResult result = Assert.Single((await rig.Send("owner", new Search { SuiteId = rig.SuiteId, Text = "wrong" })).Results);
 
-        Assert.Equal(("App #1 Something is wrong", "suites/orchard/products/harvest/changes/1"), (result.Title, result.Url));
+        Assert.Equal(("App #1 Something is wrong", "orchard/harvest/changes/1"), (result.Title, result.Url));
     }
 
     [Fact]
@@ -184,14 +207,14 @@ public sealed class AddressTests
         string made = (await rig.Send("manager", new MakeRelease { LineId = rig.LineId })).Id;
         await rig.Ran();
         string version = (await rig.Send("manager", new GetRelease { ReleaseId = made })).Summary.Version;
-        string readable = $"suites/orchard/products/harvest/releases/{version}";
+        string readable = $"orchard/harvest/releases/{version}";
 
         Assert.Equal(version, (await rig.Send("manager", new GetRelease { ReleaseId = failed })).Summary.Version);
         Assert.Equal(made, (await Find(rig, readable)).Id);
-        Assert.Equal(readable, (await Find(rig, $"releases/{made}")).Path);
-        ResolvedAddress older = await Find(rig, $"releases/{failed}");
-        Assert.Equal((failed, $"releases/{failed}"), (older.Id, older.Path));
-        Assert.Equal($"releases/{failed}/files", (await Find(rig, $"releases/{failed}/files")).Path);
+        Assert.Equal(readable, (await Find(rig, $"_/releases/{made}")).Path);
+        ResolvedAddress older = await Find(rig, $"_/releases/{failed}");
+        Assert.Equal((failed, $"_/releases/{failed}"), (older.Id, older.Path));
+        Assert.Equal($"_/releases/{failed}/files", (await Find(rig, $"_/releases/{failed}/files")).Path);
     }
 
     [Fact]
@@ -233,11 +256,11 @@ public sealed class AddressTests
         await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
         string change = await rig.Report();
 
-        Assert.Equal("suites/orchard/products/harvest/changes/2", (await rig.Change(change)).Summary.Address);
+        Assert.Equal("orchard/harvest/changes/2", (await rig.Change(change)).Summary.Address);
     }
 
     [Fact]
-    public async Task ASuiteRestoredAfterItsUrlIdWasTakenGetsAnotherAndSaysSo()
+    public async Task ASuiteRestoredAfterItsUrlIdWasTakenGetsAnother()
     {
         await using Rig rig = await Rig.Create();
         await Name(rig);
@@ -250,7 +273,6 @@ public sealed class AddressTests
 
         SuiteView restored = await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId });
         Assert.NotEqual("orchard", restored.UrlId);
-        Assert.Contains((await rig.Send("owner", new GetNotifications())).Notifications, notice => notice.Title == "Suite: new URL ID");
     }
 
     private static async Task Name(Rig rig)
