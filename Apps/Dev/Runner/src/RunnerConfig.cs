@@ -14,6 +14,12 @@ internal sealed record RunnerConfig
 
     /// <summary>How much of the computer local engines may use.</summary>
     public RunnerLimits Limits { get; init; } = new();
+
+    /// <summary>Since when there has been no local engine, or null while there is one.</summary>
+    public DateTimeOffset? EnginesGone { get; init; }
+
+    /// <summary>How what it keeps is laid out, which goes up when what was kept before can no longer be read.</summary>
+    public int Layout { get; init; }
 }
 
 /// <summary>A registration to an account.</summary>

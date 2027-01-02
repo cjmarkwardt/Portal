@@ -27,14 +27,8 @@ internal sealed record JobRecord
     public SuiteRef Suite => Work?.Suite ?? Script!.Suite;
 
     /// <summary>What must not be worked on by two at once.</summary>
-    public string Key => Work is { Kind: not JobKind.Title } work ? $"{work.Suite.Id}/{work.ChangeId}" : Id;
+    public string Key => Work is { } work ? $"{work.Suite.Key}/{work.ChangeId}" : Id;
 
     /// <summary>What goes first when work waits: the lower. Merges and release scripts are first.</summary>
     public int Priority => Work?.Priority ?? 0;
-
-    /// <summary>Whether it only names a change, which waits for nothing but its own like.</summary>
-    public bool IsSmall => Work?.Kind == JobKind.Title;
-
-    /// <summary>Whether it runs a local model.</summary>
-    public bool IsLocalModel => Work?.Engine.Provider == ProviderKind.Local;
 }

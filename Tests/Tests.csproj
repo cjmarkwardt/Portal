@@ -21,6 +21,8 @@
     <ProjectReference Include="..\Modules\Modules.csproj" />
     <ProjectReference Include="..\Apps\Dev\Shared\Dev.Shared.csproj" />
     <ProjectReference Include="..\Apps\Dev\Dev.csproj" ReferenceOutputAssembly="false" />
+    <!-- Only its assembly, which a runner's worker loads to have an AI without a provider. -->
+    <ProjectReference Include="..\Apps\Dev\StandIn\Dev.StandIn.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="Fixture\Fixture.csproj" />
     <ProjectReference Include="OpenFixture\OpenFixture.csproj" />
   </ItemGroup>

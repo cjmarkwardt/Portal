@@ -21,7 +21,9 @@ namespace Markwardt.Portal.Dev;
 /// <param name="visits">Notes where accounts ask from.</param>
 /// <param name="people">Who can sign in.</param>
 /// <param name="notifier">Takes back what was told of a deleted suite.</param>
-internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits, IPeople people, INotifier notifier) : IHandlers
+/// <param name="sizes">Measures what is beside a suite's disk.</param>
+/// <param name="agents">Says who helps an agent.</param>
+internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IInvites invites, ISuiteFolders folders, IBackups backups, IWorkerClient worker, IUrlIds urlIds, IAddresses addresses, IImports imports, IProductNames names, IProductMaker maker, IUnfinishedSuites unfinished, IAgentViews agentViews, IVisits visits, IPeople people, INotifier notifier, IFolderSizes sizes, IAgents agents) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -68,25 +70,17 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 DiskParts =
                 [
                     .. use.DiskParts,
-                    new DiskPart { Name = "Releases", Bytes = releaseFiles is null ? 0 : Size(releaseFiles) },
-                    new DiskPart { Name = "Being Staged", Bytes = Size(Path.Combine(suite.Location, "runner")) + Size(Path.Combine(suite.Location, "runs")) },
-                    new DiskPart { Name = "Attachments", Bytes = attached is null ? 0 : Size(attached) },
+                    .. await sizes.Measure(
+                        request.SuiteId,
+                        [
+                            ("Releases", releaseFiles is null ? [] : [releaseFiles]),
+                            ("Being Staged", [Path.Combine(suite.Location, "runner"), Path.Combine(suite.Location, "runs")]),
+                            ("Attachments", attached is null ? [] : [attached]),
+                        ],
+                        cancellation),
                 ],
             };
         });
-    }
-
-    // What a folder's files take, those shared between releases counted once for each.
-    private long Size(string folder)
-    {
-        try
-        {
-            return Directory.Exists(folder) ? new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length) : 0;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return 0;
-        }
     }
 
     private void RequireCreator(Caller caller)
@@ -154,7 +148,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
     {
         HashSet<string> products = [.. suite.Products
             .Where(product => access.Sees(suite.Data, viewer, product) && access.Has(suite.Data, viewer, PermissionKeys.SeeChanges, product)).Select(product => product.Id)];
-        return suite.Changes.Where(change => products.Contains(change.ProductId));
+        return suite.Changes.Peek().Where(change => products.Contains(change.ProductId));
     }
 
     private bool IsOver(ChangeData change) => change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
@@ -187,6 +181,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 State = product.State,
                 CanReport = access.Has(data, viewer, PermissionKeys.Report, product),
                 CanAdd = access.Has(data, viewer, PermissionKeys.AddChanges, product),
+                CanRunAi = access.Has(data, viewer, PermissionKeys.RunAi, product),
                 LatestVersion = releases.Latest(suite, product.Id)?.Version,
                 OpenChanges = changes.Count(change => change.ProductId == product.Id && !IsOver(change)),
                 Lines = views.Lines(suite, product.Id),
@@ -252,10 +247,14 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 {
                     string urlId = urlIds.Choose(request.UrlId, string.Empty, value => store.Suites.Any(other => other.Data.UrlId == value || other.Id == value));
                     List<AgentData> added = [.. request.AgentIds.Distinct().Select(agentId => store.Global.Agents.Find(agentId) is { } own && own.OwnerId == user.Id ? own : throw DevException.Missing("The agent"))];
-                    AgentPick? chosen = request.DefaultAgent;
-                    if (chosen is not null && !(request.ShareAgents && added.Any(agent => agent.Id == chosen.AgentId && agent.Levels.Any(level => level.Id == chosen.LevelId))))
+                    if (request.DefaultAgentId is { } chosen && !(request.ShareAgents && added.Any(agent => agent.Id == chosen)))
                     {
                         throw new DevException("Choose an agent that everyone who runs AI work may use.");
+                    }
+
+                    if (request.ShareAgents && added.SelectMany(agent => agents.HelpersOf(agent)).FirstOrDefault(helper => added.All(agent => agent.Id != helper.Id)) is { } lacking)
+                    {
+                        throw new DevException($"Choose {lacking.Name} too, which helps an agent you share.");
                     }
 
                     SuiteState suite = store.Create(id, space.Location);
@@ -274,7 +273,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
 
                     if (request.ShareAgents && added.Count > 0)
                     {
-                        data.DefaultAgent = chosen ?? new() { AgentId = added[0].Id, LevelId = added[0].DefaultLevelId };
+                        data.Defaults[DefaultUse.NewChanges] = [[request.DefaultAgentId ?? added[0].Id]];
                     }
 
                     if (data.IsSingle)
@@ -335,7 +334,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
                 throw new DevException("Cancel or delete the import first, which removes the suite.");
             }
 
-            if (suite.Jobs.Any(job => job.Kind != JobKind.Title) || suite.Releases.Any(releases.IsUnderway)
+            if (suite.Jobs.Any(job => !job.Kind.IsAside) || suite.Releases.Any(releases.IsUnderway)
                 || suite.Changes.Any(change => change.State == ChangeState.Merging))
             {
                 throw new DevException("Wait until no AI work, merge or release is under way.");
@@ -398,7 +397,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             ReportLimit = data.ReportLimit,
             CommentLimit = data.CommentLimit,
             CompactDays = data.CompactDays,
-            StatusMinutes = data.StatusMinutes,
         };
     }
 
@@ -407,9 +405,9 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         SuiteState suite = Permitted(request.SuiteId, caller, PermissionKeys.SuiteSettings);
         SuiteData data = suite.Data;
         string name = request.Name.Trim();
-        if (name.Length is 0 or > 80 || request.StatusMinutes is < 1 or > 1440)
+        if (name.Length is 0 or > 80)
         {
-            throw new DevException("Give a name and status updates of 1 to 1440 minutes.");
+            throw new DevException("A name has up to 80 characters.");
         }
 
         if (!Enum.IsDefined(request.Visibility) || !Enum.IsDefined(request.Source))
@@ -445,7 +443,6 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
         data.ReportLimit = request.ReportLimit;
         data.CommentLimit = request.CommentLimit;
         data.CompactDays = request.CompactDays;
-        data.StatusMinutes = request.StatusMinutes;
     }
 
     // Making something private narrows everyone to members, and only what was made private.
@@ -535,7 +532,7 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             }
 
             bool releasesSeen = access.SeesReleases(suite.Data, caller.Id, product);
-            results.AddRange(suite.Releases
+            results.AddRange(suite.Releases.Peek()
                 .Where(release => releasesSeen && release.ProductId == product.Id && release.IsPublished
                     && (Matches($"{prefix}{release.Version}") || Matches(release.Notes) || Matches(release.Highlights)))
                 .Select(release => new SearchResult { Kind = "release", Title = $"{prefix}{release.Version}", Text = Snippet(release.Notes) ?? Snippet(release.Highlights), Url = addresses.Release(suite, release) }));
@@ -545,11 +542,12 @@ internal sealed class SuiteHandlers(IStore store, IGuard guard, IAccess access, 
             }
 
             bool seesWork = access.Has(suite.Data, caller.Id, PermissionKeys.SeeWork, product);
-            foreach (ChangeData change in suite.Changes.Where(change => change.ProductId == product.Id).OrderByDescending(change => change.Updated))
+            foreach (ChangeData change in suite.Changes.Peek().Where(change => change.ProductId == product.Id).OrderByDescending(change => change.Updated))
             {
                 List<PromptData> prompts = [.. change.Prepared.Concat(change.Queued).Where(prompt => prompt.IsSeenBy(caller.Id))];
                 IEnumerable<string> work = !seesWork ? [] : change.Thread.Select(entry => entry.Text).Concat(prompts.Select(prompt => prompt.Text))
-                    .Concat(change.Thread.SelectMany(entry => entry.Quotes).Concat(prompts.SelectMany(prompt => prompt.Quotes)).Select(quote => quote.Text));
+                    .Concat(change.Thread.SelectMany(entry => entry.Quotes).Concat(prompts.SelectMany(prompt => prompt.Quotes)).Select(quote => quote.Text))
+                    .Concat(change.Thread.SelectMany(entry => entry.Answers).Concat(prompts.SelectMany(prompt => prompt.Answers)).SelectMany(answer => (string[])[answer.Question, answer.Answer]));
                 string? snippet = change.Comments.Select(comment => comment.Text).Concat(work).Prepend(change.Report)
                     .Select(Snippet).FirstOrDefault(found => found is not null);
                 if (snippet is not null || Matches(change.Title) || text == $"#{change.Number}")

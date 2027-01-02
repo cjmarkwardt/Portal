@@ -94,7 +94,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, IMaintenance ma
     // What is for a suite that cannot be reached waits, so that nothing is made anew where it was.
     private OutboxData? Next()
     {
-        foreach (OutboxData item in store.Global.Outbox.OrderBy(item => item.Order))
+        foreach (OutboxData item in store.Global.Outbox.Peek().OrderBy(item => item.Order))
         {
             if (JsonNode.Parse(item.Json) is not JsonObject request || request["suite"] is not JsonObject named || named["id"]?.GetValue<string>() is not { } suiteId
                 || store.Global.Suites.Find(suiteId) is not { IsOld: false })
@@ -117,7 +117,7 @@ internal sealed class Outbox(IStore store, IWorkerClient worker, IMaintenance ma
         => item.Type switch
         {
             nameof(CancelJob) => Send<CancelJob, Done>(item, cancellation),
-            nameof(RunProviderAction) => Send<RunProviderAction, ProviderList>(item, cancellation),
+            nameof(RunProviderAction) => Send<RunProviderAction, ProviderState>(item, cancellation),
             nameof(AbortUpdate) => Send<AbortUpdate, Done>(item, cancellation),
             nameof(PinChange) => Send<PinChange, Done>(item, cancellation),
             nameof(DeleteCopy) => Send<DeleteCopy, Done>(item, cancellation),

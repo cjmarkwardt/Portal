@@ -1,12 +1,12 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// The files of a copy.
+/// What a job works on.
 /// </summary>
 public sealed record SourceManifest
 {
-    /// <summary>Every file.</summary>
-    public IReadOnlyList<SourceFile> Files { get; init; } = [];
+    /// <summary>The products its folders hold, the first being the one worked on.</summary>
+    public IReadOnlyList<SourceState> Sources { get; init; } = [];
 
     /// <summary>The files attached to what was asked.</summary>
     public IReadOnlyList<RunnerAttachment> Attachments { get; init; } = [];

@@ -4,8 +4,17 @@
     "net10.0": {
       "Markwardt.LiveAi": {
         "type": "Transitive",
-        "resolved": "2.3.2",
-        "contentHash": "8LsyxXiT+2fI0+QFEqbovB0dTLVLWVL8m0NJh/5twlCwaEWigkRASntWLek2oJKzotgMTiPCVfCKZKByx0LXOg=="
+        "resolved": "4.0.0",
+        "contentHash": "9S3s14oN+Xqe7+FvvHueNcqr34H8bRE1BXfWkaj8BZtgevFq4L+eamu5x0VD7lmKobtIiRtb9QXSG5L8abKg1A=="
+      },
+      "Markwardt.LiveAi.Speech": {
+        "type": "Transitive",
+        "resolved": "4.0.0",
+        "contentHash": "q4e79VJiRDcQU/gzMIzaSiLnwdgn5cTDdZztGNki5b+r+gPzQgRbrvncENiaHHIOzVHWrERMNSqyOEWvLjh5+g==",
+        "dependencies": {
+          "Whisper.net": "1.9.0",
+          "Whisper.net.Runtime": "1.9.0"
+        }
       },
       "Microsoft.Extensions.AI.Abstractions": {
         "type": "Transitive",
@@ -45,11 +54,10 @@
       "Markwardt.Portal.Dev.Worker": {
         "type": "Project",
         "dependencies": {
-          "Markwardt.LiveAi": "[2.3.2, )",
+          "Markwardt.LiveAi": "[4.0.0, )",
+          "Markwardt.LiveAi.Speech": "[4.0.0, )",
           "Markwardt.Portal.Dev.Protocol": "[1.0.0, )",
-          "Markwardt.Portal.Dev.Shared": "[1.0.0, )",
-          "Whisper.net": "[1.9.0, )",
-          "Whisper.net.Runtime": "[1.9.0, )"
+          "Markwardt.Portal.Dev.Shared": "[1.0.0, )"
         }
       }
     }

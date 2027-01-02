@@ -1,0 +1,108 @@
+@* The files of a state as a tree, with a search of their names and contents. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+<div class="file-tools">
+    <form class="search" role="search" @onsubmit="Find">
+        <Icon Name="search" />
+        <input type="search" aria-label="Search Files" placeholder="Search" @bind="query" @bind:event="oninput" />
+    </form>
+    <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
+    @Tools
+</div>
+@if (hits is not null)
+{
+    <div class="card-head">
+        <span>@hits.Count found</span>
+        <button type="button" class="ghost small" @onclick="Clear"><Icon Name="close" />Clear</button>
+    </div>
+    @if (hits.Count == 0)
+    {
+        <Blank Icon="search" Text="No file matches" />
+    }
+    <ul class="list">
+        @foreach (SearchHit hit in hits)
+        {
+            <li>
+                <a class="item" href="@Navigation.ToFile(hit.Path, hit.Line)">
+                    <Icon Name="file" />
+                    <span class="item-text">
+                        <span class="item-title">@hit.Path@(hit.Line is { } line ? $":{line}" : null)</span>
+                        @if (hit.Text is not null)
+                        {
+                            <code class="muted">@hit.Text.Trim()</code>
+                        }
+                    </span>
+                </a>
+            </li>
+        }
+    </ul>
+}
+@* Kept while hits show, so that what was opened in it stays open. *@
+<div hidden="@(hits is not null)">
+    <FileTreeView Target="Target" Current="@Current" Reveal="@Reveal" Href="@(path => Navigation.ToFile(path))" End="SizeOf" />
+</div>
+
+@code {
+    private IReadOnlyList<SearchHit>? hits;
+    private FileTarget? searched;
+    private string query = string.Empty;
+    private bool contents;
+
+    /// <summary>Gets or sets the files.</summary>
+    [Parameter, EditorRequired]
+    public FileTarget Target { get; set; } = default!;
+
+    /// <summary>Gets or sets the file shown.</summary>
+    [Parameter]
+    public string? Current { get; set; }
+
+    /// <summary>Gets or sets the file or folder the tree is opened at.</summary>
+    [Parameter]
+    public string? Reveal { get; set; }
+
+    /// <summary>Gets or sets what else stands beside the search.</summary>
+    [Parameter]
+    public RenderFragment? Tools { get; set; }
+
+    private RenderFragment<FileEntry> SizeOf => entry => __builder =>
+    {
+        if (!entry.IsFolder)
+        {
+            <span class="item-end">@entry.Size.Size</span>
+        }
+    };
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (searched != Target)
+        {
+            searched = Target;
+            Clear();
+        }
+    }
+
+    private void Clear()
+    {
+        hits = null;
+        query = string.Empty;
+    }
+
+    private async Task Find()
+    {
+        if (query.Trim().Length == 0)
+        {
+            hits = null;
+            return;
+        }
+
+        try
+        {
+            hits = (await Api.Send(new SearchFiles { Target = Target, Query = query.Trim(), Contents = contents })).Hits;
+        }
+        catch (DevError)
+        {
+            hits = [];
+        }
+    }
+}

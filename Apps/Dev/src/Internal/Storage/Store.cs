@@ -2,7 +2,8 @@ namespace Markwardt.Portal.Dev;
 
 /// <summary>
 /// Everything Dev knows, in memory and written through. All reading and changing happens in <see cref="Run{T}" />,
-/// one at a time; what is changed is saved at the end of it, and undone when it throws.
+/// one at a time; what is changed is saved at the end of it, and undone when it throws. Only the documents it was
+/// handed are compared, so none may be altered later or outside.
 /// </summary>
 internal interface IStore
 {
@@ -11,9 +12,6 @@ internal interface IStore
 
     /// <summary>The loaded suites; only within <see cref="Run{T}" />.</summary>
     IEnumerable<SuiteState> Suites { get; }
-
-    /// <summary>Rises with every change.</summary>
-    long Version { get; }
 
     /// <summary>A loaded suite.</summary>
     /// <param name="id">The suite.</param>
@@ -57,13 +55,6 @@ internal interface IStore
     /// <param name="cancellation">Cancels the read.</param>
     /// <returns>A task.</returns>
     Task Reload(string id, CancellationToken cancellation = default);
-
-    /// <summary>Waits until there is something newer than a version, or a while.</summary>
-    /// <param name="after">The version seen.</param>
-    /// <param name="wait">How long at most.</param>
-    /// <param name="cancellation">Cancels the wait.</param>
-    /// <returns>The version now.</returns>
-    Task<long> Wait(long after, TimeSpan wait, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -73,10 +64,14 @@ internal interface IStore
 /// <param name="rolling">The lines nobody chooses.</param>
 /// <param name="upgrade">Carries older suites over.</param>
 /// <param name="agentUpgrade">Carries suites over to agents.</param>
+/// <param name="levelUpgrade">Makes agents of the levels agents had.</param>
+/// <param name="cycleUpgrade">Makes missions of the cycles that had a prompt.</param>
+/// <param name="imageUpgrade">Gives image engines their two models.</param>
 /// <param name="folders">Where the suites are.</param>
-/// <param name="time">The clock.</param>
+/// <param name="versions">Tells pages what changed.</param>
+/// <param name="topics">Says what a write touches.</param>
 /// <param name="logger">The log.</param>
-internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, ISuiteFolders folders, TimeProvider time, ILogger<Store> logger) : IStore
+internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, IDatabase database, IUrlIds urlIds, IRollingLines rolling, IAccessUpgrade upgrade, IAgentUpgrade agentUpgrade, ILevelUpgrade levelUpgrade, ICycleUpgrade cycleUpgrade, IImageModelUpgrade imageUpgrade, ISuiteFolders folders, IVersions versions, ITopics topics, ILogger<Store> logger) : IStore
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, SuiteState> suites = [];
@@ -84,18 +79,16 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
     private readonly HashSet<string> fresh = [];
     private readonly HashSet<string> missing = [];
     private GlobalState global = new();
-    private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private long version = time.GetUtcNow().ToUnixTimeMilliseconds();
     private bool isLoaded;
+
+    // Whether what is loaded was carried over as far as it can only be once the running version stays.
+    private bool isCarried;
 
     /// <inheritdoc />
     public GlobalState Global => global;
 
     /// <inheritdoc />
     public IEnumerable<SuiteState> Suites => suites.Values;
-
-    /// <inheritdoc />
-    public long Version => Interlocked.Read(ref version);
 
     private string GlobalFile => Path.Combine(portal.DataFolder, "dev.db");
 
@@ -118,6 +111,8 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
                 await Save();
             }
 
+            await Carry();
+
             Dictionary<string, SuiteState> before = new(suites);
             try
             {
@@ -131,11 +126,7 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
                     suites[id] = suite;
                 }
 
-                foreach (IDocuments documents in global.All.Concat(suites.Values.SelectMany(suite => suite.All)))
-                {
-                    documents.Rollback();
-                }
-
+                Rollback();
                 deferred.Clear();
                 throw;
             }
@@ -189,7 +180,8 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
         SuiteState suite = new(id, location);
 
         // A new suite has nothing to carry over.
-        suite.Data.AgentsVersion = 1;
+        suite.Data.AgentsVersion = LevelUpgrade.Version;
+        suite.Data.CyclesVersion = CycleUpgrade.Version;
         suites[id] = suite;
         fresh.Add(id);
         global.Suites.Add(new() { Id = id });
@@ -223,7 +215,8 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
                 suites[id] = suite;
                 Settle(suite);
                 await Save();
-                Bump();
+                await Carry();
+                versions.Raise();
             }
         }
         finally
@@ -251,19 +244,6 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
         }
     }
 
-    /// <inheritdoc />
-    public async Task<long> Wait(long after, TimeSpan wait, CancellationToken cancellation = default)
-    {
-        Task next = changed.Task;
-        if (Version == after)
-        {
-            await Task.WhenAny(next, Task.Delay(wait, cancellation));
-            cancellation.ThrowIfCancellationRequested();
-        }
-
-        return Version;
-    }
-
     private async Task Load(CancellationToken cancellation = default)
     {
         if (isLoaded)
@@ -274,6 +254,7 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
         global = new();
         suites.Clear();
         fresh.Clear();
+        isCarried = false;
         Directory.CreateDirectory(portal.DataFolder);
         await database.Load(GlobalFile, global.All, cancellation);
         await Refresh(cancellation);
@@ -290,7 +271,7 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
     private async Task<bool> Refresh(CancellationToken cancellation = default)
     {
         bool isRead = false;
-        foreach (SuiteEntry entry in global.Suites.Where(entry => !entry.IsOld).ToList())
+        foreach (SuiteEntry entry in global.Suites.Peek().Where(entry => !entry.IsOld).ToList())
         {
             bool isLoadedAlready = suites.TryGetValue(entry.Id, out SuiteState? suite);
             suite ??= new(entry.Id, "");
@@ -303,7 +284,7 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
 
                 if (suites.Remove(entry.Id))
                 {
-                    Bump();
+                    versions.Raise();
                 }
 
                 continue;
@@ -317,7 +298,7 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
                 isRead = true;
                 if (missing.Remove(entry.Id))
                 {
-                    Bump();
+                    versions.Raise();
                 }
             }
         }
@@ -360,12 +341,54 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
         }
     }
 
+    // Apart from the rest, as the previous version could not live with it: until the update stays, it may run again. Each
+    // file is written whole, and what an interruption leaves as it was is carried over the next time.
+    private async Task Carry()
+    {
+        if (isCarried || !portal.IsSettled)
+        {
+            return;
+        }
+
+        try
+        {
+            levelUpgrade.Apply(global);
+            imageUpgrade.Apply(global);
+            foreach (SuiteState suite in suites.Values)
+            {
+                levelUpgrade.Apply(suite, global);
+                cycleUpgrade.Apply(suite, global);
+            }
+        }
+        catch
+        {
+            Rollback();
+            throw;
+        }
+
+        await Save();
+        isCarried = true;
+    }
+
+    private void Rollback()
+    {
+        foreach (IDocuments documents in global.All.Concat(suites.Values.SelectMany(suite => suite.All)))
+        {
+            documents.Rollback();
+        }
+    }
+
     private void Settle(SuiteState suite)
     {
+        isCarried = false;
         urlIds.Settle(suite, suites.Values);
         rolling.Fill(suite);
         upgrade.Apply(suite);
         agentUpgrade.Apply(suite, global);
+        if (global.Suites.Find(suite.Id) is { } entry)
+        {
+            entry.Name = suite.Name;
+        }
     }
 
     private async Task Save()
@@ -376,47 +399,58 @@ internal sealed class Store([FromKeyedServices(DevModule.Key)] IPortal portal, I
             return;
         }
 
-        bool isChanged = false;
-        foreach (SuiteState suite in suites.Values)
+        HashSet<string> touched = [];
+        try
         {
-            // One whose records have gone, as with a lost drive, is not started anew in their place.
-            if (!fresh.Contains(suite.Id) && !File.Exists(suite.File))
+            foreach (SuiteState suite in suites.Values)
             {
-                continue;
+                List<(IDocuments Documents, IReadOnlyList<DocumentWrite> Writes)> changes = [.. suite.All.Select(documents => (documents, documents.Changes()))];
+                List<DocumentWrite> writes = [.. changes.SelectMany(item => item.Writes)];
+
+                // One whose records have gone, as with a lost drive, is not started anew in their place.
+                if (writes.Count > 0 && !fresh.Contains(suite.Id) && !File.Exists(suite.File))
+                {
+                    continue;
+                }
+
+                if (writes.Count > 0)
+                {
+                    await database.Save(suite.File, writes);
+                    fresh.Remove(suite.Id);
+                    touched.UnionWith(writes.SelectMany(write => topics.Of(suite, write)));
+                }
+
+                // Only what is stored counts as such, so that what could not be written is tried again.
+                foreach ((IDocuments documents, IReadOnlyList<DocumentWrite> written) in changes)
+                {
+                    documents.Settle(written);
+                }
+
+                if (writes.Any(write => write.Item is SuiteData) && global.Suites.Find(suite.Id) is { } entry)
+                {
+                    entry.Name = suite.Name;
+                }
             }
 
-            List<DocumentWrite> writes = [.. suite.All.SelectMany(documents => documents.Commit())];
-            if (writes.Count > 0)
+            List<(IDocuments Documents, IReadOnlyList<DocumentWrite> Writes)> own = [.. global.All.Select(documents => (documents, documents.Changes()))];
+            List<DocumentWrite> all = [.. own.SelectMany(item => item.Writes)];
+            if (all.Count > 0)
             {
-                isChanged = true;
-                await database.Save(suite.File, writes);
-                fresh.Remove(suite.Id);
+                await database.Save(GlobalFile, all);
+                touched.UnionWith(all.SelectMany(write => topics.Of(null, write)));
             }
 
-            if (global.Suites.Find(suite.Id) is { } entry && entry.Name != suite.Data.Name)
+            foreach ((IDocuments documents, IReadOnlyList<DocumentWrite> written) in own)
             {
-                entry.Name = suite.Data.Name;
+                documents.Settle(written);
             }
         }
-
-        List<DocumentWrite> own = [.. global.All.SelectMany(documents => documents.Commit())];
-        if (own.Count > 0)
+        finally
         {
-            await database.Save(GlobalFile, own);
+            if (touched.Count > 0)
+            {
+                versions.Raise(touched);
+            }
         }
-
-        // Bookkeeping of the queues is nothing anyone looks at.
-        if (isChanged || own.Any(write => write.Kind is not "outbox" and not "control" and not "meta" and not "computer" and not "upload" and not "account"))
-        {
-            Bump();
-        }
-    }
-
-    private void Bump()
-    {
-        Interlocked.Increment(ref version);
-        TaskCompletionSource previous = changed;
-        changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        previous.SetResult();
     }
 }

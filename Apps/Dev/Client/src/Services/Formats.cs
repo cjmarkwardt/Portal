@@ -89,14 +89,18 @@ internal static class Formats
                 : $"Resets {resets.Shown}";
     }
 
-    extension(ModelList? offered)
+    extension(ImageEngineInfo engine)
     {
-        /// <summary>Words the choice of leaving an image model to the default, naming what that is where it is known.</summary>
-        /// <param name="isLocal">Whether it is a local image server, whose own choice is not known.</param>
-        /// <param name="chosen">The model the image engine uses, or null.</param>
-        /// <returns>The words.</returns>
-        public string ImageDefault(bool isLocal, string? chosen = null)
-            => (chosen ?? (isLocal ? null : offered?.Models.FirstOrDefault()?.Name)) is { } name ? $"Default ({name.AsImageModel})" : "Default";
+        /// <summary>Gets what keeps it from making images, or null for nothing.</summary>
+        public string? Lack => engine.IsLocal ? engine.FastModel is null || engine.StrongModel is null ? "Models Missing" : null : engine.HasKey ? null : "Key Missing";
+
+        /// <summary>Gets its models in words, or null for a local server that has none.</summary>
+        public string? Models
+            => engine is { IsLocal: true, FastModel: null, StrongModel: null } ? null
+                : engine.FastModel == engine.StrongModel ? engine.FastModel?.AsImageModel ?? "Automatic"
+                : $"Fast {engine.FastModel?.AsImageModel ?? engine.Unpicked} · Strong {engine.StrongModel?.AsImageModel ?? engine.Unpicked}";
+
+        private string Unpicked => engine.IsLocal ? "Missing" : "Automatic";
     }
 
     extension(string model)
@@ -112,6 +116,9 @@ internal static class Formats
     {
         /// <summary>Gets a value indicating whether it is limited in tokens rather than in shares of a subscription's windows.</summary>
         public bool CountsTokens => engine.UsesApiKey || engine.Provider == ProviderKind.Local;
+
+        /// <summary>Gets what keeps it from working, or null for nothing.</summary>
+        public string? Lack => engine.NeedsUpdate ? "Update Needed" : !engine.NeedsSignIn ? null : engine.UsesApiKey ? engine.Provider == ProviderKind.Copilot ? "Token Missing" : "Key Missing" : "Logged Out";
 
         /// <summary>Gets its limits in words, or null when it has none.</summary>
         public string? Limits
@@ -177,6 +184,64 @@ internal static class Formats
         /// <summary>Gets a value indicating whether the file is a markdown document.</summary>
         public bool IsMarkdown => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".markdown", StringComparison.OrdinalIgnoreCase);
 
+        /// <summary>Gets the language its code is colored as, by its name, or null where that tells none.</summary>
+        public string? Language
+        {
+            get
+            {
+                string name = path[(path.LastIndexOf('/') + 1)..].ToLowerInvariant();
+                return name switch
+                {
+                    "makefile" or "gnumakefile" => "makefile",
+                    "dockerfile" or "containerfile" => "dockerfile",
+                    "cmakelists.txt" => "cmake",
+                    ".editorconfig" or ".gitconfig" or ".gitmodules" => "ini",
+                    ".bashrc" or ".profile" or ".zshrc" => "bash",
+                    _ => name[(name.LastIndexOf('.') + 1)..] switch
+                    {
+                        _ when !name.Contains('.', StringComparison.Ordinal) => null,
+                        "cs" or "csx" => "csharp",
+                        "js" or "mjs" or "cjs" or "jsx" => "javascript",
+                        "ts" or "mts" or "cts" or "tsx" => "typescript",
+                        "json" or "jsonc" or "webmanifest" => "json",
+                        "html" or "htm" or "xml" or "svg" or "xaml" or "axaml" or "csproj" or "fsproj" or "vbproj" or "proj" or "props" or "targets" or "nuspec" or "config" or "resx" or "slnx" or "razor" or "cshtml" or "plist" => "xml",
+                        "css" => "css",
+                        "scss" => "scss",
+                        "less" => "less",
+                        "py" or "pyw" => "python",
+                        "sh" or "bash" or "zsh" => "bash",
+                        "ps1" or "psm1" or "psd1" => "powershell",
+                        "bat" or "cmd" => "dos",
+                        "yml" or "yaml" => "yaml",
+                        "toml" or "ini" or "cfg" or "conf" or "env" or "service" or "socket" or "timer" or "desktop" => "ini",
+                        "md" or "markdown" => "markdown",
+                        "sql" => "sql",
+                        "c" or "h" => "c",
+                        "cpp" or "cc" or "cxx" or "hpp" or "hh" or "hxx" or "ino" => "cpp",
+                        "java" => "java",
+                        "kt" or "kts" => "kotlin",
+                        "go" => "go",
+                        "rs" => "rust",
+                        "rb" => "ruby",
+                        "php" => "php",
+                        "swift" => "swift",
+                        "m" or "mm" => "objectivec",
+                        "lua" => "lua",
+                        "r" => "r",
+                        "pl" or "pm" => "perl",
+                        "vb" => "vbnet",
+                        "fs" or "fsi" or "fsx" => "fsharp",
+                        "dart" => "dart",
+                        "proto" => "protobuf",
+                        "graphql" or "gql" => "graphql",
+                        "cmake" => "cmake",
+                        "diff" or "patch" => "diff",
+                        _ => null,
+                    },
+                };
+            }
+        }
+
         /// <summary>Gets a value indicating whether the file is a picture, by its name.</summary>
         public bool IsPicture => new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg" }.Any(end => path.EndsWith(end, StringComparison.OrdinalIgnoreCase));
     }
@@ -220,6 +285,73 @@ internal static class Formats
 
         /// <summary>Gets a value indicating whether nothing more is done in the state.</summary>
         public bool IsOver => state is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+    }
+
+    extension(CycleState state)
+    {
+        /// <summary>Gets the style of the state's badge.</summary>
+        public string Style
+            => state switch
+            {
+                CycleState.Running => "accent",
+                CycleState.Waiting or CycleState.Paused => "warn",
+                CycleState.Stopped => "bad",
+                _ => "good",
+            };
+
+        /// <summary>Gets a value indicating whether it is resumed from there rather than paused.</summary>
+        public bool CanResume => state is CycleState.Paused or CycleState.Stopped;
+    }
+
+    extension(CycleChangeStatus status)
+    {
+        /// <summary>Gets what the status is called.</summary>
+        public string Shown
+            => status switch
+            {
+                CycleChangeStatus.NeedsYou => "Needs You",
+                CycleChangeStatus.Gone => "Cancelled",
+                _ => status.ToString(),
+            };
+
+        /// <summary>Gets the class that colors it.</summary>
+        public string Style
+            => status switch
+            {
+                CycleChangeStatus.Working => "is-working",
+                CycleChangeStatus.NeedsYou => "is-waiting",
+                CycleChangeStatus.Stuck => "is-stuck",
+                CycleChangeStatus.Merged => "is-merged",
+                _ => "is-gone",
+            };
+    }
+
+    extension(CycleSummary cycle)
+    {
+        /// <summary>Returns when a mission next picks, in words.</summary>
+        /// <param name="now">The time it is.</param>
+        /// <returns>The words, or null while it has no room to or is not active.</returns>
+        public string? Picks(DateTimeOffset now)
+            => cycle.IsPicking ? "Picking" : cycle.NextPick is not { } next ? null : next <= now ? "Picks Next" : $"Picks {next.Shown}";
+    }
+
+    extension(int minutes)
+    {
+        /// <summary>Gets a number of minutes in the unit that says it most simply, such as <c>2 hours</c> or <c>day</c>.</summary>
+        public string Span
+        {
+            get
+            {
+                (int count, string unit) = minutes % 1440 == 0 ? (minutes / 1440, "day") : minutes % 60 == 0 ? (minutes / 60, "hour") : (minutes, "minute");
+                return count == 1 ? unit : $"{count} {unit}s";
+            }
+        }
+    }
+
+    extension(ProductView product)
+    {
+        /// <summary>Gets the product as lists and dialogs name it.</summary>
+        public ProductSummary Summary => new() { Id = product.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
     }
 
     extension(RunState state)

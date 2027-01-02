@@ -49,9 +49,12 @@ internal interface IJobQueue
     void Answer(AnswerImage answer);
 
     /// <summary>Counts the jobs of a suite.</summary>
-    /// <param name="suiteId">The suite.</param>
+    /// <param name="suite">The suite.</param>
     /// <returns>Those running and those waiting.</returns>
-    (int Running, int Queued) Count(string suiteId);
+    (int Running, int Queued) Count(SuiteRef suite);
+
+    /// <summary>Drops the jobs kept from before a restart, which nobody follows any more.</summary>
+    void Discard();
 
     /// <summary>Takes up the jobs kept from before a restart.</summary>
     /// <param name="cancellation">Cancels the request.</param>
@@ -271,11 +274,20 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecor
     }
 
     /// <inheritdoc />
-    public (int Running, int Queued) Count(string suiteId)
+    public (int Running, int Queued) Count(SuiteRef suite)
     {
         lock (gate)
         {
-            return (running.Values.Count(active => active.Context.Record.Suite.Id == suiteId), queued.Count(job => job.Suite.Id == suiteId));
+            return (running.Values.Count(active => active.Context.Record.Suite.IsSame(suite)), queued.Count(job => job.Suite.IsSame(suite)));
+        }
+    }
+
+    /// <inheritdoc />
+    public void Discard()
+    {
+        foreach (string file in files.List("jobs").ToList())
+        {
+            files.Delete(file);
         }
     }
 
@@ -294,9 +306,11 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecor
                 continue;
             }
 
-            if (job is { IsStarted: true, IsPrompted: true, Work: { Kind: JobKind.Work } work })
+            if (job is { IsStarted: true, Work: { } work })
             {
-                job.Work = work with { Continue = true, Prompt = "Continue the work where it stopped.", Attachments = [] };
+                job.Work = job.IsPrompted
+                    ? work with { Prompt = "Continue the work where it stopped.", Attachments = [], KeepsUnsent = true }
+                    : work with { KeepsUnsent = true };
                 await files.Write($"jobs/{job.Id}.json", job, cancellation);
             }
 
@@ -332,7 +346,6 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecor
     // What a job waits for besides memory.
     private string? Blocked(JobRecord job)
         => running.Values.Any(active => active.Context.Record.Key == job.Key) ? "Waiting for the change's other work"
-            : !job.IsSmall && job.IsLocalModel && running.Values.Any(active => active.Context.Record.IsLocalModel && !active.Context.Record.IsSmall) ? "Waiting for the local model"
             : null;
 
     // Whether there is memory for one more piece of work. One always runs, whatever it takes.
@@ -428,7 +441,7 @@ internal sealed class JobQueue(IDataFiles files, IEventLog events, Func<JobRecor
                         continue;
                     }
 
-                    if (job.IsSmall || !(isShort |= !HasRoom()))
+                    if (!(isShort |= !HasRoom()))
                     {
                         next = job;
                         break;

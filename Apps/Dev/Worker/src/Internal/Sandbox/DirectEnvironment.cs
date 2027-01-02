@@ -14,12 +14,17 @@ internal sealed class DirectEnvironment(string path, string? problem) : IWorkEnv
     public string Inside => path;
 
     /// <inheritdoc />
+    public string? TempFolder => null;
+
+    /// <inheritdoc />
     public string? SetupProblem => problem;
 
     /// <inheritdoc />
-    public Process Start(string workingFolder, string command)
+    public Process Start(string workingFolder, string command, string? temp = null)
     {
         ProcessStartInfo start = new("/bin/sh") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetFullPath(workingFolder, path) };
+
+        start.Environment["LIVEAI_TEMP"] = temp;
 
         // The shell in between keeps the worker from being the command's parent, and setsid gives the command a group of its own, so that it cannot signal the worker.
         start.ArgumentList.Add("-c");
@@ -28,6 +33,10 @@ internal sealed class DirectEnvironment(string path, string? problem) : IWorkEnv
         start.ArgumentList.Add(command);
         return Process.Start(start) ?? throw new InvalidOperationException("The command could not be started.");
     }
+
+    /// <inheritdoc />
+    public Process? StartFiles()
+        => null;
 
     /// <inheritdoc />
     public ValueTask DisposeAsync()

@@ -11,8 +11,8 @@ public sealed class RunnerFlowTests
     public async Task ARunnerIsRegisteredGivenAnEngineThatWorksOnAChangeRunsAnActionBetweenPromptsAndLosesTheEngine()
     {
         string root = Directory.CreateTempSubdirectory("devr-").FullName;
-        await using WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "s.sock"), Data = Path.Combine(root, "server"), IsDirect = true, IsStandIn = true });
-        await using WebApplication local = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "l.sock"), Data = Path.Combine(root, "local"), IsDirect = true, IsRunner = true, IsStandIn = true });
+        await using WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "s.sock"), Data = Path.Combine(root, "server"), IsDirect = true });
+        await using WebApplication local = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = Path.Combine(root, "l.sock"), Data = Path.Combine(root, "local"), IsDirect = true, IsRunner = true, Prompter = new StandInScript().Open });
         await worker.StartAsync();
         await local.StartAsync();
         try
@@ -24,21 +24,22 @@ public sealed class RunnerFlowTests
 
             Asked asked = new();
             using HttpClient http = new(asked);
-            Mock<IPortal> localPortal = new();
-            localPortal.Setup(item => item.WorkerSocket).Returns(Path.Combine(root, "l.sock"));
-            await using LocalWorkerStand localWorker = new(new WorkerClient(localPortal.Object));
+            await using LocalWorkerStand localWorker = new(Path.Combine(root, "l.sock"));
             RunnerPaths paths = new(Path.Combine(root, "runner")) { Downloads = Path.Combine(root, "downloads") };
             paths.Create();
             Directory.CreateDirectory(paths.Temporary);
-            Directory.CreateDirectory(paths.Blobs);
             ConfigStore configs = new(paths);
             await configs.Change(_ => new() { Url = url, MachineId = "machine" }, stop.Token);
             Mock<IDotnet> dotnet = new();
             dotnet.Setup(item => item.Sdk(It.IsAny<CancellationToken>())).ReturnsAsync("dotnet");
             Mock<IUpdater> updater = new();
-            updater.Setup(item => item.Version).Returns("1.0.0");
+            updater.Setup(item => item.Version).Returns(rig.RunnerVersion);
             AccountStore accounts = new(paths);
-            CopyStore copies = new(paths);
+            GitTool git = new(paths, new Commands(), http);
+            Repositories repositories = new(paths, git);
+            StateFetcher fetcher = new(new PackProtocol());
+            CopyStore copies = new(paths, repositories, fetcher);
+            ContentStore contents = new(paths);
             WorkerFeed feed = new(localWorker);
             int port = FreePort();
             DevAddress address = new(url, at => new DevClient(http, at, string.Empty), configs, TimeProvider.System, TextWriter.Null);
@@ -47,12 +48,17 @@ public sealed class RunnerFlowTests
                 configs,
                 token => new DevClient(http, url, token),
                 copies,
+                repositories,
+                contents,
+                git,
                 new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
-                new WorkRunner(paths, localWorker, accounts, feed),
-                new ScriptRunner(paths, localWorker, copies, feed),
-                new AskRunner(localWorker, accounts),
-                new EngineDesk(localWorker, accounts, TextWriter.Null),
+                new WorkRunner(paths, localWorker, accounts, new ModelServers(paths), feed, fetcher, new WorkPusher(localWorker), new JournalRelay(localWorker), new ImageRelay(paths, localWorker), TimeProvider.System),
+                new ScriptRunner(paths, localWorker, fetcher, contents, feed),
+                new AskRunner(paths, localWorker, accounts, new ModelServers(paths), fetcher, feed, new JournalRelay(localWorker)),
+                new EngineDesk(localWorker, accounts, new ModelServers(paths), feed, new ImageRelay(paths, localWorker), TextWriter.Null),
                 new IsolationState(localWorker),
+                Mock.Of<IIsolationKeeper>(),
+                new LayoutUpgrade(paths, configs),
                 localWorker,
                 updater.Object,
                 Mock.Of<IAutostart>(),
@@ -74,8 +80,8 @@ public sealed class RunnerFlowTests
 
             // The developer's agent is made the suite's, so that all its work goes to this runner.
             await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
-            AgentPick mine = await rig.AddAgent("Mine", "developer", [[engine]]);
-            await rig.Send("developer", new SaveDefaultAgent { SuiteId = rig.SuiteId, Pick = mine });
+            string mine = await rig.AddAgent("Mine", "developer", [[engine]]);
+            await rig.Send("developer", new SaveAgentDefault { SuiteId = rig.SuiteId, Default = new() { Use = DefaultUse.NewChanges, Groups = [[mine]] } });
 
             string change = await rig.Report(text: "Add a script");
             await rig.Send("developer", new SendPrompt
@@ -235,19 +241,6 @@ public sealed class RunnerFlowTests
             string body = await response.Content.ReadAsStringAsync(cancellation);
             Assert.True(response.IsSuccessStatusCode, body);
             return System.Text.Json.JsonSerializer.Deserialize<T>(body, DevJson.Options)!;
-        }
-    }
-
-    /// <summary>The runner's local worker, reached over its socket.</summary>
-    private sealed class LocalWorkerStand(WorkerClient client) : ILocalWorker
-    {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
-            => client.Send(request, cancellation);
-
-        public ValueTask DisposeAsync()
-        {
-            client.Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }

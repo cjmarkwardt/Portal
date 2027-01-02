@@ -4,76 +4,55 @@ public sealed class AgentViewsTests
 {
     private readonly IReadOnlyList<AgentChoice> agents =
     [
-        new()
-        {
-            Id = "daily",
-            Name = "Daily",
-            DefaultLevelId = "standard",
-            Levels = [Level("quick", "Quick"), Level("standard", "Standard")],
-        },
-        new() { Id = "deep", Name = "Deep", Owner = new() { Id = "u", Name = "Ada" }, DefaultLevelId = "gone", Levels = [Level("only", "Only")] },
+        new() { Id = "daily", Name = "Daily", Usage = new() },
+        new() { Id = "deep", Name = "Deep", Owner = new() { Id = "u", Name = "Ada" }, Usage = new() },
     ];
 
     [Fact]
-    public void APickIsNamedByItsAgentAndLevel()
+    public void AnAgentIsNamedWithWhoseItIs()
     {
-        Assert.Equal("Daily · Quick", agents.Named(Pick("daily", "quick")));
-        Assert.Null(agents.Named(Pick("daily", "only")));
-        Assert.Null(agents.Named((AgentPick?)null));
+        Assert.Equal(("Daily", null), (agents.Named("daily"), agents.Named((string?)null)));
+        Assert.Equal(("Daily", "Deep (Ada)"), (agents[0].Titled, agents[1].Titled));
     }
 
     [Fact]
-    public void GroupsAreNamedInOrderWithoutWhatIsGone()
-        => Assert.Equal("Daily · Quick, Deep · Only then Daily · Standard",
-            agents.Named([[Pick("daily", "quick"), Pick("deep", "only")], [Pick("gone", "quick")], [Pick("daily", "standard")]]));
-
-    [Fact]
-    public void PickingAnAgentSelectsItsDefaultLevelOrItsFirst()
+    public void GroupsAreNamedInOrderAndSayWhatIsGone()
     {
-        Assert.Equal(Pick("daily", "standard"), agents[0].DefaultPick);
-        Assert.Equal(Pick("deep", "only"), agents[1].DefaultPick);
-        Assert.Equal("Deep (Ada)", agents[1].Titled);
+        Assert.Equal("Daily, Deep then Not Available then Daily", agents.Named([["daily", "deep"], ["gone"], [], ["daily"]]));
+        Assert.Equal("", agents.Named([]));
     }
 
     [Theory]
     [InlineData(true, false, null)]
     [InlineData(false, true, "At Limit")]
     [InlineData(false, false, "Unavailable")]
-    public void ALevelSaysWhyNothingIsAvailable(bool available, bool atLimit, string? notice)
-        => Assert.Equal(notice, new LevelUsage { LevelId = "l", IsAvailable = available, IsAtLimit = atLimit }.Notice);
+    public void AnAgentSaysWhyNothingIsAvailable(bool available, bool atLimit, string? notice)
+        => Assert.Equal(notice, new AgentUsage { IsAvailable = available, IsAtLimit = atLimit }.Notice);
 
     [Fact]
-    public void ALevelHeldByASecondaryLimitNamesIt()
-        => Assert.Equal("Fable At Limit", new LevelUsage { LevelId = "l", IsAtLimit = true, LimitedBy = "Fable" }.Notice);
+    public void APausedAgentSaysSo()
+        => Assert.Equal("Paused", new AgentUsage { IsPaused = true }.Notice);
 
     [Fact]
-    public void ALevelMarksUseBehindItsFirstGroup()
+    public void AnAgentHeldByASecondaryLimitNamesIt()
+        => Assert.Equal("Fable At Limit", new AgentUsage { IsAtLimit = true, LimitedBy = "Fable" }.Notice);
+
+    [Fact]
+    public void AnAgentMarksUseBehindItsFirstGroup()
     {
-        LevelUsage usage = new() { LevelId = "l", Groups = [new() { Engines = [new() { IsInUse = true }] }, new() { Engines = [new()] }] };
+        AgentUsage usage = new() { Groups = [new() { Engines = [new() { IsInUse = true }] }, new() { Engines = [new()] }] };
 
         Assert.False(usage.IsInUseLater);
         Assert.True((usage with { Groups = [new() { Engines = [new()] }, new() { Engines = [new() { IsInUse = true }] }] }).IsInUseLater);
     }
 
     [Fact]
-    public void AnOwnAgentIsOfferedWithTheUsageOfEachLevel()
+    public void TheModelsAreNamedByGroup()
     {
-        AgentView view = new()
-        {
-            Agent = new() { Id = "a", Name = "Mine", DefaultLevelId = "l", Levels = [new() { Id = "l", Name = "Standard" }, new() { Id = "m", Name = "Careful" }] },
-            Usage = [new() { LevelId = "l", IsAvailable = true }],
-        };
+        AgentModel opus = new() { Provider = ProviderKind.Claude, Model = "opus 5.6", Effort = "high" };
+        AgentUsage usage = new() { Groups = [new() { Models = [opus, opus, new() { Provider = ProviderKind.Codex }] }, new(), new() { Models = [new() { Provider = ProviderKind.Local, Model = "qwen" }] }] };
 
-        AgentChoice choice = view.Choice();
-
-        Assert.Equal(["Standard", "Careful"], choice.Levels.Select(level => level.Name));
-        Assert.True(choice.Levels[0].Usage.IsAvailable);
-        Assert.Equal("m", choice.Levels[1].Usage.LevelId);
+        Assert.Equal("Claude Opus 5.6 High, Codex then Local Qwen", usage.Models);
+        Assert.Equal("", new AgentUsage().Models);
     }
-
-    private static LevelChoice Level(string id, string name)
-        => new() { Id = id, Name = name, Usage = new() { LevelId = id } };
-
-    private AgentPick Pick(string agent, string level)
-        => new() { AgentId = agent, LevelId = level };
 }

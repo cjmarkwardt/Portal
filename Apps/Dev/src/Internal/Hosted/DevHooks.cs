@@ -133,7 +133,7 @@ internal sealed class DevHooks([FromKeyedServices(DevModule.Key)] IPortal portal
                     state.GitTokens.Add(token);
                 }
 
-                List<DocumentWrite> writes = [.. state.All.SelectMany(documents => documents.Commit())];
+                List<DocumentWrite> writes = [.. state.All.SelectMany(documents => documents.Changes())];
                 if (writes.Count > 0)
                 {
                     await database.Save(file, writes, cancellation);
@@ -145,6 +145,8 @@ internal sealed class DevHooks([FromKeyedServices(DevModule.Key)] IPortal portal
     /// <inheritdoc />
     public async Task Settled(CancellationToken cancellation = default)
     {
+        // What is kept is carried over by the first use of it from now on, which need not wait for anyone to come by.
+        await store.Run(() => { }, cancellation);
         await upgrade.Run(cancellation);
         await DropOldNotices(cancellation);
     }
@@ -176,7 +178,7 @@ internal sealed class DevHooks([FromKeyedServices(DevModule.Key)] IPortal portal
             }
         }
 
-        List<DocumentWrite> writes = [.. old.SelectMany(documents => documents.Commit())];
+        List<DocumentWrite> writes = [.. old.SelectMany(documents => documents.Changes())];
         if (writes.Count > 0)
         {
             await database.Save(file, writes, cancellation);

@@ -1,116 +1,30 @@
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
-    <div class="file-tools">
-        <form class="search" role="search" @onsubmit="Find">
-            <Icon Name="search" />
-            <input type="search" aria-label="Search Files" placeholder="@(contents ? "Search Contents" : "Search Names")" @bind="query" @bind:event="oninput" />
-        </form>
-        <label class="check"><input type="checkbox" class="switch" @bind="contents" @bind:after="Find" /> Contents</label>
-        @if (!string.IsNullOrEmpty(ProductId))
-        {
-            <button type="button" class="quiet small" @onclick="() => cloning = true"><Icon Name="copy" />Clone</button>
-        }
-    </div>
-    <nav class="path" aria-label="Folder">
-        <a href="@Link(string.Empty, null)">@(owner?.Name ?? "Files")</a>
-        @foreach ((string name, string path) in Folders)
-        {
-            <span aria-hidden="true">/</span>
-            <a href="@Link(path, null)" @key="path">@name</a>
-        }
-        @if (File is not null)
-        {
-            <span aria-hidden="true">/</span>
-            <span class="path-file">@File[(File.LastIndexOf('/') + 1)..]</span>
-        }
-    </nav>
-    <div class="files@(File is not null ? " open" : string.Empty)">
+    <div class="files@(shown is not null ? " open" : string.Empty)">
         <div class="card flush file-list">
-            @if (hits is not null)
-            {
-                <div class="card-head">
-                    <span>@hits.Count found</span>
-                    <button type="button" class="ghost small" @onclick="() => { hits = null; query = string.Empty; }"><Icon Name="close" />Clear</button>
-                </div>
-                @if (hits.Count == 0)
-                {
-                    <Blank Icon="search" Text="No file matches" />
-                }
-                <ul class="list">
-                    @foreach (SearchHit hit in hits)
+            <FileNavigator Target="Target" Current="@shown" Reveal="@reveal">
+                <Tools>
+                    @if (!string.IsNullOrEmpty(ProductId))
                     {
-                        <li>
-                            <a class="item" href="@Link(Parent(hit.Path), hit.Path)">
-                                <Icon Name="file" />
-                                <span class="item-text">
-                                    <span class="item-title">@hit.Path@(hit.Line is { } line ? $":{line}" : null)</span>
-                                    @if (hit.Text is not null)
-                                    {
-                                        <code class="muted">@hit.Text.Trim()</code>
-                                    }
-                                </span>
-                            </a>
-                        </li>
+                        <button type="button" class="quiet small" @onclick="() => cloning = true"><Icon Name="copy" />Clone</button>
                     }
-                </ul>
-            }
-            else
-            {
-                <ul class="list">
-                    @if (Folder.Length > 0)
-                    {
-                        <li><a class="item" href="@Link(Parent(Folder), null)" title="Up"><Icon Name="up" /><span class="item-title muted">..</span></a></li>
-                    }
-                    @foreach (FileEntry entry in entries)
-                    {
-                        <li @key="entry.Path">
-                            <a class="@(entry.Path == File ? "item current" : "item")" href="@(entry.IsFolder ? Link(entry.Path, null) : Link(Folder, entry.Path))">
-                                <span class="@(entry.IsFolder ? "folder-icon" : "file-icon")"><Icon Name="@(entry.IsFolder ? "folder" : "file")" /></span>
-                                <span class="item-title">@entry.Name</span>
-                                @if (!entry.IsFolder)
-                                {
-                                    <span class="item-end">@entry.Size.Size</span>
-                                }
-                            </a>
-                        </li>
-                    }
-                </ul>
-                @if (entries.Count == 0)
-                {
-                    <Blank Icon="folder" Text="Empty" />
-                }
-            }
+                </Tools>
+            </FileNavigator>
         </div>
-        @if (File is not null)
+        @if (shown is not null)
         {
             <div class="card flush preview">
-                <div class="card-head">
-                    <span class="with-icon"><Icon Name="file" /><strong>@File[(File.LastIndexOf('/') + 1)..]</strong> <span class="muted small">@content?.Size.Size</span></span>
-                    <span class="actions">
-                        <WrapSwitch />
+                <OpenFile Target="Target" Path="@shown" At="At" Diff="@(asDiff && Altered is { } altered ? DiffOf(altered) : null)">
+                    <Tools>
                         @if (Altered is not null)
                         {
                             <StateSwitch Label="View" Text="@(asDiff ? "Diff" : "File")" Other="@(asDiff ? "File" : "Diff")" Glyph="@(asDiff ? "diff" : "file")" OnSwitch="() => asDiff = !asDiff" />
                         }
-                        @if (!asDiff && content?.HasSource == true)
-                        {
-                            <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
-                        }
-                        <a class="button ghost small" href="@Link(Folder, null)" title="Close" aria-label="Close"><Icon Name="close" /></a>
-                    </span>
-                </div>
-                @if (asDiff && Altered is { } altered)
-                {
-                    <Diff @key="altered.Path" File="altered" Comments="[]" SuiteId="@(owner?.SuiteId ?? string.Empty)" StartOpen="true" OnComment="NoComment" />
-                }
-                else if (refusal is not null)
-                {
-                    <Blank Icon="alert" Text="@refusal" />
-                }
-                else if (content is not null)
-                {
-                    <FileView Content="content" Source="source" Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
-                }
+                    </Tools>
+                    <End>
+                        <a class="button ghost small" href="@Closed" title="Close" aria-label="Close"><Icon Name="close" /></a>
+                    </End>
+                </OpenFile>
             </div>
         }
     </div>
@@ -125,17 +39,11 @@
 
 @code {
     private bool cloning;
-    private IReadOnlyList<FileEntry> entries = [];
-    private IReadOnlyList<SearchHit>? hits;
-    private FileContent? content;
     private ProductView? owner;
-    private string? refusal;
-    private string query = string.Empty;
-    private bool contents;
-    private bool source;
+    private string? shown;
+    private string? reveal;
     private bool asDiff;
     private IReadOnlyList<ChangedFile> changed = [];
-    private string? shown;
 
     /// <summary>Gets or sets the address of these files within Dev.</summary>
     [Parameter, EditorRequired]
@@ -157,32 +65,30 @@
     [Parameter]
     public string? ChangeId { get; set; }
 
-    /// <summary>Gets or sets the folder shown.</summary>
+    /// <summary>Gets or sets the folder the tree is opened at.</summary>
     [SupplyParameterFromQuery]
     public string? Path { get; set; }
 
-    /// <summary>Gets or sets the file shown.</summary>
+    /// <summary>Gets or sets the file or folder shown.</summary>
     [SupplyParameterFromQuery]
     public string? File { get; set; }
+
+    /// <summary>Gets or sets the line of the file shown.</summary>
+    [SupplyParameterFromQuery]
+    public int? At { get; set; }
 
     /// <inheritdoc />
     protected override string Key => $"{ProductId} {LineId} {ReleaseId} {ChangeId}";
 
-    private string Folder => Path ?? string.Empty;
+    /// <inheritdoc />
+    protected override Watched? Watching => null;
 
     // The file shown, where the change these are the files of altered it and it is still there.
-    private ChangedFile? Altered => changed.FirstOrDefault(file => file.Path == File && file.Status != "deleted");
+    private ChangedFile? Altered => changed.FirstOrDefault(file => file.Path == shown && file.Status != "deleted");
 
     private FileTarget Target => new() { ProductId = ProductId ?? string.Empty, LineId = LineId, ReleaseId = ReleaseId, ChangeId = ChangeId };
 
-    private IReadOnlyList<(string Name, string Path)> Folders
-    {
-        get
-        {
-            string[] names = Folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            return [.. names.Select((name, index) => (name, string.Join('/', names[..(index + 1)])))];
-        }
-    }
+    private string Closed => Navigation.GetUriWithQueryParameters(Navigation.Uri.Split('#')[0], new Dictionary<string, object?> { ["path"] = null, ["file"] = null, ["at"] = null });
 
     // Files are read when the address changes, not with every change on the server.
     /// <inheritdoc />
@@ -193,18 +99,15 @@
     /// <inheritdoc />
     protected override void Reset()
     {
-        hits = null;
-        query = string.Empty;
-        entries = [];
         owner = null;
-        changed = [];
         shown = null;
+        reveal = null;
+        changed = [];
     }
 
     /// <inheritdoc />
     protected override async Task Load()
     {
-        string? file = File;
         if (owner is null)
         {
             try
@@ -217,17 +120,20 @@
             }
         }
 
-        entries = (await Api.Send(new ListFiles { Target = Target, Path = Folder })).Files;
-        content = null;
-        refusal = null;
+        // A link may name a folder, which is opened with its README, or a file that is not there, which says so.
+        FileFound? found = string.IsNullOrEmpty(File) ? null : await Api.Locate(Target, File);
+        string? next = found is null ? null : found.IsMissing ? File : found.File;
+
         // A file is shown as it is, whichever way the one before it was.
-        if (file != shown)
+        if (next != shown)
         {
-            shown = file;
             asDiff = false;
         }
 
-        if (file is not null && ChangeId is { } change)
+        shown = next;
+        reveal = found?.Folder ?? next ?? Path;
+
+        if (shown is not null && ChangeId is { } change)
         {
             try
             {
@@ -238,46 +144,13 @@
                 changed = [];
             }
         }
-
-        if (file is not null)
-        {
-            try
-            {
-                content = await Api.Send(new ReadFile { Target = Target, Path = file });
-            }
-            catch (DevError error)
-            {
-                refusal = error.Message;
-            }
-        }
     }
+
+    private RenderFragment DiffOf(ChangedFile altered) => __builder =>
+    {
+        <Diff @key="altered.Path" File="altered" ChangeId="@(ChangeId ?? string.Empty)" Comments="[]" SuiteId="@(owner?.SuiteId ?? string.Empty)" StartOpen="true" OnComment="NoComment" />
+    };
 
     private Task NoComment(string path, int line, string comment, IReadOnlyList<string> attachments)
         => Task.CompletedTask;
-
-    private string Parent(string path) => path.Contains('/', StringComparison.Ordinal) ? path[..path.LastIndexOf('/')] : string.Empty;
-
-    private string Link(string folder, string? file)
-    {
-        string[] query = [.. new[] { ("path", folder), ("file", file) }.Where(pair => !string.IsNullOrEmpty(pair.Item2)).Select(pair => $"{pair.Item1}={Uri.EscapeDataString(pair.Item2!)}")];
-        return query.Length == 0 ? Address : $"{Address}?{string.Join('&', query)}";
-    }
-
-    private async Task Find()
-    {
-        if (query.Trim().Length == 0)
-        {
-            hits = null;
-            return;
-        }
-
-        try
-        {
-            hits = (await Api.Send(new SearchFiles { Target = Target, Query = query.Trim(), Contents = contents })).Hits;
-        }
-        catch (DevError)
-        {
-            hits = [];
-        }
-    }
 }

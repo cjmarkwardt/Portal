@@ -25,12 +25,10 @@ internal sealed record WorkerSpec
             Dictionary<string, string> variables = new() { ["PORTAL_WORKER_SOCKET"] = Socket, ["PORTAL_WORKER_DATA"] = Data };
 
             // How the portal was told to treat a worker under test, passed on as it is.
-            foreach (string name in (string[])["DEV_SANDBOX", "DEV_STAND_IN"])
+            string sandbox = "DEV_SANDBOX";
+            if (System.Environment.GetEnvironmentVariable(sandbox) is { } value)
             {
-                if (System.Environment.GetEnvironmentVariable(name) is { } value)
-                {
-                    variables[name] = value;
-                }
+                variables[sandbox] = value;
             }
 
             return variables;

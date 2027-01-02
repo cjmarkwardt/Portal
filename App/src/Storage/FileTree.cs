@@ -22,16 +22,29 @@ internal interface IFileTree
     /// </summary>
     Task Copy(IReadOnlyList<string> paths, string folder, CancellationToken cancellation = default);
 
-    /// <summary>Checks that every one of the named entries of a folder is the same in another, byte by byte.</summary>
-    /// <returns>What was checked.</returns>
+    /// <summary>
+    /// Copies entries of a folder into another, as <see cref="Copy" /> does, reading each file once. Files that are
+    /// one file under several names are copied once and are one file again.
+    /// </summary>
+    /// <returns>What was copied, as it is copied, a folder after all that is in it. It is on the drive at the end.</returns>
+    /// <exception cref="IOException">Something could not be copied, or changed meanwhile.</exception>
+    IAsyncEnumerable<FileRecord> CopyRecorded(string source, string folder, IReadOnlyList<string> names, CancellationToken cancellation = default);
+
+    /// <summary>Checks that a copy is what was recorded of it, reading every file of it from the drive once.</summary>
     /// <exception cref="IOException">Something differs.</exception>
-    Task<IReadOnlyList<FileRecord>> Verify(string source, string copy, IReadOnlyList<string> names, CancellationToken cancellation = default);
+    Task Verify(string copy, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default);
 
     /// <summary>
     /// Deletes what was recorded and is still as it was then, and folders that are empty afterwards. What changed or
-    /// was added since stays.
+    /// was added since stays. Of a folder, what is in it has to be recorded before it.
     /// </summary>
-    void DeleteRecorded(string folder, IReadOnlyList<FileRecord> records);
+    Task DeleteRecorded(string folder, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default);
+
+    /// <summary>Renames a file or folder, or returns <see langword="false" />, with nothing done, when that would cross drives.</summary>
+    bool Rename(string from, string to);
+
+    /// <summary>Waits until everything written to the drive of a folder is on it.</summary>
+    void Flush(string folder);
 }
 
 /// <inheritdoc />
@@ -39,6 +52,7 @@ internal sealed class FileTree(ICommandRunner commands) : IFileTree
 {
     // Writes to other file systems may keep times less exactly.
     private readonly long precision = TimeSpan.TicksPerSecond * 2;
+    private readonly int together = 1000;
 
     private readonly EnumerationOptions everything = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
 
@@ -115,102 +129,130 @@ internal sealed class FileTree(ICommandRunner commands) : IFileTree
     public async Task Copy(IReadOnlyList<string> paths, string folder, CancellationToken cancellation = default)
     {
         // Hard links are kept among what one run of cp is given.
-        foreach (string[] part in paths.Chunk(1000))
+        foreach (string[] part in paths.Chunk(together))
         {
-            (int code, string output) = await commands.Run("cp", ["-a", "--", .. part, folder], cancellation);
-            if (code != 0)
-            {
-                throw new IOException($"Copying failed: {Short(output)}");
-            }
+            await Run(["-a", "--", .. part, folder], cancellation);
         }
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<FileRecord>> Verify(string source, string copy, IReadOnlyList<string> names, CancellationToken cancellation = default)
+    public async IAsyncEnumerable<FileRecord> CopyRecorded(string source, string folder, IReadOnlyList<string> names, [EnumeratorCancellation] CancellationToken cancellation = default)
     {
-        List<FileRecord> records = [];
-        byte[] one = new byte[128 * 1024];
-        byte[] other = new byte[128 * 1024];
-        Stack<string> remaining = new(names);
-        while (remaining.TryPop(out string? path))
+        // Everything but the contents: folders, links, permissions, times, and empty files that share names as theirs do.
+        foreach (string[] part in names.Chunk(together))
         {
-            cancellation.ThrowIfCancellationRequested();
-            string from = Path.Combine(source, path);
-            string to = Path.Combine(copy, path);
-            FileInfo original = new(from);
-            FileInfo copied = new(to);
-            string? link = original.LinkTarget;
-            if (link != copied.LinkTarget)
-            {
-                throw Differs(path);
-            }
+            await Run(["-a", "--attributes-only", "--", .. part.Select(name => Path.Combine(source, name)), folder], cancellation);
+        }
 
-            if (link is not null)
+        Dictionary<(ulong, ulong), Shared> shared = [];
+        byte[] buffer = new byte[1024 * 1024];
+        Stack<Level> levels = new([new() { Inside = names.GetEnumerator() }]);
+        try
+        {
+            while (levels.TryPeek(out Level? level))
             {
-                records.Add(new FileRecord { Path = path, Target = link });
-                continue;
-            }
+                cancellation.ThrowIfCancellationRequested();
+                if (!level.Inside.MoveNext())
+                {
+                    levels.Pop();
+                    level.Inside.Dispose();
+                    if (level.Record is { } done)
+                    {
+                        yield return Names(Path.Combine(folder, done.Path)).Count() == level.Count ? done : throw Differs(done.Path);
+                    }
 
-            bool isFolder = Directory.Exists(from);
-            if (isFolder != Directory.Exists(to) || (!isFolder && (!original.Exists || !copied.Exists)))
-            {
-                throw Differs(path);
-            }
+                    continue;
+                }
 
-            if (File.GetUnixFileMode(from) != File.GetUnixFileMode(to))
-            {
-                throw new IOException($"The drive did not keep the permissions of {path}.");
-            }
-
-            if (isFolder)
-            {
-                records.Add(new FileRecord { Path = path, IsFolder = true });
-                string[] inside = Names(from);
-                if (!inside.SequenceEqual(Names(to)))
+                level.Count++;
+                string path = Path.Combine(level.Record?.Path ?? string.Empty, level.Inside.Current);
+                string from = Path.Combine(source, path);
+                string to = Path.Combine(folder, path);
+                FileFacts facts = UnixFiles.Look(from) ?? throw Differs(path);
+                FileFacts copy = UnixFiles.Look(to) ?? throw Differs(path);
+                if (facts.Kind != copy.Kind)
                 {
                     throw Differs(path);
                 }
 
-                foreach (string name in inside)
+                if (facts.IsLink)
                 {
-                    remaining.Push(Path.Combine(path, name));
+                    yield return new FileRecord { Path = path, Target = new FileInfo(from).LinkTarget };
+                    continue;
                 }
 
-                continue;
-            }
-
-            if (original.Length != copied.Length || Math.Abs(original.LastWriteTimeUtc.Ticks - copied.LastWriteTimeUtc.Ticks) > precision)
-            {
-                throw Differs(path);
-            }
-
-            // Nothing is read of what is empty, which also keeps a pipe from being waited on.
-            if (original.Length > 0)
-            {
-                await using FileStream first = File.OpenRead(from);
-                await using FileStream second = File.OpenRead(to);
-                int read;
-                while ((read = await first.ReadAtLeastAsync(one, one.Length, throwOnEndOfStream: false, cancellation)) > 0)
+                if (facts.Mode != copy.Mode)
                 {
-                    int matching = await second.ReadAtLeastAsync(other.AsMemory(0, read), read, throwOnEndOfStream: false, cancellation);
-                    if (matching != read || !one.AsSpan(0, read).SequenceEqual(other.AsSpan(0, read)))
-                    {
-                        throw Differs(path);
-                    }
+                    throw Unkept(path);
                 }
-            }
 
-            records.Add(new FileRecord { Path = path, Size = original.Length, Written = original.LastWriteTimeUtc.Ticks });
+                if (facts.IsFolder)
+                {
+                    levels.Push(new() { Record = new() { Path = path, IsFolder = true, Mode = facts.Mode }, Inside = Names(from).GetEnumerator() });
+                    continue;
+                }
+
+                FileRecord record = new() { Path = path, Size = facts.Size, Written = facts.WrittenTicks, Mode = facts.Mode };
+                if (facts.Names > 1 && IsShared(shared, facts, copy, to))
+                {
+                    yield return record;
+                    continue;
+                }
+
+                // Nothing is read of what is empty, which also keeps a pipe from being waited on.
+                yield return facts.IsFile && facts.Size > 0 ? record with { Hash = await Fill(from, to, path, facts, buffer, cancellation) } : record;
+            }
+        }
+        finally
+        {
+            foreach (Level level in levels)
+            {
+                level.Inside.Dispose();
+            }
         }
 
-        return records;
+        UnixFiles.Flush(folder);
     }
 
     /// <inheritdoc />
-    public void DeleteRecorded(string folder, IReadOnlyList<FileRecord> records)
+    public async Task Verify(string copy, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default)
     {
-        // What is in a folder comes before the folder itself.
-        foreach (FileRecord record in records.OrderByDescending(record => record.Path.Length))
+        byte[] buffer = new byte[1024 * 1024];
+        await foreach (FileRecord record in records.WithCancellation(cancellation))
+        {
+            string path = Path.Combine(copy, record.Path);
+            FileFacts? facts = UnixFiles.Look(path);
+            if (facts is null || facts.IsFolder != record.IsFolder || (facts.IsLink ? new FileInfo(path).LinkTarget : null) != record.Target)
+            {
+                throw Differs(record.Path);
+            }
+
+            if (facts.IsLink)
+            {
+                continue;
+            }
+
+            if (record.Mode is { } mode && facts.Mode != mode)
+            {
+                throw Unkept(record.Path);
+            }
+
+            if (!facts.IsFolder && (facts.Size != record.Size || Math.Abs(facts.WrittenTicks - record.Written) > precision))
+            {
+                throw Differs(record.Path);
+            }
+
+            if (record.Hash is not null && await Hash(path, buffer, cancellation) != record.Hash)
+            {
+                throw Differs(record.Path);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteRecorded(string folder, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default)
+    {
+        await foreach (FileRecord record in records.WithCancellation(cancellation))
         {
             string path = Path.Combine(folder, record.Path);
 
@@ -226,7 +268,9 @@ internal sealed class FileTree(ICommandRunner commands) : IFileTree
                 if (file.LinkTarget is null && Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path, "*", everything).Any())
                 {
                     Open(Path.GetDirectoryName(path)!);
-                    Directory.Delete(path);
+
+                    // One a drive is mounted on stays, empty.
+                    UnixFiles.Remove(path);
                 }
 
                 continue;
@@ -248,6 +292,102 @@ internal sealed class FileTree(ICommandRunner commands) : IFileTree
             Open(Path.GetDirectoryName(path)!);
             File.Delete(path);
         }
+    }
+
+    /// <inheritdoc />
+    public bool Rename(string from, string to)
+        => UnixFiles.Rename(from, to);
+
+    /// <inheritdoc />
+    public void Flush(string folder)
+        => UnixFiles.Flush(folder);
+
+    private async Task Run(IReadOnlyList<string> arguments, CancellationToken cancellation)
+    {
+        (int code, string output) = await commands.Run("cp", arguments, cancellation);
+        if (code != 0)
+        {
+            throw new IOException($"Copying failed: {Short(output)}");
+        }
+    }
+
+    // Whether a file was copied already under another name, which the copy is then a name of too.
+    private bool IsShared(Dictionary<(ulong, ulong), Shared> shared, FileFacts facts, FileFacts copy, string to)
+    {
+        if (!shared.TryGetValue((facts.Device, facts.Number), out Shared? first))
+        {
+            shared[(facts.Device, facts.Number)] = new() { Number = copy.Number, Path = to, Left = facts.Names - 1 };
+            return false;
+        }
+
+        // Each run of cp only knows the names it was given.
+        if (copy.Number != first.Number)
+        {
+            string parent = Path.GetDirectoryName(to)!;
+            FileFacts kept = UnixFiles.Look(parent)!;
+            Open(parent);
+            File.Delete(to);
+            UnixFiles.Link(first.Path, to);
+            File.SetUnixFileMode(parent, kept.Mode);
+            UnixFiles.SetTimes(parent, kept);
+        }
+
+        if (--first.Left == 0)
+        {
+            shared.Remove((facts.Device, facts.Number));
+        }
+
+        return true;
+    }
+
+    // Writes the contents of a file into its empty copy, and returns their hash.
+    private async Task<string> Fill(string from, string to, string path, FileFacts facts, byte[] buffer, CancellationToken cancellation)
+    {
+        File.SetUnixFileMode(to, facts.Mode | UnixFileMode.UserWrite);
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long size = 0;
+        await using (FileStream reading = new(from, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan))
+        await using (FileStream writing = new(to, FileMode.Open, FileAccess.Write, FileShare.None, 0, FileOptions.Asynchronous))
+        {
+            int read;
+            while ((read = await reading.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellation)) > 0)
+            {
+                hash.AppendData(buffer, 0, read);
+                size += read;
+
+                // What is a hole in a file stays one, as the room was only checked for what it takes.
+                if (facts.Room < facts.Size && !buffer.AsSpan(0, read).ContainsAnyExcept((byte)0))
+                {
+                    writing.Position = size;
+                }
+                else
+                {
+                    await writing.WriteAsync(buffer.AsMemory(0, read), cancellation);
+                }
+            }
+
+            writing.SetLength(size);
+        }
+
+        File.SetUnixFileMode(to, facts.Mode);
+        UnixFiles.SetTimes(to, facts);
+        return size == facts.Size && UnixFiles.Look(from) is { } after && after.Size == facts.Size && after.Written == facts.Written
+            ? Convert.ToHexStringLower(hash.GetHashAndReset())
+            : throw new IOException($"{path} changed while it was copied.");
+    }
+
+    private async Task<string> Hash(string path, byte[] buffer, CancellationToken cancellation)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        UnixFiles.Forget(file);
+        int read;
+        while ((read = await file.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellation)) > 0)
+        {
+            hash.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private bool ThroughLink(string folder, string path)
@@ -274,12 +414,35 @@ internal sealed class FileTree(ICommandRunner commands) : IFileTree
         }
     }
 
-    private string[] Names(string folder)
-        => [.. new DirectoryInfo(folder).EnumerateFileSystemInfos("*", everything).Select(entry => entry.Name).Order(StringComparer.Ordinal)];
+    private IEnumerable<string> Names(string folder)
+        => Directory.EnumerateFileSystemEntries(folder, "*", everything).Select(path => Path.GetFileName(path));
 
     private IOException Differs(string path)
         => new($"The copy of {path} differs.");
 
+    private IOException Unkept(string path)
+        => new($"The drive did not keep the permissions of {path}.");
+
     private string Short(string output)
         => output.Trim() is { Length: > 300 } text ? $"{text[..300]}..." : output.Trim();
+
+    // A folder being copied, or the entries copying starts with.
+    private sealed class Level
+    {
+        public FileRecord? Record { get; init; }
+
+        public required IEnumerator<string> Inside { get; init; }
+
+        public int Count { get; set; }
+    }
+
+    // A file with several names, kept until the last of them was met.
+    private sealed class Shared
+    {
+        public required ulong Number { get; init; }
+
+        public required string Path { get; init; }
+
+        public required uint Left { get; set; }
+    }
 }

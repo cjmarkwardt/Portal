@@ -18,18 +18,17 @@ public sealed class ReportTests
     }
 
     [Fact]
-    public async Task ADeveloperStartsWorkAtOnceWithTheAgentLevelAndLabelsChosen()
+    public async Task ADeveloperStartsWorkAtOnceWithTheAgentAndLabelsChosen()
     {
         await using Rig rig = await Rig.Create();
         IReadOnlyList<string> labels = await Labelled(rig);
-        AgentPick agent = await rig.AddAgent("Two", "owner", [rig.Level([[rig.EngineId]], "Quick", "low"), rig.Level([[rig.EngineId]], "Careful", "high")]);
-        AgentChoice offered = (await rig.Send("developer", new GetReportOptions { ProductId = rig.ProductId })).Agents.Single(item => item.Id == agent.AgentId);
-        string careful = offered.Levels[1].Id;
+        string careful = await rig.AddAgent(rig.Named("Careful", [[rig.EngineId]], "high"), "owner");
+        AgentChoice offered = (await rig.Send("developer", new GetReportOptions { ProductId = rig.ProductId })).Agents.Single(item => item.Id == careful);
 
-        string id = (await rig.Send("developer", Report(rig) with { AgentId = agent.AgentId, LevelId = careful, Start = true, LabelIds = labels })).Id;
+        string id = (await rig.Send("developer", Report(rig) with { AgentId = offered.Id, Start = true, LabelIds = labels })).Id;
 
         ChangeView change = await rig.Change(id);
-        Assert.Equal((ChangeState.Working, agent with { LevelId = careful }, "Two", "Careful"), (change.Summary.State, change.Agent!.Pick, change.Agent.AgentName, change.Agent.LevelName));
+        Assert.Equal((ChangeState.Working, careful, "Careful"), (change.Summary.State, change.Agent!.AgentId, change.Agent.Name));
         Assert.Equal(labels.Take(2).Order(), change.Summary.LabelIds.Order());
         Assert.Empty(change.Prepared);
         Assert.Equal("Add a readme.", Assert.Single(change.Thread).Text);
@@ -59,10 +58,10 @@ public sealed class ReportTests
     {
         await using Rig rig = await Rig.Create();
 
-        string id = (await rig.Send("developer", Report(rig) with { AgentId = rig.Agent.AgentId, AutoComplete = true })).Id;
+        string id = (await rig.Send("developer", Report(rig) with { AgentId = rig.AgentId, AutoComplete = true })).Id;
 
         ChangeView change = await rig.Change(id, "developer");
-        Assert.Equal((ChangeState.Open, rig.Agent, true, false), (change.Summary.State, change.Agent!.Pick, change.AutoComplete, change.AutoMerge));
+        Assert.Equal((ChangeState.Open, rig.AgentId, true, false), (change.Summary.State, change.Agent!.AgentId, change.AutoComplete, change.AutoMerge));
         Assert.Equal("Add a readme.", Assert.Single(change.Prepared).Text);
         Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
@@ -80,7 +79,7 @@ public sealed class ReportTests
         AddChange report = asked switch
         {
             "start" => Report(rig) with { Start = true },
-            "agent" => Report(rig) with { AgentId = rig.Agent.AgentId },
+            "agent" => Report(rig) with { AgentId = rig.AgentId },
             "complete" => Report(rig) with { AutoComplete = true },
             "merge" => Report(rig) with { AutoMerge = true },
             _ => Report(rig) with { LabelIds = labels },
@@ -92,12 +91,11 @@ public sealed class ReportTests
     }
 
     [Fact]
-    public async Task AnUnknownAgentOrLevelOrALinelessStartIsRefused()
+    public async Task AnUnknownAgentOrALinelessStartIsRefused()
     {
         await using Rig rig = await Rig.Create();
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", Report(rig) with { AgentId = "gone" }));
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", Report(rig) with { AgentId = rig.Agent.AgentId, LevelId = "gone" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", Report(rig) with { LineId = null, Start = true }));
 
         Assert.Empty((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes);
@@ -123,9 +121,9 @@ public sealed class ReportTests
         ChangeView change = await rig.Change(id, "developer");
         ChangeView unable = await rig.Change(id, "reporter");
 
-        Assert.Equal((rig.Agent, true), (change.Agent!.Pick, change.Agent.IsDefault));
+        Assert.Equal((rig.AgentId, true), (change.Agent!.AgentId, change.Agent.IsDefault));
         Assert.Equal("Daily", Assert.Single(change.Agents).Name);
-        Assert.Equal(rig.Agent, options.Default);
+        Assert.Equal(rig.AgentId, options.DefaultAgentId);
         Assert.Null(unable.Agent);
         Assert.Empty(unable.Agents);
     }
@@ -139,10 +137,10 @@ public sealed class ReportTests
         ReportOptions reporter = await rig.Send("reporter", new GetReportOptions { ProductId = rig.ProductId });
         ReportOptions developer = await rig.Send("developer", new GetReportOptions { ProductId = rig.ProductId });
 
-        Assert.Equal((false, false, 0, (AgentPick?)null, false), (reporter.CanRun, reporter.CanMerge, reporter.Agents.Count, reporter.Default, reporter.CanAdd));
+        Assert.Equal((false, false, 0, (string?)null, false), (reporter.CanRun, reporter.CanMerge, reporter.Agents.Count, reporter.DefaultAgentId, reporter.CanAdd));
         Assert.Equal(labels.Take(2).Order(), reporter.Labels.Select(label => label.Id).Order());
         Assert.Equal((true, true), (developer.CanRun, developer.CanMerge));
-        Assert.Equal((Assert.Single(developer.Agents).Id, developer.Agents[0].DefaultLevelId), (developer.Default!.AgentId, developer.Default.LevelId));
+        Assert.Equal(Assert.Single(developer.Agents).Id, developer.DefaultAgentId);
         Assert.Equal(labels.Take(2).Order(), developer.Labels.Select(label => label.Id).Order());
         await Assert.ThrowsAsync<DevException>(() => rig.Send("outsider", new GetReportOptions { ProductId = rig.ProductId }));
     }

@@ -5,7 +5,7 @@
 <Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null)
     {
-        <OnScreen Things="@([.. view.Runners.SelectMany(runner => runner.Engines.Select(engine => $"engine:{engine.Engine.Id}").Concat(runner.ImageEngines.Select(engine => $"engine:{engine.Engine.Id}"))).Take(100)])" />
+        <OnScreen Things="@([.. view.Runners.SelectMany(runner => runner.Engines.Select(engine => $"engine:{engine.Engine.Id}").Concat(runner.ImageEngines.SelectMany(engine => new[] { $"engine:{engine.Engine.Id}", $"engine:{engine.Engine.Id}:models" }))).Take(100)])" />
         <header class="page-head">
             <div class="page-title">
                 <h1>Runners</h1>
@@ -115,6 +115,9 @@
     }
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { IsOwn = true };
+
+    /// <inheritdoc />
     protected override async Task Load()
     {
         view = await Api.Send(new GetRunners());
@@ -152,8 +155,8 @@
         </text>;
 
     private IEnumerable<string> EngineWarnings(Runner runner)
-        => runner.Engines.Where(engine => engine.Engine.NeedsSignIn).Select(engine => engine.Engine.UsesApiKey ? "Key Missing" : "Logged Out")
-            .Concat(runner.ImageEngines.Where(engine => !engine.Engine.IsLocal && !engine.Engine.HasKey).Select(_ => "Key Missing"));
+        => runner.Engines.Select(engine => engine.Engine.Lack).OfType<string>()
+            .Concat(runner.ImageEngines.Select(engine => engine.Engine.Lack).OfType<string>());
 
     private IEnumerable<string> RunnerWarnings(Runner runner)
         => runner.Engines.Count > 0 && !runner.IsIsolationReady ? EngineWarnings(runner).Prepend("Setup Needed") : EngineWarnings(runner);

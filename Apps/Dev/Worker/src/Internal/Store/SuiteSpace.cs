@@ -29,7 +29,13 @@ internal sealed record SuiteSpace
     public string Copy(string changeId)
         => $"{Root}/copies/{changeId.AsId()}";
 
-    /// <summary>Gets the git metadata of a change's copy, outside the copy.</summary>
+    /// <summary>Gets the folder for what the AI of a change passes between its file tools and its commands, outside the copy.</summary>
+    /// <param name="changeId">The change.</param>
+    /// <returns>The folder.</returns>
+    public string Temp(string changeId)
+        => $"{Root}/temp/{changeId.AsId()}";
+
+    /// <summary>Gets what git and the worker keep of a change's copy, outside the copy.</summary>
     /// <param name="changeId">The change.</param>
     /// <returns>The folder.</returns>
     public string Metadata(string changeId)
@@ -40,6 +46,12 @@ internal sealed record SuiteSpace
     /// <returns>The file.</returns>
     public string Update(string changeId)
         => $"{Root}/updates/{changeId.AsId()}";
+
+    /// <summary>Gets the folder of the packs of a change that are to be sent to Dev.</summary>
+    /// <param name="changeId">The change.</param>
+    /// <returns>The folder.</returns>
+    public string Outgoing(string changeId)
+        => $"{Root}/outgoing/{changeId.AsId()}";
 
     /// <summary>Gets the folder of a release build or action run.</summary>
     /// <param name="jobId">The job.</param>

@@ -213,7 +213,7 @@ public sealed class DevJourneyTests
     }
 
     [Fact]
-    public async Task ALevelFallsBackToItsSecondEngineAtTheFirstsLimit()
+    public async Task AnAgentFallsBackToItsSecondEngineAtTheFirstsLimit()
     {
         await using DevPortal dev = await DevPortal.Start();
         Workspace work = await Workspace.Create(dev);
@@ -222,23 +222,21 @@ public sealed class DevJourneyTests
             => (await dev.Admin.Send(new SaveEngine { RunnerId = runner, Engine = new() { Id = string.Empty, Name = name, Provider = ProviderKind.Claude, ApiKey = "key", LimitTokens = limit } })).Id;
         string first = await Engine("First", 100);
         string second = await Engine("Second", 1000);
-        string level = Guid.NewGuid().ToString("n");
-        AgentInfo backed = new() { Id = string.Empty, Name = "Backed", DefaultLevelId = level, Levels = [new() { Id = level, Name = "Standard", Groups = [[new AgentTarget { EngineId = first }], [new AgentTarget { EngineId = second }]] }] };
+        AgentInfo backed = new() { Id = string.Empty, Name = "Backed", Groups = [[new AgentTarget { EngineId = first }], [new AgentTarget { EngineId = second }]] };
         string agent = (await dev.Admin.Send(new SaveAgent { Agent = backed })).Id;
         await dev.Admin.Send(new AddSuiteAgent { SuiteId = work.Suite, AgentId = agent, IsShared = true });
         async Task<double> Used(string engine)
             => (await dev.Admin.Send(new GetRunners())).Runners.Single().Engines.Single(item => item.Engine.Id == engine).Engine.Usage.Single().Percent;
 
         string change = await dev.Admin.Report(work.Library, work.LibraryLine, "Two steps");
-        await dev.Admin.Send(new SetAgent { ChangeId = change, Pick = new() { AgentId = agent, LevelId = level } });
+        await dev.Admin.Send(new SetAgent { ChangeId = change, AgentId = agent });
         await dev.Admin.Work(change, "write one.txt 1\ntokens 100");
         Assert.Equal((100, 0), (await Used(first), await Used(second)));
         await dev.Admin.Work(change, "write two.txt 2");
 
-        // The stand-in reports its tokens again when it is told of the earlier turn, now to the second engine.
+        // What was used is counted once, whatever the second engine is told of the earlier turns.
         await dev.Admin.Work(change, "tokens 500\nwrite three.txt 3");
-        Assert.Equal(100, await Used(first));
-        Assert.True(await Used(second) >= 50);
+        Assert.Equal((100, 50), (await Used(first), await Used(second)));
         List<string> files = [.. (await dev.Admin.Send(new GetChangedFiles { ChangeId = change })).Files.Select(file => file.Path)];
         Assert.Equal(["one.txt", "three.txt", "two.txt"], files.Order(StringComparer.Ordinal));
     }

@@ -8,10 +8,11 @@ namespace Markwardt.Portal.Dev;
 /// <param name="removals">Removes engines.</param>
 /// <param name="rules">What engines are held to.</param>
 /// <param name="limits">The engine limits.</param>
+/// <param name="engines">The engines.</param>
 /// <param name="time">The clock.</param>
-internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink link, IRunnerAsks asks, IRemovals removals, IEngineRules rules, IEngineLimits limits, TimeProvider time) : IHandlers
+internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink link, IRunnerAsks asks, IRemovals removals, IEngineRules rules, IEngineLimits limits, IEngines engines, TimeProvider time) : IHandlers
 {
-    // Each reading costs a little of the subscription it reads.
+    // When each was last read, as a page may ask often.
     private readonly ConcurrentDictionary<string, DateTimeOffset> readings = new();
 
     /// <inheritdoc />
@@ -20,6 +21,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         rpc.Add<SaveEngine, IdResult>(Save);
         rpc.Do<RemoveEngine>((request, caller) => removals.Delete(Mine(request.EngineId, caller)));
         rpc.Add<ListEngineModels, ModelList>(Models);
+        rpc.Add<ListEngineConnectors, ConnectorList>(Connectors);
         rpc.Add<EngineAccount, ProviderState>(Account);
         rpc.Add<ReadEngineUsage, Done>(ReadUsage);
         rpc.Add<SaveImageEngine, IdResult>(SaveImages);
@@ -85,6 +87,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                     engine.HasKey = key.ApiKey!.Length > 0;
                     engine.IsUnready = false;
                     rules.SignIn(engine, On(request.RunnerId), info.SignInOf, false);
+                    engine.Connectors = rules.HasConnectors(engine) ? engine.Connectors : [];
                 }
             },
             cancellation);
@@ -152,6 +155,9 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         else
         {
             rules.SignIn(engine, On(runner.Id), info.SignInOf, signedIn);
+
+            // They are of the account it had, and another's are turned on anew.
+            engine.Connectors = had == engine.SignInId ? engine.Connectors : [];
             if (had is not null && had != engine.SignInId && !On(runner.Id).Any(other => other.SignInId == had))
             {
                 Tell(runner.Id, RunnerJobKind.Forget, engine.Provider, null, had);
@@ -184,7 +190,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                 EngineData? engine = request.EngineId is null ? null : Mine(request.EngineId, caller);
                 string? signIn = request.SignInOf is { Length: > 0 } other ? rules.SignInOf(On(runner.Id), other, request.Provider)
                     : engine?.Provider == request.Provider ? engine.SignInId : null;
-                return (Query(runner, RunnerQueryKind.Models, request.Provider) with { EngineId = engine?.Id, SignInId = signIn, ApiKey = request.ApiKey, Server = request.Server ?? engine?.Server }, engine?.Offered ?? []);
+                return (Query(runner, RunnerQueryKind.Models, request.Provider) with { EngineId = engine?.Id, SignInId = signIn, ApiKey = request.ApiKey, Address = engine?.Provider == request.Provider ? engine.Address : null, Server = request.Server ?? engine?.Server }, engine?.Offered ?? []);
             },
             cancellation);
         ReportAnswer answer = await asks.Ask(request.RunnerId, query, cancellation: cancellation);
@@ -197,6 +203,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                     if (store.Global.Engines.Find(id) is { } engine && engine.Provider == request.Provider)
                     {
                         engine.Offered = [.. list.Models];
+                        engine.General = new(list.General);
                     }
                 },
                 cancellation);
@@ -206,6 +213,22 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
         return list.Models.Count == 0 && offered.Count > 0 && !link.IsOnline(request.RunnerId) ? new() { Models = offered } : list;
     }
 
+    private async Task<ConnectorList> Connectors(ListEngineConnectors request, Caller caller, CancellationToken cancellation = default)
+    {
+        (string runnerId, RunnerQuery query) = await store.Run(
+            () =>
+            {
+                EngineData engine = Mine(request.EngineId, caller);
+                RunnerData runner = Own(engine.ComputerId!, caller);
+                return rules.HasConnectors(engine)
+                    ? (runner.Id, Query(runner, RunnerQueryKind.Connectors, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId })
+                    : throw new DevException("Connectors take a Claude or Codex engine that logs in.");
+            },
+            cancellation);
+        ReportAnswer answer = await asks.Ask(runnerId, query, cancellation: cancellation);
+        return answer.Connectors ?? new() { Problem = answer.Problem };
+    }
+
     private async Task<ProviderState> Account(EngineAccount request, Caller caller, CancellationToken cancellation = default)
     {
         (string runnerId, RunnerQuery query) = await store.Run(
@@ -213,12 +236,12 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
             {
                 EngineData engine = Mine(request.EngineId, caller);
                 RunnerData runner = Own(engine.ComputerId!, caller);
-                if (!rules.SignsIn(engine) || request.Action is ProviderAction.Install or ProviderAction.Forget)
+                if (request.Action == ProviderAction.Forget || (!rules.SignsIn(engine) && request.Action is not (ProviderAction.Check or ProviderAction.Install)))
                 {
                     throw new DevException("That text engine does not log in.");
                 }
 
-                return (runner.Id, Query(runner, RunnerQueryKind.Account, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId, Action = request.Action, Code = request.Code });
+                return (runner.Id, Query(runner, RunnerQueryKind.Account, engine.Provider) with { EngineId = engine.Id, SignInId = rules.SignsIn(engine) ? engine.SignInId : null, Action = request.Action, Code = request.Code });
             },
             cancellation);
         ReportAnswer answer = await asks.Ask(runnerId, query, cancellation: cancellation);
@@ -228,7 +251,18 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
             {
                 if (store.Global.Engines.Find(request.EngineId) is { } engine)
                 {
-                    engine.IsUnready = !state.IsSignedIn;
+                    bool lacksMore = rules.SignsIn(engine) ? state is { IsSignedIn: false, IsUnknown: false } : engine is { IsUnready: true, NeedsUpdate: false };
+                    engine.NeedsUpdate = state.NeedsTool;
+                    engine.IsUnready = state.NeedsTool || lacksMore;
+
+                    // The next one to log in may be another account, whose services nobody chose.
+                    if (request.Action == ProviderAction.SignOut && !state.IsSignedIn)
+                    {
+                        foreach (EngineData other in store.Global.Engines.Where(other => other.ComputerId == engine.ComputerId && other.SignInId == engine.SignInId))
+                        {
+                            other.Connectors = [];
+                        }
+                    }
                 }
             },
             cancellation);
@@ -250,7 +284,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                 // Noted before the answer, so that others do not ask meanwhile.
                 readings[engine.Id] = time.GetUtcNow();
                 RunnerData runner = Own(engine.ComputerId!, caller);
-                return (runner.Id, Query(runner, RunnerQueryKind.Usage, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId });
+                return (runner.Id, Query(runner, RunnerQueryKind.Usage, engine.Provider) with { EngineId = engine.Id, SignInId = engine.SignInId, Address = engine.Address });
             },
             cancellation);
         if (due is not { } read)
@@ -258,7 +292,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
             return new();
         }
 
-        ReportAnswer answer = await asks.Ask(read.RunnerId, read.Query, TimeSpan.FromSeconds(30), cancellation);
+        ReportAnswer answer = await asks.Ask(read.RunnerId, read.Query, TimeSpan.FromSeconds(30), cancellation: cancellation);
         if (answer.Problem is not null)
         {
             throw new DevException("The usage could not be read.");
@@ -323,8 +357,9 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
 
         string name = info.Name.Trim();
         string? server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();
-        string? model = string.IsNullOrWhiteSpace(info.Model) ? null : info.Model.Trim();
-        if (model is { Length: > 200 })
+        string? fast = string.IsNullOrWhiteSpace(info.FastModel) ? null : info.FastModel.Trim();
+        string? strong = string.IsNullOrWhiteSpace(info.StrongModel) ? null : info.StrongModel.Trim();
+        if (fast is { Length: > 200 } || strong is { Length: > 200 })
         {
             throw new DevException("That is not a model's name.");
         }
@@ -353,7 +388,7 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
 
         engine.Name = name;
         engine.Server = info.IsLocal ? server : null;
-        engine.Model = model;
+        (engine.FastModel, engine.StrongModel) = (fast, strong);
         engine.LimitImages = info.LimitImages;
         engine.SharedImages = info.SharedImages;
         engine.LimitPeriodHours = info.LimitPeriodHours > 0 ? info.LimitPeriodHours : 24;
@@ -388,11 +423,25 @@ internal sealed class EngineHandlers(IStore store, IAccess access, IRunnerLink l
                 {
                     EngineId = engine?.Id,
                     ApiKey = isLocal || string.IsNullOrWhiteSpace(request.ApiKey) ? null : request.ApiKey.Trim(),
-                    Image = new() { Id = Ids.New(), Prompt = "", IsLocal = isLocal, Server = isLocal ? server : null },
+                    ImageService = new() { IsLocal = isLocal, Server = isLocal ? server : null },
                 });
             },
             cancellation);
         ReportAnswer answer = await asks.Ask(runnerId, query, cancellation: cancellation);
+        if (query is { ApiKey: null, EngineId: { } asked } && answer.Models is { Models.Count: > 0 } offered)
+        {
+            await store.Run(
+                () =>
+                {
+                    if (store.Global.ImageEngines.Find(asked) is { } engine)
+                    {
+                        HashSet<string> names = [.. offered.Models.Select(model => model.Name)];
+                        engines.GiveUp(engine, [.. new[] { engine.FastModel, engine.StrongModel }.OfType<string>().Where(model => !names.Contains(model))]);
+                    }
+                },
+                cancellation);
+        }
+
         return answer.Models ?? new() { Problem = answer.Problem };
     }
 }

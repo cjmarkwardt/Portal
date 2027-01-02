@@ -15,8 +15,11 @@ public sealed record ImageEngineInfo
     /// <summary>The address of the local image server.</summary>
     public string? Server { get; init; }
 
-    /// <summary>The model it uses where a level names none, or null for the default.</summary>
-    public string? Model { get; init; }
+    /// <summary>The model for most images, or null for Automatic, which a local server has none of.</summary>
+    public string? FastModel { get; init; }
+
+    /// <summary>The model for images with fine detail, or null for Automatic, which a local server has none of.</summary>
+    public string? StrongModel { get; init; }
 
     /// <summary>A new OpenAI API key, or null to leave it. Never given out.</summary>
     public string? ApiKey { get; init; }

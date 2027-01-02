@@ -13,5 +13,6 @@
   <Project Path="Apps/Dev/Protocol/Dev.Protocol.csproj" />
   <Project Path="Apps/Dev/Worker/Dev.Worker.csproj" />
   <Project Path="Apps/Dev/Runner/Dev.Runner.csproj" />
+  <Project Path="Apps/Dev/StandIn/Dev.StandIn.csproj" />
   <Project Path="Apps/Dev/Tests/Dev.Tests.csproj" />
 </Solution>

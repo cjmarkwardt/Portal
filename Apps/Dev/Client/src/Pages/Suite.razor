@@ -27,6 +27,10 @@
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
+                @if (Plannable.Count > 0)
+                {
+                    <button type="button" class="quiet" @onclick="() => planning = true"><Icon Name="plus" />Mission</button>
+                }
                 <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
         </PageHead>
@@ -105,6 +109,9 @@
                         <LabelEditor SuiteId="@Id" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
                                      CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
                         break;
+                    case "journal":
+                        <Journal SuiteId="@Id" />
+                        break;
                     case "resources":
                         <SuiteResources @key="Id" SuiteId="@Id" />
                         break;
@@ -139,12 +146,18 @@
     <ChangeDialog SuiteId="@Id" Products="Addable" OnClose="() => adding = false" />
 }
 
+@if (planning)
+{
+    <CycleDialog SuiteId="@Id" Products="Plannable" OnClose="() => planning = false" />
+}
+
 @code {
     private SuiteView? suite;
     private bool creating;
     private ProductImport? retried;
     private bool reporting;
     private bool adding;
+    private bool planning;
     private string name = string.Empty;
     private string urlId = string.Empty;
     private NewProductForm form = new();
@@ -177,8 +190,11 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { SuiteId = Id };
+
     // What a panel shows over the page.
-    private string? Sheet => suite is { IsSingle: false } && Tab is "search" or "members" or "agents" or "instructions" or "labels" or "resources" or "settings" ? Tab : null;
+    private string? Sheet => suite is { IsSingle: false } && Tab is "search" or "members" or "agents" or "instructions" or "labels" or "journal" or "resources" or "settings" ? Tab : null;
 
     private string SheetTitle => Sheet switch { "search" => $"Results For \"{Q}\"", { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}", _ => string.Empty };
 
@@ -260,6 +276,8 @@
         </text>;
 
     private IReadOnlyList<ProductSummary> Reportable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanReport)];
+
+    private IReadOnlyList<ProductSummary> Plannable => suite is null ? [] : [.. suite.Products.Where(product => product.State == LifeState.Active && product.CanRunAi)];
 
     private IReadOnlyList<ProductSummary> Addable => [.. Reportable.Where(product => product.CanAdd)];
 

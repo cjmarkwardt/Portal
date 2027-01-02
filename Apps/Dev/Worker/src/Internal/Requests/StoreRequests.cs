@@ -7,7 +7,6 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="repositories">The repositories.</param>
 /// <param name="copies">The copies of a runner's changes.</param>
 /// <param name="branches">The server's changes, which have no copies.</param>
-/// <param name="options">Whether it is a runner's worker.</param>
 /// <param name="reader">Reads states.</param>
 /// <param name="actions">Reads the actions of states.</param>
 /// <param name="backups">Backs up and restores.</param>
@@ -15,10 +14,15 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="queue">The jobs.</param>
 /// <param name="engine">Holds conversations.</param>
 /// <param name="updates">Updates done away from the server.</param>
-/// <param name="sources">Lists files to be served.</param>
+/// <param name="sources">Finds states to be served.</param>
+/// <param name="pushes">Takes in what runners push.</param>
+/// <param name="states">What a runner gets and gives back.</param>
+/// <param name="names">Says which files are kept by pointer.</param>
 /// <param name="tidier">Removes what nothing needs.</param>
 /// <param name="lfs">Says where large files are.</param>
-internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates, ISourceStore sources, ITidier tidier, IChangeBranches branches, ILfs lfs, WorkerOptions options) : IRequestGroup
+/// <param name="search">Finds files.</param>
+/// <param name="differences">Says what changes altered.</param>
+internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositories, ICopyStore copies, ITreeReader reader, IActionsReader actions, IBackupStore backups, IImporter importer, IJobQueue queue, IEngine engine, ILocalUpdates updates, ISourceStore sources, IPushStore pushes, IStateStore states, ILfsNames names, ITidier tidier, IChangeBranches branches, ILfs lfs, ITreeSearch search, IDifferences differences) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -34,7 +38,6 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<PrepareUpdate, PreparedUpdate>(async (request, cancellation) => await updates.Prepare(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ApplyUpdate, CheckpointResult>(async (request, cancellation) => await updates.Apply(await Open(request.Work.Suite, cancellation), request, cancellation));
         routes.Add<AbortUpdate>(async (request, cancellation) => await updates.Abort(await Open(request.Suite, cancellation), request.ChangeId, cancellation));
-        routes.Add<ImportFolder>(Import);
         routes.Add<ImportRepository, ImportResult>(async (request, cancellation) => await importer.Import(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<CancelImport>(async (request, _) => await importer.Cancel(request.ProductId));
         routes.Add<DeleteCopy>(DeleteCopy);
@@ -45,20 +48,26 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         routes.Add<DeleteSuiteData>(DeleteSuite);
         routes.Add<ListTree, FileList>(async (request, cancellation) => await reader.List(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ReadTreeFile, FileContent>(async (request, cancellation) => await reader.Read(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<SearchTree, SearchHits>(async (request, cancellation) => await reader.Search(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<DiffChange, ChangedFiles>(async (request, cancellation) => await reader.Diff(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<GetPatch, TextResult>(async (request, cancellation) => await reader.Patch(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<SearchTree, SearchHits>(async (request, cancellation) => await search.Search(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<DiffChange, ChangedFiles>(async (request, cancellation) => await differences.List(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<DiffFile, FileDiff>(async (request, cancellation) => await differences.Read(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<GetPatch, TextResult>(async (request, cancellation) => await differences.Patch(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<ReadActions, ActionsFile>(async (request, cancellation) =>
         {
             SuiteSpace space = await Open(request.Suite, cancellation);
             return await actions.Read(space, request.Tree.ProductId, await repositories.Resolve(space, request.Tree, cancellation), cancellation);
         });
-        routes.Add<ExportSources, SourceManifest>(async (request, cancellation) => await reader.Export(await Open(request.Suite, cancellation), request, cancellation));
-        routes.Add<ListSources, SourceListing>(async (request, cancellation) => await sources.List(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<FindSources, SourcesFound>(async (request, cancellation) => await sources.Find(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<TakePush, PushReceived>(async (request, cancellation) => await pushes.Take(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<KeepLfs>(async (request, cancellation) => await pushes.Keep(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<FindState, StateFound>(async (request, cancellation) => await states.Find(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<KeepLine>(async (request, cancellation) => await states.Keep(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<MakePush, PushMade>(async (request, cancellation) => await states.Make(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<FindPush, PushMade>(async (request, cancellation) => await states.Left(await Open(request.Suite, cancellation), request, cancellation));
+        routes.Add<EndPush>(async (request, cancellation) => await states.End(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<FindLfs, LfsFound>(Find);
         routes.Add<TidySuite>(Tidy);
         routes.Add<FreeCopy, CopyFreed>(Free);
-        routes.Add<ZipTree>(async (request, cancellation) => await reader.Zip(await Open(request.Suite, cancellation), request, cancellation));
         routes.Add<BackUpSuite>(async (request, cancellation) => await backups.BackUp(await Open(request.Suite, cancellation), request.Destination, request.Previous, cancellation));
         routes.Add<RestoreSuiteData>(Restore);
     }
@@ -70,8 +79,14 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
         Dictionary<string, long> sizes = [];
+        HashSet<string>? named = request.NamedBy is null ? null : [];
 
-        foreach (string id in request.Ids.Distinct().Where(id => id.Length == 64 && id.All(char.IsAsciiHexDigitLower)))
+        foreach (string commit in request.NamedBy ?? [])
+        {
+            named!.UnionWith((await names.Of(space, request.ProductId, commit, cancellation: cancellation)).Values.Select(item => item.Id));
+        }
+
+        foreach (string id in request.Ids.Distinct().Where(id => id.Length == 64 && id.All(char.IsAsciiHexDigitLower) && named?.Contains(id) != false))
         {
             if (new FileInfo(lfs.Location(space, request.ProductId.AsId(), id)) is { Exists: true, LinkTarget: null } file)
             {
@@ -90,9 +105,13 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
             return request.LineId is { } line ? await branches.Checkpoint(space, request.ChangeId, request.ProductId, line, cancellation) : new CheckpointResult();
         }
 
-        return request.IsUnderWay
-            ? new CheckpointResult { Commit = await copies.Look(space, copy, cancellation), HasChanges = true }
-            : await copies.Checkpoint(space, copy, request.Title, request.Credits, cancellation);
+        if (!request.IsUnderWay)
+        {
+            return await copies.Checkpoint(space, copy, request.Title, request.Credits, cancellation);
+        }
+
+        (string commit, string start) = await copies.Look(space, copy, true, cancellation);
+        return new CheckpointResult { Commit = commit, HasChanges = commit != start };
     }
 
     private async Task<BehindCounts> Count(CountBehind request, CancellationToken cancellation)
@@ -125,7 +144,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     private async Task<ChangeMoved> Move(MoveChange request, CancellationToken cancellation)
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
-        bool IsBusy() => queue.Any(job => job.Suite.Id == request.Suite.Id && job.Work is { Kind: JobKind.Work or JobKind.Merge or JobKind.Update } work && work.ChangeId == request.ChangeId);
+        bool IsBusy() => queue.Any(job => job.Suite.IsSame(request.Suite) && job.Work is { Kind: JobKind.Work or JobKind.Merge or JobKind.Update } work && work.ChangeId == request.ChangeId);
         return new ChangeMoved { Moved = await branches.Move(space, request.ChangeId, request.ProductId, request.LineId, IsBusy, cancellation) };
     }
 
@@ -133,48 +152,6 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     {
         SuiteSpace space = await Open(request.Suite, cancellation);
         return await branches.Apply(space, request, cancellation);
-    }
-
-    // A runner imports through a copy, so that the ignored files of an earlier one, such as what was built, are there.
-    private async Task Import(ImportFolder request, CancellationToken cancellation)
-    {
-        if (!Directory.Exists(request.Folder))
-        {
-            throw new WorkerException($"There is no folder {request.Folder}.");
-        }
-
-        SuiteSpace space = await Open(request.Suite, cancellation);
-        await repositories.Create(space, request.ProductId, request.LineId, cancellation);
-
-        if (!options.IsRunner)
-        {
-            await branches.Import(space, request, cancellation);
-            return;
-        }
-
-        string changeId = request.ChangeId ?? $"import-{Guid.NewGuid():N}";
-        ChangeCopy? existing = await copies.Find(space, changeId, cancellation);
-        ChangeCopy copy = await copies.Ensure(space, changeId, new ProductSource { ProductId = request.ProductId, Name = existing?.Name ?? "product", LineId = request.LineId, CarriedFrom = request.StartFrom }, cancellation);
-
-        try
-        {
-            string head = await repositories.Head(space, request.ProductId, request.LineId, cancellation);
-            await copies.Restart(space, copy, cancellation);
-            await copies.Replace(space, copy, request.Folder, cancellation);
-            CheckpointResult checkpoint = await copies.Checkpoint(space, copy, "Import", [], cancellation);
-
-            if (request.ChangeId is null && !await repositories.Advance(space, request.ProductId, request.LineId, checkpoint.Commit!, head, cancellation))
-            {
-                throw new WorkerException("The line changed while it was imported.");
-            }
-        }
-        finally
-        {
-            if (request.ChangeId is null)
-            {
-                await copies.Delete(space, changeId, CancellationToken.None);
-            }
-        }
     }
 
     private async Task Restore(RestoreSuiteData request, CancellationToken cancellation)
@@ -197,10 +174,10 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
     }
 
     private bool IsWorkedOn(SuiteRef suite, string changeId)
-        => queue.Any(job => job.Suite.Id == suite.Id && (job.Work?.ChangeId == changeId || job.Script?.ChangeId == changeId));
+        => queue.Any(job => job.Suite.IsSame(suite) && (job.Work?.ChangeId == changeId || job.Script?.ChangeId == changeId));
 
     private async Task Tidy(TidySuite request, CancellationToken cancellation)
-        => await tidier.Tidy(await Open(request.Suite, cancellation), request.Keep, () => queue.Any(job => job.Suite.Id == request.Suite.Id), change => IsWorkedOn(request.Suite, change), cancellation);
+        => await tidier.Tidy(await Open(request.Suite, cancellation), request.Keep, () => queue.Any(job => job.Suite.IsSame(request.Suite)), change => IsWorkedOn(request.Suite, change), cancellation);
 
     private async Task<CopyFreed> Free(FreeCopy request, CancellationToken cancellation)
     {
@@ -218,7 +195,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
 
     private async Task DeleteCopy(DeleteCopy request, CancellationToken cancellation)
     {
-        await queue.Cancel(job => job.Suite.Id == request.Suite.Id && job.Work?.ChangeId == request.ChangeId, cancellation);
+        await queue.Cancel(job => job.Suite.IsSame(request.Suite) && job.Work?.ChangeId == request.ChangeId, cancellation);
         SuiteSpace space = await Open(request.Suite, cancellation);
         await sandbox.Remove(space, request.ChangeId, cancellation);
         await copies.Retire(space, request.ChangeId, request.KeepAs, cancellation);
@@ -233,7 +210,7 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
 
     private async Task DeleteRepository(DeleteRepository request, CancellationToken cancellation)
     {
-        await queue.Cancel(job => job.Suite.Id == request.Suite.Id && (job.Work?.Product.ProductId ?? job.Script?.ProductId) == request.ProductId, cancellation);
+        await queue.Cancel(job => job.Suite.IsSame(request.Suite) && (job.Work?.Product.ProductId ?? job.Script?.ProductId) == request.ProductId, cancellation);
         SuiteSpace space = await Open(request.Suite, cancellation);
 
         foreach (string change in await copies.DeleteProduct(space, request.ProductId, cancellation))
@@ -242,13 +219,17 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
             await engine.Forget(change, cancellation);
         }
 
+        if (request.FetchedId is { } fetched)
+        {
+            await space.Machine.Shell("rm -rf \"$1\"", [$"{space.Root}/fetched/{fetched.AsId()}"], cancellation);
+        }
+
         await sandbox.RemoveProduct(space, request.ProductId, cancellation);
-        sources.Forget(request.Suite.Id, request.ProductId);
     }
 
     private async Task DeleteSuite(DeleteSuiteData request, CancellationToken cancellation)
     {
-        await queue.Cancel(job => job.Suite.Id == request.Suite.Id, cancellation);
+        await queue.Cancel(job => job.Suite.IsSame(request.Suite), cancellation);
         SuiteSpace space = await Open(request.Suite, cancellation);
 
         foreach (string change in await RemoveEnvironments(space, cancellation))
@@ -257,6 +238,5 @@ internal sealed class StoreRequests(ISandbox sandbox, IRepositoryStore repositor
         }
 
         await sandbox.Delete(request.Suite, cancellation);
-        sources.Forget(request.Suite.Id);
     }
 }

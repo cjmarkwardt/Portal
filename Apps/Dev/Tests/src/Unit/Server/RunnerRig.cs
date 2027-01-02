@@ -17,10 +17,14 @@ internal sealed class RunnerRig(Rig rig, string id)
 
     public async Task<RunnerJobs> Poll(params string[] active)
     {
-        RunnerJobs jobs = await rig.Get<IRunnerService>().Poll(id, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true, ActiveJobIds = active });
+        RunnerJobs jobs = await rig.Get<IRunnerService>().Poll(id, Rig.AppUrl, new() { Version = rig.RunnerVersion, IsIsolationReady = true, ActiveJobIds = active });
         Taken.AddRange(jobs.Jobs);
         return jobs;
     }
+
+    /// <summary>Says which engines cannot be used, and which of them for want of their provider's tool.</summary>
+    public Task Tell(IReadOnlyList<string> unready, params string[] outdated)
+        => rig.Get<IRunnerService>().Poll(id, Rig.AppUrl, new() { Version = rig.RunnerVersion, IsIsolationReady = true, Engines = -1, Unready = unready, Outdated = outdated });
 
     /// <summary>Takes the next question, with as many polls as that needs, and answers it.</summary>
     public async Task<RunnerQuery> Answer(Func<RunnerQuery, ReportAnswer> answer)

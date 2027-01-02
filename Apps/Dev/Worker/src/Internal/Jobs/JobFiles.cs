@@ -10,8 +10,8 @@ internal interface IJobFiles
     /// <param name="jobId">The job.</param>
     /// <param name="sources">What it uses.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>Where each is.</returns>
-    Task<IReadOnlyList<UsedFolder>> Uses(SuiteSpace space, string jobId, IReadOnlyList<ProductSource> sources, CancellationToken cancellation = default);
+    /// <returns>Where each is, to dispose when nothing reads them any more.</returns>
+    Task<IUsedFolders> Uses(SuiteSpace space, string jobId, IReadOnlyList<ProductSource> sources, CancellationToken cancellation = default);
 
     /// <summary>Puts attached files where the AI can read them and says so in the prompt.</summary>
     /// <param name="space">The suite.</param>
@@ -22,14 +22,13 @@ internal interface IJobFiles
     /// <returns>The prompt naming them.</returns>
     Task<string> Attach(SuiteSpace space, ChangeCopy copy, IReadOnlyList<JobAttachment> attachments, string prompt, CancellationToken cancellation = default);
 
-    /// <summary>Puts everything said and done on a change beside its attached files, and tells the AI of it.</summary>
+    /// <summary>Puts everything said and done on a change beside its attached files.</summary>
     /// <param name="space">The suite.</param>
     /// <param name="copy">The change's copy.</param>
     /// <param name="record">What was said and done.</param>
-    /// <param name="prompt">The prompt.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The prompt, naming the file.</returns>
-    Task<string> History(SuiteSpace space, ChangeCopy copy, string record, string prompt, CancellationToken cancellation = default);
+    /// <returns>What to tell the AI of it.</returns>
+    Task<string> History(SuiteSpace space, ChangeCopy copy, string record, CancellationToken cancellation = default);
 
     /// <summary>Adds to the instructions what the AI must know about where it works.</summary>
     /// <param name="instructions">The instructions of the module.</param>
@@ -41,40 +40,39 @@ internal interface IJobFiles
 
     /// <summary>Copies the files of a run into a folder that is thrown away, and runs its script there.</summary>
     /// <param name="run">The run; its folder and output are filled here.</param>
-    /// <param name="folder">A folder of this computer holding the folder the script runs in and those of what it uses.</param>
-    /// <param name="uses">The names of the latter.</param>
-    /// <param name="output">A folder of this computer for the files handed back.</param>
+    /// <param name="job">What was asked for, with where the files come from.</param>
     /// <param name="cancellation">Stops it.</param>
     /// <returns>How it ended, and the files handed back when it ended well.</returns>
-    Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string folder, IReadOnlyList<string> uses, string output, CancellationToken cancellation = default);
+    Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, RunScript job, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="copies">Gives copies of states.</param>
 /// <param name="repositories">The repositories.</param>
 /// <param name="sandbox">Runs scripts.</param>
+/// <param name="folders">Copies and removes folders.</param>
 /// <param name="host">This computer.</param>
-internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories, ISandbox sandbox, IMachine host) : IJobFiles
+internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories, ISandbox sandbox, IFolders folders, IMachine host) : IJobFiles
 {
     /// <inheritdoc />
-    public async Task<IReadOnlyList<UsedFolder>> Uses(SuiteSpace space, string jobId, IReadOnlyList<ProductSource> sources, CancellationToken cancellation = default)
+    public async Task<IUsedFolders> Uses(SuiteSpace space, string jobId, IReadOnlyList<ProductSource> sources, CancellationToken cancellation = default)
     {
-        List<UsedFolder> folders = [];
+        List<(string, IHeldFolder)> folders = [];
 
-        foreach (ProductSource source in sources)
+        try
         {
-            string commit = source.Commit ?? await repositories.Head(space, source.ProductId, source.LineId, cancellation);
-            string folder;
-
-            using (await space.Lock(cancellation))
+            foreach (ProductSource source in sources)
             {
-                folder = await copies.Shared(space, source.ProductId, commit, cancellation);
+                folders.Add((source.Name.AsName(), await Read(space, source, cancellation)));
             }
 
-            folders.Add(new UsedFolder { Name = source.Name.AsName(), Folder = folder });
+            return new UsedFolders(folders);
         }
-
-        return folders;
+        catch
+        {
+            new UsedFolders(folders).Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -101,11 +99,11 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
     }
 
     /// <inheritdoc />
-    public async Task<string> History(SuiteSpace space, ChangeCopy copy, string record, string prompt, CancellationToken cancellation = default)
+    public async Task<string> History(SuiteSpace space, ChangeCopy copy, string record, CancellationToken cancellation = default)
     {
         await using MemoryStream content = new(Encoding.UTF8.GetBytes(record));
         await space.Machine.Must(new MachineCommand { Arguments = ["sh", "-c", "[ -L \"$1\" ] && rm -f \"$1\"; mkdir -p \"$1\" && rm -f \"$1/history.md\" && cat > \"$1/history.md\"", "sh", $"{copy.Root}/.attachments"], Input = content }, cancellation);
-        return $"{prompt}\n\nEverything said and done on this change so far is in `.attachments/history.md`, for when you need more than you were told.";
+        return "Everything said and done on this change so far is in `.attachments/history.md`, for when you need more than you were told.";
     }
 
     /// <inheritdoc />
@@ -123,7 +121,6 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
         text.Append($"Shell commands run in a Linux environment of this change, in which that folder is `{environment.Inside}`.\n");
         text.Append("Never use git: history is managed for you.\n");
         text.Append($"Follow the instructions of `{product}/AGENTS.md` or `{product}/CLAUDE.md` when there is one.\n");
-        text.Append("If you cannot finish what is asked, end your reply with a line `CANNOT: <reason>`. Otherwise do not write such a line.\n");
 
         if (environment.SetupProblem is not null)
         {
@@ -134,19 +131,28 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
     }
 
     /// <inheritdoc />
-    public async Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, string folder, IReadOnlyList<string> uses, string output, CancellationToken cancellation = default)
+    public async Task<(CommandResult Result, IReadOnlyList<WorkerFile> Files)> Run(ActionRun run, RunScript job, CancellationToken cancellation = default)
     {
         SuiteSpace space = run.Space;
 
         try
         {
-            await space.Machine.Shell("rm -rf \"$1\" \"$2\"; mkdir -p \"$1\" \"$2\"", [run.Folder, run.Output], cancellation);
+            await folders.Remove(space, [run.Folder, run.Output], cancellation);
+            await space.Machine.Shell("mkdir -p \"$1\" \"$2\"", [run.Folder, run.Output], cancellation);
             List<UsedFolder> used = [];
 
-            foreach (string name in (string[])[run.Name, .. uses.Select(use => use.AsName())])
+            foreach (string name in (string[])[run.Name, .. job.Uses.Select(use => use.AsName())])
             {
                 string copy = $"{run.Folder}/{name}";
-                await space.Machine.Push(host, Path.Combine(folder, name), copy, cancellation: cancellation);
+
+                if (name == run.Name && job.Source is { } source)
+                {
+                    using IHeldFolder read = await Read(space, source, cancellation);
+                    await folders.Clone(space, read.Folder, copy, cancellation);
+                    continue;
+                }
+
+                await space.Machine.Push(host, Path.Combine(job.Folder, name), copy, cancellation);
 
                 if (name != run.Name)
                 {
@@ -158,18 +164,22 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
             SecretFilter filter = new(run.Secrets);
             CommandResult result = await sandbox.Run(run with { Uses = used, Written = written is null ? null : text => written(filter.Pass(text)) }, cancellation);
             written?.Invoke(filter.Rest());
-            return (result, result.IsSuccess ? await Collect(space, run.Output, output, cancellation) : []);
+            return (result, result.IsSuccess ? await Collect(space, run.Output, job.OutputFolder, cancellation) : []);
         }
         finally
         {
-            await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-rf", run.Folder, run.Output] }, CancellationToken.None);
+            await folders.Remove(space, [run.Folder, run.Output], CancellationToken.None);
         }
     }
+
+    private async Task<IHeldFolder> Read(SuiteSpace space, ProductSource source, CancellationToken cancellation)
+        => await copies.Read(space, source.ProductId, source.LineId, source.Commit ?? await repositories.Head(space, source.ProductId, source.LineId, cancellation), cancellation);
 
     // Each file at the top is one handed back; a folder is handed back as a zip of it.
     private async Task<IReadOnlyList<WorkerFile>> Collect(SuiteSpace space, string source, string destination, CancellationToken cancellation)
     {
-        string temporary = Directory.CreateTempSubdirectory("dev-output-").FullName;
+        // Beside where they go, so that they are moved there rather than written twice.
+        string temporary = $"{Path.TrimEndingDirectorySeparator(destination)}-arriving-{Guid.NewGuid():N}";
 
         try
         {
@@ -182,7 +192,7 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
                 // Removed first: a file there may be shared with another release, which writing over it would change.
                 string name = Path.GetFileName(file);
                 File.Delete(Path.Combine(destination, name));
-                File.Copy(file, Path.Combine(destination, name));
+                File.Move(file, Path.Combine(destination, name));
                 names.Add(name);
             }
 
@@ -206,7 +216,10 @@ internal sealed class JobFiles(ICopyStore copies, IRepositoryStore repositories,
         }
         finally
         {
-            Directory.Delete(temporary, true);
+            if (Directory.Exists(temporary))
+            {
+                Directory.Delete(temporary, true);
+            }
         }
     }
 }

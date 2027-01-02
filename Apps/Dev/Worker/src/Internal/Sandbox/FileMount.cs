@@ -18,8 +18,9 @@ internal interface IFileMount : IAsyncDisposable
 
 /// <inheritdoc />
 /// <param name="folder">The folder on this computer.</param>
+/// <param name="inside">The folder of the container.</param>
 /// <param name="host">This computer.</param>
-internal sealed class FileMount(string folder, IMachine host) : IFileMount
+internal sealed class FileMount(string folder, string inside, IMachine host) : IFileMount
 {
     private readonly CancellationTokenSource closing = new();
 
@@ -38,7 +39,7 @@ internal sealed class FileMount(string folder, IMachine host) : IFileMount
         ProcessStartInfo start = new("sshfs") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
 
         // Nothing is cached, since the shell changes the same files.
-        foreach (string argument in (string[])[":/work", folder, "-f", "-o", "passive,follow_symlinks,dir_cache=no,attr_timeout=0,entry_timeout=0,negative_timeout=0"])
+        foreach (string argument in (string[])[$":{inside}", folder, "-f", "-o", "passive,follow_symlinks,dir_cache=no,attr_timeout=0,entry_timeout=0,negative_timeout=0"])
         {
             start.ArgumentList.Add(argument);
         }

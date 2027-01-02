@@ -42,5 +42,8 @@ public enum RunnerJobKind
     Script,
 
     /// <summary>Remove everything kept of a suite that is gone. Only given to a runner of this version.</summary>
-    DropSuite
+    DropSuite,
+
+    /// <summary>Answer a question about the files of a change or a line, which are only read.</summary>
+    Chat
 }

@@ -87,8 +87,9 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
     private async Task<LabelSuggestions> Suggest(SuggestLabels request, Caller caller, CancellationToken cancellation = default)
     {
         (string runnerId, RunnerQuery question) = await store.Run(() => Question(request, caller), cancellation);
-        ReportAnswer answer = await asks.Ask(runnerId, question, patience, cancellation);
+        ReportAnswer answer = await asks.Ask(runnerId, question, patience, cancellation: cancellation);
 
+        LabelAdvice? advice = AnswerShape.Read<LabelAdvice>(answer.Text);
         LabelSuggestions suggestions = await store.Run(
             () =>
             {
@@ -97,33 +98,36 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
                 if (store.Global.Engines.Find(question.EngineId) is { } engine)
                 {
                     limits.Record(engine, answer.Tokens, answer.Usage);
+                    limits.Came(engine, question.Model, answer.Model);
                 }
 
-                return new LabelSuggestions { Items = adviser.Read(suite, Level(suite, request.ProductId), answer.Text ?? "") };
+                return new LabelSuggestions { Items = advice is null ? [] : adviser.Read(suite, Level(suite, request.ProductId), advice) };
             },
             cancellation);
 
         // Refused only now, so that what the question used is still counted.
-        return answer.Problem is { } problem ? throw new DevException(problem) : suggestions;
+        return answer.Problem is { } problem ? throw new DevException(problem)
+            : advice is null ? throw new DevException("The runner has another version. Ask again once it is updated.")
+            : suggestions;
     }
 
-    // The suite's own job, so it needs no permission to use an agent.
+    // The suite's own work, so it needs no permission to use an agent.
     private (string RunnerId, RunnerQuery Question) Question(SuggestLabels request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
         ProductData? product = Require(suite, caller, Level(suite, request.ProductId));
         guard.Active(suite);
         AgentUse use = new() { Product = product, IsAside = true };
-        IReadOnlyList<IReadOnlyList<AgentPick>> picks = agents.Job(suite, SuiteJobKind.LabelSuggestions, product);
-        if (picks.Count == 0)
+        IReadOnlyList<IReadOnlyList<string>> usual = agents.For(suite, DefaultUse.LabelSuggestions, product);
+        if (usual.Count == 0)
         {
             throw new DevException("Set up an agent to have labels suggested.");
         }
 
-        Assignment choice = agents.Choose(suite, picks, use, nameof(SuiteJobKind.LabelSuggestions))
-            ?? throw new DevException(agents.Why(suite, picks.SelectMany(group => group).First(), use));
+        Assignment choice = agents.Choose(suite, DefaultUse.LabelSuggestions, use)
+            ?? throw new DevException(agents.Why(suite, usual[0][0], use));
         EngineData engine = choice.Leaf.Engine;
-        IEnumerable<ChangeData> changes = suite.Changes
+        IEnumerable<ChangeData> changes = suite.Changes.Peek()
             .Where(change => change.State != ChangeState.Report && (product is null || change.ProductId == product.Id) && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId)))
             .OrderByDescending(change => change.Updated);
         return (engine.ComputerId!, new()
@@ -134,9 +138,13 @@ internal sealed class LabelHandlers(IStore store, IGuard guard, IAccess access, 
             Provider = engine.Provider,
             EngineId = engine.Id,
             SignInId = engine.SignInId,
+            Address = engine.Address,
             Server = engine.Server,
+            IsOnePromptAtATime = engine.IsOnePromptAtATime,
+            ContextTokens = engine.ContextTokens,
             Model = choice.Leaf.Model,
             Effort = choice.Leaf.Effort,
+            Shape = AnswerShape.Of<LabelAdvice>(),
             Prompt = adviser.Ask(suite, product, changes),
             Instructions = adviser.Instructions,
         });

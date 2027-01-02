@@ -19,9 +19,28 @@ public sealed class PromptPrivacyTests
         Prompt seen = Assert.Single(await Prepared(rig, change, "owner"));
         Assert.Equal((true, false, true), (seen.IsShared, seen.CanShare, seen.CanEdit));
 
-        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = prompt, Shared = false });
+        Assert.False(Assert.Single(await Prepared(rig, change, "developer")).CanShare);
+    }
 
+    [Fact]
+    public async Task ASharedPromptStaysShared()
+    {
+        await using Rig rig = await Rig.Create();
+        (string change, string prompt) = await Saved(rig);
+
+        // A private one is left as it is.
+        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = prompt, Shared = false });
         Assert.Empty(await Prepared(rig, change, "owner"));
+
+        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = prompt, Shared = true });
+        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = prompt, Shared = true });
+
+        foreach (string user in (string[])["developer", "owner", "manager"])
+        {
+            await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new SharePrompt { ChangeId = change, PromptId = prompt, Shared = false }));
+        }
+
+        Assert.Single(await Prepared(rig, change, "owner"));
     }
 
     [Fact]
@@ -40,7 +59,7 @@ public sealed class PromptPrivacyTests
     }
 
     [Fact]
-    public async Task OnlyWhoeverSavedASharedPromptTurnsSharingOff()
+    public async Task ASharedPromptIsEditedByOthers()
     {
         await using Rig rig = await Rig.Create();
         (string change, string prompt) = await Saved(rig);
@@ -48,7 +67,6 @@ public sealed class PromptPrivacyTests
 
         await rig.Send("owner", new SavePrompt { ChangeId = change, PromptId = prompt, Text = "Refactor it." });
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SharePrompt { ChangeId = change, PromptId = prompt, Shared = false }));
         Assert.Equal("Refactor it.", Assert.Single(await Prepared(rig, change, "developer")).Text);
     }
 
@@ -81,7 +99,7 @@ public sealed class PromptPrivacyTests
     }
 
     [Fact]
-    public async Task ThePromptAChangeIsAddedWithIsSharedUntilItsWriterTurnsThatOff()
+    public async Task ThePromptAChangeIsAddedWithIsSharedForGood()
     {
         await using Rig rig = await Rig.Create();
 
@@ -90,11 +108,8 @@ public sealed class PromptPrivacyTests
         Prompt seen = Assert.Single(await Prepared(rig, change, "owner"));
         Assert.Equal((true, false), (seen.IsShared, seen.CanShare));
         Prompt own = Assert.Single(await Prepared(rig, change, "developer"));
-        Assert.True(own.CanShare);
-
-        await rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = own.Id, Shared = false });
-
-        Assert.Empty(await Prepared(rig, change, "owner"));
+        Assert.False(own.CanShare);
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SharePrompt { ChangeId = change, PromptId = own.Id, Shared = false }));
     }
 
     [Fact]

@@ -1,8 +1,8 @@
 namespace Markwardt.Portal.Tests;
 
 /// <summary>
-/// The runner that Dev's module offers, run as a user's computer runs it, registered to someone and with the stand-in
-/// engine and no isolation.
+/// The runner that Dev's module offers, run as a user's computer runs it, registered to someone and without
+/// isolation and with a stand-in for the AI.
 /// </summary>
 internal sealed class DevRunner : IAsyncDisposable
 {
@@ -76,7 +76,7 @@ internal sealed class DevRunner : IAsyncDisposable
         ProcessStartInfo start = new("dotnet", [folder.File("app/dev-runner.dll"), "run"]) { RedirectStandardOutput = true, RedirectStandardError = true };
         start.Environment["DEV_RUNNER_HOME"] = home;
         start.Environment["DEV_SANDBOX"] = "direct";
-        start.Environment["DEV_STAND_IN"] = "1";
+        start.Environment["DOTNET_STARTUP_HOOKS"] = Path.Combine(AppContext.BaseDirectory, "Markwardt.Portal.Dev.StandIn.dll");
         start.Environment["PATH"] = $"{tools}:{Environment.GetEnvironmentVariable("PATH")}";
 
         // The portal's names are only found on this computer by asking the portal's own port for them.

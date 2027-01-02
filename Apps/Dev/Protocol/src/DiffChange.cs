@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// What a change altered, up to its checkpoint.
+/// The files a change altered, up to its checkpoint.
 /// </summary>
 public sealed record DiffChange : IRequest<ChangedFiles>
 {
@@ -16,4 +16,7 @@ public sealed record DiffChange : IRequest<ChangedFiles>
 
     /// <summary>Its line.</summary>
     public required string LineId { get; init; }
+
+    /// <summary>The version already known, which is only said to be the same where it is.</summary>
+    public string? Known { get; init; }
 }

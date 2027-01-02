@@ -40,7 +40,14 @@
     </dd>
     <dt>Reporter</dt>
     <dd>
-        <Who Person="Summary.Reporter" Pictured="true" />
+        @if (Summary.Mission is { } mission)
+        {
+            <a class="plain-link" href="@mission.Address"><Icon Name="flag" /> @mission.Name</a>
+        }
+        else
+        {
+            <Who Person="Summary.Reporter" Pictured="true" />
+        }
         @if (View.CanBanReporter && string.IsNullOrEmpty(View.Report) && View.ReportAttachments.Count == 0)
         {
             <BanAct SuiteId="@Summary.SuiteId" User="Summary.Reporter" Run="Page.Do" />
@@ -54,6 +61,25 @@
             {
                 <Who Person="person" Pictured="true" @key="person.Id" />
             }
+        </dd>
+    }
+    @if (Can(PermissionKeys.SeeWork) && Summary.State != ChangeState.Report)
+    {
+        <dt><label for="side-status">Status Interval</label></dt>
+        <dd>
+            @if (CanSetReporting)
+            {
+                <IntervalField Id="side-status" Minutes="View.StatusMinutes" MinutesChanged="@(minutes => Set(new SetReporting { ChangeId = Summary.Id, StatusMinutes = minutes }))" />
+                <span class="muted">minutes</span>
+            }
+            else
+            {
+                <span>@(View.StatusMinutes > 0 ? $"{View.StatusMinutes} minutes" : "Never")</span>
+            }
+        </dd>
+        <dt><label for="side-confirm">Confirm Prompts</label></dt>
+        <dd>
+            <input id="side-confirm" type="checkbox" class="switch" checked="@View.ConfirmsPrompts" disabled="@(!CanSetReporting)" @onchange="args => Set(new SetReporting { ChangeId = Summary.Id, ConfirmsPrompts = args.Value is true })" />
         </dd>
     }
     <dt>Updated</dt>
@@ -210,6 +236,8 @@
 
     private bool Finished => Summary.State.IsOver;
 
+    private bool CanSetReporting => Can(PermissionKeys.RunAi) && Active && !Finished;
+
     private bool CanSetLine
         => Active && Summary.State is ChangeState.Open or ChangeState.Report
             && (Can(PermissionKeys.Triage) || (Summary.Reporter.Id == Session.User?.Id && Can(PermissionKeys.Report)));
@@ -229,10 +257,10 @@
         listed = View;
         try
         {
-            IReadOnlyList<ChangeSummary> all = (await Api.Send(new ListChanges { SuiteId = Summary.SuiteId })).Changes;
+            IReadOnlyList<ChangeSummary> all = (await Api.Send(new ListChanges { SuiteId = Summary.SuiteId, Groups = [new() { States = [.. Enum.GetValues<ChangeState>().Where(state => !state.IsOver)] }] })).Changes;
             HashSet<string> after = [.. View.FollowUps.Select(next => next.Link.ChangeId), Summary.Id];
             candidates = [.. all
-                .Where(change => !after.Contains(change.Id) && !change.State.IsOver
+                .Where(change => !after.Contains(change.Id)
                     && (change.ProductId != Summary.ProductId || Summary.LineId is null || change.LineId is null || change.LineId == Summary.LineId))
                 .OrderBy(change => change.ProductName).ThenByDescending(change => change.Number)];
         }
@@ -264,10 +292,15 @@
     private async Task SetLine(ChangeEventArgs args)
     {
         string value = (string)args.Value!;
+        await Set(new SetLine { ChangeId = Summary.Id, LineId = value.Length == 0 ? null : value });
+    }
+
+    private async Task Set(IRequest<Done> request)
+    {
         try
         {
             refusal = null;
-            await Page.Do(new SetLine { ChangeId = Summary.Id, LineId = value.Length == 0 ? null : value });
+            await Page.Do(request);
         }
         catch (DevError error)
         {

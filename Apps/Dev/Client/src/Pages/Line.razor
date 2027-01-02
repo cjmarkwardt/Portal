@@ -26,7 +26,11 @@
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
                 }
-                <SectionMenu ChildContent="@(HasEntries ? Entries : null)" />
+                @if (line.Can.May(PermissionKeys.RunAi) && Active)
+                {
+                    <button type="button" class="quiet" @onclick="() => planning = true"><Icon Name="plus" />Mission</button>
+                }
+                <SectionMenu ChildContent="@(HasEntries ? Entries : null)" HasUnreadAnswer="line.HasUnreadAnswer" />
             </Actions>
         </PageHead>
 
@@ -102,11 +106,27 @@
         <ReportDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => reporting = false" />
     }
 }
+@if (planning && line is not null && product is not null)
+{
+    <CycleDialog SuiteId="@product.SuiteId" Products="@([product.Summary])" LineId="@Id" OnClose="() => planning = false" />
+}
 @if (releasing)
 {
-    <ReleaseDialog LineId="@Id" OnClose="() => releasing = false" />
+    <ReleaseDialog LineId="@Id" ProductId="@product!.Id" OnClose="() => releasing = false" />
 }
-@if (Sheet is not null && line is not null && product is { IsSingle: false })
+@if (Sheet == "journal" && line is { Kind: ProductKind.Maintained } && product is not null)
+{
+    <Panel Title="Journal" OnClose="Close">
+        <Journal SuiteId="@product.SuiteId" ProductId="@product.Id" LineId="@Id" />
+    </Panel>
+}
+@if (Sheet == "chats" && line is not null && product is not null && line.Can.May(PermissionKeys.RunAi))
+{
+    <Panel Title="Side Chats" OnClose="Close">
+        <LineChats @key="Id" Line="line" Product="product" Address="@BoardAddress" ChatId="@Chat" />
+    </Panel>
+}
+@if (Sheet == "uses" && line is not null && product is { IsSingle: false })
 {
     <Panel Title="Uses" OnClose="Close">
         <LineUses Line="line" CanChange="CanChangeUses" Save="@(used => Do(new SetLineUses { LineId = Id, UsedLineIds = used }))" />
@@ -119,6 +139,7 @@
     private SuiteView? suite;
     private bool reporting;
     private bool releasing;
+    private bool planning;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
     [CascadingParameter(Name = "Desktop")]
@@ -133,11 +154,18 @@
     [Parameter]
     public string? Tab { get; set; }
 
+    /// <summary>Gets or sets the side chat opened.</summary>
+    [Parameter]
+    public string? Chat { get; set; }
+
     /// <inheritdoc />
     protected override string Key => Id;
 
+    /// <inheritdoc />
+    protected override Watched? Watching => line is null ? new() : new() { ProductId = line.Line.ProductId };
+
     // What a panel shows over the page.
-    private string? Sheet => Tab == "uses" ? Tab : null;
+    private string? Sheet => Tab is "uses" or "journal" or "chats" ? Tab : null;
 
     // What the page shows. Whoever may not see the changes starts on the releases.
     private string Section => (Sheet is null ? Tab : null) ?? (line?.Can.May(PermissionKeys.SeeChanges) == true ? "changes" : "releases");
@@ -158,7 +186,7 @@
 
     private bool CanChangeUses => line is not null && line.Can.May(PermissionKeys.ManageLines) && Active && (line.CanUse.Count > 0 || line.Uses.Count > 0);
 
-    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
+    private ProductSummary Summary => product!.Summary;
 
     /// <inheritdoc />
     protected override void Reset()
@@ -168,6 +196,7 @@
         suite = null;
         reporting = false;
         releasing = false;
+        planning = false;
     }
 
     /// <inheritdoc />

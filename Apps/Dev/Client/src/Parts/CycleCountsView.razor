@@ -1,0 +1,38 @@
+@* A mission's changes by status: a bar in their shares, and how many are where. *@
+@if (Shown.Any())
+{
+    <div class="cycle-counts">
+        <div class="cycle-shares" aria-hidden="true">
+            @foreach ((string name, string style, int count) in Shown)
+            {
+                <span class="@style" style="flex-grow:@count" @key="name"></span>
+            }
+        </div>
+        <div class="cycle-key">
+            @foreach ((string name, string style, int count) in Shown)
+            {
+                <span @key="name"><span class="dot @style"></span>@count @name</span>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <span class="muted small">No changes yet</span>
+}
+
+@code {
+    /// <summary>Gets or sets how many are where.</summary>
+    [Parameter, EditorRequired]
+    public CycleCounts Counts { get; set; } = new();
+
+    private IEnumerable<(string Name, string Style, int Count)> Shown
+        => new (CycleChangeStatus Status, int Count)[]
+        {
+            (CycleChangeStatus.Working, Counts.Working),
+            (CycleChangeStatus.NeedsYou, Counts.NeedsYou),
+            (CycleChangeStatus.Stuck, Counts.Stuck),
+            (CycleChangeStatus.Merged, Counts.Merged),
+        }
+            .Where(item => item.Count > 0).Select(item => (item.Status.Shown, item.Status.Style, item.Count));
+}

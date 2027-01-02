@@ -1,0 +1,142 @@
+@* The file open in a file browser: its name, how it is shown, and what it holds. *@
+@implements IDisposable
+@inject IDevApi Api
+@inject NavigationManager Navigation
+<div class="viewer-head">
+    <span class="viewer-name" title="@Path"><bdi dir="ltr">@Path</bdi></span>
+    @if (content is not null)
+    {
+        <span class="muted small viewer-size">@content.Size.Size</span>
+    }
+    <WrapSwitch />
+    @if (Diff is null && content?.HasSource == true)
+    {
+        <StateSwitch Label="Shown As" Text="@(source ? "Source" : "Preview")" Other="@(source ? "Preview" : "Source")" Glyph="@(source ? "list" : "book")" OnSwitch="() => source = !source" />
+    }
+    @Tools
+    @if (refusal is null && content is not null)
+    {
+        <DownloadFile Target="Target" Path="@Path" />
+    }
+    @End
+</div>
+@if (Diff is not null)
+{
+    @Diff
+}
+else if (refusal is not null)
+{
+    <Blank Icon="alert" Text="@refusal" />
+}
+else if (content is not null)
+{
+    <FileView Content="content" Source="source" At="At" Anchor="@anchor" Visit="visit" Prefix="@prefix" LineLink="@(line => Navigation.ToFile(Path, line))" Link="@((path, heading) => Navigation.ToFile(path, anchor: heading))"
+              Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
+}
+
+@code {
+    private readonly string prefix = $"file-{Guid.NewGuid().ToString("N")[..8]}-";
+    private FileContent? content;
+    private (FileTarget, string, int)? read;
+    private (string, int?)? opened;
+    private string? refusal;
+    private string? anchor;
+    private bool source;
+    private int visit;
+
+    /// <summary>Gets or sets the files it is among.</summary>
+    [Parameter, EditorRequired]
+    public FileTarget Target { get; set; } = default!;
+
+    /// <summary>Gets or sets its path.</summary>
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets what changes when the file may have, so that it is read again.</summary>
+    [Parameter]
+    public int Version { get; set; }
+
+    /// <summary>Gets or sets the line to show, when one is meant.</summary>
+    [Parameter]
+    public int? At { get; set; }
+
+    /// <summary>Gets or sets what is shown in place of the file, such as how it was altered.</summary>
+    [Parameter]
+    public RenderFragment? Diff { get; set; }
+
+    /// <summary>Gets or sets what else the header offers.</summary>
+    [Parameter]
+    public RenderFragment? Tools { get; set; }
+
+    /// <summary>Gets or sets what ends the header, such as the button that closes the file.</summary>
+    [Parameter]
+    public RenderFragment? End { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Navigation.LocationChanged -= Moved;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += Moved;
+        anchor = Heading();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        // Another file is shown as it reads, and a line of one as it is written.
+        if (opened != (Path, At))
+        {
+            source = At is not null;
+            opened = (Path, At);
+        }
+
+        (FileTarget, string, int) next = (Target, Path, Version);
+        if (read == next)
+        {
+            return;
+        }
+
+        // The same file read again stays up until it has arrived.
+        if (read is not { } before || (before.Item1, before.Item2) != (Target, Path))
+        {
+            content = null;
+            refusal = null;
+        }
+
+        read = next;
+        try
+        {
+            FileContent found = await Api.Send(new ReadFile { Target = Target, Path = Path });
+            if (read == next)
+            {
+                (content, refusal) = (found, null);
+            }
+        }
+        catch (DevError error)
+        {
+            if (read == next)
+            {
+                (content, refusal) = (null, error.Message);
+            }
+        }
+    }
+
+    // A heading is named after the # of the address, which is read whenever one is opened, the same one too.
+    private void Moved(object? sender, LocationChangedEventArgs args)
+    {
+        anchor = Heading();
+        visit++;
+        if (anchor is not null)
+        {
+            source = false;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string? Heading()
+        => Navigation.Uri.Split('#', 2) is [_, { Length: > 0 } heading] ? Uri.UnescapeDataString(heading) : null;
+}

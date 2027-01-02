@@ -11,17 +11,18 @@ public sealed class JobTests
         WorkerEvent limit = await worker.Do("c2", "limit 60");
         Assert.Equal(WorkerEventKind.LimitReached, limit.Kind);
         Assert.NotNull(limit.ResetsAt);
-        Assert.EndsWith("COMPATIBILITY: major", (await worker.Do("c3", "compat major")).Text);
+        Assert.Equal("major", (await worker.Do("c3", "compat major")).Report!.Line);
     }
 
     [Fact]
-    public async Task TitlesAndSummariesAreWrittenWithoutACopy()
+    public async Task AQuestionThatBelongsToNoChangeIsAnsweredInItsShapeWithoutACopy()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
 
-        Assert.Equal("The list does not sort", (await worker.Do("c1", "Write a title.\n\nThe list does not sort\nMore", JobKind.Title)).Text);
-        await worker.Do("c2", "Add a button\nsay ok");
-        Assert.Contains("Add a button", (await worker.Do("c2", "Summarize", JobKind.Summary)).Text);
+        EngineAnswer answer = await worker.Send(new AskEngine { Engine = worker.Engine, Prompt = "Write a title.\n\nThe list does not sort\nMore", Instructions = "", Shape = AnswerShape.Of<ChangeDescription>() });
+
+        Assert.Equal("The list does not sort", AnswerShape.Read<ChangeDescription>(answer.Text)!.Title);
+        Assert.DoesNotContain(worker.Events, item => item.Kind is WorkerEventKind.Started);
     }
 
     [Fact]
@@ -73,6 +74,13 @@ public sealed class JobTests
         await worker.Send(new CancelJob { JobId = slow.JobId });
 
         Assert.Equal(WorkerEventKind.Completed, (await worker.End(next.JobId)).Kind);
+
+        // How a job ended is told just before its place is free.
+        for (int attempt = 0; attempt < 100 && (await worker.Send(new GetStatus())).JobIds.Count > 0; attempt++)
+        {
+            await Task.Delay(50);
+        }
+
         Assert.Empty((await worker.Send(new GetStatus())).JobIds);
         Assert.DoesNotContain(worker.Events, item => item.JobId == slow.JobId && item.Kind is WorkerEventKind.Completed or WorkerEventKind.Failed);
     }

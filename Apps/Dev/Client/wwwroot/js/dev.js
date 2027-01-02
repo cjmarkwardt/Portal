@@ -90,6 +90,12 @@ export function show(id) {
     document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
+export function reveal(id, block, query) {
+    if (!query || matchMedia(query).matches) {
+        document.getElementById(id)?.scrollIntoView({ block, inline: "nearest" });
+    }
+}
+
 export function holdKeys(panel) {
     // A file dialog opened from a form: Enter in it must not send the form, and the arrows choose instead of scroll.
     panel.addEventListener("keydown", event => {

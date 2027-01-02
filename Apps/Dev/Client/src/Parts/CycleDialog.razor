@@ -1,0 +1,123 @@
+@* A new mission, with what its planner is told first. *@
+@inject IDevApi Api
+@inject NavigationManager Navigation
+<FormDialog Title="New Mission" SubmitText="Add" Wide="true" Disabled="@(options is null)" Kept="@(draft.Name.Length > 0 || message.Length > 0)" OnSubmit="Submit" OnClose="OnClose">
+    <div class="report">
+        <div class="report-main">
+            <label for="cycle-name">Name</label>
+            <input id="cycle-name" type="text" maxlength="100" @bind="draft.Name" required />
+            @if (Products.Count > 1)
+            {
+                <label for="cycle-product">Product</label>
+                <select id="cycle-product" value="@productId" @onchange="Chosen">
+                    @foreach (ProductSummary product in Products)
+                    {
+                        <option value="@product.Id">@product.Name</option>
+                    }
+                </select>
+            }
+            @if (Product?.Kind == ProductKind.Maintained && options is not null)
+            {
+                <label for="cycle-line">Line</label>
+                <select id="cycle-line" @bind="draft.LineId">
+                    @foreach (LineSummary line in options.Lines)
+                    {
+                        <option value="@line.Id">@line.Name</option>
+                    }
+                </select>
+            }
+            <div class="field-head">
+                <span class="field-name">Planner (Optional)</span>
+                <span class="muted small">Decides what each change does</span>
+            </div>
+            <Composer @key="productId" SuiteId="@SuiteId" DictateFor="@(options?.CanDictate == true ? productId : null)" AllowsFiles="false" @bind-Value="message" Placeholder="Say what the mission is for" Rows="6" OnEnter="Send" />
+        </div>
+        <div class="report-side">
+            @if (options is not null)
+            {
+                <CycleForm Draft="draft" Options="options" SuiteId="@SuiteId" />
+            }
+            else if (problem is not null)
+            {
+                <p class="bad" role="alert">@problem</p>
+            }
+        </div>
+    </div>
+</FormDialog>
+
+@code {
+    private CycleDraft draft = new(new() { Id = string.Empty, ProductId = string.Empty, LineId = string.Empty, Name = string.Empty, AutoComplete = true, AutoMerge = true });
+    private CycleOptions? options;
+    private bool mayNotMerge;
+    private string productId = string.Empty;
+    private string message = string.Empty;
+    private string? problem;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the products to choose among.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ProductSummary> Products { get; set; } = [];
+
+    /// <summary>Gets or sets the line chosen to start with.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <summary>Gets or sets what closes it.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private ProductSummary? Product => Products.FirstOrDefault(product => product.Id == productId);
+
+    /// <inheritdoc />
+    protected override async Task OnInitializedAsync()
+    {
+        productId = Products.Count > 0 ? Products[0].Id : string.Empty;
+        await LoadOptions();
+    }
+
+    private async Task Chosen(ChangeEventArgs args)
+    {
+        productId = args.Value?.ToString() ?? string.Empty;
+        await LoadOptions();
+    }
+
+    private async Task LoadOptions()
+    {
+        (options, problem) = (null, null);
+        string asked = productId;
+        try
+        {
+            CycleOptions answer = await Api.Send(new GetCycleOptions { ProductId = asked });
+
+            // Another product may have been chosen while it was asked.
+            if (asked == productId)
+            {
+                options = answer;
+                draft.LineId = answer.Lines.FirstOrDefault(line => line.Id == LineId)?.Id ?? answer.Lines.FirstOrDefault()?.Id ?? string.Empty;
+                // Where the product before did not let it be on, it is on again as for a new one.
+                draft.AutoMerge = answer.CanMerge && (draft.AutoMerge || mayNotMerge);
+                mayNotMerge = !answer.CanMerge;
+            }
+        }
+        catch (DevError error)
+        {
+            problem = error.Message;
+        }
+    }
+
+    // Ctrl+Enter in the message adds it, as the button does.
+    private async Task Send()
+    {
+        await Submit();
+        await OnClose.InvokeAsync();
+    }
+
+    private async Task Submit()
+    {
+        IdResult made = await Api.Send(new SaveCycle { Cycle = draft.Info(productId), Message = message });
+        Navigation.NavigateTo($"_/missions/{made.Id}");
+    }
+}

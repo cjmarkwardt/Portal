@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>The usage of one engine behind a level, which names no engine.</summary>
+/// <summary>The usage of one engine behind an agent, which names no engine.</summary>
 public sealed record UsageEngine
 {
     /// <summary>Each window, its percentage being against the limit that holds for the viewer.</summary>

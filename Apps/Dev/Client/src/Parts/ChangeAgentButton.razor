@@ -1,4 +1,4 @@
-@* The agent and level of a change, on a button that opens their usage and, for who may, the switches. *@
+@* The agent of a change, on a button that opens its usage and, for who may, the others to switch to. *@
 @inject IDevScripts Scripts
 @if (View.Agent is not null || CanSwitch)
 {
@@ -14,49 +14,25 @@
                 {
                     <p class="bad" role="alert">@refusal</p>
                 }
-                @if (Current is { IsGone: false } agent)
-                {
-                    <section>
-                        <h3>Level</h3>
-                        @if (CanSwitch && Choice is { } choice)
+                <section>
+                    @if (Current is { IsGone: false } agent && !(CanSwitch && IsOffered))
+                    {
+                        <div class="agent-row">
+                            <strong>@agent.Name</strong>
+                            <AgentUsageView Usage="agent.Usage" AgentId="@agent.AgentId" SuiteId="@View.Summary.SuiteId" />
+                        </div>
+                    }
+                    @if (CanSwitch)
+                    {
+                        @foreach (AgentChoice choice in View.Agents)
                         {
-                            @foreach (LevelChoice level in choice.Levels)
-                            {
-                                <div class="level-row" @key="level.Id">
-                                    <button type="button" class="pick" aria-pressed="@(level.Id == agent.Pick.LevelId ? "true" : "false")" disabled="@busy"
-                                            @onclick="() => Ask(new AgentPick { AgentId = choice.Id, LevelId = level.Id })">@level.Name</button>
-                                    <LevelUsageView Usage="level.Usage" AgentId="@choice.Id" SuiteId="@View.Summary.SuiteId" />
-                                </div>
-                            }
-                        }
-                        else
-                        {
-                            <div class="level-row">
-                                <strong>@agent.LevelName</strong>
-                                <LevelUsageView Usage="agent.Usage" AgentId="@agent.Pick.AgentId" SuiteId="@View.Summary.SuiteId" />
+                            <div class="agent-row" @key="choice.Id">
+                                <button type="button" class="pick" aria-pressed="@(choice.Id == Current?.AgentId ? "true" : "false")" disabled="@busy" @onclick="() => Ask(choice.Id)">@choice.Titled</button>
+                                <AgentUsageView Usage="choice.Usage" AgentId="@choice.Id" SuiteId="@View.Summary.SuiteId" />
                             </div>
                         }
-                    </section>
-                }
-                @if (CanSwitch && Others.Any())
-                {
-                    <section>
-                        <h3>Agent</h3>
-                        @foreach (AgentChoice other in Others)
-                        {
-                            <div class="agent-row" @key="other.Id">
-                                <button type="button" class="pick" disabled="@(busy || other.DefaultPick is null)" @onclick="() => Ask(other.DefaultPick!)">@other.Titled</button>
-                                @foreach (LevelChoice level in other.Levels)
-                                {
-                                    <div class="level-row" @key="level.Id">
-                                        <span class="muted small">@level.Name</span>
-                                        <LevelUsageView Usage="level.Usage" AgentId="@other.Id" SuiteId="@View.Summary.SuiteId" />
-                                    </div>
-                                }
-                            </div>
-                        }
-                    </section>
-                }
+                    }
+                </section>
                 @if (CanSwitch && Current?.OthersCanUse is { } others)
                 {
                     <label class="check">
@@ -84,7 +60,7 @@
     private bool open;
     private bool busy;
     private string? refusal;
-    private AgentPick? asked;
+    private string? asked;
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter, EditorRequired]
@@ -98,16 +74,13 @@
 
     private bool CanSwitch => View.Can.May(PermissionKeys.RunAi) && !View.Summary.State.IsOver;
 
-    private AgentChoice? Choice => View.Agents.FirstOrDefault(agent => agent.Id == Current?.Pick.AgentId);
+    private bool IsOffered => View.Agents.Any(agent => agent.Id == Current?.AgentId);
 
-    // The current agent is switched by its levels, unless it is gone.
-    private IEnumerable<AgentChoice> Others => View.Agents.Where(agent => Current is null or { IsGone: true } || agent.Id != Current.Pick.AgentId);
-
-    private string Text => Current is { IsGone: false } agent ? $"{agent.AgentName} · {agent.LevelName}" : "No Agent";
+    private string Text => Current is { IsGone: false } agent ? agent.Name : "No Agent";
 
     private string Style => Current is null or { IsGone: true } ? " unset" : Current.IsWaiting ? " waiting" : Current.IsDefault ? " unset" : string.Empty;
 
-    private string? Hint => Current is null or { IsGone: true } ? null : Current.IsWaiting ? "Waiting On The Agent" : Current.IsDefault ? "Default" : "Agent And Level";
+    private string? Hint => Current is null or { IsGone: true } ? null : Current.IsWaiting ? "Waiting On The Agent" : Current.IsDefault ? "Default" : "Agent";
 
     // The box it is in scrolls and cuts off, so the menu is placed against the window.
     /// <inheritdoc />
@@ -133,26 +106,26 @@
         }
     }
 
-    private async Task Ask(AgentPick pick)
+    private async Task Ask(string agentId)
     {
-        if (Current is { IsDefault: false } agent && agent.Pick == pick)
+        if (Current is { IsDefault: false } agent && agent.AgentId == agentId)
         {
             return;
         }
 
         if (View.Summary.State == ChangeState.Working)
         {
-            asked = pick;
+            asked = agentId;
             return;
         }
 
-        await Switch(pick);
+        await Switch(agentId);
     }
 
-    private async Task Switch(AgentPick pick)
+    private async Task Switch(string agentId)
     {
         asked = null;
-        await Carry(new SetAgent { ChangeId = View.Summary.Id, Pick = pick });
+        await Carry(new SetAgent { ChangeId = View.Summary.Id, AgentId = agentId });
     }
 
     private async Task Allow(bool allowed)

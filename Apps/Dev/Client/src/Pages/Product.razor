@@ -7,7 +7,7 @@
     @if (product is not null && BoardLine is { } board)
     {
         @* A rolling product is its one line, so its own page has the line's board, releases and uses. *@
-        <Line @key="board" Id="@board" Tab="@(Sheet is null ? Tab : null)" />
+        <Line @key="board" Id="@board" Tab="@(Sheet is null ? Tab : null)" Chat="@Chat" />
     }
     else if (product is not null)
     {
@@ -30,6 +30,10 @@
                 else if (product.Can.May(PermissionKeys.Report) && product.State == LifeState.Active)
                 {
                     <button type="button" @onclick="() => reporting = true"><Icon Name="plus" />Report</button>
+                }
+                @if (product.Can.May(PermissionKeys.RunAi) && product.State == LifeState.Active)
+                {
+                    <button type="button" class="quiet" @onclick="() => planning = true"><Icon Name="plus" />Mission</button>
                 }
                 <SectionMenu ChildContent="@(HasOwnActions ? OwnEntries : null)" />
             </Actions>
@@ -93,7 +97,7 @@
                             @if (product.Can.May(PermissionKeys.SeeChanges))
                             {
                                 <h2>Recent Changes</h2>
-                                <div class="card flush"><ChangeList Changes="@([.. changes.OrderByDescending(change => change.Updated).Take(8)])" ShowProduct="false" ShowLine="true" /></div>
+                                <div class="card flush"><ChangeList Changes="changes" ShowProduct="false" ShowLine="true" /></div>
                             }
                         </section>
                         <aside>
@@ -111,9 +115,6 @@
     <Panel @key="Sheet" Title="@SheetTitle" OnClose="Close">
         @switch (Sheet)
         {
-            case "cycles":
-                <ProductCycles @key="Id" Product="product" Do="@(request => Do(request))" SaveOne="@(request => Do(request))" />
-                break;
             case "downloads":
                 <ProductDownloads @key="Id" Product="product" Do="@(request => Do(request))" Make="@(request => Do(request))" />
                 break;
@@ -135,6 +136,9 @@
                     <LabelEditor SuiteId="@product.SuiteId" Labels="@([.. suite.Labels.Where(label => label.ProductId is null)])"
                                  CanEdit="@suite.Can.May(PermissionKeys.SuiteLabels)" Page="this" />
                 }
+                break;
+            case "journal":
+                <Journal SuiteId="@product.SuiteId" ProductId="@product.Id" Major="Major" />
                 break;
             case "resources":
                 <SuiteResources @key="Id" SuiteId="@product.SuiteId" />
@@ -226,12 +230,18 @@
     }
 }
 
+@if (planning && product is not null)
+{
+    <CycleDialog SuiteId="@product.SuiteId" Products="@([Summary])" OnClose="() => planning = false" />
+}
+
 @code {
     private ProductView? product;
     private SuiteView? suite;
     private IReadOnlyList<Label> labels = [];
     private IReadOnlyList<ChangeSummary> changes = [];
     private bool reporting;
+    private bool planning;
     private bool retired;
 
     /// <summary>Gets or sets a value indicating whether the window is wide enough to show sections side by side.</summary>
@@ -246,23 +256,35 @@
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
+    /// <summary>Gets or sets the side chat opened.</summary>
+    [SupplyParameterFromQuery]
+    public string? Chat { get; set; }
+
     /// <summary>Gets or sets what is searched for.</summary>
     [SupplyParameterFromQuery]
     public string? Q { get; set; }
 
+    /// <summary>Gets or sets the major line whose journal is asked for, else the product's own.</summary>
+    [SupplyParameterFromQuery]
+    public int? Major { get; set; }
+
     /// <inheritdoc />
     protected override string Key => Id;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ProductId = Id };
 
     // What a panel shows over the page.
     // The product a single product suite shows, whose page is the suite's too.
     private bool Sole => product is { IsSingle: true, State: LifeState.Active };
 
-    private string? Sheet => Tab is "cycles" or "downloads" or "members" or "settings" or "instructions" || (Sole && Tab is "search" or "agents" or "labels" or "resources") ? Tab : null;
+    private string? Sheet => Tab is "downloads" or "members" or "settings" or "instructions" or "journal" || (Sole && Tab is "search" or "agents" or "labels" or "resources") ? Tab : null;
 
     private string SheetTitle => Sheet switch
     {
         "search" => $"Results For \"{Q}\"",
         "downloads" => "Release API",
+        "journal" when Major is not null => $"{Major}.x Journal",
         { Length: > 0 } name => $"{char.ToUpperInvariant(name[0])}{name[1..]}",
         _ => string.Empty,
     };
@@ -279,11 +301,11 @@
     private IReadOnlyList<LineSummary> Listed => [.. product!.Lines.Where(line => line.State == (retired ? LifeState.Retired : LifeState.Active))];
 
     private string? BoardLine
-        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "changes" or "releases" or "uses" ? only.Id : null;
+        => product is { Kind: ProductKind.Rolling, Lines: [var only] } && Active is "overview" or "changes" or "releases" or "uses" or "chats" ? only.Id : null;
 
     private bool CanMakeLines => product is { Kind: ProductKind.Maintained, State: LifeState.Active } && product.Can.May(PermissionKeys.ManageLines);
 
-    private ProductSummary Summary => new() { Id = product!.Id, Name = product.Name, Address = product.Address, Kind = product.Kind, State = product.State, Lines = product.Lines };
+    private ProductSummary Summary => product!.Summary;
 
     /// <inheritdoc />
     protected override void Reset()
@@ -300,7 +322,7 @@
         ProductView next = await Api.Send(new GetProduct { ProductId = Id });
         if (Section == "overview" && next.Kind == ProductKind.Maintained)
         {
-            changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id })).Changes : [];
+            changes = next.Can.May(PermissionKeys.SeeChanges) ? (await Api.Send(new ListChanges { SuiteId = next.SuiteId, ProductId = Id, Groups = [new() { Take = 8 }] })).Changes : [];
         }
 
         bool sole = next is { IsSingle: true, State: LifeState.Active };
@@ -344,10 +366,16 @@
                         <li @key="major.Key">
                             <div class="major">
                                 <h3>@($"{major.Key}.x")</h3>
-                                @if (CanMakeLines)
-                                {
-                                    <span class="links">@MajorActions(major.Key!.Value)</span>
-                                }
+                                <span class="links">
+                                    @if (product!.Can.May(PermissionKeys.Develop))
+                                    {
+                                        <a class="button ghost small" href="@($"{product.Address}?tab=journal&major={major.Key}")" title="@($"{major.Key}.x Journal")" aria-label="@($"{major.Key}.x Journal")"><Icon Name="note" /></a>
+                                    }
+                                    @if (CanMakeLines)
+                                    {
+                                        @MajorActions(major.Key!.Value)
+                                    }
+                                </span>
                             </div>
                             <ul class="list">
                                 @foreach (LineSummary line in major)
@@ -360,9 +388,9 @@
                                                 <span class="item-meta">@(line.LatestVersion is null ? "Not released" : $"Latest {line.LatestVersion}")</span>
                                             </span>
                                             <span class="item-end">
-                                                @foreach (IGrouping<ChangeState, ChangeSummary> group in changes.Where(change => change.LineId == line.Id && !change.State.IsOver).GroupBy(change => change.State).OrderBy(group => group.Key.Rank))
+                                                @foreach (LineCount group in product!.Unfinished.Where(group => group.LineId == line.Id).OrderBy(group => group.State.Rank))
                                                 {
-                                                    <span class="with-icon" title="@($"{group.Count()} {group.Key}")" @key="group.Key"><StateIcon State="group.Key" />@group.Count()</span>
+                                                    <span class="with-icon" title="@($"{group.Count} {group.State}")" @key="group.State"><StateIcon State="group.State" />@group.Count</span>
                                                 }
                                             </span>
                                         </a>

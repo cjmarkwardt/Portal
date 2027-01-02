@@ -26,4 +26,13 @@ public enum JobKind
 
     /// <summary>A script of a release, which uses no AI.</summary>
     Script,
+
+    /// <summary>Answering a question of a side chat or to a mission's planner, which alters no file.</summary>
+    Chat,
+
+    /// <summary>A mission's planner choosing what its next changes do, which alters no file.</summary>
+    Pick,
+
+    /// <summary>A mission's planner taking what developers said into its brief, for which it reads no file.</summary>
+    Brief,
 }

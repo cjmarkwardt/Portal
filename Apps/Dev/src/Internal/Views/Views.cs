@@ -40,6 +40,22 @@ internal interface IViews
     /// <returns>The result.</returns>
     ReleaseSummary Release(SuiteState suite, ReleaseData release);
 
+    /// <summary>A discussion.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <param name="comments">The comments.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    IReadOnlyList<Comment> Comments(SuiteState suite, ProductData product, IReadOnlyList<CommentData> comments, Caller caller);
+
+    /// <summary>Quoted comments.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <param name="quotes">The quotes.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    IReadOnlyList<Quote> Quotes(SuiteState suite, ProductData product, IReadOnlyList<QuoteData> quotes, Caller caller);
+
     /// <summary>Attached files.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="ids">The ids.</param>
@@ -60,7 +76,8 @@ internal interface IViews
 /// <param name="dependencies">What changes wait on.</param>
 /// <param name="roles">Who may ban whom.</param>
 /// <param name="voices">Names people in what Dev and the AI wrote.</param>
-internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAgents agents, IAgentViews agentViews, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies, IRoleLimits roles, IVoices voices) : IViews
+/// <param name="cycles">The missions changes are of.</param>
+internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAgents agents, IAgentViews agentViews, IReleases releases, TimeProvider time, IAddresses addresses, IDependencies dependencies, IRoleLimits roles, IVoices voices, ICycles cycles) : IViews
 {
     private readonly string[] images = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
@@ -117,10 +134,14 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             IsHeld = unmet.Any(item => item.Dependency.Strict),
             AutoResumes = seesWork && change.State == ChangeState.Paused && AutoResumes(change.Pause),
             LabelIds = [.. change.LabelIds],
-            Reporter = people.Person(change.ReporterId, suite.Data, product),
+            Reporter = Reporter(suite, product, change),
+            Mission = cycles.Find(suite, change.CycleId) is { } made
+                ? new() { Name = made.Cycle.Name, Address = addresses.Cycle(suite, made.Product, made.Cycle), IsActive = cycles.IsActive(suite, made.Product, made.Cycle) }
+                : null,
             Updated = change.Updated,
             // Nothing is kept of what those who only read have seen, so nothing is new to them.
             Unread = caller.Id is { } id && access.Has(suite.Data, id, PermissionKeys.Report, product) && (!change.Seen.TryGetValue(id, out DateTimeOffset seen) || seen < change.Updated),
+            HasUnreadAnswer = caller.Id is { } asker && suite.Chats.Peek().Any(chat => chat.ChangeId == change.Id && chat.IsUnreadBy(asker)) && access.Has(suite.Data, asker, PermissionKeys.RunAi, product),
             Followed = caller.Id is { } follower && change.FollowedByIds.Contains(follower),
             Comments = change.Comments.Count,
         };
@@ -139,10 +160,8 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
         bool Has(string key)
             => access.Has(suite.Data, viewer, key, product);
         JobData? job = suite.Jobs.Find(change.JobId);
-        AgentPick? pick = agents.Of(suite, change);
+        string? agentId = agents.Of(suite, change);
         AgentUse use = new() { UserId = viewer, Product = product, Line = change.LineId is null ? null : briefs.LineOf(suite, change) };
-        bool MayBan(string userId)
-            => viewer is not null && people.Find(userId) is not null && roles.MayBan(suite.Data, viewer, userId);
         Person Of(string? id)
             => people.Person(id, suite.Data, product);
         bool runs = Has(PermissionKeys.RunAi);
@@ -157,17 +176,18 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             {
                 Id = prompt.Id,
                 Text = prompt.Text,
-                Author = Of(prompt.AuthorId),
+                Author = prompt.IsOfCycle ? Mission(suite, change) : Of(prompt.AuthorId),
                 Attachments = Attachments(suite, prompt.AttachmentIds, caller),
                 Quotes = Quotes(suite, product, prompt.Quotes, caller),
+                Answers = Answers(suite, product, prompt.Answers),
                 LockedBy = prompt.LockedById is not null && prompt.LockedUntil > now ? Of(prompt.LockedById) : null,
                 CanEdit = canEdit,
                 IsShared = !prompt.IsPrivate,
-                CanShare = mayPrompt && prompt.Owner == viewer,
+                CanShare = mayPrompt && prompt.IsPrivate && prompt.Owner == viewer,
                 IsFirst = prompt.IsFirst,
             };
 
-        List<ChangeData> merging = [.. suite.Changes.Where(other => other.State == ChangeState.Merging && other.LineId == change.LineId).OrderBy(other => other.MergeRequested)];
+        List<ChangeData> merging = [.. suite.Changes.Peek().Where(other => other.State == ChangeState.Merging && other.LineId == change.LineId).OrderBy(other => other.MergeRequested)];
         bool isQueued = change.State == ChangeState.Merging && job?.Delivered is null;
         int position = isQueued ? merging.IndexOf(change) + 1 : 0;
         string family = change.OriginalId ?? change.Id;
@@ -175,32 +195,28 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
         {
             Summary = Change(suite, change, caller),
             Can = access.Can(suite.Data, viewer, product),
-            Comments = [.. change.Comments.Select(comment => new Comment
-            {
-                Id = comment.Id,
-                Author = Of(comment.AuthorId),
-                Text = comment.Text,
-                Time = comment.Time,
-                Attachments = Attachments(suite, comment.AttachmentIds, caller),
-                File = comment.File,
-                Line = comment.Line,
-                CanEdit = comment.AuthorId == viewer && Has(PermissionKeys.Report),
-                CanDelete = (comment.AuthorId == viewer && Has(PermissionKeys.Report)) || Has(PermissionKeys.Moderate),
-                CanBan = MayBan(comment.AuthorId),
-            })],
+            Comments = Comments(suite, product, change.Comments, caller),
             Thread = !seesWork ? [] : [.. change.Thread.Select(entry => new ThreadEntry
             {
                 Id = entry.Id,
                 Kind = entry.Kind,
-                Author = Of(entry.AuthorId),
+                Author = entry.IsOfCycle ? Mission(suite, change) : Of(entry.AuthorId),
                 // What people sent stands as they wrote it; marks are read only in what the AI and Dev wrote.
                 Text = entry.Kind switch { ThreadEntryKind.Prompt => entry.Text, ThreadEntryKind.Note => voices.Named(entry.Text), _ => voices.NamedInMarkdown(entry.Text) },
                 Time = entry.Time,
                 Quotes = Quotes(suite, product, entry.Quotes, caller),
+                Answers = Answers(suite, product, entry.Answers),
                 Attachments = Attachments(suite, entry.AttachmentIds, caller),
                 AgentName = entry.AgentName,
                 EngineOwner = entry.EngineOwnerId is null ? null : Of(entry.EngineOwnerId),
                 Alterations = Has(PermissionKeys.SeeFiles) ? entry.Alterations : [],
+                // What was still under way when its work ended was stopped with it.
+                Helper = entry.Helper is not { } helper ? null : new()
+                {
+                    AgentName = helper.AgentName,
+                    State = helper.State == HelperState.Working && helper.JobId != change.JobId ? HelperState.Stopped : helper.State,
+                    Problem = helper.Problem,
+                },
             })],
             Prepared = !seesWork ? [] : [.. change.Prepared.Where(prompt => prompt.IsSeenBy(viewer)).Select(prompt => View(prompt, mayPrompt))],
             Queued = !seesWork ? [] : [.. change.Queued.Select(prompt => View(prompt, runs))],
@@ -208,38 +224,42 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             {
                 Reason = voices.Named(pause.Reason),
                 IsFailure = pause.IsFailure,
-                ResumeAt = pause.ResumeAt ?? (pause.IsLimit && pick is not null ? agents.Usage(suite, pick, use with { UserId = pause.UserId }).Resets : null),
+                ResumeAt = pause.ResumeAt ?? (pause.IsLimit && agentId is not null ? agents.Usage(suite, agentId, use with { UserId = pause.UserId }).Resets : null),
                 ResumeBelowUsage = pause.BelowUsage,
                 AutoResumes = AutoResumes(pause),
             },
             Loop = !seesWork || change.Loop is not { } loop ? null : new() { Text = loop.Text, IntervalMinutes = loop.IntervalMinutes, MaxRuns = loop.MaxRuns, Until = loop.Until, Runs = loop.Runs },
-            Agent = !runs || pick is null ? null : Agent(suite, change, pick, use, job),
-            Agents = !runs ? [] : agentViews.Choices(suite, use, change.Agent?.AgentId),
+            Agent = !runs || agentId is null ? null : Agent(suite, change, agentId, use, job),
+            Agents = !runs ? [] : agentViews.Choices(suite, use, change.AgentId),
+            SideChatAgentIds = runs ? agents.Set(suite, DefaultUse.SideChats, product) : [],
             CanWithdraw = isQueued && Has(PermissionKeys.Merge),
-            CanBanReporter = MayBan(change.ReporterId),
+            CanBanReporter = MayBan(suite, caller, change.ReporterId),
             CanSetMode = runs && change.State is not (ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
-                && (pick is null || agents.Level(suite, pick) is null || (viewer is not null && agents.MayPrompt(suite, change, pick, viewer))),
+                && (agentId is null || agents.Find(suite, agentId) is null || (viewer is not null && agents.MayPrompt(suite, change, agentId, viewer))),
             CheckpointTime = Has(PermissionKeys.SeeFiles) ? change.CheckpointTime : null,
             CheckpointBehind = seesWork && change.CheckpointBehind,
             AutoComplete = seesWork && change.AutoComplete,
             AutoMerge = seesWork && change.AutoMerge,
             AutoUpdateMinutes = seesWork ? change.AutoUpdateMinutes : null,
+            StatusMinutes = seesWork ? suite.StatusMinutes(change) : 0,
+            ConfirmsPrompts = seesWork && change.ConfirmsPrompts,
             DiscussionLocked = change.DiscussionLocked,
             CancelReason = change.CancelReason,
             DuplicateOf = suite.Changes.Find(change.DuplicateOf) is { } original ? Link(suite, original) : null,
             FailureReason = seesWork ? Named(change.FailureReason) : null,
             RejectionReason = !seesWork || change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : Named(change.RejectionReason),
             UpdateFailure = !seesWork || change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : Named(change.UpdateFailure),
+            IsUpdateWaiting = seesWork && change is { UpdateAfter.Length: > 0, JobId: null, State: not (ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled) },
             QueuePosition = seesWork ? position : 0,
             Activity = !seesWork ? null : job?.Activity is { Length: > 0 } activity ? activity
                 : job is not null ? job.Delivered is null ? "Waiting for the runner" : "Starting"
                 : change.State == ChangeState.Merging ? change.MergeRetryAt > now ? "Waiting for a usage limit"
-                    : position == 1 && !agents.Job(suite, SuiteJobKind.Merge, product).SelectMany(group => group).Any(item => agents.IsAvailable(suite, item, use with { UserId = null })) ? "Waiting for an agent"
+                    : position == 1 && !agents.For(suite, DefaultUse.Merges, product).SelectMany(group => group).Any(item => agents.IsAvailable(suite, item, use with { UserId = null })) ? "Waiting for an agent"
                     : "Waiting in the merge queue"
                 : null,
             Dependencies = Dependencies(suite, change, caller),
             FollowUps = FollowUps(suite, change, caller),
-            Related = [.. suite.Changes.Where(other => other.Id != change.Id && (other.OriginalId ?? other.Id) == family)
+            Related = [.. suite.Changes.Peek().Where(other => other.Id != change.Id && (other.OriginalId ?? other.Id) == family)
                 .OrderBy(other => other.Number)
                 .Select(other => new ReplicatedChange
                 {
@@ -256,7 +276,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             Report = change.Report,
             ReportAttachments = Attachments(suite, change.ReportAttachmentIds, caller),
             CompatibilityWarning = seesWork ? change.CompatibilityWarning : null,
-            ReportAuthor = Of(change.ReportWriterId ?? change.ReporterId),
+            ReportAuthor = change.ReportWriterId is { } writer ? Of(writer) : Reporter(suite, product, change),
             CanEditReport = isMine && change.ReportWriterId is null && (!change.DiscussionLocked || Has(PermissionKeys.Moderate)),
             CanCancel = change.State is ChangeState.Report or ChangeState.Open or ChangeState.Paused or ChangeState.Ready or ChangeState.Complete or ChangeState.Failed
                 && (Has(PermissionKeys.Cancel) || (change.State == ChangeState.Report && isMine)),
@@ -267,7 +287,28 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
         };
     }
 
-    private IReadOnlyList<Quote> Quotes(SuiteState suite, ProductData product, IReadOnlyList<QuoteData> quotes, Caller caller)
+    /// <inheritdoc />
+    public IReadOnlyList<Comment> Comments(SuiteState suite, ProductData product, IReadOnlyList<CommentData> comments, Caller caller)
+    {
+        bool mayReport = access.Has(suite.Data, caller.Id, PermissionKeys.Report, product);
+        bool moderates = access.Has(suite.Data, caller.Id, PermissionKeys.Moderate, product);
+        return [.. comments.Select(comment => new Comment
+        {
+            Id = comment.Id,
+            Author = people.Person(comment.AuthorId, suite.Data, product),
+            Text = comment.Text,
+            Time = comment.Time,
+            Attachments = Attachments(suite, comment.AttachmentIds, caller),
+            File = comment.File,
+            Line = comment.Line,
+            CanEdit = comment.AuthorId == caller.Id && mayReport,
+            CanDelete = (comment.AuthorId == caller.Id && mayReport) || moderates,
+            CanBan = MayBan(suite, caller, comment.AuthorId),
+        })];
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<Quote> Quotes(SuiteState suite, ProductData product, IReadOnlyList<QuoteData> quotes, Caller caller)
         => [.. quotes.Select(quote => new Quote
         {
             Id = quote.Id,
@@ -279,22 +320,41 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             Line = quote.Line,
         })];
 
-    private ChangeAgent Agent(SuiteState suite, ChangeData change, AgentPick pick, AgentUse use, JobData? job)
+    private bool MayBan(SuiteState suite, Caller caller, string userId)
+        => caller.Id is { } viewer && people.Find(userId) is not null && roles.MayBan(suite.Data, viewer, userId);
+
+    private Person Reporter(SuiteState suite, ProductData product, ChangeData change)
+        => change.ReporterId.Length == 0 && change.CycleName is not null ? Mission(suite, change) : people.Person(change.ReporterId, suite.Data, product);
+
+    // No person, but named as one is beside what it did.
+    private Person Mission(SuiteState suite, ChangeData change)
+        => new() { Id = "", Name = cycles.Find(suite, change.CycleId)?.Cycle.Name ?? change.CycleName ?? "A mission" };
+
+    private IReadOnlyList<AttachedAnswer> Answers(SuiteState suite, ProductData product, IReadOnlyList<AnswerData> answers)
+        => [.. answers.Select(answer => new AttachedAnswer
+        {
+            Id = answer.Id,
+            Asker = people.Person(answer.AskerId, suite.Data, product),
+            Question = answer.Question,
+            Answer = voices.NamedInMarkdown(answer.Answer),
+            FilesTime = answer.FilesTime,
+        })];
+
+    private ChangeAgent Agent(SuiteState suite, ChangeData change, string agentId, AgentUse use, JobData? job)
     {
-        (AgentData Agent, AgentLevel Level)? found = agents.Level(suite, pick);
-        AddedData? added = suite.Data.Added.GetValueOrDefault(pick.AgentId);
+        AgentData? found = agents.Find(suite, agentId);
+        AddedData? added = suite.Data.Added.GetValueOrDefault(agentId);
         return new()
         {
-            Pick = pick,
-            AgentName = found?.Agent.Name ?? "A removed agent",
-            LevelName = found?.Level.Name ?? "",
-            Usage = agents.Usage(suite, pick, use, job?.EngineId ?? change.Target?.EngineId),
-            IsDefault = change.Agent is null,
+            AgentId = agentId,
+            Name = agents.Name(suite, agentId),
+            Usage = agents.Usage(suite, agentId, use, job?.EngineId ?? change.Target?.EngineId),
+            IsDefault = change.AgentId is null,
             IsWaiting = change.State == ChangeState.Paused && change.Pause is { IsLimit: true },
             IsGone = found is null,
 
             // Only the owner of an agent that is not shared says whether others may go on with the change.
-            OthersCanUse = added is { IsShared: false } && found?.Agent.OwnerId == use.UserId ? change.OthersCanUse ?? added.OthersCanUse : null,
+            OthersCanUse = added is { IsShared: false } && found?.OwnerId == use.UserId ? change.OthersCanUse ?? added.OthersCanUse : null,
         };
     }
 
@@ -398,7 +458,7 @@ internal sealed class Views(IAccess access, IPeople people, IBriefs briefs, IAge
             return null;
         }
 
-        string[] found = [.. suite.Changes
+        string[] found = [.. suite.Changes.Peek()
             .Where(other => other.Id != change.Id && other.ProductId == change.ProductId && other.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))
             .SelectMany(other => other.BinaryPaths.Intersect(change.BinaryPaths).Select(path => $"#{other.Number} also alters {path}"))];
         return found.Length == 0 ? null : $"{string.Join(". ", found)}. Such files cannot be merged, only chosen between.";

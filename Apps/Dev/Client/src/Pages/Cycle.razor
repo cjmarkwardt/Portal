@@ -1,0 +1,249 @@
+@inherits PanedView
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
+    @if (view is not null)
+    {
+        CycleSummary cycle = view.Summary;
+        <OnScreen Things="@([$"cycle:{cycle.Id}"])" />
+        <PageHead>
+            <Name><Icon Name="flag" /> @cycle.Name</Name>
+            <Badges>
+                <span class="badge @cycle.State.Style">@cycle.State</span>
+                @if (!view.IsInUse)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+                @if (cycle.Picks(Clock.Now) is { } next)
+                {
+                    <span class="muted small">@next</span>
+                }
+            </Badges>
+            <Actions>
+                @if (cycle.CanEdit && cycle.State != CycleState.Finished)
+                {
+                    <Act Text="@(cycle.State.CanResume ? "Resume" : "Pause")" Icon="@(cycle.State.CanResume ? "play" : "pause")" Class="@(cycle.State.CanResume ? null : "quiet")"
+                         Run="@(() => Do(new PauseCycle { ProductId = cycle.ProductId, CycleId = Id, IsPaused = !cycle.State.CanResume }))" />
+                }
+                <button type="button" class="quiet" aria-expanded="@(HasDetails ? "true" : "false")" @onclick="() => HasDetails = !HasDetails">Details</button>
+                <More>
+                    @if (view.Can.May(PermissionKeys.Moderate))
+                    {
+                        <Act Text="@(view.DiscussionLocked ? "Unlock Discussion" : "Lock Discussion")" Icon="shield"
+                             Run="@(() => Do(new LockDiscussion { CycleId = Id, Locked = !view.DiscussionLocked }))" />
+                    }
+                    @if (cycle.CanEdit)
+                    {
+                        <Act Text="Remove" Icon="trash" Class="danger" Confirm="Remove the mission, its planner and its discussion for good? Its changes stay." Run="Remove" />
+                    }
+                    <HelpEntry />
+                </More>
+            </Actions>
+        </PageHead>
+
+        @if (cycle.Why is not null && cycle.State is CycleState.Waiting or CycleState.Paused or CycleState.Stopped)
+        {
+            <div class="card notice @(cycle.State == CycleState.Stopped ? "flash bad" : "waiting")">
+                <Icon Name="@(cycle.State switch { CycleState.Stopped => "alert", CycleState.Paused => "pause", _ => "clock" })" />
+                <span class="grow"><strong>@cycle.State</strong><br />@cycle.Why</span>
+            </div>
+        }
+
+        @if (IsWide == false)
+        {
+            <nav class="tabbar page-tabs" aria-label="Sections">
+                @Tabbed("changes", "Changes", view.Changes.Count)
+                @if (Plans)
+                {
+                    @Tabbed("planner", "Planner", null)
+                }
+                @Tabbed("discussion", "Discussion", view.Comments.Count)
+            </nav>
+        }
+        <div class="@Layout" @ref="layout">
+            <div class="change-main">
+                <section class="pane files-pane@(Collapsed("files"))" aria-label="Changes" hidden="@(IsWide != true && Section != "changes")">
+                    @if (IsWide == true)
+                    {
+                        @if (IsCollapsed("files"))
+                        {
+                            @Bar("files", "Changes", "change")
+                        }
+                        <header class="pane-head">
+                            <h2><Icon Name="change" />Changes <span class="count">@view.Changes.Count</span></h2>
+                            @Collapser("files", "Changes", "back")
+                        </header>
+                    }
+                    <div class="pane-body cycle-changes">
+                        <div class="cycle-sum"><CycleCountsView Counts="cycle.Counts" /></div>
+                        <CycleChanges Changes="view.Changes" />
+                    </div>
+                </section>
+                @* Kept while another section shows, so that what is typed stays. *@
+                @if (Plans)
+                {
+                    <section class="pane work-pane@(Collapsed("work"))" aria-label="Planner" hidden="@(IsWide != true && Section != "planner")">
+                        @if (IsWide == true)
+                        {
+                            @if (IsCollapsed("work"))
+                            {
+                                @Bar("work", "Planner", "spark")
+                            }
+                            else if (!IsCollapsed("files"))
+                            {
+                                @Separator("Resize Changes And Planner")
+                            }
+                            <header class="pane-head">
+                                <h2><Icon Name="spark" />Planner</h2>
+                                @Collapser("work", "Planner", "back")
+                            </header>
+                        }
+                        <div class="pane-body" @key="Id" @ref="planner">
+                            <Planner View="view" Page="this" Quoted="quoted" OnUnquote="Unquote" OnSent="() => Scripts.ToEnd(planner)" />
+                        </div>
+                    </section>
+                }
+                <section class="pane talk-pane@(Collapsed("talk"))" aria-label="Discussion" hidden="@(IsWide != true && Section != "discussion")">
+                    @if (IsWide == true)
+                    {
+                        @if (IsCollapsed("talk"))
+                        {
+                            @Bar("talk", "Discussion", "message")
+                        }
+                        else if (Panes.Any(pane => pane != "talk" && !IsCollapsed(pane)))
+                        {
+                            @Separator(Plans ? "Resize Planner And Discussion" : "Resize Changes And Discussion")
+                        }
+                        <header class="pane-head">
+                            <h2><Icon Name="message" />Discussion <span class="count">@view.Comments.Count</span></h2>
+                            @Collapser("talk", "Discussion", "forward")
+                        </header>
+                    }
+                    <div class="pane-body" @key="Id" @ref="discussion">
+                        <Discussion Mission="view" Page="this" OnPrompt="QuoteToPlanner" OnSent="() => Scripts.ToEnd(discussion)" />
+                    </div>
+                </section>
+            </div>
+            <aside class="side">
+                <CycleSide @key="Id" View="view" Page="this" Shown="HasDetails" />
+            </aside>
+        </div>
+    }
+</Loading>
+
+@code {
+    private readonly List<Comment> quoted = [];
+    private CycleView? view;
+    private string? followed;
+    private ElementReference planner;
+    private ElementReference discussion;
+    private ElementReference layout;
+
+    /// <summary>Gets the time.</summary>
+    [Inject]
+    internal IClock Clock { get; set; } = default!;
+
+    /// <summary>Gets or sets the mission.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the section shown.</summary>
+    [SupplyParameterFromQuery]
+    public string? Tab { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { CycleId = Id };
+
+    /// <inheritdoc />
+    protected override string PaneSet => "cycle";
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<string> Panes => Plans ? ["files", "work", "talk"] : ["files", "talk"];
+
+    private string Layout => IsWide == true
+        ? $"workspace with-files{(Plans ? string.Empty : " no-work")}{(HasDetails ? " shown" : string.Empty)}{CollapsedPanes}"
+        : HasDetails ? "with-side shown" : "with-side";
+
+    private bool Plans => view?.Planner is not null;
+
+    private string Section => (Tab == "planner" && Plans) || Tab == "discussion" ? Tab : "changes";
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Clock.Ticked += Tick;
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+    {
+        Clock.Ticked -= Tick;
+        base.Disposing();
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        HasDetails = false;
+        quoted.Clear();
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        // Both conversations open on what was said last and stay there.
+        if (Loaded && view is not null && followed != Id)
+        {
+            followed = Id;
+            if (Plans)
+            {
+                await Scripts.Follow(planner, true);
+            }
+
+            await Scripts.Follow(discussion, false);
+            await Scripts.Resizable(layout);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => view = await Api.Send(new GetCycle { CycleId = Id });
+
+    private RenderFragment Tabbed(string section, string title, int? count)
+        => @<a class="@(Section == section ? "active" : null)" href="@($"{view!.Summary.Address}?tab={section}")" aria-current="@(Section == section ? "page" : null)">
+            @title
+            @if (count is not null)
+            {
+                <span class="count">@count</span>
+            }
+        </a>;
+
+    private void Tick()
+        => _ = InvokeAsync(StateHasChanged);
+
+    private async Task QuoteToPlanner(Comment comment)
+    {
+        if (quoted.All(other => other.Id != comment.Id))
+        {
+            quoted.Add(comment);
+        }
+
+        await Collapse("work", false);
+        Navigation.NavigateTo($"{view!.Summary.Address}?tab=planner");
+    }
+
+    private void Unquote(string? commentId)
+        => quoted.RemoveAll(comment => commentId is null || comment.Id == commentId);
+
+    private async Task Remove()
+    {
+        string target = view!.Summary.LineAddress;
+        await Api.Send(new RemoveCycle { ProductId = view.Summary.ProductId, CycleId = Id });
+        Navigation.NavigateTo(target);
+    }
+}

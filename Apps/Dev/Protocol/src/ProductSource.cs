@@ -16,7 +16,4 @@ public sealed record ProductSource
 
     /// <summary>A commit to read instead.</summary>
     public string? Commit { get; init; }
-
-    /// <summary>The name files were kept under that a new copy starts from, rather than those of its line.</summary>
-    public string? CarriedFrom { get; init; }
 }

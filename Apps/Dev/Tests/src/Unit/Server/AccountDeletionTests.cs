@@ -10,7 +10,7 @@ public sealed class AccountDeletionTests
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
         RunnerRig runner = await RunnerRig.Register(rig, "developer", "Mine");
         string engine = await rig.AddEngine("Mine", "developer", runner.Id);
-        AgentPick agent = await rig.AddAgent("Own", "developer", [[engine]]);
+        string agent = await rig.AddAgent("Own", "developer", [[engine]]);
         string change = await rig.Report();
         await rig.Send("developer", new AddComment { ChangeId = change, Text = "Kept words." });
         await rig.Send("developer", new SavePrompt { ChangeId = change, Text = "Nobody saw this." });
@@ -22,7 +22,7 @@ public sealed class AccountDeletionTests
         GlobalState global = rig.Store.Global;
         SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
         Assert.DoesNotContain(global.Engines, item => item.OwnerId == "developer");
-        Assert.Null(global.Agents.Find(agent.AgentId));
+        Assert.Null(global.Agents.Find(agent));
         Assert.Equal((true, "", "", ""), (global.Runners.Find(runner.Id)!.IsRemoved, global.Runners.Find(runner.Id)!.UserId, global.Runners.Find(runner.Id)!.Name, global.Runners.Find(runner.Id)!.MachineId));
         Assert.DoesNotContain(global.RunnerNames, item => item.Id.StartsWith("developer/", StringComparison.Ordinal));
         Assert.False(suite.Data.Members.ContainsKey("developer"));
@@ -78,7 +78,7 @@ public sealed class AccountDeletionTests
         await rig.Send("reporter", new AddComment { ChangeId = change, Text = "To be forgotten." });
 
         // Nothing may run while a suite is restored, and a report has its title made.
-        await rig.Complete(change, JobKind.Title, "Title");
+        await rig.Describe(change, "Title");
         string backup = await rig.BackUp();
 
         await Delete(rig, "reporter", true);
@@ -185,6 +185,9 @@ public sealed class AccountDeletionTests
         string change = await rig.Reported(text: "Mine\nWritten by me.");
         await rig.Send("reporter", new AddComment { ChangeId = change, Text = "My comment.", AttachmentIds = [file] });
         await rig.Send("developer", new AddComment { ChangeId = change, Text = "Another's comment." });
+        string theirs = await rig.AddEngine("Own", "reporter", provider: ProviderKind.Codex);
+        string helper = (await rig.Send("reporter", new SaveAgent { Agent = rig.Named("Theirs", [[theirs]]) })).Id;
+        await rig.Send("reporter", new SaveAgent { Agent = rig.Named("Helped", [[theirs]]) with { Helpers = [new() { AgentId = helper, Purpose = "Reviews" }] } });
         Written export = new();
 
         await rig.Get<IPortalModuleHooks>().Export("reporter", export);
@@ -194,6 +197,7 @@ public sealed class AccountDeletionTests
         Assert.Contains("Written by me.", export.Text("reports.json"), StringComparison.Ordinal);
         Assert.Equal("Hidden.", export.Text($"attachments/{file}/theirs.txt"));
         Assert.DoesNotContain("Claude", export.Text("engines.json"), StringComparison.Ordinal);
+        Assert.Contains("Reviews", export.Text("agents.json"), StringComparison.Ordinal);
     }
 
     private static async Task Delete(Rig rig, string user, bool withContent)

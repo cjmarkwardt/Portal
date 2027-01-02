@@ -12,9 +12,6 @@ public sealed record AgentChoice
     /// <summary>Whose it is, or null for a suite agent.</summary>
     public Person? Owner { get; init; }
 
-    /// <summary>The level selected when it is picked.</summary>
-    public required string DefaultLevelId { get; init; }
-
-    /// <summary>Its levels.</summary>
-    public IReadOnlyList<LevelChoice> Levels { get; init; } = [];
+    /// <summary>Its models and usage.</summary>
+    public required AgentUsage Usage { get; init; }
 }

@@ -332,6 +332,54 @@ public sealed class GitTests
         Assert.Equal(HttpStatusCode.NotFound, (await git.GetAsync($"{path}/info/lfs/objects/..%2F..%2Fconfig")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("bytes=2-", null, HttpStatusCode.PartialContent, "llo", "bytes 2-4/5")]
+    [InlineData("bytes=1-2", null, HttpStatusCode.PartialContent, "el", "bytes 1-2/5")]
+    [InlineData("bytes=3-99", null, HttpStatusCode.PartialContent, "lo", "bytes 3-4/5")]
+    [InlineData("bytes=0-", "same", HttpStatusCode.PartialContent, "hello", "bytes 0-4/5")]
+    [InlineData("bytes=2-", "\"other\"", HttpStatusCode.OK, "hello", null)]
+    [InlineData("bytes=0-1,3-4", null, HttpStatusCode.OK, "hello", null)]
+    [InlineData("bytes=3-1", null, HttpStatusCode.OK, "hello", null)]
+    [InlineData("lines=1-2", null, HttpStatusCode.OK, "hello", null)]
+    [InlineData("bytes=5-", null, HttpStatusCode.RequestedRangeNotSatisfiable, null, "bytes */5")]
+    public async Task ADownloadOfALargeFileGoesOnWhereItStopped(string range, string? condition, HttpStatusCode status, string? expected, string? given)
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        await Open(rig);
+        string id = new('a', 64);
+        rig.Worker.Answers[typeof(FindLfs)] = _ => new LfsFound { Sizes = new Dictionary<string, long> { [id] = 5 } };
+        rig.Worker.Contents[id] = "hello"u8.ToArray();
+        using HttpClient git = Client(rig);
+        using HttpRequestMessage request = new(HttpMethod.Get, $"{await Path(rig)}/info/lfs/objects/{id}");
+        request.Headers.TryAddWithoutValidation("Range", range);
+        if (condition is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Range", condition == "same" ? $"\"{id}\"" : condition);
+        }
+
+        using HttpResponseMessage response = await git.SendAsync(request);
+
+        string body = await response.Content.ReadAsStringAsync();
+        Assert.Equal((status, given), (response.StatusCode, response.Content.Headers.ContentRange?.ToString()));
+        if (expected is not null)
+        {
+            Assert.Equal((expected, $"\"{id}\""), (body, response.Headers.ETag?.Tag));
+        }
+    }
+
+    [Fact]
+    public async Task ALargeFileThatEndsEarlyIsCutOff()
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        await Open(rig);
+        string id = new('a', 64);
+        rig.Worker.Answers[typeof(FindLfs)] = _ => new LfsFound { Sizes = new Dictionary<string, long> { [id] = 9 } };
+        rig.Worker.Contents[id] = "hello"u8.ToArray();
+        using HttpClient git = Client(rig);
+
+        await Assert.ThrowsAsync<HttpRequestException>(async () => await git.GetByteArrayAsync($"{await Path(rig)}/info/lfs/objects/{id}"));
+    }
+
     [Fact]
     public async Task MaintenanceRefusesGit()
     {

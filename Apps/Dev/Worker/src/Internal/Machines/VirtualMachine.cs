@@ -58,11 +58,11 @@ internal sealed class VirtualMachine(IProcessRunner processes, string incus, str
 
         if (command.Secrets.Count == 0)
         {
-            return await processes.Run(Start(command), command.Input, command.Output, command.Written, cancellation);
+            return await processes.Run(Start(command), command.Input, command.Output, command.Written, command.IsWhole, cancellation);
         }
 
         using MemoryStream secrets = new(Encoding.UTF8.GetBytes(string.Concat(command.Secrets.Select(secret => $"export {secret.Key}={secret.Value.Quoted()}\n"))));
-        return await processes.Run(Start(command), secrets, command.Output, command.Written, cancellation);
+        return await processes.Run(Start(command), secrets, command.Output, command.Written, command.IsWhole, cancellation);
     }
 
     // Ending the incus client leaves the command running in the machine, so it runs as a unit that can be stopped.
@@ -76,7 +76,7 @@ internal sealed class VirtualMachine(IProcessRunner processes, string incus, str
 
         try
         {
-            return await processes.Run(Start(command with { Arguments = arguments }), command.Input, command.Output, command.Written, cancellation);
+            return await processes.Run(Start(command with { Arguments = arguments }), command.Input, command.Output, command.Written, command.IsWhole, cancellation);
         }
         catch (OperationCanceledException)
         {

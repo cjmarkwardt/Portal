@@ -1,0 +1,240 @@
+@* Questions to the AI about a change or a line that alter nothing: the chats there are, or one of them. *@
+@inherits LiveView
+@inject IDevScripts Scripts
+
+<div class="pane-body" hidden="@(!Shown)" @ref="body">
+    @if (ChatId is null)
+    {
+        @if (chats.Count > 0)
+        {
+            <ul class="list side-chats">
+                @foreach (SideChatSummary item in chats)
+                {
+                    <li @key="item.Id">
+                        <a href="@Address(item.Id)" class="item@(item.IsUnread ? " unread" : string.Empty)">
+                            <span class="item-text">
+                                <span class="item-title">@item.Title</span>
+                                <span class="item-meta"><Who Person="item.Owner" /><When Time="item.Updated" /></span>
+                            </span>
+                            <span class="item-end">
+                                @if (item.IsAnswering)
+                                {
+                                    <span class="spinner" role="status" aria-label="Answering"></span>
+                                }
+                                @if (item.IsShared)
+                                {
+                                    <span class="badge">Shared</span>
+                                }
+                            </span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+        else if (Loaded)
+        {
+            <Blank Icon="message" Text="@($"Ask about the {Place.Noun} without altering it")" />
+        }
+    }
+    else
+    {
+        <div class="side-chat-head">
+            <a class="button ghost small" href="@Address(null)" aria-label="Back" title="Back"><Icon Name="back" /></a>
+            <strong>@chat?.Summary.Title</strong>
+            @if (chat is { } open)
+            {
+                @if (open.Summary.IsShared)
+                {
+                    <span class="badge">Shared</span>
+                }
+                @if (open.CanShare)
+                {
+                    <Act Text="Share" Icon="people" Class="ghost small" Confirm="Share this chat? It stays shared." Run="@(() => Do(new ShareSideChat { ChatId = open.Summary.Id }))" />
+                }
+                <Act Text="Delete" Icon="trash" IconOnly="true" Class="ghost small danger" Confirm="Delete this chat?" Run="Delete" />
+            }
+        </div>
+        @if (!Loaded && Problem is not null)
+        {
+            <p class="bad" role="alert">@Problem</p>
+        }
+        @if (chat is not null)
+        {
+            <ChatThread Messages="chat.Messages" Activity="@Activity" Problem="@chat.Problem"
+                        OnStop="() => Do(new StopSideChat { ChatId = ChatId })" OnRetry="() => Do(new RetrySideChat { ChatId = ChatId })">
+                <Tools Context="message">
+                    @if (Place.Pick is { } pick)
+                    {
+                        <button type="button" class="ghost small attach-answer" title="@pick" aria-label="@pick"
+                                aria-pressed="@(IsAttached(message) ? "true" : "false")" @onclick="() => OnToggle.InvokeAsync(Attachable(message))"><Icon Name="@(Place.LineId is null ? "attach" : "check")" /></button>
+                    }
+                </Tools>
+            </ChatThread>
+        }
+    }
+    @if (Place.CanAsk && (ChatId is null || chat is not null))
+    {
+        <div class="dock">
+            <Composer @key="@(ChatId ?? "new")" SuiteId="@Place.SuiteId" DictateFor="@Place.DictateFor" AllowsFiles="false"
+                      Value="@Draft" ValueChanged="@(text => drafts[ChatId ?? string.Empty] = text)" Placeholder="@(ChatId is null ? $"Ask about the {Place.Noun}" : "Ask more")" Rows="2" OnEnter="Ask">
+                <Options>
+                    <AgentPicker Agents="Place.Agents" Value="@Pick" ValueChanged="Choose" EmptyText="@(chat?.AgentId is null ? Place.Usual : null)" SuiteId="@Place.SuiteId" ShowUsage="false" />
+                </Options>
+                <ChildContent>
+                    <Act Text="Ask" Icon="up" Title="Ctrl+Enter" Run="Ask" Disabled="@(Draft.Trim().Length == 0 || chat?.Summary.IsAnswering == true)" />
+                </ChildContent>
+            </Composer>
+        </div>
+    }
+</div>
+
+@code {
+    private readonly Dictionary<string, string> drafts = [];
+    private readonly Dictionary<string, string?> picks = [];
+    private IReadOnlyList<SideChatSummary> chats = [];
+    private SideChatView? chat;
+    private (string About, string? Chat, bool Shown)? read;
+    private bool isFollowed;
+    private ElementReference body;
+
+    /// <summary>Gets or sets what they are about.</summary>
+    [Parameter, EditorRequired]
+    public ChatPlace Place { get; set; } = default!;
+
+    /// <summary>Gets or sets the chat opened, or null for the list of them.</summary>
+    [Parameter]
+    public string? ChatId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether they are shown, without which they only tell of new answers.</summary>
+    [Parameter]
+    public bool Shown { get; set; }
+
+    /// <summary>Gets or sets what is attached to the prompt being written.</summary>
+    [Parameter]
+    public IReadOnlyList<AttachedAnswer> Attached { get; set; } = [];
+
+    /// <summary>Gets or sets what attaches an answer to it, or takes it off again.</summary>
+    [Parameter]
+    public EventCallback<AttachedAnswer> OnToggle { get; set; }
+
+    /// <summary>Gets or sets what is told whether an answer waits to be seen.</summary>
+    [Parameter]
+    public EventCallback<bool> OnUnread { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{Place.Id}/{ChatId}";
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ChatsOfId = Place.Id };
+
+    private string? Activity => chat?.Summary is not { IsAnswering: true } summary ? null : summary.Activity is { Length: > 0 } activity && activity != "Working" ? activity : "Answering";
+
+    private string Draft => drafts.GetValueOrDefault(ChatId ?? string.Empty, string.Empty);
+
+    private string? Pick => picks.TryGetValue(ChatId ?? string.Empty, out string? pick) ? pick : chat?.AgentId;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        // The change around it is drawn often, such as while the AI works, and only these are something else to read.
+        if (read != (Place.Id, ChatId, Shown))
+        {
+            read = (Place.Id, ChatId, Shown);
+            await base.OnParametersSetAsync();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        chat = null;
+        isFollowed = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        string about = Place.Id;
+        string? id = ChatId;
+        IReadOnlyList<SideChatSummary> found = (await Api.Send(new GetSideChats { ChangeId = Place.ChangeId, LineId = Place.LineId })).Chats;
+        SideChatView? opened = id is null ? null : await Api.Send(new GetSideChat { ChatId = id });
+        if (about != Place.Id || id != ChatId)
+        {
+            return;
+        }
+
+        chats = found;
+        chat = opened;
+        if (Shown && opened is { Summary.IsUnread: true })
+        {
+            await Api.Send(new SeeSideChat { ChatId = opened.Summary.Id });
+        }
+
+        await OnUnread.InvokeAsync(found.Any(item => item.IsUnread && !(Shown && item.Id == id)));
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // One that is opened opens on what was said last.
+        if (firstRender)
+        {
+            await Scripts.Follow(body, false);
+        }
+
+        if (chat is not null && Shown && !isFollowed)
+        {
+            isFollowed = true;
+            await Scripts.ToEnd(body);
+        }
+    }
+
+    private string Address(string? id)
+        => $"{Place.Address}?tab=chats{(id is null ? null : $"&chat={id}")}";
+
+    private bool IsAttached(SideChatMessage message)
+        => Attached.Any(answer => answer.Id == message.Id);
+
+    private AttachedAnswer Attachable(SideChatMessage message)
+    {
+        List<SideChatMessage> asked = [.. chat!.Messages.TakeWhile(other => other.Id != message.Id).Reverse().TakeWhile(other => !other.IsAnswer).Reverse()];
+        return new()
+        {
+            Id = message.Id,
+            Asker = asked.LastOrDefault()?.Author ?? message.Author,
+            Question = string.Join("\n\n", asked.Select(question => question.Text)),
+            Answer = message.Text,
+            FilesTime = message.FilesTime ?? message.Time,
+        };
+    }
+
+    private void Choose(string? agentId)
+        => picks[ChatId ?? string.Empty] = agentId;
+
+    private async Task Ask()
+    {
+        string key = ChatId ?? string.Empty;
+        string id = (await Do(new AskSideChat { ChangeId = Place.ChangeId, LineId = Place.LineId, ChatId = ChatId, Text = Draft, AgentId = Pick })).Id;
+        drafts.Remove(key);
+        picks.Remove(key);
+        if (ChatId is null)
+        {
+            Navigation.NavigateTo(Address(id));
+        }
+        else
+        {
+            StateHasChanged();
+        }
+    }
+
+    private async Task Delete()
+    {
+        await Api.Send(new DeleteSideChat { ChatId = ChatId! });
+        foreach (AttachedAnswer answer in Attached.Where(answer => chat!.Messages.Any(message => message.Id == answer.Id)).ToList())
+        {
+            await OnToggle.InvokeAsync(answer);
+        }
+
+        Navigation.NavigateTo(Address(null), replace: true);
+    }
+}

@@ -2,7 +2,7 @@ namespace Markwardt.Portal.Dev.Runner;
 
 /// <summary>
 /// Runs AI work with a local engine: the change is brought to the local worker, which isolates and runs it, and what
-/// it altered is sent back.
+/// it altered is pushed back.
 /// </summary>
 internal interface IWorkRunner
 {
@@ -10,11 +10,9 @@ internal interface IWorkRunner
     /// <param name="registrationId">The registration it is for, whose engines, keys and sign-ins it uses.</param>
     /// <param name="client">Talks to Dev as that registration.</param>
     /// <param name="job">The job.</param>
-    /// <param name="manifest">The files of the job.</param>
-    /// <param name="copy">The copy holding them.</param>
     /// <param name="cancellation">Stops the work and reports nothing.</param>
-    /// <returns>A task that completes once Dev knows.</returns>
-    Task Run(string registrationId, IDevClient client, RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default);
+    /// <returns>Once Dev knows, whether the engine could be used at all.</returns>
+    Task<bool> Run(string registrationId, IDevClient client, RunnerJob job, CancellationToken cancellation = default);
 
     /// <summary>Pauses, stops or adds to work under way.</summary>
     /// <param name="client">Talks to Dev as the registration, for the files of an added prompt.</param>
@@ -28,49 +26,41 @@ internal interface IWorkRunner
 /// <param name="paths">Where things are.</param>
 /// <param name="worker">The local worker.</param>
 /// <param name="accounts">The keys of engines.</param>
+/// <param name="servers">The commands that start model servers.</param>
 /// <param name="feed">Follows the worker.</param>
-internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccountStore accounts, IWorkerFeed feed) : IWorkRunner
+/// <param name="fetcher">Fetches states.</param>
+/// <param name="pusher">Sends the work.</param>
+/// <param name="journals">Passes on what the AI asks of journals.</param>
+/// <param name="images">Has the images made that the AI asks for.</param>
+/// <param name="time">Says when what was altered is sent next.</param>
+internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccountStore accounts, IModelServers servers, IWorkerFeed feed, IStateFetcher fetcher, IWorkPusher pusher, IJournalRelay journals, IImageRelay images, TimeProvider time) : IWorkRunner
 {
     private readonly TimeSpan usageEvery = TimeSpan.FromMinutes(1);
+
+    private readonly TimeSpan sendEvery = TimeSpan.FromMinutes(5);
 
     // The prompts sent to each job under way, and whether its work took them.
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Task>> sent = new();
 
     /// <inheritdoc />
-    public async Task Run(string registrationId, IDevClient client, RunnerJob job, SourceManifest manifest, ICopy copy, CancellationToken cancellation = default)
+    public async Task<bool> Run(string registrationId, IDevClient client, RunnerJob job, CancellationToken cancellation = default)
     {
         if (OperatingSystem.IsWindows())
         {
             await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = "Text engines run on Linux only.", IsUnprompted = true }, cancellation);
-            return;
+            return true;
         }
 
-        string export = Path.Combine(paths.Temporary, job.Id);
         sent[job.Id] = new();
         try
         {
-            // Each account's suites are apart, so that no account's work sees another's files.
-            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
-            EngineSpec engine = await accounts.Spec(registrationId, job, cancellation);
+            SuiteRef suite = paths.Suite(registrationId, job.SuiteId);
+            EngineSpec engine = await accounts.Spec(servers, registrationId, job, cancellation);
             string change = job.SessionKey ?? job.Id;
             Directory.CreateDirectory(suite.Location);
-            List<ProductSource> products = [];
-            foreach (string name in job.Folders)
-            {
-                ProductSource product = new() { ProductId = products.Count == 0 ? job.ProductId : $"{job.ProductId}-{products.Count}", Name = name, LineId = $"line-{change}" };
-                await worker.Send(new ImportFolder { Suite = suite, ProductId = product.ProductId, LineId = product.LineId, Folder = paths.Within(copy.Folder, name) }, cancellation);
-                if (products.Count == 0)
-                {
-                    // A new copy starts from what the last merged change of the line left, so that what was built is there.
-                    await worker.Send(new ImportFolder { Suite = suite, ProductId = product.ProductId, LineId = product.LineId, ChangeId = change, Folder = paths.Within(copy.Folder, name), StartFrom = job.LineId }, cancellation);
-                }
-
-                products.Add(product);
-            }
-
-            // The worker has its own now, and the changed files come out of that.
-            copy.Discard();
-
+            await pusher.Recover(client, job.Id, suite, change, cancellation);
+            SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancellation);
+            IReadOnlyList<ProductSource> products = await fetcher.Bring(worker, suite, client, job.Id, manifest.Sources, cancellation);
             IReadOnlyList<JobAttachment> attachments = await Fetch(client, job.Id, manifest.Attachments, cancellation);
 
             await worker.Send(new StartJob
@@ -82,19 +72,30 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
                 Product = products[0],
                 Uses = [.. products.Skip(1)],
                 Engine = engine,
+                Helpers = await accounts.Helpers(servers, registrationId, job, cancellation),
+                HelpsItself = job.HelpsItself,
                 Prompt = manifest.Prompt ?? job.Prompt ?? string.Empty,
                 Instructions = job.Instructions ?? string.Empty,
                 Attachments = attachments,
                 History = job.History,
                 Missed = job.Missed,
                 Record = job.Record,
-                MakesImages = job.MakesImages,
-                Continue = job.Continue,
+                Images = job.Images,
+                Journals = job.Journals,
+                StatusInterval = job.StatusMinutes > 0 ? TimeSpan.FromMinutes(job.StatusMinutes) : null,
+                ConfirmsPrompts = job.ConfirmsPrompts,
+                Asks = job.Asks,
                 Priority = job.Priority,
+
+                // An update or a merge starts from files Dev prepared, and is done anew from them.
+                KeepsUnsent = manifest.Prompt is null,
             }, cancellation);
 
-            (WorkerEvent end, IReadOnlyList<UsageWindow> windows) = await Follow(client, job.Id, () => Snapshot(client, job, manifest, suite, products[0], change, $"{export}-snapshot", cancellation), cancellation);
-            await SendBack(client, windows, job, manifest, suite, products[0], change, end, export, cancellation);
+            HelperUses helped = new();
+            (WorkerEvent end, IReadOnlyList<UsageWindow> windows) = await FollowSending(client, job.Id, suite, change, helped, cancellation);
+            string? pushed = await PushAll(client, job.Id, suite, change, cancellation);
+            await SendBack(client, windows, job, pushed, end, helped.Take(), cancellation);
+            return !end.IsUnavailable && !helped.IsUnavailable;
         }
         catch (OperationCanceledException)
         {
@@ -103,17 +104,17 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException)
         {
+            // When the computer stops the runner, its worker may go first, which is no failure of the work.
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellation);
             await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = exception.Message, IsUnprompted = true }, CancellationToken.None);
+            return true;
         }
         finally
         {
             sent.TryRemove(job.Id, out _);
-            foreach (string folder in (string[])[export, $"{export}-snapshot", Attachments(job.Id)])
+            if (Directory.Exists(Attachments(job.Id)))
             {
-                if (Directory.Exists(folder))
-                {
-                    Directory.Delete(folder, true);
-                }
+                Directory.Delete(Attachments(job.Id), true);
             }
         }
     }
@@ -154,125 +155,135 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
         {
             string name = Path.GetFileName(file.Name) is { Length: > 0 } given && given is not ("." or "..") ? given : "file";
             string path = paths.Within(Attachments(jobId), $"{file.Id}/{name}");
-            await client.Download(jobId, file.Id, path, cancellation: cancellation);
+            await client.Download(jobId, file.Id, path, cancellation);
             fetched.Add(new() { Name = name, Path = path });
         }
 
         return fetched;
     }
 
+    // Follows the job to its end, sending what it alters on the way.
+    private async Task<(WorkerEvent End, IReadOnlyList<UsageWindow> Windows)> FollowSending(IDevClient client, string jobId, SuiteRef suite, string change, HelperUses helped, CancellationToken cancellation)
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource ended = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        Task sending = SendAltered(client, jobId, suite, change, started.Task, ended.Token, cancellation);
+        try
+        {
+            return await Follow(client, jobId, started, helped, cancellation);
+        }
+        finally
+        {
+            await ended.CancelAsync();
+            await sending.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
     // Reads the worker's events until the job ends, passing on what the AI says on the way.
-    private async Task<(WorkerEvent End, IReadOnlyList<UsageWindow> Windows)> Follow(IDevClient client, string jobId, Func<Task> snapshot, CancellationToken cancellation)
+    private async Task<(WorkerEvent End, IReadOnlyList<UsageWindow> Windows)> Follow(IDevClient client, string jobId, TaskCompletionSource started, HelperUses helped, CancellationToken cancellation)
     {
         long tokens = 0;
         long told = 0;
         DateTimeOffset toldAt = DateTimeOffset.UtcNow;
         IReadOnlyList<UsageWindow> windows = [];
+        string? model = null;
         using CancellationTokenSource ended = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        List<Task> images = [];
-        Task taking = Task.CompletedTask;
+        List<Task> asked = [];
         while (true)
         {
             foreach (WorkerEvent item in await feed.Next(jobId, cancellation))
             {
                 tokens += item.Tokens;
                 windows = item.Windows.Count > 0 ? item.Windows : windows;
+                model = item.Model ?? model;
+                if (item.HelperUse is { } use)
+                {
+                    helped.Add(use);
+                }
+
                 switch (item.Kind)
                 {
                     case WorkerEventKind.Queued when item.Text.Length > 0:
                         await client.Send(new ReportJob { JobId = jobId, Activity = item.Text }, cancellation);
                         break;
                     case WorkerEventKind.Started:
-                        await client.Send(new ReportJob { JobId = jobId, Activity = "Working" }, cancellation);
+                        started.TrySetResult();
+                        await client.Send(new ReportJob { JobId = jobId, Activity = "Working", Model = model }, cancellation);
                         break;
                     case WorkerEventKind.Status:
-                        await client.Send(new ReportJob { JobId = jobId, Status = item.Text, Tokens = tokens - told, Windows = windows }, cancellation);
+                        await client.Send(new ReportJob { JobId = jobId, Status = item.Text, Model = model, Tokens = tokens - told, Windows = windows, HelperUses = helped.Take() }, cancellation);
                         (told, toldAt) = (tokens, DateTimeOffset.UtcNow);
-                        if (taking.IsCompleted)
-                        {
-                            taking = snapshot();
-                        }
-
                         break;
-                    case WorkerEventKind.Image when item.Image is { } image:
-                        images.Add(MakeImage(client, jobId, image, ended.Token));
+                    case WorkerEventKind.Image when item is { Image: { } image, ImageFolder: { } folder }:
+                        asked.Add(images.Pass(client, jobId, image, folder, ended.Token));
+                        break;
+                    case WorkerEventKind.Journal when item.Journal is { } call:
+                        asked.Add(journals.Pass(client, jobId, call, ended.Token));
+                        break;
+                    case WorkerEventKind.Helper when item.HelperTask is { } task:
+                        await client.Send(new ReportJob { JobId = jobId, HelperTask = task }, cancellation);
                         break;
                     case WorkerEventKind.Output:
                         await client.Send(new ReportJob { JobId = jobId, Output = item.Text }, cancellation);
                         break;
                     case WorkerEventKind.Completed or WorkerEventKind.Paused or WorkerEventKind.Failed or WorkerEventKind.LimitReached:
                         await ended.CancelAsync();
-                        await Task.WhenAll([taking, .. images]).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                        return (item with { Tokens = tokens - told }, windows);
+                        await Task.WhenAll(asked).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        return (item with { Model = model, Tokens = tokens - told }, windows);
                     default:
                         break;
                 }
 
-                // Dev holds work to its engine's limit, so it hears of what is used while the work goes on.
-                if ((tokens > told || item.Windows.Count > 0) && DateTimeOffset.UtcNow - toldAt >= usageEvery)
+                // Dev holds work to its engine's limit, so it hears of what is used while the work goes on, and at once of an
+                // engine whose helper was refused, which other work may be about to take.
+                if (((tokens > told || item.Windows.Count > 0 || helped.HasNews) && DateTimeOffset.UtcNow - toldAt >= usageEvery) || item.HelperUse is { IsLimit: true })
                 {
-                    await client.Send(new ReportJob { JobId = jobId, Tokens = tokens - told, Windows = windows }, cancellation);
+                    await client.Send(new ReportJob { JobId = jobId, Model = model, Tokens = tokens - told, Windows = windows, HelperUses = helped.Take() }, cancellation);
                     (told, toldAt) = (tokens, DateTimeOffset.UtcNow);
                 }
             }
         }
     }
 
-    // The image engine may be on another runner, so Dev is asked, and asked again until it is made.
-    private async Task MakeImage(IDevClient client, string jobId, ImageRequest image, CancellationToken cancellation)
+    // What was altered is sent now and then, so that little is lost if this computer goes. The first of a job is all since
+    // its start, as what an earlier one sent need not have been taken in. One under way when the work ends is finished.
+    private async Task SendAltered(IDevClient client, string jobId, SuiteRef suite, string change, Task started, CancellationToken ended, CancellationToken cancellation)
     {
-        ImageAnswer answer;
-        try
+        string? sent = null;
+        await started.WaitAsync(ended);
+        while (true)
         {
-            do
+            await Task.Delay(sendEvery, time, ended);
+            try
             {
-                answer = await client.Send(new MakeImage { JobId = jobId, Image = image }, cancellation);
+                string? pushed = await pusher.Push(client, jobId, new() { Suite = suite, ChangeId = change, IsUnderWay = true, IsFromStart = sent is null }, cancellation);
+                if (pushed is not null && pushed != sent)
+                {
+                    await client.Send(new ReportJob { JobId = jobId, Pushed = pushed }, cancellation);
+                    sent = pushed;
+                }
             }
-            while (!answer.IsDone);
-        }
-        catch (HttpRequestException exception)
-        {
-            answer = new() { IsDone = true, Problem = exception.Message };
-        }
-
-        await worker.Send(new AnswerImage { JobId = jobId, RequestId = image.Id, Images = answer.Images, Problem = answer.Problem }, cancellation);
-    }
-
-    // What was altered so far is sent with each status, so that little is lost if this computer goes.
-    private async Task Snapshot(IDevClient client, RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, string export, CancellationToken cancellation)
-    {
-        try
-        {
-            (IReadOnlyList<SourceFile> changed, IReadOnlyList<string> deleted) = await Send(client, job, manifest, suite, product, change, export, true, cancellation);
-            await client.Send(new ReportJob { JobId = job.Id, Changed = changed, Deleted = deleted }, cancellation);
-        }
-        catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException)
-        {
-            // The next one, or the end of the work, sends it all again.
+            catch (Exception exception) when (!cancellation.IsCancellationRequested && exception is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                // The next one, or the end of the work, sends it all again.
+            }
         }
     }
 
-    // Uploads what differs from what the work started with.
-    private async Task<(IReadOnlyList<SourceFile> Changed, IReadOnlyList<string> Deleted)> Send(IDevClient client, RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, string export, bool isUnderWay, CancellationToken cancellation)
+    // What cannot be sent now is kept by the worker for the change's next work, but is worth a few tries first.
+    private async Task<string?> PushAll(IDevClient client, string jobId, SuiteRef suite, string change, CancellationToken cancellation)
     {
-        CheckpointResult kept = await worker.Send(new Checkpoint { Suite = suite, ProductId = product.ProductId, ChangeId = change, Title = change, IsUnderWay = isUnderWay }, cancellation);
-        TreeRef tree = isUnderWay ? new() { ProductId = product.ProductId, Commit = kept.Commit } : new() { ProductId = product.ProductId, ChangeId = change };
-        SourceManifest after = await worker.Send(new ExportSources
+        for (int attempt = 1; ; attempt++)
         {
-            Suite = suite,
-            Sources = [new TreeSource { Name = product.Name, Tree = tree }],
-            Destination = export,
-        }, cancellation);
-
-        Dictionary<string, SourceFile> before = manifest.Files.Where(file => file.Product == product.Name).ToDictionary(file => file.Path);
-        List<SourceFile> changed = [.. after.Files.Where(file => !before.TryGetValue(file.Path, out SourceFile? old) || old.Sha256 != file.Sha256 || old.IsExecutable != file.IsExecutable)];
-        HashSet<string> remaining = [.. after.Files.Select(file => file.Path)];
-        foreach (SourceFile file in changed)
-        {
-            await client.Upload(job.Id, file.Path, paths.Within(Path.Combine(export, product.Name), file.Path), cancellation);
+            try
+            {
+                return await pusher.Push(client, jobId, new() { Suite = suite, ChangeId = change, IsFromStart = true }, cancellation);
+            }
+            catch (Exception exception) when (attempt < 3 && exception is IOException or HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), cancellation);
+            }
         }
-
-        return (changed, [.. before.Keys.Where(path => !remaining.Contains(path))]);
     }
 
     // The prompts the worker accepted; one it refused, such as after the work ended, is left for Dev to queue again.
@@ -287,9 +298,8 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
         return [.. prompts.Where(prompt => prompt.Value.IsCompletedSuccessfully).Select(prompt => prompt.Key)];
     }
 
-    private async Task SendBack(IDevClient client, IReadOnlyList<UsageWindow> windows, RunnerJob job, SourceManifest manifest, SuiteRef suite, ProductSource product, string change, WorkerEvent end, string export, CancellationToken cancellation)
+    private async Task SendBack(IDevClient client, IReadOnlyList<UsageWindow> windows, RunnerJob job, string? pushed, WorkerEvent end, IReadOnlyList<HelperUse> helped, CancellationToken cancellation)
     {
-        (IReadOnlyList<SourceFile> changed, IReadOnlyList<string> deleted) = await Send(client, job, manifest, suite, product, change, export, false, cancellation);
         await client.Send(new FinishJob
         {
             JobId = job.Id,
@@ -299,11 +309,13 @@ internal sealed class WorkRunner(RunnerPaths paths, ILocalWorker worker, IAccoun
             Error = end.Kind is WorkerEventKind.Failed or WorkerEventKind.LimitReached ? end.Text : null,
             Summary = end.Kind == WorkerEventKind.Completed ? end.Text : null,
             Paused = end.Kind is WorkerEventKind.Paused or WorkerEventKind.LimitReached,
-            Changed = changed,
-            Deleted = deleted,
+            Pushed = pushed,
+            Model = end.Model,
             Tokens = end.Tokens,
             Windows = windows,
+            HelperUses = helped,
             IsUnprompted = end.IsUnprompted,
+            Report = end.Report,
         }, cancellation);
     }
 }

@@ -5,15 +5,15 @@ namespace Markwardt.Portal.Dev;
 /// </summary>
 internal interface IRemovals
 {
-    /// <summary>Removes an engine: every level loses it, work on it is cut off and its runner forgets it.</summary>
+    /// <summary>Removes an engine: every agent loses it, work on it is cut off and its runner forgets it.</summary>
     /// <param name="engine">The engine.</param>
     void Delete(EngineData engine);
 
-    /// <summary>Removes an image engine, which every level loses.</summary>
+    /// <summary>Removes an image engine, which every agent loses.</summary>
     /// <param name="engine">The image engine.</param>
     void Delete(ImageEngineData engine);
 
-    /// <summary>Removes a personal agent from every suite and every level that borrows it.</summary>
+    /// <summary>Removes a personal agent from every suite and every agent that borrows it or has it help.</summary>
     /// <param name="agent">The agent.</param>
     void Delete(AgentData agent);
 
@@ -22,7 +22,7 @@ internal interface IRemovals
     /// <param name="agentId">The agent.</param>
     void Leave(SuiteState suite, string agentId);
 
-    /// <summary>Drops an agent that is no longer shared from the suite's defaults and jobs.</summary>
+    /// <summary>Drops an agent that is no longer shared from the defaults of the suite and its products.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="agentId">The agent.</param>
     void Unshare(SuiteState suite, string agentId);
@@ -91,9 +91,10 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
     {
         store.Global.ImageEngines.Remove(engine.Id);
         notifier.Withdraw($"engine:{engine.Id}");
-        foreach (AgentData agent in store.Global.Agents)
+        notifier.Withdraw($"engine:{engine.Id}:models");
+        foreach (AgentData agent in store.Global.Agents.Where(agent => agent.ImageEngineId == engine.Id))
         {
-            agent.Levels = [.. agent.Levels.Select(level => level.ImageEngineId == engine.Id ? level with { ImageEngineId = null, ImageModel = null, ImageQuality = null } : level)];
+            (agent.ImageEngineId, agent.ImageModel, agent.ImageQuality, agent.EditsImages) = (null, null, null, false);
         }
 
         if (store.Global.Runners.Find(engine.ComputerId) is { IsRemoved: false })
@@ -120,6 +121,10 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
         foreach (AgentData other in store.Global.Agents)
         {
             Strip(other, target => target.AgentId == agent.Id);
+            if (other.Helpers.Any(helper => helper.AgentId == agent.Id))
+            {
+                other.Helpers = [.. other.Helpers.Where(helper => helper.AgentId != agent.Id)];
+            }
         }
     }
 
@@ -138,7 +143,7 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
         }
 
         // Work under way for it ends, and the change waits for another agent to be chosen.
-        foreach (JobData job in suite.Jobs.Where(job => job.Agent?.AgentId == agentId).ToList())
+        foreach (JobData job in suite.Jobs.Where(job => job.AgentId == agentId).ToList())
         {
             if (job.ReleaseId is null)
             {
@@ -154,27 +159,22 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
     /// <inheritdoc />
     public void Unshare(SuiteState suite, string agentId)
     {
-        SuiteData data = suite.Data;
-        bool isSuiteAgent = data.Agents.Any(agent => agent.Id == agentId);
-        if (isSuiteAgent)
+        if (suite.Data.Agents.Any(agent => agent.Id == agentId))
         {
             return;
         }
 
-        if (data.DefaultAgent?.AgentId == agentId)
+        foreach (Dictionary<DefaultUse, List<List<string>>> defaults in suite.Products.Where(product => product.Defaults.Count > 0).Select(product => product.Defaults).Append(suite.Data.Defaults))
         {
-            data.DefaultAgent = null;
-        }
-
-        foreach (ProductData product in suite.Products.Where(product => product.DefaultAgent?.AgentId == agentId))
-        {
-            product.DefaultAgent = null;
-        }
-
-        foreach (List<List<AgentPick>> groups in data.JobPicks.Values)
-        {
-            groups.ForEach(group => group.RemoveAll(pick => pick.AgentId == agentId));
-            groups.RemoveAll(group => group.Count == 0);
+            foreach ((DefaultUse use, List<List<string>> groups) in defaults.ToList())
+            {
+                groups.ForEach(group => group.Remove(agentId));
+                groups.RemoveAll(group => group.Count == 0);
+                if (groups.Count == 0)
+                {
+                    defaults.Remove(use);
+                }
+            }
         }
     }
 
@@ -191,10 +191,7 @@ internal sealed class Removals(IStore store, IAccess access, IPeople people, ICh
         }
     }
 
-    // Takes targets out of an agent's levels, and the groups that are left with none.
+    // Takes targets out of an agent, and the groups that are left with none.
     private void Strip(AgentData agent, Func<AgentTarget, bool> isGone)
-        => agent.Levels = [.. agent.Levels.Select(level => level with
-        {
-            Groups = [.. level.Groups.Select(group => (IReadOnlyList<AgentTarget>)[.. group.Where(target => !isGone(target))]).Where(group => group.Count > 0)],
-        })];
+        => agent.Groups = [.. agent.Groups.Select(group => (IReadOnlyList<AgentTarget>)[.. group.Where(target => !isGone(target))]).Where(group => group.Count > 0)];
 }

@@ -12,9 +12,9 @@ internal static class JobEvents
         /// <param name="text">What goes with it.</param>
         /// <returns>The event.</returns>
         public WorkerEvent End(WorkerEventKind kind, string text = "")
-            => new() { Number = 0, JobId = context.Record.Id, Kind = kind, Text = text, IsUnprompted = context.Record is { Work.Kind: JobKind.Work, IsPrompted: false } };
+            => new() { Number = 0, JobId = context.Record.Id, Kind = kind, Text = text, IsUnprompted = context.Record is { Work: not null, IsPrompted: false } };
 
-        /// <summary>The event that ends a job because of how the AI's run ended, when it did not complete.</summary>
+        /// <summary>The event that ends a job because of how the AI's run ended.</summary>
         /// <param name="outcome">How it ended.</param>
         /// <returns>The event.</returns>
         public WorkerEvent End(EngineOutcome outcome)
@@ -27,6 +27,6 @@ internal static class JobEvents
                     _ => WorkerEventKind.Completed
                 },
                 outcome.Text) with
-            { ResetsAt = outcome.Kind == EngineOutcomeKind.LimitReached ? outcome.ResetsAt : null };
+            { ResetsAt = outcome.Kind == EngineOutcomeKind.LimitReached ? outcome.ResetsAt : null, Report = outcome.Report, IsUnavailable = outcome.IsUnavailable };
     }
 }

@@ -112,7 +112,7 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
                 new() { Folder = folder, Owner = userId, Id = upload, Size = whole, Offset = Number(context, "offset"), Allowance = allowance },
                 context.Request.Body,
                 length,
-                (content, token) => uploads.Upload(userId, admin, to, name, content, whole, address, token),
+                (path, token) => uploads.Take(userId, admin, to, name, path, address, token),
                 cancellation);
             return taken.Answer is { } file ? Results.Json(file) : Results.Json(new { received = taken.Received });
         }
@@ -145,7 +145,11 @@ internal sealed class MessageApi(IMessageService messages, IUploadService upload
     {
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
         context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
-        return Results.File(path, "application/octet-stream", name);
+
+        // The tag changes whenever the file does, so that a download only goes on with the file it began with.
+        FileInfo file = new(path);
+        EntityTag tag = new($"\"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}\"");
+        return Results.File(path, "application/octet-stream", name, file.LastWriteTimeUtc, tag, enableRangeProcessing: true);
     }
 
     private bool Admin(HttpContext context)

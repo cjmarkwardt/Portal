@@ -1,0 +1,25 @@
+@* Answers of side chats given along with a prompt, folded to what was asked. *@
+@foreach (AttachedAnswer answer in Items)
+{
+    <div class="answer-attached" @key="answer.Id">
+        <details>
+            <summary><Icon Name="message" /><span>@answer.Question</span></summary>
+            <p class="muted small"><Who Person="answer.Asker" /> · Files From <When Time="answer.FilesTime" /></p>
+            <Markdown Text="@answer.Answer" />
+        </details>
+        @if (OnRemove.HasDelegate)
+        {
+            <button type="button" class="ghost small" aria-label="Remove Answer" title="Remove Answer" @onclick="() => OnRemove.InvokeAsync(answer)"><Icon Name="close" /></button>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Gets or sets the answers.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AttachedAnswer> Items { get; set; } = [];
+
+    /// <summary>Gets or sets what removes one, where they can be removed.</summary>
+    [Parameter]
+    public EventCallback<AttachedAnswer> OnRemove { get; set; }
+}

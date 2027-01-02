@@ -14,6 +14,12 @@ internal sealed record RigJob
 
     public string? ReleaseId { get; init; }
 
+    /// <summary>The mission whose planner it is for.</summary>
+    public string? CycleId { get; init; }
+
+    /// <summary>The side chat or planner it answers in.</summary>
+    public string? ChatId { get; init; }
+
     public required string Prompt { get; init; }
 
     public required string Instructions { get; init; }

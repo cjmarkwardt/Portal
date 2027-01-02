@@ -117,6 +117,9 @@ else
     /// <inheritdoc />
     protected override string Key => $"{ProductId}/{LineId}/{ReleaseId}/{ChangeId}";
 
+    /// <inheritdoc />
+    protected override Watched? Watching => ChangeId is null ? new() { ProductId = ProductId } : new() { ChangeId = ChangeId };
+
     private IEnumerable<ActionInfo> Custom => list?.Actions.Where(action => action.Kind == ActionKind.Custom) ?? [];
 
     private bool May(ActionInfo action) => list is { CanRun: true };

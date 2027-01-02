@@ -9,45 +9,57 @@ internal sealed class AgentDraft
     /// <summary>The name.</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>The levels.</summary>
-    public List<LevelDraft> Levels { get; init; } = [];
+    /// <summary>The groups of targets.</summary>
+    public List<List<TargetDraft>> Groups { get; init; } = [];
 
-    /// <summary>The level selected when the agent is picked.</summary>
-    public string DefaultLevelId { get; set; } = "";
+    /// <summary>The image engine, or empty for none.</summary>
+    public string ImageEngineId { get; set; } = "";
 
-    /// <summary>The draft of a saved agent, or of a new one with its first level.</summary>
+    /// <summary>The image quality, or empty for the AI to choose.</summary>
+    public string ImageQuality { get; set; } = "";
+
+    /// <summary>Whether the work may also change images there are.</summary>
+    public bool EditsImages { get; set; }
+
+    /// <summary>How many pieces of work may run at once through the agent, or null for any number.</summary>
+    public int? MaxSessions { get; set; }
+
+    /// <summary>The helpers.</summary>
+    public List<HelperDraft> Helpers { get; init; } = [];
+
+    /// <summary>Whether its AI may also start helpers on its own model.</summary>
+    public bool HelpsItself { get; set; }
+
+    /// <summary>The draft of a saved agent, or of a new one.</summary>
     /// <param name="agent">The agent, or null for a new one.</param>
     /// <returns>The draft.</returns>
     public static AgentDraft From(AgentInfo? agent)
-    {
-        if (agent is null)
+        => agent is null ? new() : new()
         {
-            LevelDraft first = new() { Name = "Standard" };
-            return new() { Levels = [first], DefaultLevelId = first.Id };
-        }
+            Id = agent.Id,
+            Name = agent.Name,
+            Groups = [.. agent.Groups.Where(group => group.Count > 0).Select(group => group.Select(TargetDraft.From).ToList())],
+            ImageEngineId = agent.ImageEngineId ?? "",
+            ImageQuality = agent.ImageQuality ?? "",
+            EditsImages = agent.EditsImages,
+            MaxSessions = agent.MaxSessions,
+            Helpers = [.. agent.Helpers.Select(HelperDraft.From)],
+            HelpsItself = agent.HelpsItself,
+        };
 
-        return new() { Id = agent.Id, Name = agent.Name, Levels = [.. agent.Levels.Select(LevelDraft.From)], DefaultLevelId = agent.DefaultLevelId };
-    }
-
-    /// <summary>Removes a level; the default passes to the first of those left.</summary>
-    /// <param name="level">The level.</param>
-    public void Remove(LevelDraft level)
-    {
-        Levels.Remove(level);
-        if (DefaultLevelId == level.Id && Levels.Count > 0)
-        {
-            DefaultLevelId = Levels[0].Id;
-        }
-    }
-
-    /// <summary>Gets what is saved of it.</summary>
+    /// <summary>Gets what is saved of it, without targets that name nothing and groups left empty.</summary>
     /// <returns>The agent.</returns>
     public AgentInfo Saved()
         => new()
         {
             Id = Id,
             Name = Name.Trim(),
-            Levels = [.. Levels.Select(level => level.Saved())],
-            DefaultLevelId = Levels.Any(level => level.Id == DefaultLevelId) || Levels.Count == 0 ? DefaultLevelId : Levels[0].Id,
+            Groups = [.. Groups.Select(group => (IReadOnlyList<AgentTarget>)[.. group.Select(target => target.Saved()).OfType<AgentTarget>()]).Where(group => group.Count > 0)],
+            ImageEngineId = ImageEngineId.Length > 0 ? ImageEngineId : null,
+            ImageQuality = ImageEngineId.Length > 0 && ImageQuality.Length > 0 ? ImageQuality : null,
+            EditsImages = ImageEngineId.Length > 0 && EditsImages,
+            MaxSessions = MaxSessions,
+            Helpers = [.. Helpers.Select(helper => helper.Saved()).OfType<AgentHelper>()],
+            HelpsItself = HelpsItself,
         };
 }

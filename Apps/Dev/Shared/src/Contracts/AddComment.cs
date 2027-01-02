@@ -1,12 +1,15 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// Comments on a change or a changed line.
+/// Comments on a change, a changed line or a mission.
 /// </summary>
 public sealed record AddComment : IRequest<Done>
 {
-    /// <summary>The change.</summary>
-    public required string ChangeId { get; init; }
+    /// <summary>The change whose discussion it is.</summary>
+    public string? ChangeId { get; init; }
+
+    /// <summary>The mission whose discussion it is, where it is no change's.</summary>
+    public string? CycleId { get; init; }
 
     /// <summary>The text.</summary>
     public required string Text { get; init; }

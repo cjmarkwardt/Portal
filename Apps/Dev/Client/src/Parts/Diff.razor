@@ -1,4 +1,5 @@
-@* One altered file: its diff, with the comments on its lines under them. *@
+@* One altered file: its diff, asked for once it is open, with the comments on its lines under them. *@
+@inject IDevApi Api
 <details class="diff" open="@(open)">
     <summary @onclick="Toggle" @onclick:preventDefault="true">
         <Icon Name="@(open ? "down" : "forward")" />
@@ -22,14 +23,22 @@
         {
             <p class="diff-open"><a href="@FileLink"><Icon Name="file" />File</a></p>
         }
-        @if (File.Diff is null)
+        @if (problem is not null)
         {
-            <p class="muted pad">@(File.IsBinary ? "Binary file." : "Too large to show.")</p>
+            <p class="bad pad" role="alert">@problem</p>
+        }
+        else if (!File.IsBinary && diff is null)
+        {
+            <p class="muted pad">Loading</p>
+        }
+        else if (File.IsBinary || lines is null)
+        {
+            <p class="muted pad">@(File.IsBinary ? "Binary file." : diff?.Version.Length == 0 ? "Not changed." : "Too large to show.")</p>
         }
         else
         {
             <div class="diff-lines">
-                @foreach (DiffLine line in File.Diff.Lines)
+                @foreach (DiffLine line in lines)
                 {
                     <div class="diff-line kind-@Style(line.Kind)">
                         @if (line.Kind == '@')
@@ -74,7 +83,7 @@
                 }
             </div>
         }
-        @foreach (Comment comment in Comments.Where(comment => comment.Line is not { } number || File.Diff?.Lines.Any(line => line.New == number) != true))
+        @foreach (Comment comment in Comments.Where(comment => comment.Line is not { } number || lines?.Any(line => line.New == number) != true))
         {
             @CommentView(comment)
         }
@@ -84,12 +93,20 @@
 @code {
     private readonly List<Attachment> files = [];
     private bool? toggled;
+    private FileDiff? diff;
+    private IReadOnlyList<DiffLine>? lines;
+    private string? problem;
+    private string? asked;
     private int? writing;
     private string text = string.Empty;
 
     /// <summary>Gets or sets the file.</summary>
     [Parameter, EditorRequired]
     public ChangedFile File { get; set; } = default!;
+
+    /// <summary>Gets or sets the change that altered it.</summary>
+    [Parameter, EditorRequired]
+    public string ChangeId { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the comments on it.</summary>
     [Parameter, EditorRequired]
@@ -125,7 +142,41 @@
 
     private bool open => toggled ?? StartOpen;
 
-    private void Toggle() => toggled = !open;
+    /// <inheritdoc />
+    protected override Task OnParametersSetAsync() => Fetch();
+
+    private Task Toggle()
+    {
+        toggled = !open;
+        return Fetch();
+    }
+
+    // Asked for again only when the file is altered otherwise than what is shown.
+    private async Task Fetch()
+    {
+        string version = File.Version;
+        if (!open || File.IsBinary || asked == version || diff?.Version == version)
+        {
+            return;
+        }
+
+        asked = version;
+        try
+        {
+            FileDiff next = await Api.Send(new GetFileDiff { ChangeId = ChangeId, Path = File.Path });
+            if (asked == version)
+            {
+                (diff, lines, problem) = (next, next.Text?.Lines, null);
+            }
+        }
+        catch (DevError error)
+        {
+            if (asked == version)
+            {
+                (asked, problem) = (null, error.Message);
+            }
+        }
+    }
 
     private string Style(char kind) => kind switch { '+' => "add", '-' => "remove", '@' => "hunk", _ => "same" };
 

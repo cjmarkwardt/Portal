@@ -224,9 +224,9 @@ public sealed class AutoUpdateTests
     public async Task ItTakesWhoeverMayHaveTheChangesAgentWorkToTurnItOnAndThenUsesThatAgent()
     {
         await using Rig rig = await Rig.Create();
-        AgentPick own = await rig.AddAgent("Mine", "owner", [[rig.EngineId]], isShared: false);
+        string own = await rig.AddAgent("Mine", "owner", [[rig.EngineId]], isShared: false);
         LineIs(rig);
-        string change = (await rig.Send("owner", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Discussion = "Mine.", AgentId = own.AgentId, LevelId = own.LevelId })).Id;
+        string change = (await rig.Send("owner", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Discussion = "Mine.", AgentId = own })).Id;
         await rig.Store.Run(() =>
         {
             ChangeData data = rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!;
@@ -239,6 +239,6 @@ public sealed class AutoUpdateTests
         await FallBehind(rig, change);
         await rig.Tick();
 
-        Assert.Equal(own.AgentId, await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Jobs.Single(job => job.Kind == JobKind.Update).Agent!.AgentId));
+        Assert.Equal(own, await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Jobs.Single(job => job.Kind == JobKind.Update).AgentId));
     }
 }

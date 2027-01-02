@@ -76,7 +76,27 @@ internal sealed class FakeWorker : IWorkerClient
         lock (gate)
         {
             Requests.Add(request);
-            return Task.FromResult<Stream>(new MemoryStream(Contents.GetValueOrDefault(request.Object) ?? []));
+            return Task.FromResult<Stream>(new MemoryStream((Contents.GetValueOrDefault(request.Object) ?? [])[(int)request.Offset..]));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<Stream> Download(ReadTreeFile request, CancellationToken cancellation = default)
+    {
+        lock (gate)
+        {
+            Requests.Add(request);
+            return Task.FromResult<Stream>(new MemoryStream(Contents.GetValueOrDefault(request.Path) ?? "file"u8.ToArray()));
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<Stream> Zip(ZipTree request, CancellationToken cancellation = default)
+    {
+        lock (gate)
+        {
+            Requests.Add(request);
+            return Task.FromResult<Stream>(new MemoryStream("zip"u8.ToArray()));
         }
     }
 

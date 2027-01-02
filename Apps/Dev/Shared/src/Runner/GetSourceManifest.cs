@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// The files of a job's copy.
+/// Asks what a job works on.
 /// </summary>
 public sealed record GetSourceManifest : IRequest<SourceManifest>
 {

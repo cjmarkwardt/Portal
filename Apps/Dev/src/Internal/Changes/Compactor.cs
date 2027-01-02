@@ -7,7 +7,7 @@ namespace Markwardt.Portal.Dev;
 internal interface ICompactor
 {
     /// <summary>
-    /// Removes, for good, the AI conversation, prompts and attached files of what is due, keeping a short summary for
+    /// Removes, for good, the AI conversation, prompts, side chats and attached files of what is due, keeping a short summary for
     /// the AI and everything else.
     /// </summary>
     /// <param name="suite">The suite.</param>
@@ -17,8 +17,9 @@ internal interface ICompactor
 /// <inheritdoc />
 /// <param name="briefs">Sums up the conversation.</param>
 /// <param name="jobs">Has runners drop what they keep.</param>
+/// <param name="chats">The side chats.</param>
 /// <param name="time">The clock.</param>
-internal sealed class Compactor(IBriefs briefs, IJobs jobs, TimeProvider time) : ICompactor
+internal sealed class Compactor(IBriefs briefs, IJobs jobs, ISideChats chats, TimeProvider time) : ICompactor
 {
     /// <inheritdoc />
     public void Compact(SuiteState suite)
@@ -43,6 +44,7 @@ internal sealed class Compactor(IBriefs briefs, IJobs jobs, TimeProvider time) :
                 comment.AttachmentIds.Clear();
             }
 
+            chats.DeleteAll(suite, change.Id);
             jobs.Drop(suite, change, false);
         }
     }
@@ -65,6 +67,6 @@ internal sealed class Compactor(IBriefs briefs, IJobs jobs, TimeProvider time) :
         // One taken up again after it was compacted has things to remove once more.
         return days > 0 && since <= now.AddDays(-days)
             && (!change.IsCompacted || change.Thread.Count > 0 || change.Prepared.Count > 0 || change.Queued.Count > 0
-                || change.ReportAttachmentIds.Count > 0 || change.Comments.Any(comment => comment.AttachmentIds.Count > 0));
+                || change.ReportAttachmentIds.Count > 0 || suite.Chats.Peek().Any(chat => chat.ChangeId == change.Id) || change.Comments.Any(comment => comment.AttachmentIds.Count > 0));
     }
 }

@@ -70,9 +70,12 @@ public sealed class SecurityTests
 
         using HttpResponseMessage files = await Rpc(client, new ListFiles { Target = new() { ProductId = rig.ProductId, LineId = rig.LineId }, Path = "" });
         using HttpResponseMessage zip = await client.GetAsync($"{DevRoutes.Zip}?product={rig.ProductId}&line={rig.LineId}");
+        using HttpResponseMessage file = await client.GetAsync($"{DevRoutes.File}?product={rig.ProductId}&line={rig.LineId}&path=a.txt");
 
         Assert.False(files.IsSuccessStatusCode);
         Assert.False(zip.IsSuccessStatusCode);
+        Assert.False(file.IsSuccessStatusCode);
+        Assert.Empty(rig.Worker.Of<ReadTreeFile>());
         Assert.Empty(rig.Worker.Of<ListTree>());
         Assert.Empty(rig.Worker.Of<ZipTree>());
         Assert.Contains("error", await files.Content.ReadAsStringAsync(), StringComparison.Ordinal);
@@ -204,11 +207,8 @@ public sealed class SecurityTests
     {
         await using Rig rig = await Rig.Create(listen: true);
         rig.Worker.Answers[typeof(ReadActions)] = _ => new ActionsFile { Actions = [new() { Name = "Play", Script = "Play.cs" }] };
-        rig.Worker.Answers[typeof(ListSources)] = _ => new SourceListing
-        {
-            Files = [new() { File = new() { Product = "App", Path = "Play.cs", Sha256 = "abc", Size = 7 }, ProductId = rig.ProductId, Object = "blob" }],
-        };
-        rig.Worker.Contents["blob"] = "// play"u8.ToArray();
+        rig.Worker.Answers[typeof(FindSources)] = _ => new SourcesFound { Sources = [new() { ProductId = rig.ProductId, Name = "App", LineId = rig.LineId, Commit = "abc", IsMerged = true }] };
+        rig.Worker.Served = "a pack"u8.ToArray();
         RunStarted started = await rig.Send("developer", new RunAction { ProductId = rig.ProductId, Name = "Play", LineId = rig.LineId });
         using HttpClient mine = Client(rig, ownPage: false);
         mine.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", started.Ticket);
@@ -219,9 +219,15 @@ public sealed class SecurityTests
         RunnerJob job = await Runner(mine, new ClaimRun { RunId = started.Id });
         using HttpResponseMessage stolen = await others.PostAsJsonAsync("_/api/runner/GetSourceManifest", new { jobId = job.Id });
         await Runner(mine, new GetSourceManifest { JobId = job.Id });
-        Assert.Equal("// play", await mine.GetStringAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc"));
-        Assert.Equal(HttpStatusCode.NotFound, (await others.GetAsync($"{DevRoutes.RunnerBlob}{job.Id}?sha256=abc")).StatusCode);
-        await Runner(mine, new FinishJob { JobId = job.Id, Success = true, OutputFiles = ["result.txt"] });
+        using HttpResponseMessage fetched = await mine.PostAsync($"{DevRoutes.RunnerFetch}{job.Id}/{rig.ProductId}", new ByteArrayContent([1]));
+        using HttpResponseMessage another = await mine.PostAsync($"{DevRoutes.RunnerFetch}{job.Id}/other", new ByteArrayContent([1]));
+        using HttpResponseMessage foreign = await others.PostAsync($"{DevRoutes.RunnerFetch}{job.Id}/{rig.ProductId}", new ByteArrayContent([1]));
+        using HttpResponseMessage pushed = await mine.PostAsync($"{DevRoutes.RunnerPush}{job.Id}?commit=abc&upload={new string('a', 32)}&offset=0&size=1", new ByteArrayContent([1]));
+        Assert.Equal("a pack", await fetched.Content.ReadAsStringAsync());
+        Assert.Equal("abc", Assert.Single(Assert.Single(rig.Worker.Views).Refs).Commit);
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (another.StatusCode, foreign.StatusCode));
+        Assert.False(pushed.IsSuccessStatusCode);
+        await Runner(mine, new FinishJob { JobId = job.Id, Success = true, Files = [new() { Name = "result.txt", Size = 1, Sha256 = "" }] });
 
         Assert.Equal(started.Id, job.Id);
         Assert.False(early.IsSuccessStatusCode);
@@ -239,19 +245,26 @@ public sealed class SecurityTests
         using HttpClient runner = client;
         string engine = await new RunnerRig(rig, id).Engine("developer");
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
-        AgentPick agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
+        string agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
         string change = await rig.Report();
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
-        RunnerJob job = Assert.Single((await Runner(runner, new PollJobs { Version = "1.0.0", IsIsolationReady = true })).Jobs, item => item.Kind == RunnerJobKind.Work);
-        using HttpResponseMessage escaping = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=..%2Fevil", new ByteArrayContent([1]));
-        using HttpResponseMessage uploaded = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=a.cs", new ByteArrayContent([1]));
-        await Runner(runner, new FinishJob { JobId = job.Id, Success = true, Summary = "Done here.", Changed = [new() { Product = "App", Path = "a.cs", Sha256 = "x", Size = 1 }] });
+        RunnerJob job = Assert.Single((await Runner(runner, new PollJobs { Version = rig.RunnerVersion, IsIsolationReady = true })).Jobs, item => item.Kind == RunnerJobKind.Work);
+        await Runner(runner, new GetSourceManifest { JobId = job.Id });
+        string content = Convert.ToHexStringLower(SHA256.HashData([2]));
+        rig.Worker.Answers[typeof(TakePush)] = _ => new PushReceived { Wanted = [new() { Id = content, Size = 1 }] };
+        string commit = new('c', 40);
+        using HttpResponseMessage unasked = await runner.PostAsync($"{DevRoutes.RunnerLfs}{job.Id}/{rig.ProductId}/{content}?offset=0&size=1", new ByteArrayContent([2]));
+        using HttpResponseMessage pushed = await runner.PostAsync($"{DevRoutes.RunnerPush}{job.Id}?commit={commit}&upload={commit[..32]}&offset=0&size=1", new ByteArrayContent([1]));
+        using HttpResponseMessage large = await runner.PostAsync($"{DevRoutes.RunnerLfs}{job.Id}/{rig.ProductId}/{content}?offset=0&size=1", new ByteArrayContent([2]));
+        await Runner(runner, new FinishJob { JobId = job.Id, Success = true, Summary = "Done here.", Pushed = commit });
 
-        Assert.False(escaping.IsSuccessStatusCode);
-        Assert.True(uploaded.IsSuccessStatusCode);
-        Assert.Equal("a.cs", Assert.Single(Assert.Single(rig.Worker.Of<ApplyWork>()).Changed).Path);
+        Assert.Equal(HttpStatusCode.NotFound, unasked.StatusCode);
+        Assert.True(pushed.IsSuccessStatusCode, await pushed.Content.ReadAsStringAsync());
+        Assert.True(large.IsSuccessStatusCode, await large.Content.ReadAsStringAsync());
+        Assert.Equal(content, Assert.Single(rig.Worker.Of<KeepLfs>()).Content.Id);
+        Assert.Equal(commit, Assert.Single(rig.Worker.Of<ApplyWork>()).Commit);
         ChangeView view = await rig.Change(change);
         Assert.Equal(ChangeState.Ready, view.Summary.State);
         Assert.Contains(view.Thread, entry => entry.Text == "Done here.");

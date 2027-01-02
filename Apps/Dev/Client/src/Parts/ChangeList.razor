@@ -8,58 +8,64 @@
 }
 else
 {
-    @foreach (IGrouping<ChangeState?, ChangeSummary> group in Changes.GroupBy(change => Grouped ? change.State : (ChangeState?)null).OrderBy(group => group.Key?.Rank))
-    {
-        @if (group.Key is { } state)
+    <ul class="@(Cards ? "cards" : "list")">
+        @foreach (ChangeSummary change in Changes)
         {
-            <h3 class="group-head" @key="state"><StateIcon State="state" />@state <span class="count">@group.Count()</span></h3>
-        }
-        <ul class="@(Cards ? "cards" : "list")" @key="@($"list {group.Key}")">
-            @foreach (ChangeSummary change in group)
-            {
-                <li @key="change.Id">
-                    <a href="@change.Address" class="item change@(change.Unread ? " unread" : string.Empty)">
-                        <span class="change-name">
-                            <StateIcon State="change.State" />
-                            <span class="number">@(ShowProduct ? $"{change.ProductName} " : null)#@change.Number</span>
-                            <span class="item-title">@change.Title</span>
-                        </span>
-                        <span class="item-meta">
-                            <LabelChips Labels="Labels" Ids="change.LabelIds" />
-                            @if (change.IsUpdating)
+            <li @key="change.Id" class="@(change.Mission is null ? null : "of-mission")">
+                <a href="@change.Address" class="item change@(change.Unread || change.HasUnreadAnswer ? " unread" : string.Empty)">
+                    <span class="change-name">
+                        <StateIcon State="change.State" />
+                        <span class="number">@(ShowProduct ? $"{change.ProductName} " : null)#@change.Number</span>
+                        <span class="item-title">@change.Title</span>
+                    </span>
+                    <span class="item-meta">
+                        <LabelChips Labels="Labels" Ids="change.LabelIds" />
+                        @if (change.IsUpdating)
+                        {
+                            <span class="badge">Updating</span>
+                        }
+                        @if (change.WaitsOn.Count > 0)
+                        {
+                            <span class="badge warn" title="Waits on @string.Join(", ", change.WaitsOn)">@(change.IsHeld ? "Blocked" : "Waiting")</span>
+                        }
+                        @if (change.Behind > 0)
+                        {
+                            <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
+                        }
+                        @if (change.IsPausing || change.AutoResumes)
+                        {
+                            <span class="badge warn">@(change.IsPausing ? "Pausing" : "Resumes")</span>
+                        }
+                        @if ((ShowProduct || ShowLine) && change.LineName is not null && change.LineName != change.ProductName)
+                        {
+                            <span class="chip">@change.LineName</span>
+                        }
+                        <span class="item-end">
+                            @if (change.Comments > 0)
                             {
-                                <span class="badge">Updating</span>
+                                <span class="with-icon" title="Comments"><Icon Name="message" />@change.Comments</span>
                             }
-                            @if (change.WaitsOn.Count > 0)
+                            <When Time="change.Updated" />
+                            @if (change.Mission is null)
                             {
-                                <span class="badge warn" title="Waits on @string.Join(", ", change.WaitsOn)">@(change.IsHeld ? "Blocked" : "Waiting")</span>
-                            }
-                            @if (change.Behind > 0)
-                            {
-                                <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
-                            }
-                            @if (change.IsPausing || change.AutoResumes)
-                            {
-                                <span class="badge warn">@(change.IsPausing ? "Pausing" : "Resumes")</span>
-                            }
-                            @if ((ShowProduct || ShowLine) && change.LineName is not null && change.LineName != change.ProductName)
-                            {
-                                <span class="chip">@change.LineName</span>
-                            }
-                            <span class="item-end">
-                                @if (change.Comments > 0)
-                                {
-                                    <span class="with-icon" title="Comments"><Icon Name="message" />@change.Comments</span>
-                                }
-                                <When Time="change.Updated" />
                                 <RoleAvatar Person="change.Reporter" />
-                            </span>
+                            }
+                            else
+                            {
+                                @* Its mark lies here, over the card rather than in it, as it leads elsewhere. *@
+                                <span class="mission-space"></span>
+                            }
                         </span>
-                    </a>
-                </li>
-            }
-        </ul>
-    }
+                    </span>
+                </a>
+                @if (change.Mission is { } mission)
+                {
+                    <a class="mission-mark@(mission.IsActive ? " active" : null)" href="@mission.Address" title="@($"{mission.Name} ({(mission.IsActive ? "Active" : "Not Active")})")"
+                       aria-label="@($"Mission {mission.Name}, {(mission.IsActive ? "Active" : "Not Active")}")"><Icon Name="flag" /></a>
+                }
+            </li>
+        }
+    </ul>
 }
 
 @code {
@@ -78,10 +84,6 @@ else
     /// <summary>Gets or sets a value indicating whether the line is shown where the product is not.</summary>
     [Parameter]
     public bool ShowLine { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether they are listed by state, under headings.</summary>
-    [Parameter]
-    public bool Grouped { get; set; }
 
     /// <summary>Gets or sets a value indicating whether they are the cards of a board.</summary>
     [Parameter]

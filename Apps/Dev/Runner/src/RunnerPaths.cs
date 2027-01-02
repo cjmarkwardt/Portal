@@ -12,14 +12,23 @@ internal sealed class RunnerPaths(string? home)
     /// <summary>Gets the file with the server and registrations.</summary>
     public string Config => Path.Combine(Root, "config.json");
 
+    /// <summary>Gets the command by which its user tells the runner what only this computer may set.</summary>
+    public string Command => Path.Combine(Root, "dev-runner");
+
+    /// <summary>Gets the file with the commands that start model servers.</summary>
+    public string ModelServers => Path.Combine(Root, "model-servers.json");
+
     /// <summary>Gets the folder of what is kept for each registration.</summary>
     public string Accounts => Path.Combine(Root, "accounts");
 
     /// <summary>Gets the folder of the copies.</summary>
     public string Copies => Path.Combine(Root, "copies");
 
-    /// <summary>Gets the folder of contents by checksum.</summary>
-    public string Blobs => Path.Combine(Root, "blobs");
+    /// <summary>Gets the folder of the products' repositories actions are run from.</summary>
+    public string Repositories => Path.Combine(Root, "repositories");
+
+    /// <summary>Gets the folder of files handed back by release scripts, by checksum.</summary>
+    public string Contents => Path.Combine(Root, "contents");
 
     /// <summary>Gets the folder of the program's versions.</summary>
     public string App => Path.Combine(Root, "app");
@@ -41,6 +50,13 @@ internal sealed class RunnerPaths(string? home)
     /// <returns>The folder.</returns>
     public string Account(string registrationId)
         => Within(Accounts, registrationId);
+
+    /// <summary>Gives a suite of one registration, as the local worker knows it. Each account's are apart, so that no account's work sees another's files.</summary>
+    /// <param name="registrationId">The registration.</param>
+    /// <param name="suiteId">The suite.</param>
+    /// <returns>The suite.</returns>
+    public SuiteRef Suite(string registrationId, string suiteId)
+        => new() { Id = suiteId, Location = Within(Path.Combine(Suites, registrationId), suiteId) };
 
     /// <summary>Makes the runner's folder, readable by its user alone.</summary>
     public void Create()

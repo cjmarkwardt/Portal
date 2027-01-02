@@ -54,6 +54,24 @@ public sealed class DevClientTests : IDisposable
     }
 
     [Theory]
+    [InlineData(530, 6, true)]
+    [InlineData(500, 3, true)]
+    [InlineData(500, 6, false)]
+    [InlineData(0, 3, true)]
+    public async Task WhatComesOfAPortalGoingDownPasses(int status, int failures, bool isSent)
+    {
+        int tries = 0;
+        using HttpClient http = new(new Handler(_ => ++tries > failures ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new Done(), options: DevJson.Options) })
+            : status == 0 ? Task.FromException<HttpResponseMessage>(new TaskCanceledException("It took too long."))
+            : Task.FromResult(new HttpResponseMessage((HttpStatusCode)status))));
+        DevClient client = new(http, "https://dev.example", "token") { FirstPause = TimeSpan.FromMilliseconds(1) };
+
+        Exception? failed = await Record.ExceptionAsync(() => client.Send(new FinishJob { JobId = "job", Success = true }));
+
+        Assert.Equal(isSent, failed is null);
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable, true)]
     [InlineData(HttpStatusCode.BadRequest, false)]
     public async Task ItStopsTryingWhenRefusedOrLetGo(HttpStatusCode status, bool isLetGo)

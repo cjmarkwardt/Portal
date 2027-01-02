@@ -10,8 +10,7 @@ internal sealed record Workspace(DevPortal Dev, string Suite, string Library, st
         // The server runs no AI: an agent of an engine on a runner is added to the suite, which makes it the default.
         DevRunner runner = await dev.Runner(admin);
         string engine = (await admin.Send(new SaveEngine { RunnerId = runner.Id, Engine = new() { Id = string.Empty, Name = "Claude", Provider = ProviderKind.Claude, ApiKey = "key" } })).Id;
-        string level = Guid.NewGuid().ToString("n");
-        AgentInfo coder = new() { Id = string.Empty, Name = "Coder", DefaultLevelId = level, Levels = [new() { Id = level, Name = "Standard", Groups = [[new AgentTarget { EngineId = engine }]] }] };
+        AgentInfo coder = new() { Id = string.Empty, Name = "Coder", Groups = [[new AgentTarget { EngineId = engine }]] };
         string agent = (await admin.Send(new SaveAgent { Agent = coder })).Id;
         await admin.Send(new AddSuiteAgent { SuiteId = suite, AgentId = agent, IsShared = true });
         string library = (await admin.Send(new CreateProduct { SuiteId = suite, Name = "Library", Kind = ProductKind.Maintained })).Id;

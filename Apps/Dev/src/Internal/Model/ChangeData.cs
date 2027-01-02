@@ -27,7 +27,7 @@ internal sealed record ChangeData
     /// <summary>The files attached to the report.</summary>
     public List<string> ReportAttachmentIds { get; set; } = [];
 
-    /// <summary>Who reported it.</summary>
+    /// <summary>Who reported it, empty for the cycle that made it.</summary>
     public string ReporterId { get; set; } = "";
 
     /// <summary>Gets or sets the role the reporter had when they reported it.</summary>
@@ -144,13 +144,19 @@ internal sealed record ChangeData
     /// <summary>Completes by itself.</summary>
     public bool AutoComplete { get; set; }
 
-    /// <summary>Who set it.</summary>
+    /// <summary>Who set it, empty for the cycle that made the change.</summary>
     public string? AutoCompleteBy { get; set; }
+
+    /// <summary>
+    /// Whether the last turn of work ended with auto complete on, so that the change completes once nothing stands in the
+    /// way: being on completes nothing by itself.
+    /// </summary>
+    public bool CompletionDue { get; set; }
 
     /// <summary>Merges by itself.</summary>
     public bool AutoMerge { get; set; }
 
-    /// <summary>Who set it.</summary>
+    /// <summary>Who set it, empty for the cycle that made the change.</summary>
     public string? AutoMergeBy { get; set; }
 
     /// <summary>The delay of auto update in minutes, or null when it is off.</summary>
@@ -159,13 +165,22 @@ internal sealed record ChangeData
     /// <summary>When the delay of auto update began to run, or null when a check is due at once.</summary>
     public DateTimeOffset? AutoUpdateFrom { get; set; }
 
+    /// <summary>
+    /// About how many minutes lie between the reports of the AI while it works, 0 for none, or null for a change from when
+    /// the suite said so; read with <see cref="SuiteState.StatusMinutes" />.
+    /// </summary>
+    public int? StatusMinutes { get; set; }
+
+    /// <summary>Whether the AI first says what it understood of a prompt.</summary>
+    public bool ConfirmsPrompts { get; set; } = true;
+
     /// <summary>Why cancelled.</summary>
     public string? CancelReason { get; set; }
 
     /// <summary>Who cancelled it, whose reason goes with what they wrote.</summary>
     public string? CancelledBy { get; set; }
 
-    /// <summary>Who started an update that maintenance cut off, which is started again after it.</summary>
+    /// <summary>Who asked for an update that waits to be started, since maintenance or a paused agent held it.</summary>
     public string? UpdateAfter { get; set; }
 
     /// <summary>Gets or sets the change that already covers it, when it was cancelled as a duplicate.</summary>
@@ -213,11 +228,17 @@ internal sealed record ChangeData
     /// <summary>The cycle that made it.</summary>
     public string? CycleId { get; set; }
 
+    /// <summary>The name of that cycle, which its changes keep once it is removed.</summary>
+    public string? CycleName { get; set; }
+
     /// <summary>A prompt whose work failed before it began, run again on resuming.</summary>
     public PromptData? Retry { get; set; }
 
-    /// <summary>Gets or sets the agent and level of its work.</summary>
-    public AgentPick? Agent { get; set; }
+    /// <summary>Gets or sets the agent of its work.</summary>
+    public string? AgentId { get; set; }
+
+    /// <summary>Gets or sets the agent and level of its work from when agents had levels, only read to carry it over.</summary>
+    public LevelPick? Agent { get; set; }
 
     /// <summary>Gets or sets the engine and settings its work was last given.</summary>
     public AgentTarget? Target { get; set; }

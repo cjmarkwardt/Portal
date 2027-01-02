@@ -43,21 +43,19 @@ internal static class GroupLists
         }
     }
 
-    extension(IReadOnlyList<IReadOnlyList<AgentPick>> groups)
+    extension(IReadOnlyList<IReadOnlyList<string>> groups)
     {
-        /// <summary>Gets drafts of saved picks to edit.</summary>
+        /// <summary>Gets drafts of saved groups of agents to edit.</summary>
         /// <returns>The drafts.</returns>
         public List<List<TargetDraft>> Drafts()
-            => [.. groups.Where(group => group.Count > 0).Select(group => group.Select(pick => new TargetDraft { AgentId = pick.AgentId, LevelId = pick.LevelId }).ToList())];
+            => [.. groups.Where(group => group.Count > 0).Select(group => group.Select(id => new TargetDraft { AgentId = id }).ToList())];
     }
 
     extension(List<List<TargetDraft>> groups)
     {
-        /// <summary>Gets the agents and levels named, without groups left empty.</summary>
-        /// <returns>The picks.</returns>
-        public IReadOnlyList<IReadOnlyList<AgentPick>> Picks()
-            => [.. groups
-                .Select(group => (IReadOnlyList<AgentPick>)[.. group.Where(item => item.AgentId.Length > 0 && item.LevelId.Length > 0).Select(item => new AgentPick { AgentId = item.AgentId, LevelId = item.LevelId })])
-                .Where(group => group.Count > 0)];
+        /// <summary>Gets the agents named, without groups left empty.</summary>
+        /// <returns>The groups of agents.</returns>
+        public IReadOnlyList<IReadOnlyList<string>> AgentIds()
+            => [.. groups.Select(group => (IReadOnlyList<string>)[.. group.Select(item => item.AgentId).Where(id => id.Length > 0)]).Where(group => group.Count > 0)];
     }
 }

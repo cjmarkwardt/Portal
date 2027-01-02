@@ -24,6 +24,9 @@ internal sealed record ImportData
     /// <summary>The user name the token goes with, or empty. The token itself is never kept.</summary>
     public string UserName { get; set; } = "";
 
+    /// <summary>What the worker keeps the large files it fetched under, for another try at the same address.</summary>
+    public string? FetchedId { get; set; }
+
     /// <summary>Why the import failed; null while it is under way.</summary>
     public string? Problem { get; set; }
 }

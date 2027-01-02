@@ -26,10 +26,19 @@ internal static class WorkerHost
         services.AddSingleton<ILfs, Lfs>();
         services.AddSingleton<IRepositoryStore, RepositoryStore>();
         services.AddSingleton<ICopyStore, CopyStore>();
+        services.AddSingleton<IFolders, Folders>();
+        services.AddSingleton<ILfsNames, LfsNames>();
         services.AddSingleton<ITreeWriter, TreeWriter>();
+        services.AddSingleton<IPushStore, PushStore>();
+        services.AddSingleton<IStateStore, StateStore>();
         services.AddSingleton<IChangeBranches, ChangeBranches>();
         services.AddSingleton<ITreeReader, TreeReader>();
+        services.AddSingleton<ITreeSearch, TreeSearch>();
+        services.AddSingleton<IDifferences, Differences>();
+        services.AddSingleton<ITreeZip, TreeZip>();
         services.AddSingleton<IActionsReader, ActionsReader>();
+        services.AddSingleton<IRemovalGate, RemovalGate>();
+        services.AddSingleton<IFileKeeper, FileKeeper>();
         services.AddSingleton<IBackupStore, BackupStore>();
         services.AddSingleton<IImporter, Importer>();
         services.AddSingleton<IPublicNetwork, PublicNetwork>();
@@ -43,6 +52,8 @@ internal static class WorkerHost
         services.AddSingleton<ISourceStore, SourceStore>();
         services.AddSingleton<IGitServer, GitServer>();
         services.AddSingleton<ISetupSources, SetupSources>();
+        services.AddSingleton<ISetupFolders, SetupFolders>();
+        services.AddSingleton<ILfsStates, LfsStates>();
         services.AddSingleton<ITidier, Tidier>();
         services.AddSingleton<IOpenSuites, OpenSuites>();
 
@@ -67,18 +78,17 @@ internal static class WorkerHost
             services.AddSingleton<IIsolation, Isolation>();
         }
 
-        services.AddSingleton<IProviderCli, ProviderCli>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IResources, Resources>();
         services.AddSingleton<IMemoryGauge>(provider => new MemoryGauge(provider.GetRequiredService<IResources>(), provider.GetService<IIncus>()));
         services.AddSingleton<IUseMeter>(provider => new UseMeter(provider.GetRequiredService<IMemoryGauge>(), provider.GetRequiredService<ISandbox>(), provider.GetService<IIncus>()));
-        services.AddSingleton<ISignInFolders, SignInFolders>();
+        services.AddSingleton<IFileProgram, FileProgram>();
+        services.AddSingleton<IWorkplaces, Workplaces>();
+        services.AddSingleton<IPrompters, Prompters>();
         services.AddSingleton<IProviderAccounts, ProviderAccounts>();
-        services.AddSingleton<IEngine>(provider => new EngineRouter(
-            options,
-            new LiveAiEngine(options, provider.GetRequiredService<IDataFiles>(), provider.GetRequiredService<ISettingsStore>(), provider.GetRequiredService<IProviderCli>(), provider.GetRequiredService<ISignInFolders>()),
-            new StandInEngine(provider.GetRequiredService<IDataFiles>())));
+        services.AddSingleton<IEngine, LiveAiEngine>();
         services.AddSingleton<IEventLog, EventLog>();
+        services.AddSingleton<IJournalDesk, JournalDesk>();
         services.AddSingleton<IJobFiles, JobFiles>();
         services.AddSingleton<WorkJob>();
         services.AddSingleton<IMergePrompts, MergePrompts>();
@@ -94,15 +104,16 @@ internal static class WorkerHost
             },
             provider.GetRequiredService<ILogger<JobQueue>>(),
             provider.GetRequiredService<IMemoryGauge>()));
-        services.AddSingleton<IWaveReader, WaveReader>();
-        services.AddSingleton<ISpeech, Speech>();
+        services.AddSingleton<ISpeechReader>(_ => new SpeechReader(Path.Combine(options.Data, "models")));
         services.AddSingleton<IRequestGroup, JobRequests>();
         services.AddSingleton<IEngineAsker, EngineAsker>();
-        services.AddSingleton<IImageMaker>(_ => new ImageMaker(new HttpClient { Timeout = TimeSpan.FromMinutes(10) }));
+        services.AddSingleton<IChangeAsker, ChangeAsker>();
+        services.AddSingleton<IImageServices, ImageServices>();
         services.AddSingleton<IRequestGroup, SystemRequests>();
         services.AddSingleton<IRequestGroup, StoreRequests>();
         services.AddSingleton<IRoutes, Routes>();
         services.AddHostedService<WorkerLifetime>();
+        services.AddHostedService<EarlierConversations>();
 
         WebApplication app = builder.Build();
         app.MapPost($"/{WorkerEnvironment.Rpc}{{name}}", async (string name, HttpContext context, IRoutes routes, ILogger<Routes> logger) =>
@@ -123,6 +134,8 @@ internal static class WorkerHost
             }
         });
         app.MapPost($"/{WorkerEnvironment.Source}", WriteSource);
+        app.MapPost($"/{WorkerEnvironment.Zip}", WriteZip);
+        app.MapPost($"/{WorkerEnvironment.File}", WriteFile);
 
         if (!options.IsRunner)
         {
@@ -131,7 +144,59 @@ internal static class WorkerHost
             app.MapPost($"/{WorkerEnvironment.GitUpload}", UploadPack);
         }
 
+        if (options.IsRunner || options.IsDirect)
+        {
+            app.MapPost($"/{WorkerEnvironment.State}", (HttpContext context, IOpenSuites open, IStateStore states) => Taken<TakeState>(context, async request => await states.Take(await open.Open(request.Suite, false, context.RequestAborted), request, context.Request.Body, context.RequestAborted)));
+            app.MapPost($"/{WorkerEnvironment.Lfs}", (HttpContext context, IOpenSuites open, IStateStore states) => Taken<TakeLfs>(context, async request => await states.Take(await open.Open(request.Suite, false, context.RequestAborted), request, context.Request.Body, context.RequestAborted)));
+            app.MapPost($"/{WorkerEnvironment.Part}", ReadPart);
+        }
+
         return app;
+    }
+
+    // The request is the length of its JSON in four bytes, the JSON, then what it is about, whose size nothing limits.
+    private static async Task<T> Framed<T>(HttpContext context)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+        {
+            size.MaxRequestBodySize = null;
+        }
+
+        byte[] length = new byte[4];
+        await context.Request.Body.ReadExactlyAsync(length, cancellation);
+        int count = BinaryPrimitives.ReadInt32BigEndian(length);
+        byte[] json = new byte[count is > 0 and <= 32 * 1024 * 1024 ? count : throw new WorkerException("The request cannot be read.")];
+        await context.Request.Body.ReadExactlyAsync(json, cancellation);
+        return JsonSerializer.Deserialize<T>(json, DevJson.Options) ?? throw new WorkerException("The request is empty.");
+    }
+
+    private static async Task<IResult> Taken<T>(HttpContext context, Func<T, Task> take)
+    {
+        try
+        {
+            await take(await Framed<T>(context));
+            return Results.Json(new Done(), DevJson.Options);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return Results.Json(new Dictionary<string, string> { ["error"] = exception.Message }, DevJson.Options, statusCode: 400);
+        }
+    }
+
+    private static async Task ReadPart(ReadPart request, HttpContext context, IOpenSuites open, IStateStore states)
+    {
+        context.Response.ContentType = "application/octet-stream";
+
+        try
+        {
+            await states.Read(await open.Open(request.Suite, false, context.RequestAborted), request, context.Response.Body, context.RequestAborted);
+        }
+        catch (WorkerException) when (!context.Response.HasStarted)
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
     }
 
     private static async Task AdvertiseRefs(GitView view, HttpContext context, IOpenSuites open, IGitServer server, ILogger<Routes> logger)
@@ -145,19 +210,9 @@ internal static class WorkerHost
     {
         CancellationToken cancellation = context.RequestAborted;
 
-        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
-        {
-            size.MaxRequestBodySize = null;
-        }
-
         await Git(context, logger, async () =>
         {
-            byte[] length = new byte[4];
-            await context.Request.Body.ReadExactlyAsync(length, cancellation);
-            int count = BinaryPrimitives.ReadInt32BigEndian(length);
-            byte[] json = new byte[count is > 0 and <= 32 * 1024 * 1024 ? count : throw new WorkerException("The request cannot be read.")];
-            await context.Request.Body.ReadExactlyAsync(json, cancellation);
-            GitView view = JsonSerializer.Deserialize<GitView>(json, DevJson.Options) ?? throw new WorkerException("The request is empty.");
+            GitView view = await Framed<GitView>(context);
             await server.Upload(await Served(view, open, server, cancellation), view, context.Request.Body, context.Response.Body, cancellation);
         });
     }
@@ -193,6 +248,24 @@ internal static class WorkerHost
         catch (Exception exception) when (exception is OperationCanceledException or IOException)
         {
         }
+    }
+
+    // A state that is not there is refused before anything is written.
+    private static async Task WriteZip(ZipTree request, HttpContext context, IOpenSuites open, IRepositoryStore repositories, ITreeZip zip, ILogger<Routes> logger)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        await Git(context, logger, async () =>
+        {
+            SuiteSpace space = await open.Open(request.Suite, true, cancellation);
+            string commit = await repositories.Resolve(space, request.Tree, cancellation);
+            await zip.Write(space, request.Tree.ProductId, commit, context.Response.Body, cancellation);
+        });
+    }
+
+    private static async Task WriteFile(ReadTreeFile request, HttpContext context, IOpenSuites open, ITreeReader reader, ILogger<Routes> logger)
+    {
+        CancellationToken cancellation = context.RequestAborted;
+        await Git(context, logger, async () => await reader.Write(await open.Open(request.Suite, true, cancellation), request, context.Response.Body, cancellation));
     }
 
     // Content goes back as bytes; a suite is opened once for the many files one run fetches, and again when that fails.

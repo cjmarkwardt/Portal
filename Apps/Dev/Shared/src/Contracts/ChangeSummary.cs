@@ -65,14 +65,20 @@ public sealed record ChangeSummary
     /// <summary>Its labels.</summary>
     public IReadOnlyList<string> LabelIds { get; init; } = [];
 
-    /// <summary>Who reported it.</summary>
+    /// <summary>Who reported it, which for a mission's change has the mission's name and no identifier.</summary>
     public required Person Reporter { get; init; }
+
+    /// <summary>The mission it is of, or null for none or one that was removed.</summary>
+    public CycleMark? Mission { get; init; }
 
     /// <summary>When it last changed.</summary>
     public required DateTimeOffset Updated { get; init; }
 
     /// <summary>Whether it changed since the viewer saw it.</summary>
     public bool Unread { get; init; } = false;
+
+    /// <summary>Whether a side chat holds an answer the viewer waits for and has not seen.</summary>
+    public bool HasUnreadAnswer { get; init; } = false;
 
     /// <summary>Whether the viewer follows it.</summary>
     public bool Followed { get; init; } = false;

@@ -1,0 +1,32 @@
+@* A task the AI handed to a helper, folded to its first line. *@
+<div class="entry status handed">
+    <span class="entry-mark"><Icon Name="people" /></span>
+    <div class="entry-body">
+        <details>
+            <summary>
+                <span class="who-name">@(Helper.AgentName ?? "Own Model")</span>
+                @if (Helper.State != HelperState.Done)
+                {
+                    <span class="badge @(Helper.State == HelperState.Failed ? "warn" : null)">@Helper.State</span>
+                }
+                <span class="handed-line">@Line</span>
+            </summary>
+            @if (Helper.Problem is { } problem)
+            {
+                <p class="bad small">@problem</p>
+            }
+            <Markdown Text="@Entry.Text" />
+        </details>
+    </div>
+    <span class="muted small"><When Time="Entry.Time" /></span>
+</div>
+
+@code {
+    /// <summary>Gets or sets the entry, which is of a helper.</summary>
+    [Parameter, EditorRequired]
+    public ThreadEntry Entry { get; set; } = default!;
+
+    private HelperEntry Helper => Entry.Helper!;
+
+    private string? Line => Entry.Text.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+}

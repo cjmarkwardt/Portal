@@ -77,7 +77,7 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
             Engines = [.. engines.Select(engine => new RunnerEngine
             {
                 Engine = Info(engine, engines, runner, isOnline),
-                Agents = Using(engine.OwnerId!, level => level.Groups.Any(group => group.Any(target => target.EngineId == engine.Id))),
+                Agents = Using(engine.OwnerId!, agent => agent.Groups.Any(group => group.Any(target => target.EngineId == engine.Id))),
             })],
             ImageEngines = [.. store.Global.ImageEngines.Where(engine => engine.ComputerId == runner.Id).OrderBy(engine => engine.Name).Select(engine => new RunnerImageEngine
             {
@@ -87,7 +87,8 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
                     Name = engine.Name,
                     IsLocal = engine.IsLocal,
                     Server = engine.Server,
-                    Model = engine.Model,
+                    FastModel = engine.FastModel,
+                    StrongModel = engine.StrongModel,
                     HasKey = engine.HasKey,
                     LimitImages = engine.LimitImages,
                     SharedImages = engine.SharedImages,
@@ -96,13 +97,13 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
                     RunnerName = runner.Name,
                     IsOnline = isOnline,
                 },
-                Agents = Using(engine.OwnerId, level => level.ImageEngineId == engine.Id),
+                Agents = Using(engine.OwnerId, agent => agent.ImageEngineId == engine.Id),
             })],
         };
     }
 
-    private IReadOnlyList<string> Using(string ownerId, Func<AgentLevel, bool> uses)
-        => [.. store.Global.Agents.Where(agent => agent.OwnerId == ownerId && agent.Levels.Any(uses)).Select(agent => agent.Name).Order()];
+    private IReadOnlyList<string> Using(string ownerId, Func<AgentData, bool> uses)
+        => [.. store.Global.Agents.Where(agent => agent.OwnerId == ownerId && uses(agent)).Select(agent => agent.Name).Order()];
 
     private EngineInfo Info(EngineData engine, IReadOnlyList<EngineData> siblings, RunnerData runner, bool isOnline)
         => new()
@@ -113,11 +114,17 @@ internal sealed class RunnerHandlers(IStore store, IAccess access, IPairing pair
             RunnerName = runner.Name,
             IsOnline = isOnline,
             UsesApiKey = engine.HasKey,
-            NeedsSignIn = engine.IsUnready && rules.SignsIn(engine),
+            NeedsSignIn = engine is { IsUnready: true, NeedsUpdate: false } && rules.SignsIn(engine),
+            NeedsUpdate = engine.NeedsUpdate,
             SignInOf = engine.SignInId is null ? null : siblings.FirstOrDefault(other => other.Id != engine.Id && other.SignInId == engine.SignInId)?.Id,
+            Address = engine.Address,
+            Connectors = engine.Connectors,
             Server = engine.Server,
+            ContextTokens = engine.ContextTokens,
+            StartsServer = engine.StartsServer,
             LimitPercent = engine.LimitPercent,
             SharedPercent = engine.SharedPercent,
+            IsOnePromptAtATime = engine.IsOnePromptAtATime,
             MaxSessions = engine.MaxSessions,
             LimitTokens = engine.LimitTokens,
             SharedTokens = engine.SharedTokens,

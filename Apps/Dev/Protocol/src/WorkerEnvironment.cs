@@ -18,20 +18,38 @@ public static class WorkerEnvironment
     /// </summary>
     public static readonly string Sandbox = "DEV_SANDBOX";
 
-    /// <summary>The variable that, set to <c>1</c>, offers the scripted stand-in engine, for tests only.</summary>
-    public static readonly string StandIn = "DEV_STAND_IN";
-
     /// <summary>
     /// The variable that, set to <c>1</c>, says the worker does a runner's AI work, in a virtual machine of this computer.
     /// Without it the worker is the server's, which keeps repositories and runs nothing of a product.
     /// </summary>
     public static readonly string Runner = "DEV_RUNNER";
 
+    /// <summary>
+    /// The variable that, set to <c>1</c>, has the worker drop the jobs it kept: whoever they were for is gone, and Dev
+    /// hands the work out anew.
+    /// </summary>
+    public static readonly string Fresh = "DEV_RUNNER_FRESH";
+
     /// <summary>The path of requests.</summary>
     public static readonly string Rpc = "rpc/";
 
+    /// <summary>The path a <see cref="TakeState" /> is posted to on a runner.</summary>
+    public static readonly string State = "state";
+
+    /// <summary>The path a <see cref="TakeLfs" /> is posted to on a runner.</summary>
+    public static readonly string Lfs = "lfs";
+
+    /// <summary>The path a <see cref="ReadPart" /> is posted to on a runner.</summary>
+    public static readonly string Part = "part";
+
     /// <summary>The path a <see cref="ReadSource"/> is posted to, which answers with the file's bytes.</summary>
     public static readonly string Source = "source";
+
+    /// <summary>The path a <see cref="ZipTree" /> is posted to, which answers with the zip as it is made.</summary>
+    public static readonly string Zip = "zip";
+
+    /// <summary>The path a <see cref="ReadTreeFile" /> is posted to for the whole file as it is.</summary>
+    public static readonly string File = "file";
 
     /// <summary>The path a <see cref="GitView" /> is posted to, which answers with the refs as git advertises them.</summary>
     public static readonly string GitRefs = "git/refs";

@@ -26,6 +26,12 @@ public sealed record StartJob : IRequest<Done>
     /// <summary>The engine.</summary>
     public required EngineSpec Engine { get; init; }
 
+    /// <summary>The helpers the AI may hand tasks to by name, which may do what it may itself.</summary>
+    public IReadOnlyList<HelperSpec> Helpers { get; init; } = [];
+
+    /// <summary>Whether the AI may also hand tasks to helpers on its own model.</summary>
+    public bool HelpsItself { get; init; } = false;
+
     /// <summary>What to do.</summary>
     public required string Prompt { get; init; }
 
@@ -44,8 +50,17 @@ public sealed record StartJob : IRequest<Done>
     /// <summary>Everything said and done on the change, kept as a file the AI may read.</summary>
     public string? Record { get; init; }
 
-    /// <summary>Whether the AI may make images, which are asked for with <see cref="WorkerEventKind.Image" />.</summary>
-    public bool MakesImages { get; init; } = false;
+    /// <summary>What the AI may do with images, which are asked for with <see cref="WorkerEventKind.Image" />, or null for nothing.</summary>
+    public ImageOffer? Images { get; init; }
+
+    /// <summary>What the AI may do with journals, which are asked for with <see cref="WorkerEventKind.Journal" />.</summary>
+    public JournalAccess Journals { get; init; }
+
+    /// <summary>About how often the AI reports what it is at, or null for never.</summary>
+    public TimeSpan? StatusInterval { get; init; }
+
+    /// <summary>Whether the AI first says what it understood of a prompt.</summary>
+    public bool ConfirmsPrompts { get; init; } = false;
 
     /// <summary>The change's title, for commit messages.</summary>
     public string Title { get; init; } = "";
@@ -53,11 +68,14 @@ public sealed record StartJob : IRequest<Done>
     /// <summary>Who is credited.</summary>
     public IReadOnlyList<Contributor> Credits { get; init; } = [];
 
-    /// <summary>Whether to continue interrupted work; the prompt then only says to go on.</summary>
-    public bool Continue { get; init; } = false;
+    /// <summary>
+    /// Whether what an earlier job on the change left in its copy stays when Dev never had it, as after the runner was
+    /// restarted, rather than going for the state Dev gives.
+    /// </summary>
+    public bool KeepsUnsent { get; init; } = false;
 
-    /// <summary>Whether the change's own conversation is left alone, the job's being thrown away with it.</summary>
-    public bool IsAside { get; init; } = false;
+    /// <summary>What the work is to say of itself when it ends.</summary>
+    public WorkAsks Asks { get; init; } = new();
 
     /// <summary>What goes first when work waits: the lower.</summary>
     public int Priority { get; init; }

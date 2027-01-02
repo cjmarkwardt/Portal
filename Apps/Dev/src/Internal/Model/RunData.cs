@@ -57,6 +57,9 @@ internal sealed record RunData
     /// <summary>When the runner carrying it out was last heard from.</summary>
     public DateTimeOffset? Heard { get; set; }
 
+    /// <summary>The states its runner was given.</summary>
+    public List<SourceState> Sources { get; set; } = [];
+
     /// <summary>Line run on.</summary>
     public string? LineId { get; set; }
 

@@ -35,6 +35,38 @@ public sealed class LiveViewTests
         });
     }
 
+    [Fact]
+    public async Task AViewFollowsWhatItShowsFromWhatItWasLoadedWithUntilItIsGone()
+    {
+        Mock<IDevState> state = new();
+        state.Setup(item => item.Load(It.IsAny<CancellationToken>())).ReturnsAsync(new Session());
+        state.SetupGet(item => item.Version).Returns(7);
+        ServiceCollection services = new();
+        services.AddSingleton(state.Object);
+        services.AddSingleton(Mock.Of<IDevApi>());
+        services.AddSingleton<NavigationManager, FakeNavigation>();
+        View? view = null;
+        await using (ServiceProvider provider = services.BuildServiceProvider())
+        {
+            await using HtmlRenderer renderer = new(provider, NullLoggerFactory.Instance);
+            await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<View>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                // What changes while it loads must be told of afterwards.
+                [nameof(View.Loading)] = () =>
+                {
+                    state.SetupGet(item => item.Version).Returns(8);
+                    return Task.CompletedTask;
+                },
+                [nameof(View.Made)] = (Action<View>)(made => view = made),
+            })));
+
+            state.Verify(item => item.Follow(view!, new Watched(), 7, It.IsAny<Action>()), Times.Once);
+            state.Verify(item => item.Unfollow(It.IsAny<object>()), Times.Never);
+        }
+
+        state.Verify(item => item.Unfollow(view!), Times.Once);
+    }
+
     private sealed class View : LiveView
     {
         [Parameter]

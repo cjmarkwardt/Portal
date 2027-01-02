@@ -38,6 +38,11 @@ internal interface IIncus
     /// <returns>Where it is mounted in the machine.</returns>
     Task<string> Attach(SuiteRef suite, CancellationToken cancellation = default);
 
+    /// <summary>Gets where a suite's disk is mounted in the machine when it is attached.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <returns>The folder.</returns>
+    string Mounted(SuiteRef suite);
+
     /// <summary>Unmounts a suite's disk and takes it off the machine.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="cancellation">Cancels the request.</param>
@@ -137,12 +142,14 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             if (!await IsRunning(cancellation))
             {
                 progress?.Invoke("Starting the virtual machine");
+                await Unplug(cancellation);
                 await Must(["start", Instance], cancellation);
             }
 
             await Wait(["true"], 180, "The virtual machine did not start.", cancellation);
             await Provision(progress, cancellation);
             await Delegate(cancellation);
+            await Forget(cancellation);
             applied = set;
             ready = true;
         }
@@ -162,8 +169,8 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
     /// <inheritdoc />
     public async Task<string> Attach(SuiteRef suite, CancellationToken cancellation = default)
     {
-        string device = $"s{Short(suite.Id)}";
-        string mounted = $"/suites/{suite.Id.AsId()}";
+        string device = Device(suite);
+        string mounted = Mounted(suite);
         string location = Path.GetFullPath(suite.Location);
         string disk = Path.Combine(location, "disk.img");
         long size = resources.Effective.SuiteDiskGb * 1024L * 1024 * 1024;
@@ -218,7 +225,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
                 status=0; blkid -p "$node" >/dev/null 2>&1 || status=$?
                 if [ "$status" = 2 ]; then mkfs.btrfs -q "$node"; elif [ "$status" != 0 ]; then echo "The disk of the suite cannot be read."; exit 1; fi
                 mkdir -p "$2"
-                mount -o compress=zstd "$node" "$2"
+                mount -o compress=zstd,user_subvol_rm_allowed "$node" "$2"
                 btrfs filesystem resize max "$2" >/dev/null
                 chown 1000:1000 "$2"
                 """;
@@ -232,10 +239,14 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
     }
 
     /// <inheritdoc />
+    public string Mounted(SuiteRef suite)
+        => $"/suites/{suite.Key}";
+
+    /// <inheritdoc />
     public async Task Detach(SuiteRef suite, CancellationToken cancellation = default)
     {
-        string device = $"s{Short(suite.Id)}";
-        await Root("umount \"$1\" 2>/dev/null || umount -l \"$1\" 2>/dev/null; rmdir \"$1\" 2>/dev/null; true", [$"/suites/{suite.Id.AsId()}"], cancellation);
+        string device = Device(suite);
+        await Root("umount \"$1\" 2>/dev/null || umount -l \"$1\" 2>/dev/null; rmdir \"$1\" 2>/dev/null; true", [Mounted(suite)], cancellation);
         await Run(["config", "device", "remove", Instance, device], cancellation);
     }
 
@@ -278,6 +289,43 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             gate.Release();
         }
     }
+
+    private string Device(SuiteRef suite)
+        => $"d{Short(suite.Key)}";
+
+    // Disks were once attached by their suite alone, each holding copies that are no longer used.
+    private async Task Forget(CancellationToken cancellation)
+    {
+        string[] old = [.. (await Devices(cancellation)).Where(name => name[0] == 's')];
+
+        if (old.Length == 0)
+        {
+            return;
+        }
+
+        await Machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-af"] }, cancellation);
+        await Root("for folder in /suites/*; do [ -d \"$folder\" ] || continue; umount \"$folder\" 2>/dev/null || umount -l \"$folder\" 2>/dev/null; rmdir \"$folder\" 2>/dev/null; done; true", [], cancellation);
+
+        foreach (string device in old)
+        {
+            await Run(["config", "device", "remove", Instance, device], cancellation);
+        }
+    }
+
+    // The machine would not start without them.
+    private async Task Unplug(CancellationToken cancellation)
+    {
+        foreach (string device in await Devices(cancellation))
+        {
+            if (!File.Exists((await Must(["config", "device", "get", Instance, device, "source"], cancellation)).Trim()))
+            {
+                await Must(["config", "device", "remove", Instance, device], cancellation);
+            }
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> Devices(CancellationToken cancellation)
+        => [.. (await Must(["config", "device", "list", Instance], cancellation)).Split('\n', StringSplitOptions.TrimEntries).Where(name => Regex.IsMatch(name, "^[sd][0-9a-f]{10}$"))];
 
     // The bridge lets machines out to the internet, but to nothing of this computer or its networks.
     private async Task Network(CancellationToken cancellation)
@@ -324,7 +372,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
 
     private async Task Provision(Action<string>? progress, CancellationToken cancellation)
     {
-        if ((await Run(["exec", Instance, "-T", "--", "test", "-f", "/etc/dev-provisioned-2"], cancellation)).IsSuccess)
+        if ((await Run(["exec", Instance, "-T", "--", "test", "-f", "/etc/dev-provisioned-3"], cancellation)).IsSuccess)
         {
             await Root("loginctl enable-linger dev; for attempt in $(seq 1 30); do [ -d /run/user/1000 ] && break; sleep 1; done", [], cancellation);
             return;
@@ -336,7 +384,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             set -eu
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs catatonit git git-lfs btrfs-progs >/dev/null
+            apt-get install -y -qq podman uidmap slirp4netns fuse-overlayfs catatonit git attr btrfs-progs >/dev/null
             if ! id dev >/dev/null 2>&1; then
               existing=$(getent passwd 1000 | cut -d: -f1 || true)
               if [ -n "$existing" ]; then pkill -u "$existing" || true; userdel -r "$existing" >/dev/null 2>&1 || userdel "$existing"; fi
@@ -349,7 +397,7 @@ internal sealed class Incus(WorkerOptions options, IProcessRunner processes, IMa
             mkdir -p /suites
             loginctl enable-linger dev
             for attempt in $(seq 1 30); do [ -d /run/user/1000 ] && break; sleep 1; done
-            touch /etc/dev-provisioned-2
+            touch /etc/dev-provisioned-3
             """;
         await Root(script, [], cancellation);
     }

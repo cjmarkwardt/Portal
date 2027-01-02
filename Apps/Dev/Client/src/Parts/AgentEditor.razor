@@ -1,47 +1,41 @@
-@* One agent: its name and levels, each with groups of targets. A personal agent's name engines and own agents, a suite agent's name agents of the suite. *@
+@* One agent: its name, groups of targets, images, helpers and limit. A personal agent names engines and own agents, a suite agent agents of the suite. *@
 @inject IDevApi Api
 <FormDialog Title="@(draft.Id.Length == 0 ? "New Agent" : "Agent")" Wide="true" OnSubmit="Save" OnClose="OnClose">
-    <label for="agent-name">Name</label>
-    <input id="agent-name" type="text" @bind="draft.Name" maxlength="40" required />
-    <div class="level-grid">
-        @foreach (LevelDraft level in draft.Levels)
-        {
-            <fieldset class="level-card" @key="level">
-                <div class="level-head">
-                    <input type="text" aria-label="Level" placeholder="Level" @bind="level.Name" maxlength="40" required />
-                    <label class="check"><input type="radio" name="default-level" checked="@(draft.DefaultLevelId == level.Id)" @onchange="() => draft.DefaultLevelId = level.Id" />Default</label>
-                    <button type="button" class="ghost small" aria-label="Remove Level" title="Remove" disabled="@(draft.Levels.Count == 1)" @onclick="() => draft.Remove(level)"><Icon Name="close" /></button>
-                </div>
-                <GroupEditor TItem="TargetDraft" Groups="level.Groups" New="NewTarget" CanAdd="@(NewTarget() is not null)">
-                    <ItemTemplate Context="target">
-                        @if (SuiteId is null)
-                        {
-                            @Personal(target)
-                        }
-                        else
-                        {
-                            <AgentLevelPicker Agents="Agents" Value="@Pick(target)" ValueChanged="pick => Chosen(target, pick)" SuiteId="@SuiteId" />
-                        }
-                    </ItemTemplate>
-                </GroupEditor>
-                @if (SuiteId is null && (ImageEngines.Count > 0 || level.ImageEngineId.Length > 0))
-                {
-                    @Images(level)
-                }
-                <label class="level-sessions">Max Sessions<input type="number" min="1" max="100" @bind="level.MaxSessions" placeholder="None" /></label>
-            </fieldset>
-        }
+    <div class="agent-head">
+        <label>Name<input type="text" @bind="draft.Name" maxlength="80" required /></label>
+        <label>Max Sessions<input type="number" min="1" max="100" @bind="draft.MaxSessions" placeholder="None" /></label>
     </div>
-    <button type="button" class="quiet small" @onclick="AddLevel"><Icon Name="plus" />Add Level</button>
+    <h3>@(SuiteId is null ? "Text Engines" : "Agents")</h3>
+    <GroupEditor TItem="TargetDraft" Groups="draft.Groups" New="NewTarget" CanAdd="@(NewTarget() is not null)">
+        <ItemTemplate Context="target">
+            @if (SuiteId is null)
+            {
+                @Personal(target)
+            }
+            else
+            {
+                <AgentPicker Agents="@([.. Others])" Value="@target.AgentId" ValueChanged="id => target.AgentId = id ?? target.AgentId" SuiteId="@SuiteId" />
+            }
+        </ItemTemplate>
+    </GroupEditor>
+    @if (SuiteId is null && (ImageEngines.Count > 0 || draft.ImageEngineId.Length > 0))
+    {
+        <h3>Images</h3>
+        @Images()
+    }
+    @if (SuiteId is null)
+    {
+        <h3>Helpers</h3>
+        @Helpers()
+    }
 </FormDialog>
 
 @code {
     private readonly Dictionary<string, (string RunnerId, EngineInfo Engine)> details = [];
-    private readonly Dictionary<string, IReadOnlyList<ModelOption>> models = [];
-    private readonly Dictionary<string, ModelList> imageModels = [];
+    private readonly Dictionary<string, ModelList> models = [];
     private AgentDraft draft = null!;
 
-    /// <summary>Gets or sets the agent, or null for a new one.</summary>
+    /// <summary>Gets or sets the agent, or null for a new one. One without an identifier is a new one that starts as it is.</summary>
     [Parameter]
     public AgentInfo? Agent { get; set; }
 
@@ -57,7 +51,7 @@
     [Parameter]
     public IReadOnlyList<ImageChoice> ImageEngines { get; set; } = [];
 
-    /// <summary>Gets or sets the agents whose levels can be targets, which may include the one edited.</summary>
+    /// <summary>Gets or sets the agents that can be targets, which may include the one edited.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<AgentChoice> Agents { get; set; } = [];
 
@@ -69,6 +63,9 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
+    // Each agent helps another once.
+    private IEnumerable<AgentChoice> Free => Others.Where(agent => draft.Helpers.All(helper => helper.AgentId != agent.Id));
+
     private IEnumerable<AgentChoice> Others => Agents.Where(agent => agent.Id != draft.Id);
 
     /// <inheritdoc />
@@ -78,11 +75,6 @@
         if (SuiteId is null)
         {
             await Describe();
-        }
-
-        foreach (string id in draft.Levels.Select(level => level.ImageEngineId).Where(id => id.Length > 0).Distinct().ToList())
-        {
-            await ReadImageModels(id);
         }
     }
 
@@ -105,7 +97,7 @@
             {
                 (string runnerId, EngineInfo info) = details[engine.Id];
                 ModelList list = await Api.Send(new ListEngineModels { RunnerId = runnerId, Provider = engine.Provider, EngineId = engine.Id, SignInOf = info.SignInOf, Server = info.Server });
-                models[engine.Id] = list.Models;
+                models[engine.Id] = list;
                 StateHasChanged();
             }
         }
@@ -115,27 +107,15 @@
         }
     }
 
-    private async Task ReadImageModels(string id)
-    {
-        if (id.Length == 0 || imageModels.ContainsKey(id))
-        {
-            return;
-        }
-
-        try
-        {
-            imageModels[id] = await Api.Send(new ListImageModels { ImageEngineId = id });
-        }
-        catch (DevError error)
-        {
-            imageModels[id] = new() { Problem = error.Message };
-        }
-
-        StateHasChanged();
-    }
-
     private IReadOnlyList<ModelOption> ModelsOf(string engineId)
-        => models.TryGetValue(engineId, out IReadOnlyList<ModelOption>? read) ? read : Engines.FirstOrDefault(engine => engine.Id == engineId)?.Models ?? [];
+        => models.TryGetValue(engineId, out ModelList? read) ? read.Models : Engines.FirstOrDefault(engine => engine.Id == engineId)?.Models ?? [];
+
+    private IReadOnlyDictionary<string, string>? GeneralOf(string engineId)
+        => models.TryGetValue(engineId, out ModelList? read) ? read.General : Engines.FirstOrDefault(engine => engine.Id == engineId)?.General;
+
+    // A general choice, with the model it comes to where that is known.
+    private string General(string choice, string engineId)
+        => GeneralOf(engineId)?.GetValueOrDefault(choice) is { } model ? $"{choice.Capitalized} ({model.Capitalized})" : choice.Capitalized;
 
     private TargetDraft? NewTarget()
     {
@@ -144,45 +124,26 @@
             return new() { EngineId = Engines[0].Id };
         }
 
-        return Others.Select(agent => agent.DefaultPick).FirstOrDefault(pick => pick is not null) is { } first
-            ? new() { AgentId = first.AgentId, LevelId = first.LevelId }
-            : null;
-    }
-
-    private void AddLevel()
-    {
-        LevelDraft level = new();
-        draft.Levels.Add(level);
-    }
-
-    private AgentPick? Pick(TargetDraft target)
-        => target.AgentId.Length > 0 ? new() { AgentId = target.AgentId, LevelId = target.LevelId } : null;
-
-    private void Chosen(TargetDraft target, AgentPick? pick)
-    {
-        if (pick is not null)
-        {
-            (target.EngineId, target.AgentId, target.LevelId) = ("", pick.AgentId, pick.LevelId);
-        }
+        return Others.FirstOrDefault() is { } first ? new() { AgentId = first.Id } : null;
     }
 
     private void SourceChosen(TargetDraft target, string value)
     {
-        (target.EngineId, target.Model, target.Effort, target.AgentId, target.LevelId) = ("", "", "", "", "");
+        (target.EngineId, target.Model, target.Effort, target.AgentId) = ("", "", "", "");
         if (value.StartsWith("engine:", StringComparison.Ordinal))
         {
             target.EngineId = value["engine:".Length..];
         }
-        else if (Others.FirstOrDefault(agent => $"agent:{agent.Id}" == value)?.DefaultPick is { } pick)
+        else
         {
-            (target.AgentId, target.LevelId) = (pick.AgentId, pick.LevelId);
+            target.AgentId = value["agent:".Length..];
         }
     }
 
     private void ModelChosen(TargetDraft target, string model)
     {
         target.Model = model;
-        if (model.Length == 0 || ModelsOf(target.EngineId).FirstOrDefault(option => option.Name == model)?.Efforts.Contains(target.Effort) != true)
+        if (!target.Effort.IsGeneral && ModelsOf(target.EngineId).FirstOrDefault(option => option.Name == model)?.Efforts.Contains(target.Effort) != true)
         {
             target.Effort = "";
         }
@@ -198,6 +159,10 @@
         IReadOnlyList<ModelOption> offered = target.EngineId.Length > 0 ? ModelsOf(target.EngineId) : [];
         IReadOnlyList<string> efforts = offered.FirstOrDefault(option => option.Name == target.Model)?.Efforts ?? [];
         AgentChoice? agent = Others.FirstOrDefault(item => item.Id == target.AgentId);
+
+        // Every provider has an effort of each general kind, but a named model may have none at all.
+        bool isGeneral = engine is not null && engine.Provider != ProviderKind.Local;
+        bool hasEffort = target.Effort.Length > 0 || efforts.Count > 0 || (isGeneral && (target.Model.Length == 0 || target.Model.IsGeneral));
         string source = target.EngineId.Length > 0 ? $"engine:{target.EngineId}" : $"agent:{target.AgentId}";
         return @<text>
             <div class="agent-pick-fields">
@@ -224,39 +189,55 @@
                 @if (engine is not null)
                 {
                     <select aria-label="Model" value="@target.Model" @onchange="args => ModelChosen(target, (string)args.Value!)">
-                        <option value="">Default</option>
-                        @foreach (ModelOption option in offered)
+                        <option value="">@(isGeneral ? "Default (Balanced)" : "Default")</option>
+                        @if (isGeneral)
                         {
-                            <option value="@option.Name" @key="option.Name" selected="@(option.Name == target.Model)">@Named(option, engine)</option>
+                            <optgroup label="General">
+                                @foreach (string choice in GeneralChoice.Models)
+                                {
+                                    <option value="@choice" @key="choice" selected="@(choice == target.Model)">@General(choice, target.EngineId)</option>
+                                }
+                            </optgroup>
                         }
-                        @if (target.Model.Length > 0 && offered.All(option => option.Name != target.Model))
-                        {
-                            <option value="@target.Model" selected>@target.Model.Capitalized</option>
-                        }
+                        <optgroup label="Named Models">
+                            @foreach (ModelOption option in offered)
+                            {
+                                <option value="@option.Name" @key="option.Name" selected="@(option.Name == target.Model)">@Named(option, engine)</option>
+                            }
+                            @if (target.Model.Length > 0 && !target.Model.IsGeneral && offered.All(option => option.Name != target.Model))
+                            {
+                                <option value="@target.Model" selected>@target.Model.Capitalized</option>
+                            }
+                        </optgroup>
                     </select>
-                    @if (efforts.Count > 0 || target.Effort.Length > 0)
+                    @if (hasEffort)
                     {
                         <select aria-label="Effort" value="@target.Effort" @onchange="args => target.Effort = (string)args.Value!">
-                            <option value="">Default</option>
-                            @foreach (string effort in efforts)
+                            <option value="">@(isGeneral ? "Default (High)" : "Default")</option>
+                            @if (isGeneral)
                             {
-                                <option value="@effort" @key="effort">@effort.Capitalized</option>
+                                <optgroup label="General">
+                                    @foreach (string choice in GeneralChoice.Efforts)
+                                    {
+                                        <option value="@choice" @key="choice" selected="@(choice == target.Effort)">@choice.Capitalized</option>
+                                    }
+                                </optgroup>
                             }
-                            @if (target.Effort.Length > 0 && !efforts.Contains(target.Effort))
+                            @if (efforts.Count > 0 || (target.Effort.Length > 0 && !target.Effort.IsGeneral))
                             {
-                                <option value="@target.Effort">@target.Effort.Capitalized</option>
+                                <optgroup label="@(target.Model.Length > 0 && !target.Model.IsGeneral ? $"Of {target.Model.Capitalized}" : "Named Efforts")">
+                                    @foreach (string effort in efforts)
+                                    {
+                                        <option value="@effort" @key="effort" selected="@(effort == target.Effort)">@effort.Capitalized</option>
+                                    }
+                                    @if (target.Effort.Length > 0 && !target.Effort.IsGeneral && !efforts.Contains(target.Effort))
+                                    {
+                                        <option value="@target.Effort" selected>@target.Effort.Capitalized</option>
+                                    }
+                                </optgroup>
                             }
                         </select>
                     }
-                }
-                else if (agent is not null)
-                {
-                    <select aria-label="Level" value="@target.LevelId" @onchange="args => target.LevelId = (string)args.Value!">
-                        @foreach (LevelChoice level in agent.Levels)
-                        {
-                            <option value="@level.Id" @key="level.Id">@level.Name</option>
-                        }
-                    </select>
                 }
             </div>
             @if (engine is not null && details.TryGetValue(engine.Id, out (string RunnerId, EngineInfo Engine) held))
@@ -267,71 +248,75 @@
                     {
                         <span>@(held.Engine.Usage.Count > 0 ? " · " : null)@limits</span>
                     }
-                    @if (held.Engine.NeedsSignIn)
+                    @if (held.Engine.Lack is { } lack)
                     {
-                        <span class="badge warn">@(held.Engine.UsesApiKey ? "Key Missing" : "Logged Out")</span>
+                        <span class="badge warn">@lack</span>
                     }
                 </p>
             }
-            else if (agent?.Levels.FirstOrDefault(level => level.Id == target.LevelId) is { } level)
+            else if (agent is not null)
             {
-                <LevelUsageView @key="level.Id" Usage="level.Usage" AgentId="@agent.Id" />
+                <AgentUsageView @key="agent.Id" Usage="agent.Usage" AgentId="@agent.Id" />
             }
         </text>;
     }
 
-    private RenderFragment Images(LevelDraft level)
+    private RenderFragment Images()
     {
-        ModelList? list = imageModels.GetValueOrDefault(level.ImageEngineId);
-        return @<div class="image-pick">
-            <span class="muted small">Images</span>
+        ImageChoice? engine = ImageEngines.FirstOrDefault(item => item.Id == draft.ImageEngineId);
+        return @<div>
             <div class="agent-pick-fields">
-                <select aria-label="Image Engine" value="@level.ImageEngineId" @onchange="args => ImageChosen(level, (string)args.Value!)">
+                <select aria-label="Image Engine" @bind="draft.ImageEngineId">
                     <option value="">None</option>
                     @foreach (ImageChoice item in ImageEngines)
                     {
                         <option value="@item.Id" @key="item.Id">@item.Name · @item.RunnerName</option>
                     }
                 </select>
-                @if (level.ImageEngineId.Length > 0)
+                @if (draft.ImageEngineId.Length > 0)
                 {
-                    <select aria-label="Image Model" value="@level.ImageModel" @onchange="args => level.ImageModel = (string)args.Value!">
-                        <option value="">@ImageDefault(level.ImageEngineId, list)</option>
-                        @foreach (ModelOption option in list?.Models ?? [])
-                        {
-                            <option value="@option.Name" @key="option.Name" selected="@(option.Name == level.ImageModel)">@option.Name.AsImageModel</option>
-                        }
-                        @if (level.ImageModel.Length > 0 && list?.Models.Any(option => option.Name == level.ImageModel) != true)
-                        {
-                            <option value="@level.ImageModel" selected>@level.ImageModel.AsImageModel</option>
-                        }
-                    </select>
-                    <select aria-label="Quality" value="@level.ImageQuality" @onchange="args => level.ImageQuality = (string)args.Value!">
+                    <select aria-label="Quality" @bind="draft.ImageQuality">
                         <option value="">AI Chooses</option>
                         <option value="Draft">Draft</option>
                         <option value="Standard">Standard</option>
                         <option value="High">High</option>
                     </select>
+                    <label class="check"><input type="checkbox" @bind="draft.EditsImages" /> Image Editing</label>
                 }
             </div>
-            @if (list?.Problem is { } problem)
+            @if (engine is not null && draft.EditsImages)
             {
-                <p class="muted small">@problem</p>
+                <p class="muted small">An edit sends the images to @engine.RunnerName@(engine.IsLocal ? null : " and the OpenAI account of its key").</p>
             }
         </div>;
     }
 
-    private string ImageDefault(string engineId, ModelList? list)
-    {
-        ImageChoice? engine = ImageEngines.FirstOrDefault(item => item.Id == engineId);
-        return list.ImageDefault(engine?.IsLocal == true, engine?.Model);
-    }
-
-    private async Task ImageChosen(LevelDraft level, string id)
-    {
-        (level.ImageEngineId, level.ImageModel) = (id, "");
-        await ReadImageModels(id);
-    }
+    private RenderFragment Helpers()
+        => @<div class="helper-editor">
+            @foreach (HelperDraft named in draft.Helpers)
+            {
+                <div class="pick-item" @key="named">
+                    <div class="pick-fields helper-fields">
+                        <select aria-label="Helper" @bind="named.AgentId">
+                            @foreach (AgentChoice item in Others.Where(item => item.Id == named.AgentId || Free.Contains(item)))
+                            {
+                                <option value="@item.Id" @key="item.Id">@item.Name</option>
+                            }
+                            @if (Others.All(item => item.Id != named.AgentId))
+                            {
+                                <option value="@named.AgentId">Not Available</option>
+                            }
+                        </select>
+                        <input type="text" aria-label="Use For" placeholder="Use For" maxlength="200" required @bind="named.Purpose" />
+                    </div>
+                    <span class="pick-tools">
+                        <button type="button" class="ghost small" aria-label="Remove" title="Remove" @onclick="() => draft.Helpers.Remove(named)"><Icon Name="close" /></button>
+                    </span>
+                </div>
+            }
+            <button type="button" class="quiet small" disabled="@(!Free.Any() || draft.Helpers.Count >= 10)" @onclick="() => draft.Helpers.Add(new() { AgentId = Free.First().Id })"><Icon Name="plus" />Add</button>
+            <label class="check"><input type="checkbox" class="switch" @bind="draft.HelpsItself" />Also On Its Own Model</label>
+        </div>;
 
     private async Task Save()
     {

@@ -22,8 +22,8 @@ and passkeys across `www` and a module's address, and the refusal of another sub
 Playwright's Chromium, installed once with `pwsh playwright.ps1 install --only-shell chromium` in the tests' build
 output; the failure says how to do it without PowerShell.
 
-Dev's tests are their own project, `Apps/Dev/Tests/`, and are run beside `Tests/`. The one that needs virtual
-machines and a real AI only runs with `DEV_VM_TESTS=1`; it needs Incus and uses a Claude subscription.
+Dev's tests are their own project, `Apps/Dev/Tests/`, and are run beside `Tests/`. `Apps/Dev/StandIn/` is what both
+give a runner in place of the AI. The one test that needs virtual machines and a real AI only runs with `DEV_VM_TESTS=1`; it needs Incus and uses a Claude subscription.
 
 ## Scripts
 

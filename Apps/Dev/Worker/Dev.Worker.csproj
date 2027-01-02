@@ -21,8 +21,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Markwardt.LiveAi" Version="2.3.2" />
-    <PackageReference Include="Whisper.net" Version="1.9.0" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.0" />
+    <PackageReference Include="Markwardt.LiveAi" Version="4.0.0" />
+    <!-- Live AI's file program, a tool package that nothing can reference: it is only downloaded, and shipped beside the worker to be run where a session's files are served. Always the library's version. -->
+    <PackageDownload Include="Markwardt.LiveAi.Files" Version="[4.0.0]" />
+    <PackageReference Include="Markwardt.LiveAi.Speech" Version="4.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(NuGetPackageRoot)markwardt.liveai.files/4.0.0/tools/net10.0/any/Markwardt.LiveAi.Files.dll;$(NuGetPackageRoot)markwardt.liveai.files/4.0.0/tools/net10.0/any/Markwardt.LiveAi.Files.deps.json;$(NuGetPackageRoot)markwardt.liveai.files/4.0.0/tools/net10.0/any/Markwardt.LiveAi.Files.runtimeconfig.json" Link="liveai-files/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 </Project>

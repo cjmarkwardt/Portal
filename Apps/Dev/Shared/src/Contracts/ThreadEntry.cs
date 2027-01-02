@@ -23,10 +23,13 @@ public sealed record ThreadEntry
     /// <summary>The comments quoted in a prompt.</summary>
     public IReadOnlyList<Quote> Quotes { get; init; } = [];
 
+    /// <summary>The answers of side chats attached to a prompt.</summary>
+    public IReadOnlyList<AttachedAnswer> Answers { get; init; } = [];
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<Attachment> Attachments { get; init; } = [];
 
-    /// <summary>The agent and level that did it, such as "Daily · Standard".</summary>
+    /// <summary>The agent that did it.</summary>
     public string? AgentName { get; init; }
 
     /// <summary>Whose engine did it.</summary>
@@ -34,4 +37,7 @@ public sealed record ThreadEntry
 
     /// <summary>What a merge's AI altered itself, for those who see the files.</summary>
     public IReadOnlyList<ChangedFile> Alterations { get; init; } = [];
+
+    /// <summary>For a status that is a task handed to a helper, which the text then is: to whom, and how that went.</summary>
+    public HelperEntry? Helper { get; init; }
 }

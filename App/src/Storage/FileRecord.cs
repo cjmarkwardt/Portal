@@ -1,7 +1,7 @@
 namespace Markwardt.Portal;
 
 /// <summary>
-/// One thing that was copied, as it was when the copy was checked, so that only that is ever deleted.
+/// One thing that was copied, as it was then, so that the copy is checked against it and only that is ever deleted.
 /// </summary>
 internal sealed record FileRecord
 {
@@ -19,4 +19,10 @@ internal sealed record FileRecord
 
     /// <summary>Gets when a file was last written, in ticks.</summary>
     public long Written { get; init; }
+
+    /// <summary>Gets the permissions, when it is no link.</summary>
+    public UnixFileMode? Mode { get; init; }
+
+    /// <summary>Gets the SHA-256 of what was copied of a file, unless it is empty or another name of one copied before.</summary>
+    public string? Hash { get; init; }
 }

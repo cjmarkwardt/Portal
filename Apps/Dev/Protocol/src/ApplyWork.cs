@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Commits the work of a local engine on a change's branch.
+/// Commits the work of a runner on a change's branch.
 /// </summary>
 public sealed record ApplyWork : IRequest<CheckpointResult>
 {
@@ -14,14 +14,8 @@ public sealed record ApplyWork : IRequest<CheckpointResult>
     /// <summary>The product edited.</summary>
     public required ProductSource Product { get; init; }
 
-    /// <summary>A folder on the server with the added and altered files, by their paths.</summary>
-    public required string Folder { get; init; }
-
-    /// <summary>The added and altered files.</summary>
-    public IReadOnlyList<SourceFile> Changed { get; init; } = [];
-
-    /// <summary>The deleted files.</summary>
-    public IReadOnlyList<string> Deleted { get; init; } = [];
+    /// <summary>The commit the runner pushed, or null when it altered nothing.</summary>
+    public string? Commit { get; init; }
 
     /// <summary>The change's title.</summary>
     public required string Title { get; init; }

@@ -187,7 +187,6 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
             }
 
             string? error = null;
-            string? folder = null;
             try
             {
                 if (releaseFiles is null || attached is null)
@@ -197,24 +196,14 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
 
                 string root = await portal.Spaces.Folder(DataGroups.Backups, suiteId, cancellation)
                     ?? throw new DevException("Suite Backups have no Space.");
-                folder = Path.Combine(root, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
+                string folder = Path.Combine(root, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture));
                 await Write(suiteId, reference, releaseFiles, attached, root, folder, cancellation);
             }
             catch (Exception exception) when (exception is PortalSpaceException or DevException or IOException or UnauthorizedAccessException or SqliteException)
             {
+                // What it has stays for the next one to go on from, and is no backup until its records are in place.
                 logger.LogWarning(exception, "Backing up the suite {Suite} failed.", suiteId);
                 error = exception.Message;
-                try
-                {
-                    if (folder is not null)
-                    {
-                        Paths.Delete(folder);
-                    }
-                }
-                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-                {
-                    logger.LogDebug(failure, "The unfinished backup stays.");
-                }
             }
 
             await Note(suiteId, error, cancellation);
@@ -441,8 +430,16 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
 
     private async Task Write(string suiteId, SuiteRef reference, string releaseFiles, string attached, string root, string folder, CancellationToken cancellation = default)
     {
-        // Large files that did not change since the newest earlier backup are shared with it.
+        // What did not change since the newest earlier backup is shared with it, and one that was cut off is gone on from.
         string? previous = List(root).Select(name => Path.Combine(root, name)).FirstOrDefault(other => other != folder);
+        string? begun = Directory.Exists(root)
+            ? Directory.EnumerateDirectories(root).Where(path => path != folder && stamp.IsMatch(Path.GetFileName(path)) && !File.Exists(Path.Combine(path, "suite.db"))).Max(StringComparer.Ordinal)
+            : null;
+        if (begun is not null && !Directory.Exists(folder))
+        {
+            Directory.Move(begun, folder);
+        }
+
         // Only Dev's own account reads it: it holds everything of the suite.
         Directory.CreateDirectory(folder);
         if (!OperatingSystem.IsWindows())
@@ -450,17 +447,25 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
             File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
-        await worker.Send(new BackUpSuite { Suite = reference, Destination = folder, Previous = previous }, cancellation);
-        foreach ((string name, string source) in Copied(reference.Location, releaseFiles, attached))
-        {
-            Paths.Copy(source, Path.Combine(folder, name), previous is null ? null : Path.Combine(previous, name));
-        }
-
-        // The records go last: a folder with them is a whole backup.
+        // The records are read first, so that all they name is copied after, and put in place last: a folder with them is
+        // a whole backup. What they name may only be missing when it was deleted meanwhile, and then they are read again.
         string records = Path.Combine(folder, "records");
-        Directory.CreateDirectory(records);
-        await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(records, "suite.db"), cancellation);
-        await Scrub(suiteId, records, cancellation);
+        IReadOnlyList<string> named;
+        do
+        {
+            named = await Holdings(suiteId, cancellation);
+            Paths.Delete(records);
+            Directory.CreateDirectory(records);
+            await database.Copy(Path.Combine(reference.Location, "suite.db"), Path.Combine(records, "suite.db"), cancellation);
+            await Scrub(suiteId, records, cancellation);
+            await worker.Send(new BackUpSuite { Suite = reference, Destination = folder, Previous = previous }, cancellation);
+            foreach ((string name, string source) in Copied(reference.Location, releaseFiles, attached))
+            {
+                Paths.Copy(source, Path.Combine(folder, name), previous is null ? null : Path.Combine(previous, name), cancellation);
+            }
+        }
+        while (named.Except(await Holdings(suiteId, cancellation)).Any());
+
         File.Move(Path.Combine(records, "suite.db"), Path.Combine(folder, "suite.db"));
         Paths.Delete(records);
 
@@ -470,6 +475,12 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
             Paths.Delete(old);
         }
     }
+
+    // What of the suite has files that go when it is deleted.
+    private Task<IReadOnlyList<string>> Holdings(string suiteId, CancellationToken cancellation = default)
+        => store.Run<IReadOnlyList<string>>(
+            () => store.Suite(suiteId) is { } suite ? [.. suite.Products.Select(product => product.Id), .. suite.Releases.Select(release => release.Id)] : throw new DevException("The suite cannot be reached."),
+            cancellation);
 
     private (string Name, string Folder)[] Copied(string location, string releaseFiles, string attached)
         => [("releases", releaseFiles), ("attachments", attached), ("runs", Path.Combine(location, "runs"))];
@@ -586,7 +597,7 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
             }
         }
 
-        List<DocumentWrite> writes = [.. copy.All.SelectMany(documents => documents.Commit())];
+        List<DocumentWrite> writes = [.. copy.All.SelectMany(documents => documents.Changes())];
         if (writes.Count > 0)
         {
             await database.Save(copy.File, writes);
@@ -627,7 +638,6 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
     {
         foreach ((string name, string target) in Copied(location, releaseFiles, attached))
         {
-            Paths.Delete(target);
             Paths.Copy(Path.Combine(backup, name), target);
         }
 
@@ -671,6 +681,13 @@ internal sealed class Backups([FromKeyedServices(DevModule.Key)] IPortal portal,
                 change.Interrupted = true;
                 change.Pause = new() { Reason = "Restored from a backup" };
             }
+        }
+
+        // Its changes that were being worked on are paused, and it would start others in their place.
+        foreach (CycleData cycle in suite.Products.Where(product => product.Cycles.Count > 0).SelectMany(product => product.Cycles).Where(cycle => !cycle.IsPaused))
+        {
+            cycle.IsPaused = true;
+            cycle.PauseReason = "Restored from a backup";
         }
 
         foreach (ReleaseData release in suite.Releases.Where(release => releases.IsUnderway(release) || deployments.IsDeploying(release)).ToList())

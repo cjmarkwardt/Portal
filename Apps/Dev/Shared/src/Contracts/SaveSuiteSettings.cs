@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// Saves name, access, and status interval.
+/// Saves a suite's name, access and limits.
 /// </summary>
 public sealed record SaveSuiteSettings : IRequest<Done>
 {
@@ -25,7 +25,4 @@ public sealed record SaveSuiteSettings : IRequest<Done>
 
     /// <summary>Days after which a merged or cancelled change is compacted; 0 for never.</summary>
     public int CompactDays { get; init; } = 30;
-
-    /// <summary>Minutes between status updates.</summary>
-    public required int StatusMinutes { get; init; }
 }

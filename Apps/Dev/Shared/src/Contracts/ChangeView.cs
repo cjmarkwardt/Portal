@@ -44,6 +44,12 @@ public sealed record ChangeView
     /// <summary>The delay of auto update in minutes, 0 for none, or null when it is off.</summary>
     public int? AutoUpdateMinutes { get; init; }
 
+    /// <summary>About how many minutes lie between the reports of the AI while it works, 0 for none.</summary>
+    public int StatusMinutes { get; init; }
+
+    /// <summary>Whether the AI first says what it understood of a prompt.</summary>
+    public bool ConfirmsPrompts { get; init; } = false;
+
     /// <summary>Whether only moderators may comment.</summary>
     public bool DiscussionLocked { get; init; } = false;
 
@@ -61,6 +67,9 @@ public sealed record ChangeView
 
     /// <summary>Why its last update from its line did not happen.</summary>
     public string? UpdateFailure { get; init; }
+
+    /// <summary>Whether an update someone asked for waits for an agent.</summary>
+    public bool IsUpdateWaiting { get; init; } = false;
 
     /// <summary>Its place in a queue, 0 when not waiting.</summary>
     public int QueuePosition { get; init; } = 0;
@@ -115,11 +124,14 @@ public sealed record ChangeView
     /// <summary>Gets the files attached to what was reported.</summary>
     public IReadOnlyList<Attachment> ReportAttachments { get; init; } = [];
 
-    /// <summary>The agent and level of its work, or what would be used.</summary>
+    /// <summary>The agent of its work, or what would be used.</summary>
     public ChangeAgent? Agent { get; init; }
 
     /// <summary>The agents the viewer may switch it to.</summary>
     public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
+
+    /// <summary>The default agents for its side chats, or none for the change's own.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> SideChatAgentIds { get; init; } = [];
 
     /// <summary>Whether the viewer may ban the reporter from the suite.</summary>
     public bool CanBanReporter { get; init; } = false;

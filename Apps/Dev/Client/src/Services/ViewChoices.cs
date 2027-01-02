@@ -30,16 +30,18 @@ internal interface IViewChoices
     /// <returns>A task that completes once it is kept.</returns>
     Task KeepAllSuites(bool isAll, CancellationToken cancellation = default);
 
-    /// <summary>Finds the sections of a change collapsed last.</summary>
+    /// <summary>Finds the sections of a page collapsed last.</summary>
+    /// <param name="page">The kind of page.</param>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>Their names.</returns>
-    Task<IReadOnlyList<string>> FindCollapsed(CancellationToken cancellation = default);
+    Task<IReadOnlyList<string>> FindCollapsed(string page = "change", CancellationToken cancellation = default);
 
-    /// <summary>Keeps which sections of a change are collapsed.</summary>
+    /// <summary>Keeps which sections of a page are collapsed.</summary>
     /// <param name="sections">Their names.</param>
+    /// <param name="page">The kind of page.</param>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>A task that completes once it is kept.</returns>
-    Task KeepCollapsed(IEnumerable<string> sections, CancellationToken cancellation = default);
+    Task KeepCollapsed(IEnumerable<string> sections, string page = "change", CancellationToken cancellation = default);
 
     /// <summary>Finds whether long lines were last wrapped.</summary>
     /// <param name="cancellation">Ends the wait.</param>
@@ -59,7 +61,7 @@ internal sealed class ViewChoices(IJSRuntime script) : IViewChoices
 {
     private readonly string board = "board";
 
-    private readonly string collapsed = "change-collapsed";
+    private readonly string collapsed = "collapsed";
 
     private readonly string wrap = "word-wrap";
 
@@ -82,12 +84,12 @@ internal sealed class ViewChoices(IJSRuntime script) : IViewChoices
         => await script.InvokeVoidAsync("localStorage.setItem", cancellation, suites, isAll ? "all" : "tracked");
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> FindCollapsed(CancellationToken cancellation = default)
-        => (await script.InvokeAsync<string?>("localStorage.getItem", cancellation, collapsed))?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+    public async Task<IReadOnlyList<string>> FindCollapsed(string page = "change", CancellationToken cancellation = default)
+        => (await script.InvokeAsync<string?>("localStorage.getItem", cancellation, $"{page}-{collapsed}"))?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     /// <inheritdoc />
-    public async Task KeepCollapsed(IEnumerable<string> sections, CancellationToken cancellation = default)
-        => await script.InvokeVoidAsync("localStorage.setItem", cancellation, collapsed, string.Join(' ', sections));
+    public async Task KeepCollapsed(IEnumerable<string> sections, string page = "change", CancellationToken cancellation = default)
+        => await script.InvokeVoidAsync("localStorage.setItem", cancellation, $"{page}-{collapsed}", string.Join(' ', sections));
 
     /// <inheritdoc />
     public async Task<bool> FindWrap(CancellationToken cancellation = default)

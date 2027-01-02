@@ -54,9 +54,16 @@
     [Parameter, EditorRequired]
     public string LineId { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the line's product.</summary>
+    [Parameter, EditorRequired]
+    public string ProductId { get; set; } = string.Empty;
+
     /// <summary>Gets or sets what closes it.</summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ProductId = ProductId };
 
     /// <inheritdoc />
     protected override async Task Load() => preview = await Api.Send(new PreviewRelease { LineId = LineId });

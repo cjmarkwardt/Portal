@@ -23,10 +23,10 @@ public sealed class DescriptionTests
         string id = await rig.Report(text: "The list does not sort.");
         RigJob asked = rig.Job(id, JobKind.Title);
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Sort the list\nCHANGE-LABELS: bug, user interface");
+        await rig.Describe(id, "**Sort the list**", "bug", "user interface");
 
-        Assert.Contains("CHANGE-TITLE:", asked.Prompt, StringComparison.Ordinal);
-        Assert.Contains("The labels there are: Bug.", asked.Prompt, StringComparison.Ordinal);
+        Assert.Contains("- title: ", asked.Prompt, StringComparison.Ordinal);
+        Assert.Contains("of these that fit it, or none: Bug\n", asked.Prompt, StringComparison.Ordinal);
         Assert.EndsWith(":\n> The list does not sort.", asked.Prompt, StringComparison.Ordinal);
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("Sort the list", title);
@@ -35,22 +35,23 @@ public sealed class DescriptionTests
     }
 
     [Fact]
-    public async Task FinishedWorkRevisesThemAndItsReplyLosesTheLines()
+    public async Task FinishedWorkRevisesThem()
     {
         await using Rig rig = await Rig.Create();
         await Label(rig, "Bug");
         await Label(rig, "Feature");
         string id = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        await rig.Complete(id, summary: "Done.\n\nCHANGE-TITLE: First go\nCHANGE-LABELS: Bug");
+        await rig.Complete(id, report: new() { Title = "First go", Labels = ["Bug"] });
 
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Add an option too." });
-        await rig.Complete(id, summary: "Added.\n**CHANGE-TITLE:** An option to sort\n**CHANGE-LABELS:** Feature");
+        await rig.Complete(id, summary: "Added.", report: new() { Title = "An option to sort", Labels = ["Feature"] });
 
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("An option to sort", title);
         Assert.Equal(["Feature"], labels);
-        Assert.Contains("CHANGE-LABELS:", rig.Job(id).Instructions, StringComparison.Ordinal);
+        Assert.Contains("- labels: ", rig.Job(id).Instructions, StringComparison.Ordinal);
+        Assert.Equal(["Bug", "Feature"], rig.Job(id).Handed.Asks.Labels);
         Assert.Equal(["Done.", "Added."], (await rig.Change(id)).Thread.Where(entry => entry.Kind == ThreadEntryKind.Summary).Select(entry => entry.Text));
 
         // The title asked for from the report is no longer wanted.
@@ -58,7 +59,7 @@ public sealed class DescriptionTests
     }
 
     [Fact]
-    public async Task AReplyWithoutTheLinesLeavesTheChangeAsItWas()
+    public async Task AReportWithoutThemLeavesTheChangeAsItWas()
     {
         await using Rig rig = await Rig.Create();
         string id = await rig.Report(text: "The list does not sort.");
@@ -82,12 +83,13 @@ public sealed class DescriptionTests
         await rig.Send("developer", new SetLabels { ChangeId = id, LabelIds = [mine] });
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
 
-        await rig.Complete(id, summary: "Done.\nCHANGE-TITLE: Another\nCHANGE-LABELS: Bug");
+        await rig.Complete(id, report: new() { Title = "Another", Labels = ["Bug"] });
 
         (string title, string[] labels) = await Described(rig, id);
         Assert.Equal("My title", title);
         Assert.Equal(["Mine"], labels);
-        Assert.DoesNotContain("CHANGE-", rig.Job(id).Instructions, StringComparison.Ordinal);
+        Assert.DoesNotContain("- title: ", rig.Job(id).Instructions, StringComparison.Ordinal);
+        Assert.Empty(rig.Job(id).Handed.Asks.Labels);
         Assert.DoesNotContain(await Labels(rig), label => label.Name == "Bug");
     }
 
@@ -102,10 +104,10 @@ public sealed class DescriptionTests
 
         string id = await rig.Report();
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-LABELS: unknown, <b>, one, Two, Three, Four");
+        await rig.Describe(id, null, "unknown", "<b>", "one", "Two", "Three", "Four");
         (_, string[] few) = await Described(rig, id);
         await rig.Send("developer", new SendPrompt { ChangeId = id, Text = "Fix it." });
-        await rig.Complete(id, summary: "Done.\nCHANGE-LABELS: none");
+        await rig.Complete(id, report: new() { Labels = [] });
 
         Assert.Equal(["One", "Three", "Two"], few);
         Assert.Empty((await Described(rig, id)).Labels);
@@ -118,41 +120,55 @@ public sealed class DescriptionTests
         await using Rig rig = await Rig.Create();
         string id = await rig.Report();
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Sorting\nCHANGE-LABELS: Bug");
+        await rig.Describe(id, "Sorting", "Bug");
 
-        Assert.DoesNotContain("CHANGE-LABELS:", rig.Job(id, JobKind.Title).Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("- labels: ", rig.Job(id, JobKind.Title).Prompt, StringComparison.Ordinal);
         Assert.Equal("Sorting", (await rig.Change(id)).Summary.Title);
         Assert.Empty(await Labels(rig));
     }
 
     [Fact]
-    public async Task AnAutoMergeGoesUnderTheRevisedTitleAndItsReplyRevisesAgain()
+    public async Task AnAutoMergeGoesUnderTheRevisedTitleAndRevisesItAgain()
     {
         await using Rig rig = await Rig.Create();
         string id = (await rig.Send("developer", new AddChange { ProductId = rig.ProductId, LineId = rig.LineId, Prompt = "Sort it.", Start = true, AutoComplete = true, AutoMerge = true })).Id;
 
-        await rig.Complete(id, summary: "Done.\nCHANGE-TITLE: Sorting works");
+        await rig.Complete(id, report: new() { Title = "Sorting works" });
         string merging = rig.Worker.Of<PrepareUpdate>()[^1].Title;
-        await rig.Complete(id, JobKind.Merge, "Merged.\nCHANGE-TITLE: Sorting by name");
+        await rig.Complete(id, JobKind.Merge, "Merged.", new() { Title = "Sorting by name" });
 
         Assert.Equal(("Sorting works", "Sorting by name"), (merging, (await rig.Change(id)).Summary.Title));
     }
 
     [Fact]
-    public async Task AScheduledChangeKeepsItsNameAndIsStillLabelled()
+    public async Task APickedChangeKeepsItsTitleAndIsStillLabelled()
     {
         await using Rig rig = await Rig.Create();
         await Label(rig, "Chore");
-        CycleInfo cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60 };
-        await rig.Send("developer", new SaveCycle { Cycle = cycle });
-        await rig.Tick();
-        string id = Assert.Single((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes).Id;
+        await rig.AddCycle();
+        string id = Assert.Single(await rig.Pick("Tidy the folders")).Id;
 
-        await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Something else\nCHANGE-LABELS: Chore");
+        await rig.Describe(id, "Something else", "Chore");
 
-        Assert.DoesNotContain("CHANGE-TITLE:", rig.Job(id, JobKind.Title).Prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("- title: ", rig.Job(id, JobKind.Title).Prompt, StringComparison.Ordinal);
         (string title, string[] labels) = await Described(rig, id);
-        Assert.Equal("Tidy 1", title);
+        Assert.Equal("Tidy the folders", title);
         Assert.Equal(["Chore"], labels);
+    }
+
+    [Fact]
+    public async Task AnAnswerInTheWayOfAnotherVersionIsNoTitleAndIsAskedForAgain()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = await rig.Report(text: "The list does not sort.");
+        string first = rig.Job(id, JobKind.Title).JobId;
+
+        await rig.Complete(id, JobKind.Title, "CHANGE-TITLE: Sort the list");
+        Assert.Equal("The list does not sort.", (await rig.Change(id)).Summary.Title);
+        await rig.Tick();
+
+        Assert.NotEqual(first, rig.Job(id, JobKind.Title).JobId);
+        await rig.Describe(id, "Sort the list");
+        Assert.Equal("Sort the list", (await rig.Change(id)).Summary.Title);
     }
 }

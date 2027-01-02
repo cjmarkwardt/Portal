@@ -20,6 +20,14 @@ internal interface ISandbox : IAsyncDisposable
     /// <returns>The environment, to dispose when the job ends.</returns>
     Task<IWorkEnvironment> Enter(EnvironmentSpec spec, CancellationToken cancellation = default);
 
+    /// <summary>Shows an AI folders it cannot alter, with nothing to run commands in.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="key">What it is for, which is shown in the same place each time.</param>
+    /// <param name="folders">The folders.</param>
+    /// <param name="cancellation">Cancels the preparation.</param>
+    /// <returns>Where they are, to dispose when nothing reads them any more.</returns>
+    Task<IWorkEnvironment> Browse(SuiteSpace space, string key, IReadOnlyList<UsedFolder> folders, CancellationToken cancellation = default);
+
     /// <summary>Runs a script in a fresh environment.</summary>
     /// <param name="run">What to run.</param>
     /// <param name="cancellation">Stops it.</param>

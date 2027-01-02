@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Runs a script of a release in isolation, on files of this computer; reported as events.
+/// Runs a script of a release in isolation; reported as events.
 /// </summary>
 public sealed record RunScript : IRequest<Done>
 {
@@ -17,7 +17,10 @@ public sealed record RunScript : IRequest<Done>
     /// <summary>The folder within <see cref="Folder" /> the script runs in.</summary>
     public required string Name { get; init; }
 
-    /// <summary>A folder of this computer holding the folder the script runs in and those of what it uses.</summary>
+    /// <summary>The state the script's folder holds, or null when <see cref="Folder" /> has that folder too.</summary>
+    public ProductSource? Source { get; init; }
+
+    /// <summary>A folder of this computer holding the folders of what the script uses.</summary>
     public required string Folder { get; init; }
 
     /// <summary>The other folders within it.</summary>

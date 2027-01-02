@@ -39,6 +39,12 @@ internal interface IGuard
     /// <returns>The result.</returns>
     ChangeRef Readable(string id, Caller caller);
 
+    /// <summary>A cycle of a product whose changes the caller sees. What is done to one takes a permission more.</summary>
+    /// <param name="id">The id.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <returns>The result.</returns>
+    CycleRef Cycle(string id, Caller caller);
+
     /// <summary>A release the caller may see the notes of.</summary>
     /// <param name="id">The id.</param>
     /// <param name="caller">Who asks.</param>
@@ -61,6 +67,10 @@ internal interface IGuard
     /// <summary>Refuses new work on a change of what is retired, its line included.</summary>
     /// <param name="change">The change.</param>
     void Active(ChangeRef change);
+
+    /// <summary>Refuses a status interval that cannot be.</summary>
+    /// <param name="minutes">The minutes, 0 for never.</param>
+    void Interval(int minutes);
 }
 
 /// <inheritdoc />
@@ -120,6 +130,21 @@ internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGua
         => Change(id, caller, PermissionKeys.SeeChanges);
 
     /// <inheritdoc />
+    public CycleRef Cycle(string id, Caller caller)
+    {
+        foreach (SuiteState suite in store.Suites)
+        {
+            if (suite.Products.FirstOrDefault(product => product.Cycles.Any(cycle => cycle.Id == id)) is { } product && access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product))
+            {
+                visits.Note(suite, caller);
+                return new(suite, product, product.Cycles.First(cycle => cycle.Id == id));
+            }
+        }
+
+        throw DevException.Missing("The mission");
+    }
+
+    /// <inheritdoc />
     public ReleaseRef Release(string id, Caller caller)
     {
         foreach (SuiteState suite in store.Suites)
@@ -163,6 +188,15 @@ internal sealed class Guard(IStore store, IAccess access, IVisits visits) : IGua
         if (line?.State == LifeState.Retired)
         {
             throw new DevException("The line is retired.");
+        }
+    }
+
+    /// <inheritdoc />
+    public void Interval(int minutes)
+    {
+        if (minutes is < 0 or > 1440)
+        {
+            throw new DevException("A status interval has up to 1440 minutes.");
         }
     }
 

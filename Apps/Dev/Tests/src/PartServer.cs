@@ -24,9 +24,6 @@ internal sealed class PartServer
     /// <summary>Gets or sets at which request what had arrived is lost.</summary>
     public int LoseAt { get; set; }
 
-    /// <summary>Gets or sets whether parts are not known, so that every request is a whole file.</summary>
-    public bool IsOld { get; set; }
-
     /// <summary>Gets or sets what a whole file is answered with.</summary>
     public string Whole { get; set; } = "{}";
 
@@ -56,7 +53,7 @@ internal sealed class PartServer
             return new(HttpStatusCode.BadGateway) { Content = new StringContent("Bad Gateway") };
         }
 
-        if (!isPart || IsOld)
+        if (!isPart)
         {
             Taken = body;
             return Json(Whole);

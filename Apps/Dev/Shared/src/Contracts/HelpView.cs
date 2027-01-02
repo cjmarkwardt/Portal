@@ -11,6 +11,9 @@ public sealed record HelpView
     /// <summary>Whether a question is being answered.</summary>
     public bool IsAnswering { get; init; }
 
+    /// <summary>What that question waits for, or null when it is being worked on.</summary>
+    public string? Activity { get; init; }
+
     /// <summary>What was asked and answered, oldest first.</summary>
     public IReadOnlyList<HelpMessage> Messages { get; init; } = [];
 

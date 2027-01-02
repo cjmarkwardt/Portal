@@ -29,19 +29,29 @@ internal sealed class FileHandlers(IStore store, IGuard guard, IBrowser browser,
         });
         rpc.Add<GetChangedFiles, ChangedFiles>(async (request, caller, cancellation) =>
         {
-            DiffChange? diff = await store.Run(
-                () =>
-                {
-                    (SuiteState suite, ProductData product, ChangeData change) = guard.Readable(request.ChangeId, caller);
-                    guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
-                    return change.HasCopy && change.LineId is not null
-                        ? new DiffChange { Suite = suite.Ref, ProductId = product.Id, ChangeId = change.Id, LineId = change.LineId }
-                        : null;
-                },
-                cancellation);
-            return diff is null ? new ChangedFiles() : await worker.Send(diff, cancellation);
+            DiffChange? diff = await Altered(request.ChangeId, caller, cancellation);
+            return diff is null ? new ChangedFiles() : await worker.Send(diff with { Known = request.Known }, cancellation);
+        });
+        rpc.Add<GetFileDiff, FileDiff>(async (request, caller, cancellation) =>
+        {
+            DiffChange? diff = await Altered(request.ChangeId, caller, cancellation);
+            return diff is null ? new FileDiff()
+                : await worker.Send(new DiffFile { Suite = diff.Suite, ProductId = diff.ProductId, ChangeId = diff.ChangeId, LineId = diff.LineId, Path = Safe(request.Path, false) }, cancellation);
         });
     }
+
+    // What to ask of a change whose files the caller may see, or null where it has none.
+    private Task<DiffChange?> Altered(string changeId, Caller caller, CancellationToken cancellation = default)
+        => store.Run(
+            () =>
+            {
+                (SuiteState suite, ProductData product, ChangeData change) = guard.Readable(changeId, caller);
+                guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
+                return change.HasCopy && change.LineId is not null
+                    ? new DiffChange { Suite = suite.Ref, ProductId = product.Id, ChangeId = change.Id, LineId = change.LineId }
+                    : null;
+            },
+            cancellation);
 
     private string Safe(string path, bool mayBeRoot)
         => (mayBeRoot && path.Length == 0) || Paths.IsSafe(path) ? path : throw new DevException("That is not a path of the product.");

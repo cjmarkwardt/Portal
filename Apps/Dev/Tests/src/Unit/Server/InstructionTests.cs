@@ -60,7 +60,7 @@ public sealed class InstructionTests
         await Save(rig, InstructionKind.Merge, "Reject secrets.");
         string change = await Completed(rig);
         await rig.Send("developer", new MergeChange { ChangeId = change });
-        rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "It leaks.", IsRejection = true });
+        rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "Rejected: It leaks.", Report = new() { Rejection = "It leaks." } });
         await rig.Pump();
 
         ChangeView rejected = await rig.Change(change);
@@ -82,13 +82,32 @@ public sealed class InstructionTests
     }
 
     [Fact]
+    public async Task AMergeByARunnerThatCannotSayItWasRejectedIsDoneAgain()
+    {
+        await using Rig rig = await Rig.Create();
+        await Save(rig, InstructionKind.Merge, "Reject secrets.");
+        string change = await Completed(rig);
+        await rig.Send("developer", new MergeChange { ChangeId = change });
+        string first = rig.Job(change, JobKind.Merge).JobId;
+
+        await rig.Get<IRunnerService>().Finish(rig.Runner.Id, new() { JobId = first, Success = true, Summary = "REJECT: It leaks.", Tokens = 40 });
+        await rig.Pump();
+
+        Assert.NotEqual(ChangeState.Merged, (await rig.Change(change)).Summary.State);
+        Assert.NotEqual(first, rig.Job(change, JobKind.Merge).JobId);
+        Assert.Equal(40, await rig.Store.Run(() => rig.Store.Global.Engines.Find(rig.EngineId)!.Uses.Sum(use => use.Tokens)));
+        await rig.Complete(change, JobKind.Merge);
+        Assert.Equal(ChangeState.Merged, (await rig.Change(change)).Summary.State);
+    }
+
+    [Fact]
     public async Task AlteringTheFilesOfARejectedChangeHasItLookedAtAfresh()
     {
         await using Rig rig = await Rig.Create();
         await Save(rig, InstructionKind.Merge, "Reject secrets.");
         string change = await Completed(rig);
         await rig.Send("developer", new MergeChange { ChangeId = change });
-        rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "It leaks.", IsRejection = true });
+        rig.Worker.Emit(rig.Job(change, JobKind.Merge).JobId, WorkerEventKind.Failed, item => item with { Text = "Rejected: It leaks.", Report = new() { Rejection = "It leaks." } });
         await rig.Pump();
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Take the secret out." });

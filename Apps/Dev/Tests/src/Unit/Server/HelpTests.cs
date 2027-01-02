@@ -44,7 +44,7 @@ public sealed class HelpTests
     public async Task ASuiteWithoutAnAgentHasNoChat()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.Agent.AgentId });
+        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.AgentId });
 
         Assert.False((await View(rig)).IsAvailable);
         await Assert.ThrowsAsync<DevException>(() => Ask(rig, "How?"));
@@ -55,7 +55,7 @@ public sealed class HelpTests
     public async Task TheDefaultAgentAnswersWithTheWebKnowingAboutDevAndTheAsker()
     {
         await using Rig rig = await Rig.Create();
-        Answer(rig, "Press **Report**.");
+        Answer(rig, """{"answer":"Press **Report**."}""");
 
         await Ask(rig, "  How do I report a bug?  ");
 
@@ -87,7 +87,7 @@ public sealed class HelpTests
     }
 
     [Fact]
-    public async Task OneQuestionIsAnsweredAtATimeAndAClearedOneIsDropped()
+    public async Task OneQuestionIsAnsweredAtATimeAndAClearedOneIsDroppedButCounted()
     {
         await using Rig rig = await Rig.Create();
         rig.Runner.IsSilent = true;
@@ -101,12 +101,15 @@ public sealed class HelpTests
         await rig.Serve(answering);
         foreach (RunnerQuery query in rig.Runner.Questions)
         {
-            rig.Runner.Answer(query, new() { QueryId = query.Id, Text = "Late." });
+            ReportAnswer late = new() { QueryId = query.Id, Text = "Late.", Tokens = 30 };
+            await rig.Get<IRunnerService>().Answered(rig.Runner.Id, late);
+            await rig.Get<IRunnerService>().Answered(rig.Runner.Id, late);
         }
 
         HelpView view = await View(rig);
         Assert.Empty(view.Messages);
         Assert.False(view.IsAnswering);
+        Assert.Equal(30, await rig.Store.Run(() => rig.Store.Global.Engines.Find(rig.EngineId)!.Uses.Sum(use => use.Tokens)));
     }
 
     [Fact]
@@ -155,7 +158,7 @@ public sealed class HelpTests
     }
 
     [Fact]
-    public void TheAiIsToldTheGuideAndTheDocumentsInNoMoreThanAProgramCanBeStartedWith()
+    public void TheAiIsToldTheGuideAndTheDocumentsInNoMoreThanAQuestionIsWorth()
     {
         string instructions = new HelpGuide().Instructions(Role.Owner);
 
@@ -163,7 +166,31 @@ public sealed class HelpTests
         Assert.Contains("# Dev's runner", instructions, StringComparison.Ordinal);
         Assert.Contains("# Dev's isolation", instructions, StringComparison.Ordinal);
         Assert.Contains("\"title\": \"actions.json\"", instructions, StringComparison.Ordinal);
-        // Claude Code takes them as one argument, which Linux ends at 128 KiB, and Live AI's guidance goes with them.
-        Assert.InRange(Encoding.UTF8.GetByteCount(instructions), 20_000, 100_000);
+        // Every question carries them: some 30,000 tokens at most.
+        Assert.InRange(Encoding.UTF8.GetByteCount(instructions), 20_000, 120_000);
+    }
+
+    [Fact]
+    public async Task AQuestionThatWaitsForTheModelSaysSoUntilItIsTaken()
+    {
+        await using Rig rig = await Rig.Create();
+        rig.Runner.IsSilent = true;
+        await rig.Send("developer", new AskHelp { SuiteId = rig.SuiteId, Text = "How?" });
+        while (rig.Runner.Questions.Count == 0)
+        {
+            await rig.Runner.Take();
+        }
+
+        RunnerQuery asked = Assert.Single(rig.Runner.Questions);
+        rig.Runner.Answer(asked, new() { QueryId = asked.Id, Activity = "Waiting for the local model" });
+        HelpView waiting = await View(rig);
+        rig.Runner.Answer(asked, new() { QueryId = asked.Id, Activity = "" });
+        HelpView taken = await View(rig);
+        rig.Runner.Answer(asked, new() { QueryId = asked.Id, Text = "Like this." });
+        await rig.Settle();
+
+        Assert.Equal((true, "Waiting for the local model"), (waiting.IsAnswering, waiting.Activity));
+        Assert.Equal((true, (string?)null), (taken.IsAnswering, taken.Activity));
+        Assert.Equal("Like this.", (await View(rig)).Messages[^1].Text);
     }
 }

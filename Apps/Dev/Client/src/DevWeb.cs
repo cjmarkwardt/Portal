@@ -34,6 +34,7 @@ public static class DevWeb
             services.AddScoped<IViewChoices, ViewChoices>();
             services.AddScoped<IWordWrap, WordWrap>();
             services.AddScoped<IMarkdown, MarkdownRenderer>();
+            services.AddScoped<IHighlighter, Highlighter>();
             services.AddScoped<IDevScripts, DevScripts>();
             services.AddScoped<IDiagrams, Diagrams>();
             services.AddScoped<ILocalRunner, LocalRunner>();

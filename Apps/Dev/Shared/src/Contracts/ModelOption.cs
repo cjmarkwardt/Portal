@@ -11,6 +11,9 @@ public sealed record ModelOption
     /// <summary>The efforts it may run at.</summary>
     public IReadOnlyList<string> Efforts { get; init; } = [];
 
+    /// <summary>For an image model, whether it cannot make a transparent background.</summary>
+    public bool IsOpaque { get; init; }
+
     /// <summary>The model without its version.</summary>
     [JsonIgnore]
     public string Family => VersionAt is { } space ? Name[..space] : Name;
@@ -37,7 +40,7 @@ public static class ModelOptionExtensions
     extension(string name)
     {
         /// <summary>Gets a model or effort as it is shown, with its words capitalized.</summary>
-        public string Capitalized => string.Join(' ', name.Split(' ').Select(part => string.Join('-', part.Split('-').Select(Word))));
+        public string Capitalized => string.Join(' ', name.TrimStart(GeneralChoice.Mark).Split(' ').Select(part => string.Join('-', part.Split('-').Select(Word))));
     }
 
     extension(IReadOnlyList<ModelOption> models)

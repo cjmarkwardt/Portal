@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// A comment of a change's discussion.
+/// A comment of a change's or mission's discussion.
 /// </summary>
 public sealed record Comment
 {

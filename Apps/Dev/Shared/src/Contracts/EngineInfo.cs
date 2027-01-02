@@ -30,8 +30,23 @@ public sealed record EngineInfo
     /// <summary>The engine whose sign-in it shares, empty for one of its own, or null to leave it.</summary>
     public string? SignInOf { get; init; }
 
+    /// <summary>The address of a proxy or router that requests go to instead of the provider, or null for the provider itself.</summary>
+    public string? Address { get; init; }
+
+    /// <summary>The services linked to its account that the AI may use in work its owner asks for, or null to leave them.</summary>
+    public IReadOnlyList<EngineConnector>? Connectors { get; init; }
+
     /// <summary>The address of the local model server.</summary>
     public string? Server { get; init; }
+
+    /// <summary>Whether its local model server takes one prompt at a time, for all engines so held.</summary>
+    public bool IsOnePromptAtATime { get; init; } = true;
+
+    /// <summary>How many tokens of a conversation its local models take, or null for what the server says.</summary>
+    public int? ContextTokens { get; init; }
+
+    /// <summary>Whether its runner has a command that starts the local model server, which is set on the runner's computer alone.</summary>
+    public bool StartsServer { get; init; } = false;
 
     /// <summary>Gets how many pieces of work may run at once on the engine, or null for any number.</summary>
     public int? MaxSessions { get; init; }
@@ -56,4 +71,7 @@ public sealed record EngineInfo
 
     /// <summary>Whether its usage can be asked for.</summary>
     public bool ReadsUsage { get; init; } = false;
+
+    /// <summary>Whether its runner says the provider's tool is missing or too old.</summary>
+    public bool NeedsUpdate { get; init; } = false;
 }

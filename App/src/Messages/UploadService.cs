@@ -19,6 +19,18 @@ internal interface IUploadService
     /// <exception cref="PortalException">It may not be taken.</exception>
     Task<MessageFileRow> Upload(string userId, bool admin, string otherId, string name, Stream content, long length, IPAddress? address, CancellationToken cancellation = default);
 
+    /// <summary>Takes in a file that arrived in parts and lies whole on the disk, by moving it into place.</summary>
+    /// <param name="userId">Who sends it.</param>
+    /// <param name="admin">Whether they are an administrator, whom no limit holds.</param>
+    /// <param name="otherId">Who it is for.</param>
+    /// <param name="name">What the file is called.</param>
+    /// <param name="path">Where it lies.</param>
+    /// <param name="address">Where it comes from.</param>
+    /// <param name="cancellation">Cancels it, until the file is moved.</param>
+    /// <returns>The file.</returns>
+    /// <exception cref="PortalException">It may not be taken.</exception>
+    Task<MessageFileRow> Take(string userId, bool admin, string otherId, string name, string path, IPAddress? address, CancellationToken cancellation = default);
+
     /// <summary>Refuses a file that would not be taken, before any of it arrives in parts.</summary>
     /// <param name="userId">Who sends it.</param>
     /// <param name="admin">Whether they are an administrator, whom no limit holds.</param>
@@ -53,70 +65,27 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
         => admin ? null : (await policy.Settings(cancellation)).FileMegabytes * 1024L * 1024;
 
     /// <inheritdoc />
-    public async Task<MessageFileRow> Upload(string userId, bool admin, string otherId, string name, Stream content, long length, IPAddress? address, CancellationToken cancellation = default)
-    {
-        string title = Name(name);
-        await Admit(userId, admin, otherId, length, cancellation);
-        long? reservation = null;
-        string id = Secrets.New();
-        string path = files.Path(id);
-        bool kept = false;
-        try
-        {
-            reservation = await Reserve(userId, admin, address, length, cancellation);
-            long written = 0;
-            await using (FileStream target = new(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+    public Task<MessageFileRow> Upload(string userId, bool admin, string otherId, string name, Stream content, long length, IPAddress? address, CancellationToken cancellation = default)
+        => Keep(userId, admin, otherId, name, length, address, path => Write(path, content, length, cancellation), cancellation);
+
+    /// <inheritdoc />
+    public Task<MessageFileRow> Take(string userId, bool admin, string otherId, string name, string path, IPAddress? address, CancellationToken cancellation = default)
+        => Keep(
+            userId,
+            admin,
+            otherId,
+            name,
+            new FileInfo(path).Length,
+            address,
+            target =>
             {
-                byte[] buffer = new byte[64 * 1024];
-                int read;
-                while ((read = await content.ReadAsync(buffer, cancellation)) > 0)
-                {
-                    written += read;
-                    if (written > length)
-                    {
-                        break;
-                    }
+                // Copied only where the two are on different drives.
+                File.Move(path, target);
 
-                    await target.WriteAsync(buffer.AsMemory(0, read), cancellation);
-                }
-            }
-
-            if (written != length)
-            {
-                throw new PortalException("The file did not arrive whole.");
-            }
-
-            using (await gate.Enter(cancellation))
-            {
-                // The account may have been deleted while the file arrived.
-                if (await users.Find(userId, cancellation) is not { IsActive: true })
-                {
-                    throw new PortalException("Log in and try again.");
-                }
-
-                await database.Execute(
-                    "INSERT INTO message_files(id, user_id, name, size, created) VALUES($id, $user, $name, $size, $now)",
-                    [("$id", id), ("$user", userId), ("$name", title), ("$size", length), ("$now", time.GetUtcNow().ToUnixTimeSeconds())],
-                    cancellation);
-            }
-
-            kept = true;
-            return new MessageFileRow { Id = id, Name = title, Size = length };
-        }
-        finally
-        {
-            if (!kept)
-            {
-                File.Delete(path);
-
-                // What did not arrive does not count.
-                if (reservation is { } held)
-                {
-                    await database.Execute("DELETE FROM message_uploads WHERE id = $id", [("$id", held)], CancellationToken.None);
-                }
-            }
-        }
-    }
+                // Nothing is given up from here on, as the file could not be handed over again.
+                return Task.FromResult(CancellationToken.None);
+            },
+            cancellation);
 
     /// <inheritdoc />
     public async Task<(string Folder, long Allowance)> Prepare(string userId, bool admin, string otherId, long length, IPAddress? address, CancellationToken cancellation = default)
@@ -156,6 +125,73 @@ internal sealed class UploadService(IDatabase database, IUserStore users, IMessa
         return found.Expires <= time.GetUtcNow().ToUnixTimeSeconds() || !File.Exists(path)
             ? throw new PortalException("That file has expired.")
             : (path, found.Name);
+    }
+
+    // Takes in a file that is put in its place one way or the other, which also says what may still cancel it then.
+    private async Task<MessageFileRow> Keep(string userId, bool admin, string otherId, string name, long length, IPAddress? address, Func<string, Task<CancellationToken>> put, CancellationToken cancellation)
+    {
+        string title = Name(name);
+        await Admit(userId, admin, otherId, length, cancellation);
+        long? reservation = null;
+        string id = Secrets.New();
+        string path = files.Path(id);
+        bool kept = false;
+        try
+        {
+            reservation = await Reserve(userId, admin, address, length, cancellation);
+            cancellation = await put(path);
+            using (await gate.Enter(cancellation))
+            {
+                // The account may have been deleted while the file arrived.
+                if (await users.Find(userId, cancellation) is not { IsActive: true })
+                {
+                    throw new PortalException("Log in and try again.");
+                }
+
+                await database.Execute(
+                    "INSERT INTO message_files(id, user_id, name, size, created) VALUES($id, $user, $name, $size, $now)",
+                    [("$id", id), ("$user", userId), ("$name", title), ("$size", length), ("$now", time.GetUtcNow().ToUnixTimeSeconds())],
+                    cancellation);
+            }
+
+            kept = true;
+            return new MessageFileRow { Id = id, Name = title, Size = length };
+        }
+        finally
+        {
+            if (!kept)
+            {
+                File.Delete(path);
+
+                // What did not arrive does not count.
+                if (reservation is { } held)
+                {
+                    await database.Execute("DELETE FROM message_uploads WHERE id = $id", [("$id", held)], CancellationToken.None);
+                }
+            }
+        }
+    }
+
+    private async Task<CancellationToken> Write(string path, Stream content, long length, CancellationToken cancellation)
+    {
+        long written = 0;
+        await using (FileStream target = new(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite }))
+        {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = await content.ReadAsync(buffer, cancellation)) > 0)
+            {
+                written += read;
+                if (written > length)
+                {
+                    break;
+                }
+
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellation);
+            }
+        }
+
+        return written == length ? cancellation : throw new PortalException("The file did not arrive whole.");
     }
 
     private async Task Admit(string userId, bool admin, string otherId, long length, CancellationToken cancellation = default)

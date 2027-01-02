@@ -1,16 +1,16 @@
 namespace Markwardt.Portal.Dev.Runner;
 
 /// <summary>
-/// The working folders of products: kept for each line and each change worked on, rewriting only what differs, and
-/// fetching only contents no folder holds.
+/// The folders actions run in: kept for each line run on, in which only what differs is written. What a run made stays
+/// for the next one.
 /// </summary>
 internal interface ICopyStore
 {
     /// <summary>
     /// Makes a folder of the job's key hold its files. While something runs from a folder another gets one of its own,
-    /// cloned from it. Files a run made stay, unless the job asks to start clean.
+    /// made from it. What a run altered is put back; what it added stays, unless the job asks to start clean.
     /// </summary>
-    /// <param name="client">Fetches contents, signed in as whoever the job is for.</param>
+    /// <param name="client">Fetches files, signed in as whoever the job is for.</param>
     /// <param name="job">The job.</param>
     /// <param name="manifest">What the folder is to hold.</param>
     /// <param name="reporter">Told how far it is.</param>
@@ -18,12 +18,37 @@ internal interface ICopyStore
     /// <returns>The copy, which is another's to use once disposed.</returns>
     Task<ICopy> Prepare(IDevClient client, RunnerJob job, SourceManifest manifest, IJobReporter? reporter = null, CancellationToken cancellation = default);
 
-    /// <summary>Removes the folders of a key that nothing runs from.</summary>
-    /// <param name="copyKey">The key.</param>
-    void Discard(string copyKey);
+    /// <summary>Removes the folders nothing was run in for long.</summary>
+    void Tidy();
 }
 
-/// <summary>A file as it was last written to a working folder, or read from it.</summary>
+/// <summary>
+/// What a folder of the store holds.
+/// </summary>
+internal sealed record CopyRecord
+{
+    /// <summary>The products, by folder.</summary>
+    public Dictionary<string, CopiedProduct> Products { get; init; } = [];
+}
+
+/// <summary>
+/// A product in a folder of the store.
+/// </summary>
+internal sealed record CopiedProduct
+{
+    /// <summary>The product.</summary>
+    public required string ProductId { get; init; }
+
+    /// <summary>The state its files are of.</summary>
+    public string? Commit { get; init; }
+
+    /// <summary>The large files put there, by path; git knows the others.</summary>
+    public Dictionary<string, WrittenFile> Files { get; init; } = [];
+}
+
+/// <summary>
+/// A large file as it was last written to a folder.
+/// </summary>
 internal sealed record WrittenFile
 {
     /// <summary>Gets the checksum of its content.</summary>
@@ -32,53 +57,45 @@ internal sealed record WrittenFile
     /// <summary>Gets its size.</summary>
     public required long Size { get; init; }
 
-    /// <summary>Gets when it was last written, in ticks; zero where that is not known.</summary>
-    public long Modified { get; init; }
+    /// <summary>Gets when it was last written, in ticks.</summary>
+    public required long Modified { get; init; }
 }
 
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
-internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
+/// <param name="repositories">The products' states.</param>
+/// <param name="fetcher">Fetches states.</param>
+internal sealed class CopyStore(RunnerPaths paths, IRepositories repositories, IStateFetcher fetcher) : ICopyStore
 {
-    private readonly long largestStore = 4L * 1024 * 1024 * 1024;
-
     private readonly int idleKept = 2;
 
-    // A product is mostly many small files, which one at a time spend their while on the way there and back.
-    private readonly int atOnce = 8;
+    private readonly TimeSpan kept = TimeSpan.FromDays(30);
 
-    private readonly int attempts = 3;
+    private readonly int atOnce = 4;
+
+    private readonly int attempts = 4;
 
     private readonly Lock gate = new();
 
     private readonly HashSet<string> held = [];
 
-    // Contents a folder being prepared still wants, which are not to be removed from under it.
-    private readonly Dictionary<string, int> pinned = [];
-
-    private bool isSwept;
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> arriving = new();
 
     /// <inheritdoc />
     public async Task<ICopy> Prepare(IDevClient client, RunnerJob job, SourceManifest manifest, IJobReporter? reporter = null, CancellationToken cancellation = default)
     {
-        Dictionary<string, SourceFile> wanted = [];
-        foreach (SourceFile file in manifest.Files)
+        List<(SourceState Source, PlainState State)> states = [];
+        IStatePlace place = repositories.Place(job.SuiteId);
+        foreach (SourceState source in manifest.Sources)
         {
-            if (file.Sha256.Length != 64 || !file.Sha256.All(char.IsAsciiHexDigitLower))
-            {
-                throw new InvalidDataException("A checksum is not one.");
-            }
-
-            wanted[$"{file.Product}/{file.Path}"] = file;
+            await fetcher.Bring(client, job.Id, source, place, reporter, cancellation);
+            states.Add((source, await repositories.Plain(job.SuiteId, source.ProductId, source.Commit, cancellation)));
         }
 
-        string key = Name(job.CopyKey);
-        Sweep();
-        Pin(wanted.Values, 1);
-        string? name = null;
+        string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(job.CopyKey)))[..20];
+        (string name, string? busy) = Take(key, manifest);
         try
         {
-            (name, string? busy) = Take(key, wanted);
             string folder = Path.Combine(paths.Copies, name);
             string files = Path.Combine(folder, "files");
             if (busy is not null)
@@ -86,93 +103,34 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
                 Clone(Path.Combine(paths.Copies, busy), folder);
             }
 
+            reporter?.Show("Checking files");
+            Directory.CreateDirectory(files);
+            CopyRecord record = Load(name);
+            foreach (string gone in record.Products.Keys.Where(product => manifest.Sources.All(source => source.Name != product || source.ProductId != record.Products[product].ProductId)).ToList())
+            {
+                Folders.Delete(paths.Within(files, gone));
+                File.Delete(paths.Within(folder, $"{gone}.index"));
+                record.Products.Remove(gone);
+                Save(name, record);
+            }
+
             if (job.IsClean)
             {
-                Empty(name);
+                Clean(files, [.. manifest.Sources.Select(source => source.Name)]);
             }
 
-            Directory.CreateDirectory(files);
-            foreach (string product in job.Folders)
+            foreach ((SourceState source, PlainState state) in states)
             {
-                Directory.CreateDirectory(paths.Within(files, product));
+                await Fill(client, job, name, record, source, state, reporter, cancellation);
             }
 
-            reporter?.Show("Checking files");
-            Dictionary<string, WrittenFile> written = Load(name);
-            foreach (string gone in written.Keys.Where(path => !wanted.ContainsKey(path)).ToList())
-            {
-                PutBack(paths.Within(files, gone), written[gone]);
-                written.Remove(gone);
-            }
-
-            List<(string Path, SourceFile File, string Target)> stale = [];
-            foreach ((string path, SourceFile file) in wanted)
-            {
-                string target = paths.Within(files, path);
-                WrittenFile? known = written.GetValueOrDefault(path);
-                FileInfo found = new(target);
-                string? sha = null;
-                if (found.Exists && found.LinkTarget is null)
-                {
-                    sha = known is not null && IsUnaltered(found, known) ? known.Sha256
-                        : found.Length == file.Size ? await Hash(target, cancellation)
-                        : null;
-                }
-
-                if (sha == file.Sha256)
-                {
-                    written[path] = new() { Sha256 = sha, Size = file.Size, Modified = found.LastWriteTimeUtc.Ticks };
-                    continue;
-                }
-
-                if (found.Exists && known is not null)
-                {
-                    PutBack(target, known);
-                }
-
-                stale.Add((path, file, target));
-                written[path] = new() { Sha256 = file.Sha256, Size = file.Size };
-            }
-
-            // Recorded before writing, so that a stop partway leaves nothing this does not know it put there.
-            Save(name, written);
-            Dictionary<string, string> elsewhere = Holdings();
-            await Fetch(client, job.Id, stale.Select(item => item.File).Where(file => !File.Exists(Blob(file.Sha256)) && !elsewhere.ContainsKey(file.Sha256)), reporter, cancellation);
-            foreach ((string path, SourceFile file, string target) in stale)
-            {
-                await Place(client, job.Id, file, target, elsewhere, cancellation);
-                written[path] = new() { Sha256 = file.Sha256, Size = file.Size, Modified = File.GetLastWriteTimeUtc(target).Ticks };
-            }
-
-            if (!OperatingSystem.IsWindows())
-            {
-                foreach ((string path, SourceFile file) in wanted)
-                {
-                    string target = paths.Within(files, path);
-                    UnixFileMode mode = File.GetUnixFileMode(target);
-                    UnixFileMode meant = file.IsExecutable ? mode | UnixFileMode.UserExecute : mode & ~UnixFileMode.UserExecute;
-                    if (meant != mode)
-                    {
-                        File.SetUnixFileMode(target, meant);
-                    }
-                }
-            }
-
-            Save(name, written);
-            Pin(wanted.Values, -1);
-            Trim();
-            string taken = name;
-            return new Copy(files, isDiscarded => Release(key, taken, isDiscarded));
+            return new Copy(files, () => Release(key, name));
         }
         catch
         {
-            Pin(wanted.Values, -1);
-            if (name is not null)
+            lock (gate)
             {
-                lock (gate)
-                {
-                    held.Remove(name);
-                }
+                held.Remove(name);
             }
 
             throw;
@@ -180,48 +138,35 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
     }
 
     /// <inheritdoc />
-    public void Discard(string copyKey)
+    public void Tidy()
     {
-        foreach (string name in Idle(Name(copyKey)))
+        foreach (string name in Names().Where(name => LastUsed(name) < DateTime.UtcNow - kept).ToList())
         {
             Remove(name);
         }
-
-        Trim();
     }
-
-    private string Name(string copyKey)
-        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(copyKey)))[..20];
-
-    private string Blob(string sha)
-        => Path.Combine(paths.Blobs, sha);
 
     private string Record(string name)
         => Path.Combine(paths.Copies, name, "state.json");
 
-    private IEnumerable<string> Folders()
+    private DateTime LastUsed(string name)
+        => File.GetLastWriteTimeUtc(File.Exists(Record(name)) ? Record(name) : Path.Combine(paths.Copies, name));
+
+    private IEnumerable<string> Names()
         => Directory.Exists(paths.Copies) ? Directory.GetDirectories(paths.Copies).Select(folder => Path.GetFileName(folder)) : [];
 
     private List<string> Of(string key)
-        => [.. Folders().Where(name => name == key || name.StartsWith($"{key}-", StringComparison.Ordinal))];
+        => [.. Names().Where(name => name == key || name.StartsWith($"{key}-", StringComparison.Ordinal))];
 
-    private List<string> Idle(string key)
-    {
-        lock (gate)
-        {
-            return [.. Of(key).Where(name => !held.Contains(name))];
-        }
-    }
-
-    // The idle folder of the key that differs least, or a new one, with the busy folder it is to start from.
-    private (string Name, string? Busy) Take(string key, Dictionary<string, SourceFile> wanted)
+    // The idle folder of the key with most of the states wanted, or a new one, with the busy folder it is to start from.
+    private (string Name, string? Busy) Take(string key, SourceManifest manifest)
     {
         lock (gate)
         {
             List<string> found = Of(key);
             string? name = found.Where(name => !held.Contains(name))
-                .OrderBy(name => Differences(Load(name), wanted))
-                .ThenByDescending(name => File.GetLastWriteTimeUtc(Record(name)))
+                .OrderByDescending(name => Load(name) is var record ? manifest.Sources.Count(source => record.Products.GetValueOrDefault(source.Name)?.Commit == source.Commit) : 0)
+                .ThenByDescending(LastUsed)
                 .FirstOrDefault();
             string? busy = null;
             if (name is null)
@@ -232,7 +177,7 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
                     name = $"{key}-{number}";
                 }
 
-                busy = found.OrderByDescending(other => File.GetLastWriteTimeUtc(Record(other))).FirstOrDefault();
+                busy = found.OrderByDescending(LastUsed).FirstOrDefault();
             }
 
             held.Add(name);
@@ -240,68 +185,23 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         }
     }
 
-    private int Differences(Dictionary<string, WrittenFile> written, Dictionary<string, SourceFile> wanted)
-        => wanted.Count(file => written.GetValueOrDefault(file.Key)?.Sha256 != file.Value.Sha256) + written.Keys.Count(path => !wanted.ContainsKey(path));
-
-    private void Release(string key, string name, bool isDiscarded)
+    private void Release(string key, string name)
     {
+        List<string> idle;
         lock (gate)
         {
             held.Remove(name);
+            idle = [.. Of(key).Where(other => !held.Contains(other))];
         }
 
-        if (isDiscarded)
-        {
-            Remove(name);
-        }
-        else
-        {
-            if (File.Exists(Record(name)))
-            {
-                File.SetLastWriteTimeUtc(Record(name), DateTime.UtcNow);
-            }
-
-            foreach (string idle in Idle(key).OrderByDescending(other => File.GetLastWriteTimeUtc(Record(other))).Skip(idleKept))
-            {
-                Remove(idle);
-            }
-        }
-
-        Trim();
-    }
-
-    // Folders of an earlier version of the runner kept no record to go by; what they held is still in the store.
-    private void Sweep()
-    {
-        lock (gate)
-        {
-            if (isSwept)
-            {
-                return;
-            }
-
-            isSwept = true;
-            foreach (string name in Folders().Where(name => File.Exists(Path.Combine(paths.Copies, name, "manifest.json")) && !File.Exists(Record(name))))
-            {
-                Delete(Path.Combine(paths.Copies, name));
-            }
-        }
-    }
-
-    private void Empty(string name)
-    {
-        string files = Path.Combine(paths.Copies, name, "files");
-        foreach ((string path, WrittenFile file) in Load(name))
-        {
-            PutBack(paths.Within(files, path), file);
-        }
-
-        Delete(files);
-
-        // A folder that was never used has no record, nor is there a folder to delete it from.
         if (File.Exists(Record(name)))
         {
-            File.Delete(Record(name));
+            File.SetLastWriteTimeUtc(Record(name), DateTime.UtcNow);
+        }
+
+        foreach (string other in idle.OrderByDescending(LastUsed).Skip(idleKept))
+        {
+            Remove(other);
         }
     }
 
@@ -317,8 +217,7 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
 
         try
         {
-            Empty(name);
-            Delete(Path.Combine(paths.Copies, name));
+            Folders.Delete(Path.Combine(paths.Copies, name));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -333,19 +232,190 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         }
     }
 
-    // A file no longer meant to be here serves again from the store when it is still what was written.
-    private void PutBack(string target, WrittenFile file)
+    private async Task Fill(IDevClient client, RunnerJob job, string name, CopyRecord record, SourceState source, PlainState state, IJobReporter? reporter, CancellationToken cancellation)
     {
-        FileInfo found = new(target);
-        if (!found.Exists)
+        string folder = paths.Within(Path.Combine(paths.Copies, name, "files"), source.Name);
+        string index = paths.Within(Path.Combine(paths.Copies, name), $"{source.Name}.index");
+        Directory.CreateDirectory(folder);
+        CopiedProduct product = record.Products.GetValueOrDefault(source.Name) ?? new() { ProductId = source.ProductId };
+
+        // Those gone go before git writes, as it may have a file of its own to put there.
+        foreach ((string path, WrittenFile written) in product.Files.Where(file => !state.Files.ContainsKey(file.Key)).ToList())
         {
-            return;
+            File.Delete(paths.Within(folder, path));
+            product.Files.Remove(path);
         }
 
-        if (IsUnaltered(found, file) && !File.Exists(Blob(file.Sha256)))
+        record.Products[source.Name] = product with { Commit = null };
+        Save(name, record);
+        await repositories.Switch(job.SuiteId, source.ProductId, state, folder, index, cancellation);
+        List<(string Path, LargeFile File)> lacking = [];
+        foreach ((string path, LargeFile file) in state.Files)
         {
-            Directory.CreateDirectory(paths.Blobs);
-            File.Move(target, Blob(file.Sha256), true);
+            FileInfo found = new(paths.Within(folder, path));
+            if (product.Files.GetValueOrDefault(path) is { } written && written.Sha256 == file.Id && IsUnaltered(found, written))
+            {
+                Mode(found.FullName, file);
+            }
+            else
+            {
+                lacking.Add((path, file));
+            }
+        }
+
+        if (job.IsClean)
+        {
+            foreach (string other in await repositories.Others(job.SuiteId, source.ProductId, folder, index, cancellation))
+            {
+                string path = other.TrimEnd('/');
+                if (!state.Files.ContainsKey(path))
+                {
+                    File.Delete(paths.Within(folder, path));
+                    Folders.Delete(paths.Within(folder, path));
+                }
+            }
+
+            Prune(folder);
+        }
+
+        await Large(client, job, source, folder, product, lacking, reporter, cancellation);
+        record.Products[source.Name] = product with { Commit = source.Commit };
+        Save(name, record);
+    }
+
+    // Each content is fetched once and goes straight to where it belongs, or is copied from another folder that has it.
+    private async Task Large(IDevClient client, RunnerJob job, SourceState source, string folder, CopiedProduct product, List<(string Path, LargeFile File)> lacking, IJobReporter? reporter, CancellationToken cancellation)
+    {
+        IGrouping<string, (string Path, LargeFile File)>[] contents = [.. lacking.GroupBy(item => item.File.Id)];
+        long total = contents.Sum(content => content.First().File.Size);
+        long received = 0;
+        Lock progress = new();
+        void Add(long bytes)
+        {
+            lock (progress)
+            {
+                received += bytes;
+                reporter?.Show($"Downloading large files: {Size(received)} of {Size(total)}", total > 0 ? (int)Math.Clamp(received * 100 / total, 0, 100) : null);
+            }
+        }
+
+        await Parallel.ForEachAsync(contents, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellation }, async (content, token) =>
+        {
+            LargeFile file = content.First().File;
+            string first = paths.Within(folder, content.First().Path);
+            Clear(first);
+            if (!await CopyFrom(file, first, token))
+            {
+                await Fetch(client, job, source, file, first, Add, token);
+            }
+
+            foreach ((string path, LargeFile wanted) in content)
+            {
+                string target = paths.Within(folder, path);
+                if (target != first)
+                {
+                    Clear(target);
+                    File.Copy(first, target, true);
+                }
+
+                // Build tools go by times, so what is replaced counts as altered now.
+                File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
+                Mode(target, wanted);
+                FileInfo written = new(target);
+                lock (progress)
+                {
+                    product.Files[path] = new() { Sha256 = file.Id, Size = written.Length, Modified = written.LastWriteTimeUtc.Ticks };
+                }
+            }
+        });
+    }
+
+    private async Task Fetch(IDevClient client, RunnerJob job, SourceState source, LargeFile file, string target, Action<long> received, CancellationToken cancellation)
+    {
+        string partial = repositories.Partial(job.SuiteId, source.ProductId, file.Id);
+        Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+        SemaphoreSlim one = arriving.GetOrAdd(partial, _ => new(1, 1));
+        await one.WaitAsync(cancellation);
+        try
+        {
+            long had = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+            received(had);
+            for (int attempt = 1; had < file.Size || !File.Exists(partial); attempt++)
+            {
+                try
+                {
+                    await client.Read($"{DevRoutes.RunnerLfs}{job.Id}/{source.ProductId}/{file.Id}", null, had, async (bytes, token) =>
+                    {
+                        await using FileStream stream = new(partial, had == 0 ? FileMode.Create : FileMode.Append);
+                        await new CountedStream(bytes, received).CopyToAsync(stream, token);
+                    }, cancellation);
+                }
+                catch (Exception exception) when (exception is IOException or HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError })
+                {
+                    long now = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+                    attempt = now > had ? 1 : attempt;
+                    if (attempt >= attempts)
+                    {
+                        throw;
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(attempt), cancellation);
+                }
+
+                had = File.Exists(partial) ? new FileInfo(partial).Length : 0;
+            }
+
+            if (await Hash(partial, cancellation) != file.Id)
+            {
+                File.Delete(partial);
+                throw new InvalidDataException($"{Path.GetFileName(target)} arrived damaged.");
+            }
+
+            File.Move(partial, target, true);
+        }
+        finally
+        {
+            one.Release();
+        }
+    }
+
+    private async Task<bool> CopyFrom(LargeFile file, string target, CancellationToken cancellation)
+    {
+        foreach (string name in Names())
+        {
+            foreach ((string product, CopiedProduct copied) in Load(name).Products)
+            {
+                foreach ((string path, WrittenFile written) in copied.Files.Where(other => other.Value.Sha256 == file.Id))
+                {
+                    try
+                    {
+                        string holder = paths.Within(Path.Combine(paths.Copies, name, "files", product), path);
+                        if (holder != target && IsUnaltered(new(holder), written))
+                        {
+                            File.Copy(holder, target, true);
+                            if (await Hash(target, cancellation) == file.Id)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        // Whatever runs there has altered it, so it is fetched instead.
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void Clear(string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        if (Directory.Exists(target) && new DirectoryInfo(target).LinkTarget is null)
+        {
+            Folders.Delete(target);
         }
         else
         {
@@ -353,158 +423,74 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         }
     }
 
-    private bool IsUnaltered(FileInfo found, WrittenFile file)
-        => found.LinkTarget is null && file.Modified != 0 && found.Length == file.Size && found.LastWriteTimeUtc.Ticks == file.Modified;
+    private void Mode(string target, LargeFile file)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            UnixFileMode mode = File.GetUnixFileMode(target);
+            UnixFileMode meant = file.IsExecutable ? mode | UnixFileMode.UserExecute : mode & ~(UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+            if (meant != mode)
+            {
+                File.SetUnixFileMode(target, meant);
+            }
+        }
+    }
 
-    private Dictionary<string, WrittenFile> Load(string name)
+    private bool IsUnaltered(FileInfo found, WrittenFile file)
+        => found.Exists && found.LinkTarget is null && found.Length == file.Size && found.LastWriteTimeUtc.Ticks == file.Modified;
+
+    // What a run put beside the products' folders goes with what it put in them.
+    private void Clean(string files, IReadOnlyList<string> products)
+    {
+        foreach (FileSystemInfo entry in new DirectoryInfo(files).EnumerateFileSystemInfos().Where(entry => !products.Contains(entry.Name)).ToList())
+        {
+            if (entry is DirectoryInfo { LinkTarget: null })
+            {
+                Folders.Delete(entry.FullName);
+            }
+            else
+            {
+                entry.Delete();
+            }
+        }
+    }
+
+    private bool Prune(string folder)
+    {
+        bool isEmpty = true;
+        foreach (FileSystemInfo entry in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+        {
+            if (entry is DirectoryInfo { LinkTarget: null } && Prune(entry.FullName))
+            {
+                entry.Delete();
+            }
+            else
+            {
+                isEmpty = false;
+            }
+        }
+
+        return isEmpty;
+    }
+
+    private CopyRecord Load(string name)
     {
         try
         {
-            return File.Exists(Record(name)) ? JsonSerializer.Deserialize<Dictionary<string, WrittenFile>>(File.ReadAllText(Record(name)), DevJson.Options) ?? [] : [];
+            return File.Exists(Record(name)) ? JsonSerializer.Deserialize<CopyRecord>(File.ReadAllText(Record(name)), DevJson.Options) ?? new() : new();
         }
         catch (Exception exception) when (exception is IOException or JsonException)
         {
-            // Without the record every file is read again.
-            return [];
+            // Without the record every large file is fetched again.
+            return new();
         }
     }
 
-    private void Save(string name, Dictionary<string, WrittenFile> written)
+    private void Save(string name, CopyRecord record)
     {
         string partial = $"{Record(name)}.part";
-        File.WriteAllText(partial, JsonSerializer.Serialize(written, DevJson.Options));
+        File.WriteAllText(partial, JsonSerializer.Serialize(record, DevJson.Options));
         File.Move(partial, Record(name), true);
-    }
-
-    // Where each content can be copied from among the working folders.
-    private Dictionary<string, string> Holdings()
-    {
-        Dictionary<string, string> found = [];
-        foreach (string name in Folders())
-        {
-            string files = Path.Combine(paths.Copies, name, "files");
-            foreach ((string path, WrittenFile file) in Load(name))
-            {
-                if (!found.ContainsKey(file.Sha256))
-                {
-                    string target = paths.Within(files, path);
-                    FileInfo there = new(target);
-                    if (there.Exists && IsUnaltered(there, file))
-                    {
-                        found[file.Sha256] = target;
-                    }
-                }
-            }
-        }
-
-        return found;
-    }
-
-    private async Task Place(IDevClient client, string jobId, SourceFile file, string target, Dictionary<string, string> elsewhere, CancellationToken cancellation)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        if (new FileInfo(target).LinkTarget is not null)
-        {
-            File.Delete(target);
-        }
-
-        bool isPlaced = false;
-        if (!File.Exists(Blob(file.Sha256)) && elsewhere.TryGetValue(file.Sha256, out string? holder))
-        {
-            try
-            {
-                File.Copy(holder, target, true);
-                isPlaced = await Hash(target, cancellation) == file.Sha256;
-            }
-            catch (IOException)
-            {
-                // Whatever runs there has altered it, so it is fetched instead.
-            }
-        }
-
-        if (!isPlaced)
-        {
-            await Fetch(client, jobId, File.Exists(Blob(file.Sha256)) ? [] : [file], null, cancellation);
-            File.Copy(Blob(file.Sha256), target, true);
-        }
-
-        // Build tools go by times, so what is replaced counts as altered now, also when it goes back to what it was.
-        File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
-    }
-
-    // Contents not yet in the store, several at once; what has arrived stays for another run if this one stops.
-    private async Task Fetch(IDevClient client, string jobId, IEnumerable<SourceFile> files, IJobReporter? reporter, CancellationToken cancellation)
-    {
-        List<SourceFile> missing = [.. files.DistinctBy(file => file.Sha256)];
-        if (missing.Count == 0)
-        {
-            return;
-        }
-
-        Directory.CreateDirectory(paths.Blobs);
-        long total = missing.Sum(file => file.Size);
-        long received = 0;
-        int done = 0;
-        Lock progress = new();
-        void Add(long bytes, int count)
-        {
-            lock (progress)
-            {
-                received += bytes;
-                done += count;
-                reporter?.Show($"Downloading files: {done} of {missing.Count}, {Size(received)} of {Size(total)}", total > 0 ? (int)Math.Min(100, received * 100 / total) : null);
-            }
-        }
-
-        Add(0, 0);
-        await Parallel.ForEachAsync(missing, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellation }, async (file, token) =>
-        {
-            await Download(client, jobId, file, bytes => Add(bytes, 0), token);
-            Add(0, 1);
-        });
-    }
-
-    private async Task Download(IDevClient client, string jobId, SourceFile file, Action<long> received, CancellationToken cancellation)
-    {
-        string blob = Blob(file.Sha256);
-        string partial = $"{blob}.{Guid.NewGuid():N}.part";
-        try
-        {
-            for (int attempt = 1; ; attempt++)
-            {
-                long arrived = 0;
-                try
-                {
-                    await client.Download(
-                        jobId,
-                        file.Sha256,
-                        partial,
-                        bytes =>
-                        {
-                            arrived += bytes;
-                            received(bytes);
-                        },
-                        cancellation);
-                    break;
-                }
-                catch (Exception exception) when (attempt < attempts && exception is IOException or HttpRequestException { StatusCode: null or >= HttpStatusCode.InternalServerError })
-                {
-                    received(-arrived);
-                    await Task.Delay(TimeSpan.FromSeconds(attempt), cancellation);
-                }
-            }
-
-            if (await Hash(partial, cancellation) != file.Sha256)
-            {
-                throw new InvalidDataException($"{file.Path} arrived damaged.");
-            }
-
-            File.Move(partial, blob, true);
-        }
-        finally
-        {
-            File.Delete(partial);
-        }
     }
 
     private string Size(long bytes)
@@ -516,58 +502,14 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellation));
     }
 
-    private void Pin(IEnumerable<SourceFile> files, int by)
-    {
-        lock (gate)
-        {
-            foreach (SourceFile file in files)
-            {
-                int count = pinned.GetValueOrDefault(file.Sha256) + by;
-                if (count > 0)
-                {
-                    pinned[file.Sha256] = count;
-                }
-                else
-                {
-                    pinned.Remove(file.Sha256);
-                }
-            }
-        }
-    }
-
-    // The store holds nothing a working folder holds. Of the rest, which can all be fetched again, the longest unused
-    // goes first once it is large.
-    private void Trim()
-    {
-        lock (gate)
-        {
-            if (!Directory.Exists(paths.Blobs))
-            {
-                return;
-            }
-
-            Dictionary<string, string> holdings = Holdings();
-            long total = 0;
-            foreach (FileInfo blob in new DirectoryInfo(paths.Blobs).GetFiles().Where(file => !file.Name.EndsWith(".part", StringComparison.Ordinal) && !pinned.ContainsKey(file.Name)).OrderByDescending(file => file.LastAccessTimeUtc))
-            {
-                total += blob.Length;
-                if (holdings.ContainsKey(blob.Name) || total > largestStore)
-                {
-                    blob.Delete();
-                }
-            }
-        }
-    }
-
     private void Clone(string from, string to)
     {
         try
         {
             Directory.CreateDirectory(to);
-            string record = Path.Combine(from, "state.json");
-            if (File.Exists(record))
+            foreach (string file in Directory.GetFiles(from).Where(file => !file.EndsWith(".part", StringComparison.Ordinal) && !file.EndsWith(".lock", StringComparison.Ordinal)))
             {
-                File.Copy(record, Path.Combine(to, "state.json"), true);
+                File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
             }
 
             if (Directory.Exists(Path.Combine(from, "files")))
@@ -578,7 +520,7 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // What runs there changes it under this; an empty folder is filled from the start instead.
-            Delete(to);
+            Folders.Delete(to);
             Directory.CreateDirectory(to);
         }
     }
@@ -602,14 +544,6 @@ internal sealed class CopyStore(RunnerPaths paths) : ICopyStore
                 File.Copy(entry.FullName, target, true);
                 File.SetLastWriteTimeUtc(target, entry.LastWriteTimeUtc);
             }
-        }
-    }
-
-    private void Delete(string folder)
-    {
-        if (Directory.Exists(folder))
-        {
-            Directory.Delete(folder, true);
         }
     }
 }

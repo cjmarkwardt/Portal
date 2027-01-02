@@ -1,12 +1,12 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>How many sessions engines and levels run at once, and usage counted while work goes on.</summary>
+/// <summary>How many sessions engines and agents run at once, and usage counted while work goes on.</summary>
 public sealed class SessionLimitTests
 {
-    private static async Task<string> Given(Rig rig, AgentPick agent)
+    private static async Task<string> Given(Rig rig, string agent)
     {
         string change = await rig.Report();
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         return change;
     }
@@ -22,7 +22,7 @@ public sealed class SessionLimitTests
         string two = await rig.AddEngine("Two");
         await Cap(rig, one, 1);
         await Cap(rig, two, 1);
-        AgentPick agent = await rig.AddAgent("Backed", "owner", [[one], [two]]);
+        string agent = await rig.AddAgent("Backed", "owner", [[one], [two]]);
 
         string first = await Given(rig, agent);
         string second = await Given(rig, agent);
@@ -40,12 +40,12 @@ public sealed class SessionLimitTests
     }
 
     [Fact]
-    public async Task ALevelsLimitHoldsAcrossItsEnginesAndAQueuedPromptIsNotHeldUpByItsOwnChange()
+    public async Task AnAgentsLimitHoldsAcrossItsEnginesAndAQueuedPromptIsNotHeldUpByItsOwnChange()
     {
         await using Rig rig = await Rig.Create();
         string one = await rig.AddEngine("One");
         string two = await rig.AddEngine("Two");
-        AgentPick agent = await rig.AddAgent("Narrow", "owner", [rig.Level([[one, two]]) with { MaxSessions = 1 }]);
+        string agent = await rig.AddAgent(rig.Named("Narrow", [[one, two]]) with { MaxSessions = 1 }, "owner");
 
         string first = await Given(rig, agent);
         string second = await Given(rig, agent);
@@ -85,5 +85,50 @@ public sealed class SessionLimitTests
         await rig.Settle();
 
         Assert.Contains((job, true), rig.Runner.Pauses);
+    }
+
+    [Theory]
+    [InlineData(true, true, "http://localhost:11434/v1", true)]
+    [InlineData(true, true, "http://localhost:1234", false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(false, true, null, false)]
+    public async Task ALocalModelThatIsBusyPassesWorkOnWhicheverEngineIsOnIt(bool isHeld, bool isOtherHeld, string? server, bool isPassedOn)
+    {
+        await using Rig rig = await Rig.Create();
+        string one = await rig.AddEngine("One", provider: ProviderKind.Local);
+        string other = await rig.AddEngine("Other", provider: ProviderKind.Local);
+        string backup = await rig.AddEngine("Backup");
+        await rig.Store.Run(() =>
+        {
+            rig.Store.Global.Engines.Find(one)!.IsOnePromptAtATime = isHeld;
+            rig.Store.Global.Engines.Find(other)!.IsOnePromptAtATime = isOtherHeld;
+            rig.Store.Global.Engines.Find(other)!.Server = server;
+        });
+
+        await Given(rig, await rig.AddAgent("First", "owner", [[other]]));
+        string second = await Given(rig, await rig.AddAgent("Second", "owner", [[one], [backup]]));
+
+        Assert.Equal(isPassedOn ? backup : one, rig.Job(second).Engine.EngineId);
+    }
+
+    [Fact]
+    public async Task WorkWithNowhereElseToGoWaitsForTheLocalModelAndAShortQuestionIsStillGiven()
+    {
+        await using Rig rig = await Rig.Create();
+        string agent = await rig.AddAgent("Local", "owner", [[await rig.AddEngine("One", provider: ProviderKind.Local)]]);
+        string first = await Given(rig, agent);
+        string second = await Given(rig, agent);
+        ChangeView waiting = await rig.Change(second);
+        await rig.Send("developer", new AskSideChat { ChangeId = first, Text = "Why?" });
+        await rig.Runner.Take();
+        await rig.Complete(first);
+        await rig.Tick();
+        ChangeState behindTheQuestion = (await rig.Change(second)).Summary.State;
+
+        await rig.Complete(first, JobKind.Chat, "Because.");
+        await rig.Tick();
+
+        Assert.Equal(("Waiting for the local model.", ChangeState.Paused), (waiting.Pause!.Reason, behindTheQuestion));
+        Assert.Equal(ChangeState.Working, (await rig.Change(second)).Summary.State);
     }
 }

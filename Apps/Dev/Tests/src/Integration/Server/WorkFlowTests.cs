@@ -33,6 +33,28 @@ public sealed class WorkFlowTests
     }
 
     [Fact]
+    public async Task ASideChatReadsWhatTheWorkDidWhileItGoesOn()
+    {
+        await using LiveRig live = await LiveRig.Create();
+        Rig rig = live.Rig;
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "write a.txt early\nstatus written\nsleep 15\nwrite a.txt late" });
+        await live.Status(change, "written");
+        await live.Until(async () => await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Jobs.Any(job => job.Partial?.Commit is not null)), "the first files to arrive");
+
+        string chat = (await rig.Send("developer", new AskSideChat { ChangeId = change, Text = "read a.txt" })).Id;
+        await live.Until(async () => (await rig.Send("developer", new GetSideChat { ChatId = chat })).Messages.Count == 2, "the answer");
+
+        SideChatView view = await rig.Send("developer", new GetSideChat { ChatId = chat });
+        Assert.Equal("early", view.Messages[1].Text);
+        Assert.Equal(ChangeState.Working, (await rig.Change(change)).Summary.State);
+        await live.Until(change, ChangeState.Ready);
+        await rig.Send("developer", new AskSideChat { ChangeId = change, ChatId = chat, Text = "read a.txt" });
+        await live.Until(async () => (await rig.Send("developer", new GetSideChat { ChatId = chat })).Messages.Count == 4, "the second answer");
+        Assert.Equal("late", (await rig.Send("developer", new GetSideChat { ChatId = chat })).Messages[3].Text);
+    }
+
+    [Fact]
     public async Task AFailureBeforeTheAiHasThePromptKeepsThePrompt()
     {
         await using LiveRig live = await LiveRig.Create();
@@ -53,23 +75,21 @@ public sealed class WorkFlowTests
     }
 
     [Fact]
-    public async Task SwitchingTheLevelWhileWorkingRestartsTheWorkWhichGoesOn()
+    public async Task SwitchingTheAgentWhileWorkingRestartsTheWorkWhichGoesOn()
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
         string change = await rig.Report();
 
-        AgentPick agent = await rig.AddAgent("Two", "owner", [rig.Level([[live.EngineId]]), rig.Level([[live.EngineId]], "Deep", "high")]);
-        string deep = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent.AgentId).Agent.Levels.Single(level => level.Name == "Deep").Id;
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        string deep = await rig.AddAgent(rig.Named("Deep", [[live.EngineId]], "high"), "owner");
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "status started\nsleep 2\nwrite a.txt 1" });
         await live.Status(change, "started");
         ChangeView before = await rig.Change(change);
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent with { LevelId = deep } });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = deep });
         ChangeView after = await live.Until(change, ChangeState.Ready);
 
-        Assert.Equal(("Standard", "Deep"), (before.Agent!.LevelName, after.Agent!.LevelName));
+        Assert.Equal(("Live", "Deep"), (before.Agent!.Name, after.Agent!.Name));
         Assert.Equal("1", await live.Read("a.txt", change));
     }
 
@@ -99,20 +119,20 @@ public sealed class WorkFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        AgentPick other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
+        string other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
         string change = await rig.Report();
         await live.Work(change, "write a.txt 1");
 
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = other });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = other });
         ChangeView moved = await live.Work(change, "write b.txt 2");
 
         Assert.Equal("1", await live.Read("a.txt", change));
         Assert.Equal("2", await live.Read("b.txt", change));
-        Assert.Equal("Other", moved.Agent!.AgentName);
+        Assert.Equal("Other", moved.Agent!.Name);
     }
 
     [Fact]
-    public async Task LoopsRunTheirCountAndCyclesMergeChangeAfterChange()
+    public async Task LoopsRunTheirCountAndMissionsMergeChangeAfterChange()
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
@@ -122,18 +142,38 @@ public sealed class WorkFlowTests
         await live.Until(async () => await rig.Change(change) is { Loop: null, Summary.State: ChangeState.Ready }, "the loop");
         Assert.Equal("xxx", await live.Read("log.txt", change));
 
-        await rig.Send("developer", new SaveCycle
-        {
-            Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "append cycle.txt y", IntervalMinutes = 1, MaxRuns = 2, AutoMerge = true },
-        });
+        await rig.AddCycle(rig.Cycle() with { MaxRuns = 2, AutoComplete = true, AutoMerge = true }, "append cycle.txt y", "manager");
         for (int run = 1; run <= 2; run++)
         {
-            await rig.Tick();
-            await live.Until(async () => (await rig.Send("developer", new ListChanges { SuiteId = rig.SuiteId, State = ChangeState.Merged })).Changes.Count == run, "the cycle");
+            await live.Until(
+                async () =>
+                {
+                    await rig.Tick();
+                    return (await rig.Send("developer", new ListChanges { SuiteId = rig.SuiteId, State = ChangeState.Merged })).Changes.Count == run;
+                },
+                "the mission");
             rig.Time.Pass(TimeSpan.FromMinutes(2));
         }
 
         Assert.Equal("yy", await live.Read("cycle.txt"));
+    }
+
+    [Fact]
+    public async Task ALineAndAPlannerAreAskedAboutTheNewestFilesOfTheLine()
+    {
+        await using LiveRig live = await LiveRig.Create();
+        Rig rig = live.Rig;
+        await live.Merged("write a.txt one");
+
+        string chat = (await rig.Send("developer", new AskSideChat { LineId = rig.LineId, Text = "read a.txt" })).Id;
+        string mission = await rig.AddCycle(message: "read a.txt");
+        await rig.Send("developer", new PauseCycle { ProductId = rig.ProductId, CycleId = mission, IsPaused = true });
+
+        await live.Until(async () => (await rig.Send("developer", new GetSideChat { ChatId = chat })).Messages.Count == 2, "the answer");
+        await live.Until(async () => (await rig.Mission(mission)).Planner!.Messages.Count == 2, "the planner");
+        Assert.Equal("one", (await rig.Send("developer", new GetSideChat { ChatId = chat })).Messages[1].Text);
+        Assert.Equal("one", (await rig.Mission(mission)).Planner!.Messages[1].Text);
+        Assert.Equal("one", await live.Read("a.txt"));
     }
 
     [Fact]
@@ -219,7 +259,7 @@ public sealed class WorkFlowTests
     {
         await using LiveRig live = await LiveRig.Create();
         Rig rig = live.Rig;
-        AgentPick other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
+        string other = await rig.AddAgent("Other", "owner", [[await live.AddEngine("Other")]]);
         string change = await rig.Report();
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "status started\nsleep 2\nappend order.txt a" });
@@ -234,7 +274,7 @@ public sealed class WorkFlowTests
         await rig.Send("developer", new PauseWork { ChangeId = change, Mode = PauseMode.Hard });
         await live.Until(change, ChangeState.Paused);
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "append order.txt d" });
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = other });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = other });
         Assert.Equal(ChangeState.Paused, (await rig.Change(change)).Summary.State);
         await rig.Send("developer", new ResumeWork { ChangeId = change });
         await live.Until(change, ChangeState.Ready);

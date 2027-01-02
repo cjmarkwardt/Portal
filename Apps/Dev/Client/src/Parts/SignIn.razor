@@ -1,4 +1,4 @@
-@* One engine's subscription sign-in, on its runner, without a terminal. *@
+@* One engine's tool and subscription sign-in, on its runner, without a terminal. *@
 @implements IDisposable
 @if (error is not null)
 {
@@ -6,14 +6,21 @@
 }
 @if (state is null)
 {
-    <p class="muted">@(error is null ? "Checking the login..." : "The login is unknown.")</p>
+    <p class="muted">@(error is null ? "Checking..." : "It could not be checked.")</p>
 }
 else
 {
-    <div class="spread">
-        <span class="badge @(state.IsSignedIn ? "good" : "warn")">@(state.IsSignedIn ? "Logged In" : state.IsInstalled ? "Logged Out" : "Not Installed")</span>
-        <span class="muted small">@state.Account</span>
-    </div>
+    @if (state.IsInstalling)
+    {
+        <p class="activity"><span class="spinner" aria-hidden="true"></span>Installing</p>
+    }
+    else
+    {
+        <div class="spread">
+            <span class="badge @(IsGood ? "good" : "warn")">@Standing</span>
+            <span class="muted small">@string.Join(" · ", new[] { state.Account, state.Version }.OfType<string>())</span>
+        </div>
+    }
     @if (state.Problem is not null)
     {
         <p class="bad" role="alert">@state.Problem</p>
@@ -25,7 +32,10 @@ else
         {
             <label>Code To Enter</label>
             <CopyText Text="@state.SignInCode" />
-            <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
+            @if (state.Provider == ProviderKind.Codex)
+            {
+                <p class="muted small">If it is refused, turn on device code sign-in in ChatGPT's security settings.</p>
+            }
             <p class="activity"><span class="spinner" aria-hidden="true"></span>Waiting for the login</p>
         }
         @if (state.NeedsCode)
@@ -41,6 +51,13 @@ else
         @if (state.SignInUrl is not null)
         {
             <Act Text="Cancel Login" Class="quiet" Run="@(() => Step(ProviderAction.Cancel))" />
+        }
+        else if (state.NeedsTool)
+        {
+            <Act Text="@(state.IsInstalled ? "Update" : "Install")" Run="@(() => Step(ProviderAction.Install))" />
+        }
+        else if (IsToolOnly || state.IsInstalling)
+        {
         }
         else if (state.IsSignedIn)
         {
@@ -64,6 +81,14 @@ else
     [Parameter, EditorRequired]
     public Func<ProviderAction, string?, CancellationToken, Task<ProviderState>> Take { get; set; } = null!;
 
+    /// <summary>Gets or sets a value indicating whether the engine signs in to nothing, so that only its tool matters.</summary>
+    [Parameter]
+    public bool IsToolOnly { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether logging in starts by itself, for one who already asked for it.</summary>
+    [Parameter]
+    public bool LogsIn { get; set; }
+
     /// <summary>Gets or sets what happens once a sign-in is there.</summary>
     [Parameter]
     public EventCallback SignedIn { get; set; }
@@ -77,7 +102,28 @@ else
 
     /// <inheritdoc />
     protected override void OnInitialized()
-        => _ = Run(ProviderAction.Check);
+        => _ = Start();
+
+    private async Task Start()
+    {
+        await Run(ProviderAction.Check);
+        if (LogsIn && !gone.IsCancellationRequested && state is { IsSignedIn: false, NeedsTool: false, IsInstalling: false, SignInUrl: null })
+        {
+            await Run(ProviderAction.SignIn);
+        }
+    }
+
+    private bool IsGood => state is { NeedsTool: false } && (IsToolOnly || state.IsSignedIn);
+
+    private string Standing => state switch
+    {
+        null or { IsInstalled: false } => "Not Installed",
+        { IsOutdated: true } => "Update Needed",
+        _ when IsToolOnly => "Installed",
+        { IsSignedIn: true } => "Logged In",
+        { IsUnknown: true } => "Login Unknown",
+        _ => "Logged Out",
+    };
 
     // A sign-in finished on the provider's page, and an install, end by themselves.
     private bool IsWaiting => state is { IsInstalling: true } or { SignInCode: not null };

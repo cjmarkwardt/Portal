@@ -11,11 +11,24 @@ public sealed record ProviderState
     /// <summary>Whether its tool is installed.</summary>
     public bool IsInstalled { get; init; } = false;
 
-    /// <summary>Whether it is being installed.</summary>
+    /// <summary>The version of its tool, as far as it is known.</summary>
+    public string? Version { get; init; }
+
+    /// <summary>Whether its tool is too old to be used.</summary>
+    public bool IsOutdated { get; init; } = false;
+
+    /// <summary>Whether its tool has to be installed or updated before it can be used.</summary>
+    [JsonIgnore]
+    public bool NeedsTool => !IsInstalling && (!IsInstalled || IsOutdated);
+
+    /// <summary>Whether it is being installed or updated.</summary>
     public bool IsInstalling { get; init; } = false;
 
     /// <summary>Whether it is signed in.</summary>
     public bool IsSignedIn { get; init; } = false;
+
+    /// <summary>Whether it could not be told whether it is signed in.</summary>
+    public bool IsUnknown { get; init; } = false;
 
     /// <summary>Who is signed in, as far as the tool says.</summary>
     public string? Account { get; init; }

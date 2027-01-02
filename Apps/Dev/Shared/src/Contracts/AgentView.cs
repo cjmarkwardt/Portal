@@ -3,7 +3,7 @@ namespace Markwardt.Portal.Dev.Shared;
 /// <summary>An agent as a management page shows it.</summary>
 public sealed record AgentView
 {
-    /// <summary>The agent. Its groups are only given to those who may edit it, or for a suite agent, to who sees the page.</summary>
+    /// <summary>The agent. What it points at is only given to those who may edit it.</summary>
     public required AgentInfo Agent { get; init; }
 
     /// <summary>Whose it is, or null for a suite agent.</summary>
@@ -18,6 +18,9 @@ public sealed record AgentView
     /// <summary>Whether others may use its owner's changes.</summary>
     public bool OthersCanUse { get; init; } = false;
 
+    /// <summary>Whether it is paused.</summary>
+    public bool IsPaused { get; init; } = false;
+
     /// <summary>Whether the viewer may edit it.</summary>
     public bool CanEdit { get; init; } = false;
 
@@ -27,6 +30,9 @@ public sealed record AgentView
     /// <summary>Whether the viewer may delete it, or remove it from the suite.</summary>
     public bool CanRemove { get; init; } = false;
 
-    /// <summary>The usage of each level.</summary>
-    public IReadOnlyList<LevelUsage> Usage { get; init; } = [];
+    /// <summary>The names of the agents that help it and would be shared along with it, for its owner.</summary>
+    public IReadOnlyList<string> UnsharedHelpers { get; init; } = [];
+
+    /// <summary>Its models and usage.</summary>
+    public AgentUsage Usage { get; init; } = new();
 }

@@ -36,8 +36,11 @@ internal interface IAccountRemoval
 /// <param name="maintenance">Says when nothing is written.</param>
 /// <param name="tokens">The access tokens of git.</param>
 /// <param name="notifier">Takes back what was told of deleted changes.</param>
+/// <param name="chats">The side chats.</param>
+/// <param name="journals">The journals.</param>
+/// <param name="cycles">The missions.</param>
 /// <param name="logger">The log.</param>
-internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IPeople people, IRemovals removals, IRunnerService runners, IChangeMachine machine, IJobs jobs, IHelpDesk desk, IDependencies dependencies, IVoices voices, IMaintenance maintenance, IGitTokens tokens, INotifier notifier, ILogger<AccountRemoval> logger) : IAccountRemoval
+internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal portal, IStore store, IPeople people, IRemovals removals, IRunnerService runners, IChangeMachine machine, IJobs jobs, IHelpDesk desk, IDependencies dependencies, IVoices voices, IMaintenance maintenance, IGitTokens tokens, INotifier notifier, ISideChats chats, IJournals journals, ICycles cycles, ILogger<AccountRemoval> logger) : IAccountRemoval
 {
     private readonly SemaphoreSlim writing = new(1, 1);
     private readonly string file = "deleted-accounts.json";
@@ -221,6 +224,7 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
             suite.Help.Remove(userId);
         }
 
+        chats.DeletePrivate(suite, userId);
         data.Members.Remove(userId);
         data.TrackerIds.Remove(userId);
         data.Banned.Remove(userId);
@@ -259,18 +263,14 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
             Strip(suite, change, userId, mark, files);
         }
 
+        cycles.Strip(suite, userId);
+        chats.Strip(suite, userId);
+        journals.Strip(suite, userId);
+
         foreach (ReleaseData release in suite.Releases)
         {
             release.Highlights = Without(release.Highlights, mark);
             release.Said = [.. release.Said.Select(said => Without(said, mark)).Where(said => said.Length > 0)];
-        }
-
-        foreach (ProductData product in suite.Products)
-        {
-            foreach (CycleData cycle in product.Cycles.Where(cycle => cycle.UserId == userId).ToList())
-            {
-                product.Cycles.Remove(cycle);
-            }
         }
 
         if (files.Count > 0)
@@ -306,12 +306,16 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
             && change.Comments.All(comment => comment.AuthorId == userId)
             && change.Prepared.Concat(change.Queued).All(prompt => prompt.AuthorId == userId)
             && change.Thread.All(entry => entry.Kind != ThreadEntryKind.Prompt || (entry.WriterId ?? entry.AuthorId) == userId)
+            && suite.Chats.Peek().All(chat => chat.ChangeId != change.Id || chat.Entries.All(entry => entry.IsAnswer || entry.AuthorId == userId))
             && dependencies.Dependents(suite, change.Id).Count == 0;
 
     private void Delete(SuiteState suite, ChangeData change)
     {
         machine.Stop(suite, change);
+        chats.DeleteAll(suite, change.Id);
         jobs.Forget(suite, change);
+        journals.Leave(suite, change);
+        cycles.Leave(suite, change);
         suite.Changes.Remove(change.Id);
         notifier.Withdraw($"change:{change.Id}");
     }
@@ -328,8 +332,19 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
             => Held(quotes.RemoveAll(quote => quote.AuthorId == userId));
         void Files(List<string> attached)
             => Held(attached.RemoveAll(files.Contains));
+        void Answers(List<AnswerData> answers)
+        {
+            Held(answers.RemoveAll(answer => answer.AskerId == userId));
+            foreach (AnswerData answer in answers.Where(answer => answer.Answer.Contains(mark, StringComparison.Ordinal)))
+            {
+                answer.Answer = Without(answer.Answer, mark);
+                isHeld = true;
+            }
+        }
+
         void Prompt(PromptData prompt)
         {
+            Answers(prompt.Answers);
             Quotes(prompt.Quotes);
             Files(prompt.AttachmentIds);
         }
@@ -376,6 +391,7 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
         foreach (ThreadData entry in change.Thread.ToList())
         {
             Quotes(entry.Quotes);
+            Answers(entry.Answers);
             Files(entry.AttachmentIds);
             if (entry.Kind is ThreadEntryKind.Status or ThreadEntryKind.Summary && entry.Text.Contains(mark, StringComparison.Ordinal))
             {
@@ -390,7 +406,7 @@ internal sealed class AccountRemoval([FromKeyedServices(DevModule.Key)] IPortal 
             isHeld = true;
         }
 
-        List<JobData> running = [.. suite.Jobs.Where(job => job.ChangeId == change.Id)];
+        List<JobData> running = [.. suite.Jobs.Where(job => job.ChangeId == change.Id && job.Kind != JobKind.Chat)];
         foreach (JobData job in running)
         {
             Held(job.Asked.RemoveAll(IsTheirs) + job.Joined.RemoveAll(IsTheirs));

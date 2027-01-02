@@ -49,10 +49,10 @@ public sealed class PartUploadsTests : IDisposable
     public async Task ALostAnswerToTheLastPartIsAnsweredAgainWithoutTakingTheFileTwice()
     {
         int taken = 0;
-        Task<string> Count(Stream content, CancellationToken cancellation)
+        Task<string> Count(string path, CancellationToken cancellation)
         {
             taken++;
-            return Whole(content, cancellation);
+            return Whole(path, cancellation);
         }
 
         using MemoryStream first = new("abc"u8.ToArray());
@@ -71,6 +71,39 @@ public sealed class PartUploadsTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => uploads.Take<string>(Part(0, 3), content, 3, (_, _) => throw new InvalidDataException()));
 
         Assert.Empty(Directory.GetFiles(folder));
+    }
+
+    [Fact]
+    public async Task TheWholeFileItselfIsHandedOverToBeMoved()
+    {
+        await Take(uploads, Part(0, 6), "abc");
+        ulong number = 0;
+        string target = Path.Combine(folder, "taken");
+        using MemoryStream content = new("def"u8.ToArray());
+
+        PartTaken<string> taken = await uploads.Take(
+            Part(3, 6),
+            content,
+            3,
+            (path, _) =>
+            {
+                number = UnixFiles.Look(path)!.Number;
+                File.Move(path, target);
+                return Task.FromResult("moved");
+            });
+
+        Assert.Equal("moved", taken.Answer);
+        Assert.Equal([target], Directory.GetFiles(folder));
+        Assert.Equal((number, "abcdef"), (UnixFiles.Look(target)!.Number, await File.ReadAllTextAsync(target)));
+    }
+
+    [Fact]
+    public async Task OneWhoseHandingOverIsCancelledIsHandedOverAgain()
+    {
+        using MemoryStream content = new("abc"u8.ToArray());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => uploads.Take<string>(Part(0, 3), content, 3, (_, _) => throw new OperationCanceledException()));
+
+        Assert.Equal("abc", (await Take(uploads, Part(3, 3), "")).Answer);
     }
 
     [Fact]
@@ -147,9 +180,6 @@ public sealed class PartUploadsTests : IDisposable
         return await into.Take(part, content, content.Length, Whole);
     }
 
-    private static async Task<string> Whole(Stream content, CancellationToken cancellation)
-    {
-        using StreamReader reader = new(content);
-        return await reader.ReadToEndAsync(cancellation);
-    }
+    private static Task<string> Whole(string path, CancellationToken cancellation)
+        => File.ReadAllTextAsync(path, cancellation);
 }

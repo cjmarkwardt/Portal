@@ -8,17 +8,20 @@ internal sealed record EngineTask
     /// <summary>What it does.</summary>
     public required EngineTaskKind Kind { get; init; }
 
-    /// <summary>What the conversation belongs to: a change, or the job of work outside one.</summary>
-    public required string ChangeId { get; init; }
+    /// <summary>What the conversation belongs to: a change, a chat, or nothing for a question that keeps none.</summary>
+    public string ChangeId { get; init; } = "";
 
     /// <summary>The engine.</summary>
     public required EngineSpec Engine { get; init; }
 
+    /// <summary>The helpers the AI may hand tasks to by name.</summary>
+    public IReadOnlyList<HelperSpec> Helpers { get; init; } = [];
+
+    /// <summary>Whether the AI may also hand tasks to helpers on its own model.</summary>
+    public bool HelpsItself { get; init; } = false;
+
     /// <summary>Where the AI works, or nothing for work that alters nothing.</summary>
     public IWorkEnvironment? Environment { get; init; }
-
-    /// <summary>The name of the product edited.</summary>
-    public string Product { get; init; } = "";
 
     /// <summary>The instructions for the AI.</summary>
     public string Instructions { get; init; } = "";
@@ -29,24 +32,30 @@ internal sealed record EngineTask
     /// <summary>What went on elsewhere since the conversation was last used, for one that goes on.</summary>
     public string? Missed { get; init; }
 
-    /// <summary>Whether images can be made for it.</summary>
-    public bool MakesImages { get; init; } = false;
+    /// <summary>What else the AI is told beside the prompt.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 
-    /// <summary>Whether interrupted work goes on.</summary>
-    public bool Continue { get; init; } = false;
+    /// <summary>The tools for journals, or null for work that has none.</summary>
+    public JournalTools? Journals { get; init; }
 
-    /// <summary>Whether the change's own conversation is left alone.</summary>
-    public bool IsAside { get; init; } = false;
+    /// <summary>About how often the AI reports what it is at, or null for never.</summary>
+    public TimeSpan? StatusInterval { get; init; }
 
-    /// <summary>Whether it only writes something: it gets no tool to do anything with.</summary>
-    public bool IsQuiet => Kind is EngineTaskKind.Title or EngineTaskKind.Highlights or EngineTaskKind.Summary or EngineTaskKind.Question;
+    /// <summary>Whether the AI first says what it understood of a prompt.</summary>
+    public bool ConfirmsPrompts { get; init; } = false;
 
-    /// <summary>Whether it may run commands, which only work in an environment does.</summary>
-    public bool MayRunCommands => !IsQuiet && Kind != EngineTaskKind.Help && Environment is not null;
+    /// <summary>What the work is to say of itself when it ends.</summary>
+    public WorkAsks Asks { get; init; } = new();
+
+    /// <summary>What can be done with images for it, or null for nothing.</summary>
+    public ImageOffer? Images { get; init; }
+
+    /// <summary>Whether it may run commands and alter files, which only work in an environment does.</summary>
+    public bool MayRunCommands => Kind == EngineTaskKind.Work && Environment is not null;
 
     /// <summary>Whether it may read and search the web.</summary>
-    public bool MayUseWeb => !IsQuiet;
+    public bool MayUseWeb => Kind != EngineTaskKind.Question;
 
     /// <summary>Whether it may make images.</summary>
-    public bool MayMakeImages => MakesImages && !IsQuiet && Kind != EngineTaskKind.Help;
+    public bool MayMakeImages => Images is not null && Kind == EngineTaskKind.Work;
 }

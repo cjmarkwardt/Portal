@@ -14,10 +14,8 @@ public sealed class BrowserTests : IAsyncLifetime
 
     static BrowserTests()
     {
-        // Dev's worker, which the portal starts with its own environment, runs without isolation and with the
-        // stand-in engine.
+        // Dev's worker, which the portal starts with its own environment, runs without isolation.
         Environment.SetEnvironmentVariable("DEV_SANDBOX", "direct");
-        Environment.SetEnvironmentVariable("DEV_STAND_IN", "1");
 
         // The first load of a page starts .NET in the browser, which a busy computer is slow at.
         Assertions.SetDefaultExpectTimeout(30_000);

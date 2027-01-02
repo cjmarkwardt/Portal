@@ -64,7 +64,7 @@ internal sealed class Behind(IStore store, IWorkerClient worker, ILogger<Behind>
 
     // A merged change's line has moved on for good, so it is never behind.
     private IEnumerable<CountBehind> Requests(SuiteState suite, string? lineId)
-        => suite.Changes
+        => suite.Changes.Peek()
             .Where(change => (change.WorkedOn || change.IsPinned) && change.LineId is not null && (lineId is null || change.LineId == lineId) && change.State is not (ChangeState.Merged or ChangeState.Released))
             .GroupBy(change => (change.ProductId, LineId: change.LineId!))
             .Select(line => new CountBehind { Suite = suite.Ref, ProductId = line.Key.ProductId, LineId = line.Key.LineId, ChangeIds = [.. line.Select(change => change.Id)] })

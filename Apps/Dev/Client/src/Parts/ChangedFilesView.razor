@@ -14,7 +14,7 @@
     }
     @foreach (ChangedFile file in files)
     {
-        <Diff @key="file.Path" File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
+        <Diff @key="file.Path" File="file" ChangeId="@View.Summary.Id" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
               CanComment="CanComment" StartOpen="@(files.Count <= 5)" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report ? OnPrompt : null)"
               FileLink="@(file.Status != "deleted" && View.Summary.LineId is not null && View.Can.May(PermissionKeys.SeeFiles) ? Link(file.Path) : null)" />
     }
@@ -22,6 +22,7 @@
 
 @code {
     private IReadOnlyList<ChangedFile> files = [];
+    private string? version;
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter, EditorRequired]
@@ -38,6 +39,9 @@
     /// <inheritdoc />
     protected override string Key => View.Summary.Id;
 
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ChangeId = View.Summary.Id };
+
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
     private bool CanComment => View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate));
@@ -50,7 +54,21 @@
     }
 
     /// <inheritdoc />
-    protected override async Task Load() => files = (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files;
+    protected override void Reset()
+    {
+        files = [];
+        version = null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        ChangedFiles next = await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id, Known = version });
+        if (!next.IsSame)
+        {
+            (files, version) = (next.Files, next.Version);
+        }
+    }
 
     private async Task Comment(string path, int line, string text, IReadOnlyList<string> attachments)
         => await Page.Do(new AddComment { ChangeId = View.Summary.Id, Text = text, File = path, Line = line, AttachmentIds = attachments });

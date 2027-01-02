@@ -5,6 +5,12 @@ public sealed class LabelSuggestionTests
     private static async Task<string> Label(Rig rig, string name, string color = "#000000", string? productId = null)
         => (await rig.Send("owner", new SaveLabel { SuiteId = rig.SuiteId, Label = new() { Id = "", Name = name, Color = color, ProductId = productId } })).Id;
 
+    private static AdvisedLabel New(string name, string color = "#000000", string reason = "Why.")
+        => new() { Name = name, Color = color, Reason = reason };
+
+    private static void Answer(Rig rig, params AdvisedLabel[] labels)
+        => Answer(rig, JsonSerializer.Serialize(new LabelAdvice { Labels = labels }, DevJson.Options));
+
     private static void Answer(Rig rig, string text, string? problem = null)
         => rig.Runner.Answers[RunnerQueryKind.Ask] = query => new() { QueryId = query.Id, Text = text, Problem = problem, Tokens = 50 };
 
@@ -16,7 +22,7 @@ public sealed class LabelSuggestionTests
     {
         await using Rig rig = await Rig.Create();
         string bug = await Label(rig, "Bugs", productId: rig.ProductId);
-        Answer(rig, "Here:\n- NEW-LABEL: speed | #AA00aa | Much is slow.\nEDIT-LABEL: bugs | Bug | #dc2626 | One of them.");
+        Answer(rig, New("speed", "#AA00aa", "Much is slow."), New("Bug", "#dc2626", "One of them.") with { Edits = "bugs" });
 
         IReadOnlyList<LabelSuggestion> found = await Suggest(rig, rig.ProductId);
         int before = (await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Id.Length > 0 ? (await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId })).Labels.Count : 0;
@@ -39,7 +45,7 @@ public sealed class LabelSuggestionTests
         await Label(rig, "Feature");
         await Label(rig, "Own", productId: rig.ProductId);
         await rig.Report(text: "The list does not sort.");
-        Answer(rig, "NONE");
+        Answer(rig);
 
         Assert.Empty(await Suggest(rig));
 
@@ -51,20 +57,20 @@ public sealed class LabelSuggestionTests
     }
 
     [Theory]
-    [InlineData("NEW-LABEL: Feature | #000000 | There is one.")]
-    [InlineData("NEW-LABEL: own | #000000 | A product has one.")]
-    [InlineData("NEW-LABEL: a name far too long to be a label of any use | #000000 | Long.")]
-    [InlineData("EDIT-LABEL: Own | Mine | #000000 | A product's, not the suite's.")]
-    [InlineData("EDIT-LABEL: Missing | Other | #000000 | There is none.")]
-    [InlineData("EDIT-LABEL: Feature | Own | #000000 | Taken.")]
-    [InlineData("EDIT-LABEL: Feature | Feature | #000000 | As it is.")]
-    [InlineData("NEW-LABEL:")]
-    public async Task WhatCouldNotBeSavedOrChangesNothingIsNotSuggested(string reply)
+    [InlineData(null, "Feature")]
+    [InlineData(null, "own")]
+    [InlineData(null, "a name far too long to be a label of any use")]
+    [InlineData("Own", "Mine")]
+    [InlineData("Missing", "Other")]
+    [InlineData("Feature", "Own")]
+    [InlineData("Feature", "Feature")]
+    [InlineData(null, "")]
+    public async Task WhatCouldNotBeSavedOrChangesNothingIsNotSuggested(string? edits, string name)
     {
         await using Rig rig = await Rig.Create();
         await Label(rig, "Feature");
         await Label(rig, "Own", productId: rig.ProductId);
-        Answer(rig, reply);
+        Answer(rig, New(name) with { Edits = edits });
 
         Assert.Empty(await Suggest(rig));
     }
@@ -73,7 +79,7 @@ public sealed class LabelSuggestionTests
     public async Task ARepeatedNameIsSuggestedOnceAndAColorThatIsNoneIsChosen()
     {
         await using Rig rig = await Rig.Create();
-        Answer(rig, "NEW-LABEL: Docs | red-ish | Docs.\nNEW-LABEL: docs | #000000 | Again.");
+        Answer(rig, New("Docs", "red-ish"), New("docs"));
 
         LabelSuggestion only = Assert.Single(await Suggest(rig));
 
@@ -107,10 +113,22 @@ public sealed class LabelSuggestionTests
     }
 
     [Fact]
+    public async Task AnAnswerInTheWayOfAnotherVersionIsNotTakenForNoSuggestions()
+    {
+        await using Rig rig = await Rig.Create();
+        Answer(rig, "NEW-LABEL: Docs | #000000 | Docs.");
+
+        DevException refused = await Assert.ThrowsAsync<DevException>(() => Suggest(rig));
+
+        Assert.Equal("The runner has another version. Ask again once it is updated.", refused.Message);
+        Assert.Equal(50, await rig.Store.Run(() => rig.Store.Global.Engines.Find(rig.EngineId)!.Uses.Sum(use => use.Tokens)));
+    }
+
+    [Fact]
     public async Task WithoutAnAgentThereAreNoSuggestions()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.DefaultAgent = null);
+        await rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Data.Defaults.Clear());
 
         await Assert.ThrowsAsync<DevException>(() => Suggest(rig));
 

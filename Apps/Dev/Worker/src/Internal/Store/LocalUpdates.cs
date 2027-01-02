@@ -41,8 +41,9 @@ internal interface ILocalUpdates
 /// <param name="lfs">Git LFS.</param>
 /// <param name="repositories">The repositories.</param>
 /// <param name="trees">Makes states.</param>
+/// <param name="pushes">Gives what was pushed.</param>
 /// <param name="prompts">What the AI is told.</param>
-internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore repositories, ITreeWriter trees, IMergePrompts prompts) : ILocalUpdates
+internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore repositories, ITreeWriter trees, IPushStore pushes, IMergePrompts prompts) : ILocalUpdates
 {
     /// <inheritdoc />
     public async Task<PreparedUpdate> Prepare(SuiteSpace space, PrepareUpdate request, CancellationToken cancellation = default)
@@ -96,7 +97,7 @@ internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore reposito
 
         try
         {
-            string tree = await trees.Write(space, productId, work.Edit(merge.Prepared), cancellation);
+            string tree = await Tree(space, productId, work, merge, cancellation);
             IReadOnlyList<string> left = await Unresolved(space, productId, tree, merge, cancellation);
 
             if (left.Count > 0)
@@ -128,7 +129,7 @@ internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore reposito
 
         try
         {
-            string tree = await trees.Write(space, productId, work.Edit(merge.Prepared), cancellation);
+            string tree = await Tree(space, productId, work, merge, cancellation);
             IReadOnlyList<string> left = await Unresolved(space, productId, tree, merge, cancellation);
 
             if (left.Count > 0)
@@ -147,6 +148,7 @@ internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore reposito
 
             await repositories.Mark(space, productId, work.ChangeId, commit, cancellation);
             await git.Run(space, Call(space, productId, ["update-ref", $"refs/heads/changes/{work.ChangeId.AsId()}", commit]), cancellation);
+            await repositories.Drop(space, work.ChangeId, true, cancellation);
             CheckpointResult landed = await Joined(space, productId, merge, commit, cancellation);
             return new() { Commit = landed.Commit, HasChanges = landed.HasChanges, Altered = altered };
         }
@@ -158,7 +160,12 @@ internal sealed class LocalUpdates(IGit git, ILfs lfs, IRepositoryStore reposito
 
     /// <inheritdoc />
     public Task Abort(SuiteSpace space, string changeId, CancellationToken cancellation = default)
-        => space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", space.Update(changeId)] }, cancellation);
+        => repositories.Drop(space, changeId, false, cancellation);
+
+    private async Task<string> Tree(SuiteSpace space, string productId, ApplyWork work, MergeState merge, CancellationToken cancellation)
+        => work.Commit is null ? (await git.Run(space, Call(space, productId, ["rev-parse", "--verify", $"{merge.Prepared}^{{tree}}"]), cancellation)).Trim()
+            : await repositories.Find(space, productId, $"{work.Commit.AsId()}^1", cancellation) == merge.Prepared ? await pushes.Tree(space, productId, work.Commit, merge.Prepared, cancellation)
+            : throw new WorkerException("The work sent is of another merge.");
 
     private async Task<MergeState?> Read(SuiteSpace space, string changeId, CancellationToken cancellation)
     {

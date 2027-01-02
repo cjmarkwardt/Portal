@@ -48,7 +48,7 @@ internal sealed class HostMachine(IProcessRunner processes) : IMachine
 
     /// <inheritdoc />
     public Task<CommandResult> Run(MachineCommand command, CancellationToken cancellation = default)
-        => processes.Run(Start(command), command.Input, command.Output, command.Written, cancellation);
+        => processes.Run(Start(command), command.Input, command.Output, command.Written, command.IsWhole, cancellation);
 }
 
 /// <summary>
@@ -87,44 +87,59 @@ internal static class MachineExtensions
         public async Task Pull(IMachine host, string source, string destination, CancellationToken cancellation = default)
         {
             Directory.CreateDirectory(destination);
-            string archive = Path.Combine(Path.GetTempPath(), $"dev-{Guid.NewGuid():N}.tar");
-
-            try
-            {
-                await using (FileStream stream = File.Create(archive))
-                {
-                    await machine.Must(new MachineCommand { Arguments = ["sh", "-c", "cd \"$1\" && find . -type f -print0 | tar --null --no-recursion -cf - -T -", "sh", source], Output = stream }, cancellation);
-                }
-
-                await host.Must(new MachineCommand { Arguments = ["tar", "-xf", archive, "-C", destination] }, cancellation);
-            }
-            finally
-            {
-                File.Delete(archive);
-            }
+            await Pipe(
+                machine,
+                new MachineCommand { Arguments = ["sh", "-c", "cd \"$1\" && find . -type f -print0 | tar --null --no-recursion -cf - -T -", "sh", source] },
+                host,
+                new MachineCommand { Arguments = ["tar", "-xf", "-", "-C", destination] },
+                cancellation);
         }
 
         /// <summary>Copies a folder of this computer into a folder of the machine, without git metadata.</summary>
         /// <param name="host">This computer.</param>
         /// <param name="source">The folder of this computer.</param>
         /// <param name="destination">The folder of the machine.</param>
-        /// <param name="excluded">A folder of the source to leave out too, such as <c>./lfs</c>.</param>
         /// <param name="cancellation">Cancels the copy.</param>
         /// <returns>A task that completes once the files are there.</returns>
-        public async Task Push(IMachine host, string source, string destination, string? excluded = null, CancellationToken cancellation = default)
+        public async Task Push(IMachine host, string source, string destination, CancellationToken cancellation = default)
         {
-            string archive = Path.Combine(Path.GetTempPath(), $"dev-{Guid.NewGuid():N}.tar");
-
-            try
-            {
-                await host.Must(new MachineCommand { Arguments = ["tar", "-cf", archive, "-C", source, "--exclude=.git", .. excluded is null ? Array.Empty<string>() : [$"--exclude={excluded}"], "."] }, cancellation);
-                await using FileStream stream = File.OpenRead(archive);
-                await machine.Must(new MachineCommand { Arguments = ["sh", "-c", "mkdir -p \"$1\" && tar -xf - -C \"$1\"", "sh", destination], Input = stream }, cancellation);
-            }
-            finally
-            {
-                File.Delete(archive);
-            }
+            await Pipe(
+                host,
+                new MachineCommand { Arguments = ["tar", "-cf", "-", "-C", source, "--exclude=.git", "."] },
+                machine,
+                new MachineCommand { Arguments = ["sh", "-c", "mkdir -p \"$1\" && tar -xf - -C \"$1\"", "sh", destination] },
+                cancellation);
         }
+    }
+
+    // What one command writes is read by the other as it comes, so that nothing is written in between.
+    private static async Task Pipe(IMachine from, MachineCommand writes, IMachine to, MachineCommand reads, CancellationToken cancellation)
+    {
+        Pipe pipe = new();
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+
+        async Task Write()
+        {
+            await using Stream output = pipe.Writer.AsStream();
+            await from.Must(writes with { Output = output }, stop.Token);
+        }
+
+        async Task Read()
+        {
+            await using Stream input = pipe.Reader.AsStream();
+            await to.Must(reads with { Input = input }, stop.Token);
+        }
+
+        Task[] both = [Write(), Read()];
+        Task first = await Task.WhenAny(both);
+
+        if (!first.IsCompletedSuccessfully)
+        {
+            await stop.CancelAsync();
+        }
+
+        await Task.WhenAll(both).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await first;
+        await Task.WhenAll(both);
     }
 }

@@ -14,7 +14,7 @@ internal sealed class PartUploads(TimeProvider time) : IPartUploads
     private readonly ConcurrentDictionary<string, Finished> finished = new();
 
     /// <inheritdoc />
-    public async Task<PartTaken<T>> Take<T>(PartUpload part, Stream content, long? length, Func<Stream, CancellationToken, Task<T>> complete, CancellationToken cancellation = default)
+    public async Task<PartTaken<T>> Take<T>(PartUpload part, Stream content, long? length, Func<string, CancellationToken, Task<T>> complete, CancellationToken cancellation = default)
         where T : class
     {
         long size = length ?? throw new PartException("The size of the part is not given.", StatusCodes.Status411LengthRequired);
@@ -59,8 +59,7 @@ internal sealed class PartUploads(TimeProvider time) : IPartUploads
             T answer;
             try
             {
-                await using FileStream whole = File.OpenRead(path);
-                answer = await complete(whole, cancellation);
+                answer = await complete(path, cancellation);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

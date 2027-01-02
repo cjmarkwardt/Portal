@@ -32,7 +32,7 @@
                 }
                 @if (view.IsAnswering)
                 {
-                    <p class="muted with-icon" role="status"><span class="spinner" aria-hidden="true"></span>Thinking...</p>
+                    <p class="muted with-icon" role="status"><span class="spinner" aria-hidden="true"></span>@(view.Activity ?? "Thinking")...</p>
                 }
                 @if ((refusal ?? view.Problem) is { } wrong)
                 {
@@ -75,6 +75,9 @@
 
     /// <inheritdoc />
     protected override string Key => SuiteId;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { HelpId = SuiteId };
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()

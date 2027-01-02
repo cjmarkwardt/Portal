@@ -3,66 +3,62 @@ namespace Markwardt.Portal.Dev.Tests;
 public sealed class AgentDraftTests
 {
     [Fact]
-    public void ANewAgentStartsWithOneLevelThatIsItsDefault()
-    {
-        AgentDraft draft = AgentDraft.From(null);
-
-        LevelDraft level = Assert.Single(draft.Levels);
-        Assert.Equal(level.Id, draft.DefaultLevelId);
-        Assert.Equal(32, level.Id.Length);
-        Assert.Empty(draft.Id);
-    }
-
-    [Fact]
     public void WhatNamesNothingIsNotSaved()
     {
         AgentDraft draft = AgentDraft.From(null);
         draft.Name = " Daily ";
-        draft.Levels[0].Groups.Add([new() { EngineId = "e", Model = "", Effort = "" }, new()]);
-        draft.Levels[0].Groups.Add([new()]);
-        draft.Levels[0].Groups.Add([new() { AgentId = "other", LevelId = "l" }]);
-        draft.Levels[0].ImageQuality = "High";
+        draft.Groups.Add([new() { EngineId = "e", Model = "", Effort = "" }, new()]);
+        draft.Groups.Add([new()]);
+        draft.Groups.Add([new() { AgentId = "other" }]);
+        (draft.ImageQuality, draft.EditsImages) = ("High", true);
+        draft.Helpers.AddRange([new() { AgentId = "other", Purpose = " Reviews " }, new() { Purpose = "Nothing" }]);
 
         AgentInfo saved = draft.Saved();
 
-        Assert.Equal("Daily", saved.Name);
-        AgentLevel level = Assert.Single(saved.Levels);
-        Assert.Equal([[new() { EngineId = "e" }], [new() { AgentId = "other", LevelId = "l" }]], level.Groups);
-        Assert.Null(level.ImageQuality);
+        Assert.Equal(("", "Daily"), (saved.Id, saved.Name));
+        Assert.Equal([[new() { EngineId = "e" }], [new() { AgentId = "other" }]], saved.Groups);
+        Assert.Equal((null, false), (saved.ImageQuality, saved.EditsImages));
+        Assert.Equal([new() { AgentId = "other", Purpose = "Reviews" }], saved.Helpers);
     }
 
     [Fact]
-    public void RemovingTheDefaultLevelPassesTheDefaultOn()
+    public void ASavedAgentComesBackAsItWas()
     {
-        AgentDraft draft = AgentDraft.From(new()
+        AgentInfo agent = Full("Daily");
+
+        AgentInfo saved = AgentDraft.From(agent).Saved();
+
+        Assert.Equal(agent.Groups, saved.Groups);
+        Assert.Equal(agent.Helpers, saved.Helpers);
+        Assert.Equal(agent with { Groups = [], Helpers = [] }, saved with { Groups = [], Helpers = [] });
+    }
+
+    [Theory]
+    [InlineData("Daily", "Daily Copy")]
+    [InlineData("12345678901234567890123456789012345678901234567890123456789012345678901234567890", "123456789012345678901234567890123456789012345678901234567890123456789012345 Copy")]
+    public void ADuplicateIsANewAgentSetUpTheSame(string name, string expected)
+    {
+        AgentInfo agent = Full(name);
+
+        AgentInfo saved = AgentDraft.From(agent.Duplicate()).Saved();
+
+        Assert.Equal(("", expected), (saved.Id, saved.Name));
+        Assert.Equal(agent.Groups, saved.Groups);
+        Assert.Equal(agent.Helpers, saved.Helpers);
+        Assert.Equal(agent with { Groups = [], Helpers = [] }, saved with { Id = agent.Id, Name = agent.Name, Groups = [], Helpers = [] });
+    }
+
+    private static AgentInfo Full(string name)
+        => new()
         {
             Id = "a",
-            Name = "Daily",
-            DefaultLevelId = "one",
-            Levels = [new() { Id = "one", Name = "Quick" }, new() { Id = "two", Name = "Careful" }],
-        });
-
-        draft.Remove(draft.Levels[0]);
-
-        Assert.Equal("two", draft.Saved().DefaultLevelId);
-    }
-
-    [Fact]
-    public void ASavedLevelComesBackAsItWas()
-    {
-        AgentLevel level = new()
-        {
-            Id = "one",
-            Name = "Quick",
-            Groups = [[new() { EngineId = "e", Model = "opus 5.6", Effort = "high" }]],
+            Name = name,
+            Groups = [[new() { EngineId = "e", Model = "opus 5.6", Effort = "high" }], [new() { AgentId = "b" }]],
             ImageEngineId = "i",
-            ImageModel = "m",
             ImageQuality = "Draft",
+            EditsImages = true,
+            MaxSessions = 3,
+            Helpers = [new() { AgentId = "b", Purpose = "Reviews" }],
+            HelpsItself = true,
         };
-
-        AgentLevel saved = LevelDraft.From(level).Saved();
-
-        Assert.Equal(level.Groups, saved.Groups);
-        Assert.Equal(("i", "m", "Draft"), (saved.ImageEngineId, saved.ImageModel, saved.ImageQuality));
-    }
 }

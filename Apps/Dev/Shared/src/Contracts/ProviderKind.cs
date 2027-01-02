@@ -14,6 +14,6 @@ public enum ProviderKind
     /// <summary>Local models.</summary>
     Local,
 
-    /// <summary>A scripted stand-in, for tests.</summary>
-    StandIn
+    /// <summary>GitHub Copilot.</summary>
+    Copilot
 }

@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Requests about products, lines and change cycles.</summary>
+/// <summary>Requests about products and lines.</summary>
 /// <param name="store">The state.</param>
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
@@ -16,11 +16,15 @@ namespace Markwardt.Portal.Dev;
 /// <param name="maker">Adds products.</param>
 /// <param name="names">The names and folders.</param>
 /// <param name="imports">Imports products.</param>
-/// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
 /// <param name="folders">Checks for room.</param>
 /// <param name="notifier">Takes back what was told of a deleted product's changes.</param>
-internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgents agents, IAgentViews agentViews, ISuiteFolders folders, INotifier notifier) : IHandlers
+/// <param name="chats">The side chats.</param>
+/// <param name="journals">The journals.</param>
+/// <param name="chatViews">What is shown of chats.</param>
+/// <param name="rolling">The lines nobody chooses.</param>
+/// <param name="cycles">The missions.</param>
+internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access, ILineRules lines, IViews views, IReleases releases, IDeployments deployments, IOutbox outbox, IWorkerClient worker, TimeProvider time, IUrlIds urlIds, IAddresses addresses, IProductMaker maker, IProductNames names, IImports imports, IAgentViews agentViews, ISuiteFolders folders, INotifier notifier, ISideChats chats, IJournals journals, IChatViews chatViews, IRollingLines rolling, ICycles cycles) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -40,17 +44,6 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         rpc.Do<SetMajorState>(SetState);
         rpc.Do<SetLineUses>(Uses);
         rpc.Run<SuggestLines, LineList>(Suggest);
-        rpc.Run<SaveCycle, IdResult>(SaveCycle);
-        rpc.Do<PauseCycle>(Pause);
-        rpc.Do<RemoveCycle>((request, caller) =>
-        {
-            (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
-            guard.Require(suite, caller, PermissionKeys.RunAi, product);
-            if (product.Cycles.RemoveAll(cycle => cycle.Id == request.CycleId) == 0)
-            {
-                throw DevException.Missing("The cycle");
-            }
-        });
     }
 
     private TextResult SetUrlId(SetProductUrlId request, Caller caller)
@@ -139,6 +132,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             Folder = Has(PermissionKeys.SeeFiles) ? product.FolderName : null,
             Kind = product.Kind,
             State = product.State,
+            HasUnreadAnswer = chatViews.HasUnread(suite, product, rolling.Only(suite, product), caller),
             Can = access.Can(suite.Data, caller.Id, product),
             Visibility = product.Visibility,
             Source = product.Source,
@@ -152,26 +146,12 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             SuiteCompactDays = suite.Data.CompactDays,
             IsMember = access.IsMember(suite.Data, caller.Id),
             Lines = views.Lines(suite, product.Id),
-            Releases = [.. suite.Releases.Where(release => release.ProductId == product.Id && (takesPart || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
+            Unfinished = !Has(PermissionKeys.SeeChanges) ? [] : [.. suite.Changes.Peek()
+                .Where(change => change.ProductId == product.Id && change.LineId is not null && change.State is not (ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled))
+                .GroupBy(change => (LineId: change.LineId!, change.State))
+                .Select(group => new LineCount { LineId = group.Key.LineId, State = group.Key.State, Count = group.Count() })],
+            Releases = [.. suite.Releases.Peek().Where(release => release.ProductId == product.Id && (takesPart || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
-            Cycles = !Has(PermissionKeys.SeeWork) ? [] : [.. product.Cycles.Select(cycle => new CycleInfo
-            {
-                Id = cycle.Id,
-                ProductId = product.Id,
-                LineId = cycle.LineId,
-                Name = cycle.Name,
-                Text = cycle.Text,
-                IntervalMinutes = cycle.IntervalMinutes,
-                MaxRuns = cycle.MaxRuns,
-                Runs = cycle.Runs,
-                AutoComplete = cycle.AutoComplete,
-                AutoMerge = cycle.AutoMerge,
-                IsPaused = cycle.IsPaused,
-                Picks = [.. cycle.Picks.Select(group => group.ToList())],
-                Problem = cycle.Problem,
-            })],
-            Agents = Has(PermissionKeys.RunAi) ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
-            DefaultAgent = product.DefaultAgent,
             HasNoAgent = suite.Data.IsSingle && Has(PermissionKeys.RunAi) && !access.Has(suite.Data, caller.Id, PermissionKeys.ManageAgents) && agentViews.Open(suite).Count == 0,
             Tokens = !Has(PermissionKeys.ManageReleases) ? [] : [.. product.Tokens.Select(token => new DownloadToken { Id = token.Id, Name = token.Name, Created = token.Created })],
             Secrets = !managesSecrets ? [] : [.. product.Secrets.Select(secret => new SecretInfo { Id = secret.Id, Name = secret.Name, IsMissing = secret.Value.Length == 0 })],
@@ -338,6 +318,8 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         foreach (ChangeData change in suite.Changes.Where(change => change.ProductId == product.Id).ToList())
         {
             notifier.Withdraw($"change:{change.Id}");
+            chats.DeleteAll(suite, change.Id);
+            journals.Leave(suite, change);
             suite.Changes.Remove(change.Id);
         }
 
@@ -360,10 +342,18 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             suite.Runs.Remove(run.Id);
         }
 
+        foreach (CycleData cycle in product.Cycles.ToList())
+        {
+            cycles.Remove(suite, product, cycle);
+        }
+
+        chats.DeleteLines(suite, product.Id);
         foreach (LineData line in suite.Lines.Where(line => line.ProductId == product.Id).ToList())
         {
             suite.Lines.Remove(line.Id);
         }
+
+        journals.Delete(suite, product.Id);
 
         foreach (MemberData member in suite.Data.Members.Values)
         {
@@ -473,7 +463,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
     {
         (SuiteState suite, ProductData product, LineData line) = guard.Line(request.LineId, caller);
         bool seesChanges = access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, product);
-        List<ChangeData> changes = !seesChanges ? [] : [.. suite.Changes.Where(change => change.ProductId == product.Id)];
+        List<ChangeData> changes = !seesChanges ? [] : [.. suite.Changes.Peek().Where(change => change.ProductId == product.Id)];
         List<ChangeData> own = [.. changes.Where(change => change.LineId == line.Id).OrderByDescending(change => change.Updated)];
         IReadOnlyList<ChangeSummary> In(params ChangeState[] states)
             => [.. own.Where(change => states.Contains(change.State)).Select(change => views.Change(suite, change, caller))];
@@ -483,6 +473,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
             ProductName = product.Name,
             Kind = product.Kind,
             State = product.State == LifeState.Retired ? product.State : line.State,
+            HasUnreadAnswer = chatViews.HasUnread(suite, product, line.Id, caller),
             Can = access.Can(suite.Data, caller.Id, product),
             Changes = new()
             {
@@ -493,7 +484,7 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
                 Complete = In(ChangeState.Complete, ChangeState.Merging),
                 Unreleased = In(ChangeState.Merged),
             },
-            Releases = [.. suite.Releases.Where(release => release.LineId == line.Id && (access.Has(suite.Data, caller.Id, PermissionKeys.Report, product) || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
+            Releases = [.. suite.Releases.Peek().Where(release => release.LineId == line.Id && (access.Has(suite.Data, caller.Id, PermissionKeys.Report, product) || (release.IsPublished && access.SeesReleases(suite.Data, caller.Id, product))))
                 .OrderByDescending(release => release.Time).Select(release => views.Release(suite, release))],
             Uses = [.. line.Uses.Select(suite.Lines.Find).OfType<LineData>()
                 .Where(used => access.Sees(suite.Data, caller.Id, suite.Products.Find(used.ProductId)!))
@@ -548,110 +539,5 @@ internal sealed class ProductHandlers(IStore store, IGuard guard, IAccess access
         }
 
         return new() { Lines = [.. own.OrderBy(line => line.Major).ThenBy(line => line.Minor).Select(line => views.Line(suite, line))] };
-    }
-
-    private IdResult SaveCycle(SaveCycle request, Caller caller)
-    {
-        CycleInfo info = request.Cycle;
-        (SuiteState suite, ProductData product) = guard.Product(info.ProductId, caller);
-        PortalUser user = caller.Require();
-        guard.Require(suite, caller, PermissionKeys.RunAi, product);
-        guard.Active(suite, product);
-        if (suite.Lines.Find(info.LineId) is not { } target || target.ProductId != product.Id)
-        {
-            throw DevException.Missing("The line");
-        }
-
-        guard.Active(suite, product, target);
-
-        if (string.IsNullOrWhiteSpace(info.Name) || string.IsNullOrWhiteSpace(info.Text) || info.IntervalMinutes < 1 || info.MaxRuns <= 0)
-        {
-            throw new DevException("A cycle needs a name, a prompt and at least a minute between changes.");
-        }
-
-        // With none of its own, a cycle goes by the default at the time.
-        List<List<AgentPick>> named = [.. info.Picks.Select(group => group.Distinct().ToList()).Where(group => group.Count > 0)];
-        if (named.Count == 0 && agents.Default(suite, product) is null)
-        {
-            throw new DevException("Choose an agent for the cycle.");
-        }
-
-        RequireUsable(suite, named.SelectMany(group => group), user.Id);
-
-        CycleData? cycle = product.Cycles.FirstOrDefault(item => item.Id == info.Id);
-
-        // Editing a cycle that merges by itself turns that off for someone who may not merge, so only turning it on is refused.
-        if (info.AutoMerge && cycle?.AutoMerge != true)
-        {
-            guard.Require(suite, caller, PermissionKeys.Merge, product);
-        }
-
-        if (cycle is null)
-        {
-            if (info.Id.Length > 0)
-            {
-                throw DevException.Missing("The cycle");
-            }
-
-            cycle = new() { Id = Ids.New() };
-            product.Cycles.Add(cycle);
-        }
-
-        cycle.Picks = named;
-        cycle.LineId = info.LineId;
-        cycle.Name = info.Name.Trim();
-        cycle.Text = info.Text;
-        cycle.IntervalMinutes = info.IntervalMinutes;
-        cycle.MaxRuns = info.MaxRuns;
-        cycle.AutoComplete = info.AutoComplete || info.AutoMerge;
-        cycle.AutoMerge = info.AutoMerge && access.Has(suite.Data, user.Id, PermissionKeys.Merge, product);
-        cycle.Problem = null;
-        cycle.UserId = user.Id;
-        cycle.Role = access.Actual(() => access.RoleOf(suite.Data, user.Id, product));
-        return new() { Id = cycle.Id };
-    }
-
-    // Pausing is apart from editing, so that it leaves alone whose cycle it is and what it does.
-    private void Pause(PauseCycle request, Caller caller)
-    {
-        (SuiteState suite, ProductData product) = guard.Product(request.ProductId, caller);
-        guard.Require(suite, caller, PermissionKeys.RunAi, product);
-        CycleData cycle = product.Cycles.FirstOrDefault(item => item.Id == request.CycleId) ?? throw DevException.Missing("The cycle");
-
-        // Resuming sets off what the cycle does, which takes what setting that up takes.
-        if (!request.IsPaused)
-        {
-            guard.Active(suite, product, suite.Lines.Find(cycle.LineId));
-            List<AgentPick> named = [.. cycle.Picks.SelectMany(group => group).Where(pick => agents.Level(suite, pick) is not null)];
-            if (cycle.Picks.Count == 0 && agents.Default(suite, product) is { } usual)
-            {
-                named = [usual];
-            }
-
-            if (named.Count == 0)
-            {
-                throw new DevException("Its agents are gone. Edit it and choose another.");
-            }
-
-            RequireUsable(suite, named, caller.Require().Id);
-
-            if (cycle.AutoMerge)
-            {
-                guard.Require(suite, caller, PermissionKeys.Merge, product);
-            }
-        }
-
-        cycle.IsPaused = request.IsPaused;
-    }
-
-    private void RequireUsable(SuiteState suite, IEnumerable<AgentPick> picks, string userId)
-    {
-        foreach (AgentPick pick in picks)
-        {
-            if (agents.Level(suite, pick) is null || !agents.MayPut(suite, userId, pick.AgentId))
-            {
-                throw DevException.Forbidden($"You may not put a change on {agents.Name(suite, pick)}.");
-            }
-        }
     }
 }

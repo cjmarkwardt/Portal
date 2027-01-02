@@ -10,7 +10,7 @@ internal interface IChangeFactory
     /// <param name="suite">The suite.</param>
     /// <param name="product">The product.</param>
     /// <param name="lineId">The line, or null to decide later, which a rolling product has nothing to decide about.</param>
-    /// <param name="reporterId">Who reports it.</param>
+    /// <param name="reporterId">Who reports it, or empty for a cycle.</param>
     /// <param name="report">What the discussion starts with, or empty.</param>
     /// <param name="reportAttachmentIds">The files attached to it.</param>
     /// <param name="prompt">The first prompt, or empty for none.</param>
@@ -48,10 +48,11 @@ internal sealed class ChangeFactory(TimeProvider time, IRollingLines rolling, IP
             ReporterRole = role,
             State = isReport ? ChangeState.Report : ChangeState.Open,
             IsUnopened = isReport,
+            StatusMinutes = 10,
             Created = now,
             Updated = now,
-            CreditIds = [reporterId],
-            Seen = { [reporterId] = now },
+            CreditIds = reporterId.Length == 0 ? [] : [reporterId],
+            Seen = reporterId.Length == 0 ? [] : new() { [reporterId] = now },
             Prepared = prompt.Length == 0 ? [] : [new() { Id = Ids.New(), Text = prompt, AuthorId = reporterId, AuthorRole = role, OwnerId = reporterId, IsFirst = true, AttachmentIds = [.. promptAttachmentIds] }],
         };
         suite.Changes.Add(change);

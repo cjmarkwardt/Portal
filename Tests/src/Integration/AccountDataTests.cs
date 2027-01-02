@@ -46,7 +46,57 @@ public sealed class AccountDataTests
         Assert.DoesNotContain("lee@example.test", everything);
         Assert.DoesNotContain("password", everything, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("address", everything, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(Directory.GetFiles(Path.Combine(portal.Config.DataFolder, "exports")));
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Matches(@"^my-data-\d{4}-\d{2}-\d{2}\.zip$", response.Content.Headers.ContentDisposition?.FileName);
+        Assert.False(Directory.Exists(Path.Combine(portal.Config.DataFolder, "exports")));
+    }
+
+    [Fact]
+    public async Task ADownloadThatFailsOnceBegunIsCutOffAndOnlyOneIsMadeAtATime()
+    {
+        await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures());
+        using Browser admin = await portal.Admin();
+        (string sam, Browser samBrowser) = await portal.Person("Sam");
+        (string lee, Browser leeBrowser) = await portal.Person("Lee");
+        using Browser first = samBrowser, second = leeBrowser;
+        await portal.Write(samBrowser, lee, "from sam");
+        await portal.Write(leeBrowser, sam, "from lee");
+        string file = await portal.Attach(samBrowser, lee, "mine.txt", 7);
+        await portal.Write(samBrowser, lee, "with a file", file);
+        string address = $"{portal.Url}/_portal/account/data";
+        IDataExport export = portal.Services.GetRequiredService<IDataExport>();
+
+        // Refused properly while another is under way, and nothing of it is begun.
+        TaskCompletionSource going = new();
+        TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock<Stream> slow = new();
+        slow.SetupGet(stream => stream.CanWrite).Returns(true);
+        slow.Setup(stream => stream.WriteAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>())).Returns(() =>
+        {
+            begun.TrySetResult();
+            return new ValueTask(going.Task);
+        });
+        Task writing = export.Write(sam, () => slow.Object);
+        await begun.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        (HttpStatusCode status, string body) = await samBrowser.Call(address);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("already being made", body);
+        Assert.Equal(HttpStatusCode.OK, (await leeBrowser.Call(address)).Status);
+        going.SetResult();
+        await writing;
+        slow.Verify(stream => stream.Write(It.IsAny<byte[]>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+
+        File.SetUnixFileMode(portal.Stored(file), UnixFileMode.None);
+        await Assert.ThrowsAsync<HttpRequestException>(() => samBrowser.Http.GetByteArrayAsync(address));
+
+        // What was sent has no end that makes it a zip, and the next one can be made.
+        using MemoryStream cut = new();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => export.Write(sam, () => cut));
+        Assert.True(cut.Length > 0);
+        Assert.Throws<InvalidDataException>(() => new ZipArchive(new MemoryStream(cut.ToArray())));
+        File.SetUnixFileMode(portal.Stored(file), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Assert.Equal(HttpStatusCode.OK, (await samBrowser.Call(address)).Status);
+        await Assert.ThrowsAsync<PortalException>(() => export.Write("nobody", () => throw new InvalidOperationException("Begun.")));
     }
 
     [Fact]

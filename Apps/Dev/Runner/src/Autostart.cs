@@ -5,6 +5,13 @@ namespace Markwardt.Portal.Dev.Runner;
 /// </summary>
 internal interface IAutostart
 {
+    /// <summary>Writes the command that runs this version of the runner, for its user to give it others by; only on Linux.</summary>
+    /// <param name="dotnet">The .NET program.</param>
+    /// <param name="program">The runner.</param>
+    /// <param name="cancellation">Cancels the operation.</param>
+    /// <returns>Once written.</returns>
+    Task WriteCommand(string dotnet, string program, CancellationToken cancellation = default);
+
     /// <summary>Registers and starts the runner, or restarts it with a new program.</summary>
     /// <param name="dotnet">The <c>dotnet</c> command.</param>
     /// <param name="program">The runner's assembly.</param>
@@ -33,6 +40,21 @@ internal sealed class Autostart(ICommands commands, RunnerPaths paths) : IAutost
     private readonly string key = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
     private string UnitFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "systemd", "user", unit);
+
+    /// <inheritdoc />
+    public async Task WriteCommand(string dotnet, string program, CancellationToken cancellation = default)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string Quoted(string text)
+            => $"'{text.Replace("'", "'\\''", StringComparison.Ordinal)}'";
+
+        await File.WriteAllTextAsync(paths.Command, $"#!/bin/sh\nDEV_RUNNER_HOME={Quoted(paths.Root)} exec {Quoted(dotnet)} {Quoted(program)} \"$@\"\n", cancellation);
+        File.SetUnixFileMode(paths.Command, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
 
     /// <inheritdoc />
     public async Task<string?> Start(string dotnet, string program, CancellationToken cancellation = default)

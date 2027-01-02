@@ -10,7 +10,7 @@ internal sealed class SuiteState
     {
         Id = id;
         Location = location;
-        All = [Root, Products, Lines, Changes, Releases, Jobs, Runs, Attachments, Imports, Help];
+        All = [Root, Products, Lines, Changes, Releases, Jobs, Runs, Attachments, Imports, Help, Chats, Notes, CycleRuns];
     }
 
     /// <summary>The suite's identifier.</summary>
@@ -45,6 +45,9 @@ internal sealed class SuiteState
     /// <summary>The suite's own record.</summary>
     public SuiteData Data => Root.Find(Id) ?? Root.Add(new() { Id = Id });
 
+    /// <summary>Its name, read without using its record.</summary>
+    public string Name => Root.Peek().FirstOrDefault()?.Name ?? "";
+
     /// <summary>Products.</summary>
     public Documents<ProductData> Products { get; } = new("product", item => item.Id);
 
@@ -75,5 +78,21 @@ internal sealed class SuiteState
     /// <summary>The help chats, one for each user who has one.</summary>
     public Documents<HelpData> Help { get; } = new("help", item => item.Id);
 
+    /// <summary>What cycles did and are at.</summary>
+    public Documents<CycleRunData> CycleRuns { get; } = new("cycle", item => item.Id);
+
+    /// <summary>The side chats of changes and lines, and the planners of cycles.</summary>
+    public Documents<ChatData> Chats { get; } = new("chat", item => item.Id);
+
+    /// <summary>The notes of journals.</summary>
+    public Documents<NoteData> Notes { get; } = new("note", item => item.Id);
+
     private Documents<SuiteData> Root { get; } = new("suite", item => item.Id);
+
+    /// <summary>About how many minutes lie between the reports of a change's AI. One from when the suite said so keeps what was set there.</summary>
+    /// <param name="change">The change.</param>
+    /// <returns>The minutes, 0 for none.</returns>
+    public int StatusMinutes(ChangeData change)
+        // Every suite had 5 unless someone set another.
+        => change.StatusMinutes ?? (Data.StatusMinutes is 0 or 5 ? 10 : Data.StatusMinutes);
 }

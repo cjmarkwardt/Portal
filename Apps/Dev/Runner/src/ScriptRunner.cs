@@ -18,9 +18,10 @@ internal interface IScriptRunner
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
 /// <param name="worker">The local worker.</param>
-/// <param name="copies">Holds the files a script runs on.</param>
+/// <param name="fetcher">Fetches states.</param>
+/// <param name="contents">Holds release files.</param>
 /// <param name="feed">Follows the worker.</param>
-internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopyStore copies, IWorkerFeed feed) : IScriptRunner
+internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, IStateFetcher fetcher, IContentStore contents, IWorkerFeed feed) : IScriptRunner
 {
     // A Deploy's script is alone in a folder beside the one holding the files it sends.
     private readonly string scriptFolder = "script";
@@ -36,16 +37,16 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
 
         string input = Path.Combine(paths.Temporary, job.Id);
         string output = $"{input}-output";
-        ICopy? copy = null;
         try
         {
-            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            SuiteRef suite = paths.Suite(registrationId, job.SuiteId);
             Directory.CreateDirectory(suite.Location);
             await client.Send(new ReportJob { JobId = job.Id, Activity = "Getting files" }, cancellation);
 
             bool isDeploy = job.Step == ReleaseStep.Deploy;
             string script = job.Script ?? throw new InvalidDataException("There is no script.");
-            string folder = input;
+            ProductSource? source = null;
+            Directory.CreateDirectory(input);
             if (isDeploy)
             {
                 // All of the product a Deploy gets is this one file, as it was approved.
@@ -57,18 +58,28 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
             else
             {
                 SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancellation);
-                copy = await copies.Prepare(client, job with { CopyKey = $"{registrationId}-{job.CopyKey}" }, manifest, cancellation: cancellation);
-                folder = copy.Folder;
+                SourceState state = manifest.Sources[0];
+                await using (JobReporter reporter = new(client, job.Id))
+                {
+                    await fetcher.Bring(client, job.Id, state, new SuitePlace(worker, suite), reporter, cancellation);
+                }
+
+                if (state.IsMerged)
+                {
+                    await worker.Send(new KeepLine { Suite = suite, ProductId = state.ProductId, LineId = state.LineId, Commit = state.Commit }, cancellation);
+                }
+
+                source = new() { ProductId = state.ProductId, Name = state.Name, LineId = state.LineId, Commit = state.Commit };
             }
 
-            foreach (string name in job.Folders)
+            foreach (string name in job.Folders.Where(name => source is null || name != source.Name))
             {
-                Directory.CreateDirectory(paths.Within(folder, name));
+                Directory.CreateDirectory(paths.Within(input, name));
             }
 
             foreach (RunnerAttachment file in job.Attachments)
             {
-                await client.Download(job.Id, file.Id, paths.Within(folder, file.Name), cancellation: cancellation);
+                await contents.Place(client, job.Id, file.Id, paths.Within(input, file.Name), cancellation);
             }
 
             await worker.Send(new RunScript
@@ -77,7 +88,8 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
                 Suite = suite,
                 ProductId = job.ProductId,
                 Name = job.ProductFolder,
-                Folder = folder,
+                Source = source,
+                Folder = input,
                 Uses = isDeploy ? [scriptFolder] : [.. job.Folders.Skip(1)],
                 Script = script,
                 Version = job.Version,
@@ -89,9 +101,20 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
 
             WorkerEvent end = await Follow(client, job.Id, cancellation);
             bool isSuccess = end.Kind == WorkerEventKind.Finished && end.Success;
-            foreach (WorkerFile file in end.Files)
+            List<HandedFile> handed = [.. end.Files.Select(file => new HandedFile { Name = file.Name, Size = file.Size, Sha256 = file.Sha256 })];
+            if (handed.Count > 0)
             {
-                await client.Upload(job.Id, file.Name, paths.Within(output, file.Name), cancellation);
+                // Much of a release is often the same as in the one before.
+                FilesWanted wanted = await client.Send(new OfferFiles { JobId = job.Id, Files = handed }, cancellation);
+                foreach (string name in wanted.Names.Where(name => handed.Any(file => file.Name == name)))
+                {
+                    await client.Upload(job.Id, name, paths.Within(output, name), cancellation);
+                }
+
+                foreach (HandedFile file in handed)
+                {
+                    contents.Keep(file.Sha256, paths.Within(output, file.Name));
+                }
             }
 
             await client.Send(new FinishJob
@@ -99,7 +122,7 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
                 JobId = job.Id,
                 Success = isSuccess,
                 Error = isSuccess ? null : end.Text,
-                OutputFiles = [.. end.Files.Select(file => file.Name)],
+                Files = handed,
 
                 // The worker failing to run it is not the script failing.
                 IsUnprompted = end.Kind == WorkerEventKind.Failed,
@@ -116,7 +139,6 @@ internal sealed class ScriptRunner(RunnerPaths paths, ILocalWorker worker, ICopy
         }
         finally
         {
-            copy?.Discard();
             foreach (string folder in (string[])[input, output])
             {
                 if (Directory.Exists(folder))

@@ -32,6 +32,23 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
 
     private readonly ConcurrentDictionary<string, bool> cancelled = new();
 
+    // Leaves of the files fetched, also by an earlier try, exactly those named on input, and fails when one is missing.
+    private readonly string settle = """
+        set -e
+        export LC_ALL=C
+        sort -u > "$2/named"
+        mkdir -p "$1"
+        cd "$1"
+        find . -type f -printf '%f %P\n' > "$2/listed"
+        sort "$2/listed" > "$2/had"
+        cut -d' ' -f1 "$2/had" > "$2/present"
+        comm -13 "$2/present" "$2/named" > "$2/missing"
+        [ ! -s "$2/missing" ] || exit 1
+        join -v 1 "$2/had" "$2/named" > "$2/others"
+        cut -d' ' -f2- "$2/others" > "$2/paths"
+        xargs -r -d '\n' rm -f -- < "$2/paths"
+        """;
+
     /// <inheritdoc />
     public async Task<ImportResult> Import(SuiteSpace space, ImportRepository request, CancellationToken cancellation = default)
     {
@@ -92,7 +109,10 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         string temporary = $"{space.Root}/imports/{request.ProductId}";
         string clone = $"{temporary}/source";
         string made = $"{temporary}/product.git";
-        await space.Machine.Shell("rm -rf \"$1\" && mkdir -p \"$1\" && chmod 700 \"$1\"", [temporary], cancellation);
+
+        // Apart from the rest, as it is kept for another try when this one fails.
+        string fetched = request.FetchedId is { } kept ? $"{space.Root}/fetched/{kept.AsId()}" : $"{temporary}/fetched";
+        await space.Machine.Shell("rm -rf \"$1\" && mkdir -p \"$1\" \"$2\" && chmod 700 \"$1\" \"$2\" && touch \"$2\"", [temporary, fetched], cancellation);
 
         // On the server nothing else keeps an address someone typed from leading to it or its local network. A runner's
         // worker imports in its virtual machine, whose network does.
@@ -154,7 +174,8 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
 
                 if (proxy is null)
                 {
-                    await FetchContent(clone, stored, Run);
+                    await Must("git", "-C", clone, "config", "lfs.storage", fetched);
+                    await Run("git", "-C", clone, "lfs", "fetch", "--include=*", "--exclude=", "origin", "HEAD");
                 }
                 else
                 {
@@ -163,31 +184,33 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
                         Repository = address,
                         Endpoint = new Uri(endpoint),
                         Objects = [.. stored.Values],
-                        Folder = $"{clone}/.git/lfs/objects",
+                        Folder = $"{fetched}/objects",
                         UserName = request.UserName.Length > 0 ? request.UserName : "oauth2",
                         Token = request.Token
                     };
                     await downloader.Download(download, cancellation);
                 }
+
+                await Settle(space, temporary, fetched, stored, cancellation);
             }
 
-            string[] entries = (await Must("git", "-C", clone, "ls-tree", "-r", "-z", "HEAD")).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-            string[] submodules = [.. entries.Where(entry => entry.StartsWith("160000 ", StringComparison.Ordinal)).Select(entry => entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..])];
+            string[] submodules = [.. (await Must("sh", "-c", "git -C \"$1\" ls-tree -r -z HEAD > \"$2\" && { LC_ALL=C grep -z '^160000 ' \"$2\" || [ $? = 1 ]; }", "sh", clone, $"{temporary}/entries"))
+                .Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(entry => entry[(entry.IndexOf('\t', StringComparison.Ordinal) + 1)..])];
             await Must("git", "-C", clone, "read-tree", "HEAD");
             await Must(["git", "-C", clone, "update-index", "--force-remove", "--", ".gitmodules", ".lfsconfig", .. submodules]);
             string tree = (await Must("git", "-C", clone, "write-tree")).Trim();
             string start = await repositories.Initialize(space, made, request.LineId, cancellation);
 
-            // Only the files are copied over: the commit they came with stays behind, and with it all that names it.
-            await Must("sh", "-c", "git --git-dir=\"$1\" rev-list --objects \"$2\" > \"$4/objects\" && git --git-dir=\"$1\" pack-objects -q --stdout < \"$4/objects\" > \"$4/pack\" && git --git-dir=\"$3\" index-pack --stdin < \"$4/pack\" > /dev/null", "sh", $"{clone}/.git", tree, made, temporary);
-            await Must("sh", "-c", "if [ -d \"$1/lfs/objects\" ]; then mkdir -p \"$2/lfs\" && mv \"$1/lfs/objects\" \"$2/lfs/objects\"; fi", "sh", $"{clone}/.git", made);
+            // Only the files are taken over, straight from the one repository into the other: the commit they came with
+            // stays behind, and with it all that names it. What is cut short on the way is refused as no whole pack.
+            await Must("sh", "-c", "printf '%s\\n' \"$2\" | git --git-dir=\"$1\" pack-objects --revs --stdout --delta-base-offset -q | git --git-dir=\"$3\" index-pack --stdin > /dev/null", "sh", $"{clone}/.git", tree, made);
             string commit = (await git.Run(space, new GitCall { Directory = made, Arguments = ["commit-tree", tree, "-p", start, "-m", "Import"] }, cancellation)).Trim();
             await git.Run(space, new GitCall { Directory = made, Arguments = ["update-ref", $"refs/heads/lines/{request.LineId.AsId()}", commit] }, cancellation);
 
             using (await space.Lock(cancellation))
             {
                 // In one step, so that a repository is only ever there whole.
-                await space.Machine.Shell("[ ! -e \"$2\" ] && mv \"$1\" \"$2\"", [made, space.Repository(request.ProductId)], cancellation);
+                await space.Machine.Shell("[ ! -e \"$2\" ] && { [ -z \"$4\" ] || { mkdir -p \"$1/lfs\" && mv \"$3/objects\" \"$1/lfs/objects\"; }; } && mv \"$1\" \"$2\" && { rm -rf \"$3\" || true; }", [made, space.Repository(request.ProductId), fetched, stored.Count > 0 ? "stored" : ""], cancellation);
             }
 
             return new ImportResult { Submodules = submodules };
@@ -212,17 +235,11 @@ internal sealed class Importer(IGit git, ILfs lfs, IRepositoryStore repositories
         return endpoint;
     }
 
-    private async Task FetchContent(string clone, IReadOnlyDictionary<string, LfsObject> stored, Func<string[], Task<CommandResult>> run)
+    private async Task Settle(SuiteSpace space, string temporary, string fetched, IReadOnlyDictionary<string, LfsObject> stored, CancellationToken cancellation)
     {
-        CommandResult fetched = await run(["git", "-C", clone, "lfs", "fetch", "--include=*", "--exclude=", "origin", "HEAD"]);
-        bool isWhole = fetched.IsSuccess;
+        using MemoryStream named = new(Encoding.ASCII.GetBytes(string.Concat(stored.Values.Select(item => item.Id + "\n"))));
 
-        foreach (string id in stored.Values.Select(item => item.Id).Distinct())
-        {
-            isWhole = isWhole && (await run(["test", "-f", $"{clone}/.git/lfs/objects/{id[..2]}/{id[2..4]}/{id}"])).IsSuccess;
-        }
-
-        if (!isWhole)
+        if (!(await space.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", settle, "sh", $"{fetched}/objects", temporary], Input = named }, cancellation)).IsSuccess)
         {
             throw new WorkerException("Not all of the repository's Git LFS files could be downloaded.");
         }

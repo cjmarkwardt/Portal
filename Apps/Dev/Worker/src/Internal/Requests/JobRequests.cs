@@ -6,7 +6,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="queue">The jobs.</param>
 /// <param name="events">What happened.</param>
 /// <param name="sandbox">Says whether work is isolated.</param>
-internal sealed class JobRequests(IJobQueue queue, IEventLog events, ISandbox sandbox) : IRequestGroup
+/// <param name="journals">Waits for what was asked of journals.</param>
+internal sealed class JobRequests(IJobQueue queue, IEventLog events, ISandbox sandbox, IJournalDesk journals) : IRequestGroup
 {
     /// <inheritdoc />
     public void Register(IRoutes routes)
@@ -19,6 +20,11 @@ internal sealed class JobRequests(IJobQueue queue, IEventLog events, ISandbox sa
         routes.Add<AnswerImage>((request, _) =>
         {
             queue.Answer(request);
+            return Task.CompletedTask;
+        });
+        routes.Add<AnswerJournal>((request, _) =>
+        {
+            journals.Answer(request);
             return Task.CompletedTask;
         });
         routes.Add<GetEvents, WorkerEvents>((request, cancellation) => events.After(request.After, cancellation));

@@ -1,0 +1,118 @@
+@* What was said to the AI and what it answered, oldest first. *@
+<div class="thread">
+    @foreach ((DateTimeOffset _, SideChatMessage? said, CycleChange? pick) in Lines)
+    {
+        @if (said is { } message)
+        {
+            <article class="entry @(message.IsAnswer ? "summary" : "prompted boxed")" @key="message.Id">
+                @if (message.IsAnswer)
+                {
+                    <span class="entry-mark"><Icon Name="spark" /></span>
+                }
+                else
+                {
+                    <RoleAvatar Person="message.Author" />
+                }
+                <div class="entry-body">
+                    <div class="entry-head">
+                        @if (message.IsAnswer)
+                        {
+                            <span class="who-name">@(message.AgentName ?? "AI")</span>
+                            <span class="muted"><When Time="message.Time" /></span>
+                            @if (message.FilesTime is { } files)
+                            {
+                                <span class="muted">Files From <When Time="files" /></span>
+                            }
+                            @Tools?.Invoke(message)
+                        }
+                        else
+                        {
+                            <Who Person="message.Author" />
+                            <span class="muted"><When Time="message.Time" /></span>
+                        }
+                    </div>
+                    <Quotes Items="message.Quotes" />
+                    @if (message.Text.Length > 0)
+                    {
+                        <Markdown Text="@message.Text" />
+                    }
+                </div>
+            </article>
+        }
+        else if (pick is not null)
+        {
+            <div class="entry status" @key="@($"pick-{pick.Number}")">
+                <span class="entry-mark"><Icon Name="flag" /></span>
+                <div class="entry-body">
+                    Picked
+                    @if (pick.Change is { } change)
+                    {
+                        <a href="@change.Address">#@pick.Number @pick.Title</a>
+                    }
+                    else
+                    {
+                        <span>#@pick.Number @pick.Title</span>
+                    }
+                    <span class="picked-when"><When Time="pick.Picked" /></span>
+                </div>
+            </div>
+        }
+    }
+    @if (Activity is not null)
+    {
+        <div class="entry status active" role="status">
+            <span class="entry-mark"><span class="spinner" aria-hidden="true"></span></span>
+            <div class="entry-body">@Activity</div>
+            @if (OnStop is not null)
+            {
+                <Act Text="Stop" Class="quiet small" Run="OnStop" />
+            }
+        </div>
+    }
+    else if (Problem is not null)
+    {
+        <div class="entry note">
+            <span class="entry-mark"><Icon Name="alert" /></span>
+            <div class="entry-body">@Problem</div>
+            @if (OnRetry is not null)
+            {
+                <Act Text="Ask Again" Class="quiet small" Run="OnRetry" />
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>Gets or sets what was said, oldest first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SideChatMessage> Messages { get; set; } = [];
+
+    /// <summary>Gets or sets the changes a mission picked, which are told of between what was said.</summary>
+    [Parameter]
+    public IReadOnlyList<CycleChange> Picks { get; set; } = [];
+
+    /// <summary>Gets or sets what goes on with the answer, or null while none is being given.</summary>
+    [Parameter]
+    public string? Activity { get; set; }
+
+    /// <summary>Gets or sets why the last message was not answered.</summary>
+    [Parameter]
+    public string? Problem { get; set; }
+
+    /// <summary>Gets or sets what gives up the answer.</summary>
+    [Parameter]
+    public Func<Task>? OnStop { get; set; }
+
+    /// <summary>Gets or sets what asks again.</summary>
+    [Parameter]
+    public Func<Task>? OnRetry { get; set; }
+
+    /// <summary>Gets or sets what is beside the head of an answer.</summary>
+    [Parameter]
+    public RenderFragment<SideChatMessage>? Tools { get; set; }
+
+    private IEnumerable<(DateTimeOffset Time, SideChatMessage? Said, CycleChange? Pick)> Lines
+        => Messages.Select(message => (message.Time, (SideChatMessage?)message, (CycleChange?)null))
+            .Concat(Picks.OrderBy(pick => pick.Picked).ThenBy(pick => pick.Number).Select(pick => (pick.Picked, (SideChatMessage?)null, (CycleChange?)pick)))
+            .OrderBy(line => line.Item1);
+}

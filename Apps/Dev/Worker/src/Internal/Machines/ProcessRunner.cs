@@ -10,9 +10,10 @@ internal interface IProcessRunner
     /// <param name="input">What to write to standard input.</param>
     /// <param name="output">Where standard output goes.</param>
     /// <param name="written">Is given what it writes as it arrives.</param>
+    /// <param name="isWhole">Whether all of standard output is kept, however long, rather than its end.</param>
     /// <param name="cancellation">Stops it.</param>
     /// <returns>How it ended.</returns>
-    Task<CommandResult> Run(ProcessStartInfo start, Stream? input = null, Stream? output = null, Action<string>? written = null, CancellationToken cancellation = default);
+    Task<CommandResult> Run(ProcessStartInfo start, Stream? input = null, Stream? output = null, Action<string>? written = null, bool isWhole = false, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -21,7 +22,7 @@ internal sealed class ProcessRunner : IProcessRunner
     private readonly int limit = 8 * 1024 * 1024;
 
     /// <inheritdoc />
-    public async Task<CommandResult> Run(ProcessStartInfo start, Stream? input = null, Stream? output = null, Action<string>? written = null, CancellationToken cancellation = default)
+    public async Task<CommandResult> Run(ProcessStartInfo start, Stream? input = null, Stream? output = null, Action<string>? written = null, bool isWhole = false, CancellationToken cancellation = default)
     {
         start.RedirectStandardInput = true;
         start.RedirectStandardOutput = true;
@@ -44,9 +45,9 @@ internal sealed class ProcessRunner : IProcessRunner
         {
             Task feeding = Feed(process, input, abandoned.Token);
             StringBuilder captured = new();
-            Task reading = output is null ? Read(process.StandardOutput, captured, written, abandoned.Token) : process.StandardOutput.BaseStream.CopyToAsync(output, abandoned.Token);
+            Task reading = output is null ? Read(process.StandardOutput, captured, written, isWhole, abandoned.Token) : process.StandardOutput.BaseStream.CopyToAsync(output, abandoned.Token);
             StringBuilder errors = new();
-            Task failing = Read(process.StandardError, errors, written, abandoned.Token);
+            Task failing = Read(process.StandardError, errors, written, false, abandoned.Token);
             await process.WaitForExitAsync(cancellation);
 
             // A process it left behind may keep the pipes open, which must not keep the command from ending.
@@ -106,7 +107,7 @@ internal sealed class ProcessRunner : IProcessRunner
         }
     }
 
-    private async Task Read(StreamReader reader, StringBuilder into, Action<string>? written, CancellationToken cancellation)
+    private async Task Read(StreamReader reader, StringBuilder into, Action<string>? written, bool isWhole, CancellationToken cancellation)
     {
         char[] buffer = new char[4096];
 
@@ -121,7 +122,7 @@ internal sealed class ProcessRunner : IProcessRunner
                 {
                     into.Append(part);
 
-                    if (into.Length > limit)
+                    if (!isWhole && into.Length > limit)
                     {
                         into.Remove(0, into.Length - (limit / 2));
                     }

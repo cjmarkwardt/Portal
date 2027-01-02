@@ -218,10 +218,10 @@ to everyone. Whoever may see a product's source also reads its changes.
 People install its runner from the **Local** entry on the **Runners** page, which shows the command for Linux and for Windows, on their own
 computer. A runner that cannot reach Dev or update itself, such as one installed to talk to addresses outside `/_/`,
 is installed again the same way. It runs a product's actions there and, on Linux, AI work of engines they define on it. A release checks,
-builds and deploys on the runner of an engine in the suite's Release agent, and waits while none is online. The browser
+builds and deploys on the runner of an engine in the suite's Releases agent, and waits while none is online. The browser
 may ask to let Dev reach programs on the local network, which that page needs. Engines need a computer with hardware
-virtualization, Incus, `sshfs` and `git`: **Set Up Isolation** sets these up with passwordless `sudo`, or shows the
-command to run once. Its virtual machine is there only while it has an engine.
+virtualization, Incus and `sshfs`: **Set Up Isolation** sets these up with passwordless `sudo`, or shows the
+command to run once. Its virtual machine is removed two weeks after its last engine.
 `dotnet ~/.local/share/dev-runner/app/install/dev-runner.dll uninstall` removes the runner and that machine.
 
 That leaves the machine's network and firewall rules. Remove them by hand:

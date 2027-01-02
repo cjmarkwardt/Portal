@@ -5,14 +5,28 @@ namespace Markwardt.Portal.Dev.Client;
 /// </summary>
 internal interface IDevState
 {
-    /// <summary>Raised when something on the server changed, or who is looking.</summary>
+    /// <summary>Raised when who is looking changed, which alters what anything shows.</summary>
     event Action? Changed;
 
     /// <summary>Raised when the session was read again.</summary>
     event Action? SessionChanged;
 
+    /// <summary>Gets how far changes are known, which what is loaded from now on is no older than.</summary>
+    long Version { get; }
+
     /// <summary>Gets the session, once loaded.</summary>
     Session? Session { get; }
+
+    /// <summary>Has a view told when what it shows changes, in place of what it followed before.</summary>
+    /// <param name="view">The view.</param>
+    /// <param name="watched">What it shows.</param>
+    /// <param name="since">The <see cref="Version" /> from before that was loaded.</param>
+    /// <param name="changed">Told when that changed.</param>
+    void Follow(object view, Watched watched, long since, Action changed);
+
+    /// <summary>Tells a view nothing more.</summary>
+    /// <param name="view">The view.</param>
+    void Unfollow(object view);
 
     /// <summary>Gets the session, loading it first, and starts watching for changes.</summary>
     /// <param name="cancellation">Ends the wait.</param>
@@ -39,15 +53,28 @@ internal sealed class DevState(IDevApi api) : IDevState, IDisposable
 
     private readonly TimeSpan retry = TimeSpan.FromSeconds(5);
 
+    private readonly TimeSpan settle = TimeSpan.FromMilliseconds(100);
+
+    // No more than the server takes at once.
+    private readonly int limit = 50;
+
     private readonly CancellationTokenSource stopped = new();
 
+    private readonly Dictionary<object, (Watched Watched, Action Changed)> followers = new(ReferenceEqualityComparer.Instance);
+
     private Task<Session>? loading;
+
+    private (List<Watched> Watched, CancellationTokenSource Cancel)? waiting;
+
 
     /// <inheritdoc />
     public event Action? Changed;
 
     /// <inheritdoc />
     public event Action? SessionChanged;
+
+    /// <inheritdoc />
+    public long Version { get; private set; }
 
     /// <inheritdoc />
     public Session? Session { get; private set; }
@@ -94,31 +121,94 @@ internal sealed class DevState(IDevApi api) : IDevState, IDisposable
         stopped.Dispose();
     }
 
+    /// <inheritdoc />
+    public void Follow(object view, Watched watched, long since, Action changed)
+    {
+        bool isSame = followers.TryGetValue(view, out (Watched Watched, Action Changed) known) && known.Watched == watched;
+        followers[view] = (watched, changed);
+
+        // What changed while it was loaded was not waited for on its behalf, so that is asked for too.
+        if (!isSame)
+        {
+            bool isOlder = since > 0 && since < Version;
+            Version = isOlder ? since : Version;
+            if (waiting is { } current && (isOlder || !current.Watched.Contains(watched)))
+            {
+                current.Cancel.Cancel();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Unfollow(object view)
+        => followers.Remove(view);
+
     private async Task<Session> First(CancellationToken cancellation = default)
     {
+        // Known before anything is loaded, so that what changes meanwhile is not missed.
+        Task<WaitResult> start = api.Send(new WaitChanges(), cancellation);
         await Refresh(cancellation);
+        Version = (await start).Version;
         _ = Watch(stopped.Token);
         return Session!;
     }
 
+    private List<Watched> Followed()
+    {
+        // The lower role taken on shows at the top of every page, whatever it is of.
+        IEnumerable<Watched> own = Session?.Assumed is { } assumed ? [new() { SuiteId = assumed.SuiteId }] : [];
+        return [.. followers.Values.Select(follower => follower.Watched).Concat(own).Distinct().Take(limit)];
+    }
+
     private async Task Watch(CancellationToken cancellation = default)
     {
-        long version = 0;
         while (!cancellation.IsCancellationRequested)
         {
             try
             {
-                long next = (await api.Send(new WaitChanges { After = version }, cancellation)).Version;
-                if (version != 0 && next != version)
+                // A page sets up several views at once, which one request waits for.
+                await Task.Delay(settle, cancellation);
+                List<Watched> watched = Followed();
+                if (watched.Count == 0)
                 {
-                    await Refresh(cancellation);
-                    Changed?.Invoke();
+                    await Task.Delay(pause, cancellation);
+                    continue;
                 }
 
-                version = next;
+                long after = Version;
 
-                // Changes often come in bursts, which one reload answers.
-                await Task.Delay(pause, cancellation);
+                WaitResult next;
+                using (CancellationTokenSource cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+                {
+                    waiting = (watched, cancel);
+                    try
+                    {
+                        next = await api.Send(new WaitChanges { After = after, Watched = watched }, cancel.Token);
+                    }
+                    catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                    {
+                        // Asked again from the same version, so nothing is missed in between.
+                        continue;
+                    }
+                    finally
+                    {
+                        waiting = null;
+                    }
+                }
+
+                Version = Version < after ? Version : next.Version;
+                if (next.Changed.Count > 0)
+                {
+                    HashSet<Watched> changed = [.. next.Changed.Where(index => index < watched.Count).Select(index => watched[index])];
+                    await Refresh(cancellation);
+                    foreach ((_, Action tell) in followers.Values.Where(follower => changed.Contains(follower.Watched)).ToList())
+                    {
+                        tell();
+                    }
+
+                    // Changes often come in bursts, which one reload answers.
+                    await Task.Delay(pause, cancellation);
+                }
             }
             catch (DevError)
             {

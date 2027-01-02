@@ -179,6 +179,55 @@ public sealed class BackupTests
         Assert.Equal([later, rig.SuiteId], (await rig.Send("owner", new ListSuites())).Suites.Select(suite => suite.Id));
     }
 
+    [Fact]
+    public async Task OneThatWasCutOffIsGoneOnFromAndIsNoBackupUntilThen()
+    {
+        await using Rig rig = await Rig.Create();
+        string attached = Path.Combine(Directory.CreateDirectory(Path.Combine(rig.Spaces.At("attachments", rig.SuiteId), "kept")).FullName, "a.txt");
+        await File.WriteAllTextAsync(attached, "attached");
+        rig.Worker.Answers[typeof(BackUpSuite)] = request =>
+        {
+            string folder = ((BackUpSuite)request).Destination;
+            Assert.True(File.Exists(Path.Combine(folder, "records", "suite.db")));
+            File.WriteAllText(Path.Combine(folder, "had.txt"), "x");
+            throw new DevException("The disk is full.");
+        };
+        await Assert.ThrowsAsync<DevException>(() => rig.Admin(new BackupNow { SuiteId = rig.SuiteId }));
+        Assert.Empty(await rig.Backups());
+
+        rig.Worker.Answers.Remove(typeof(BackUpSuite));
+        rig.Time.Pass(TimeSpan.FromMinutes(1));
+        string made = await rig.BackUp();
+
+        string root = rig.Spaces.At("backups", rig.SuiteId);
+        Assert.Equal([made], Directory.EnumerateDirectories(root).Select(path => Path.GetFileName(path)));
+        Assert.True(File.Exists(Path.Combine(root, made, "had.txt")));
+        Assert.False(Directory.Exists(Path.Combine(root, made, "records")));
+        Assert.Equal("attached", await File.ReadAllTextAsync(Path.Combine(root, made, "attachments", "kept", "a.txt")));
+    }
+
+    [Fact]
+    public async Task OneIsMadeAgainOfWhatIsLeftWhenAProductIsDeletedMeanwhile()
+    {
+        await using Rig rig = await Rig.Create();
+        string product = (await rig.Send("owner", new CreateProduct { SuiteId = rig.SuiteId, Name = "Gone", Kind = ProductKind.Rolling })).Id;
+        bool isDeleted = false;
+        rig.Worker.Answers[typeof(BackUpSuite)] = _ =>
+        {
+            if (!isDeleted)
+            {
+                isDeleted = true;
+                rig.Store.Run(() => rig.Store.Suite(rig.SuiteId)!.Products.Remove(product)).Wait();
+            }
+
+            return new Done();
+        };
+
+        await rig.BackUp();
+
+        Assert.Equal(2, rig.Worker.Of<BackUpSuite>().Count);
+    }
+
     private static async Task Refused<T>(Func<Task<T>> action)
         => Assert.Equal(403, (await Assert.ThrowsAsync<DevException>(action)).Status);
 }

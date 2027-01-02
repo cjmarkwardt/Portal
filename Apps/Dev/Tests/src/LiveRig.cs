@@ -1,8 +1,8 @@
 namespace Markwardt.Portal.Dev.Tests;
 
 /// <summary>
-/// The Dev module against a real worker and a real runner of the owner's, without isolation and with the stand-in
-/// engine, using real git. The suite's default is an agent of an engine on that runner.
+/// The Dev module against a real worker and a real runner of the owner's, without isolation and with a
+/// scripted AI, using real git. The suite's default is an agent of an engine on that runner.
 /// </summary>
 internal sealed class LiveRig : IAsyncDisposable
 {
@@ -21,7 +21,7 @@ internal sealed class LiveRig : IAsyncDisposable
     public string EngineId { get; private set; } = "";
 
     /// <summary>The owner's agent of it, which is the suite's default.</summary>
-    public AgentPick Agent { get; private set; } = null!;
+    public string AgentId { get; private set; } = "";
 
     /// <summary>The module.</summary>
     public Rig Rig { get; }
@@ -39,7 +39,7 @@ internal sealed class LiveRig : IAsyncDisposable
     {
         string root = Directory.CreateTempSubdirectory("devl-").FullName;
         string socket = Path.Combine(root, "w.sock");
-        WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "data"), IsDirect = true, IsStandIn = true });
+        WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "data"), IsDirect = true });
         await worker.StartAsync();
         LiveRig? live = null;
         try
@@ -47,8 +47,8 @@ internal sealed class LiveRig : IAsyncDisposable
             live = new(root, worker, await Rig.Create(kind, listen: true, socket: socket));
             live.runner = await LiveRunner.Start(live.Rig, root, "owner");
             live.EngineId = await live.AddEngine("Live");
-            live.Agent = await live.Rig.AddAgent("Live", "owner", [[live.EngineId]]);
-            await live.Rig.Send("owner", new SaveDefaultAgent { SuiteId = live.Rig.SuiteId, Pick = live.Agent });
+            live.AgentId = await live.Rig.AddAgent("Live", "owner", [[live.EngineId]]);
+            await live.Rig.Send("owner", new SaveAgentDefault { SuiteId = live.Rig.SuiteId, Default = new() { Use = DefaultUse.NewChanges, Groups = [[live.AgentId]] } });
             return live;
         }
         catch
@@ -65,6 +65,18 @@ internal sealed class LiveRig : IAsyncDisposable
             throw;
         }
     }
+
+    /// <summary>Stops the module and starts it again, which the runner and the worker outlive.</summary>
+    public Task RestartPortal()
+        => Rig.RestartListening(Path.Combine(root, "w.sock"));
+
+    /// <summary>Ends the runner with its worker, as the computer going down does, and starts both again.</summary>
+    public Task RestartRunner()
+        => runner!.Restart();
+
+    /// <summary>Ends only the runner's worker and starts it again.</summary>
+    public Task RestartRunnerWorker()
+        => runner!.RestartWorker();
 
     /// <summary>Adds an engine of the owner on the real runner.</summary>
     public async Task<string> AddEngine(string name)

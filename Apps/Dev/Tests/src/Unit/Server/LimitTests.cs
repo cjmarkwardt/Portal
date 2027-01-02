@@ -17,18 +17,15 @@ public sealed class LimitTests
     private static async Task<EngineInfo> Engine(Rig rig)
         => (await rig.Send("owner", new GetRunners())).Runners.Single(runner => runner.Id == rig.Runner.Id).Engines.Single(engine => engine.Engine.Name == "Claude").Engine;
 
-    private static async Task<AgentPick> Opus(Rig rig)
-    {
-        AgentLevel level = rig.Level([[rig.EngineId]]);
-        return await rig.AddAgent("Opus", "owner", [level with { Groups = [[level.Groups[0][0] with { Model = "opus" }]] }]);
-    }
+    private static Task<string> Opus(Rig rig)
+        => rig.AddAgent(new AgentInfo { Id = "", Name = "Opus", Groups = [[new() { EngineId = rig.EngineId, Model = "opus", Effort = "medium" }]] }, "owner");
 
-    private static async Task<string> Given(Rig rig, AgentPick? agent = null)
+    private static async Task<string> Given(Rig rig, string? agent = null)
     {
         string change = await rig.Report();
         if (agent is not null)
         {
-            await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+            await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
         }
 
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
@@ -44,7 +41,7 @@ public sealed class LimitTests
         await using Rig rig = await Rig.Create();
         await rig.Send("owner", new SaveEngine { RunnerId = rig.Runner.Id, Engine = (await Engine(rig)) with { LimitPercent = 90 } });
         await Read(rig, week, Secondary("Sonnet", 95));
-        AgentPick other = await Opus(rig);
+        string other = await Opus(rig);
 
         ChangeView waiting = await rig.Change(await Given(rig));
         ChangeView working = await rig.Change(await Given(rig, other));
@@ -74,7 +71,7 @@ public sealed class LimitTests
     public async Task WorkRefusedAtASecondaryLimitBlocksItsModelAlone()
     {
         await using Rig rig = await Rig.Create();
-        AgentPick other = await Opus(rig);
+        string other = await Opus(rig);
         string change = await Given(rig);
         DateTimeOffset resets = rig.Time.GetUtcNow().AddDays(2);
 

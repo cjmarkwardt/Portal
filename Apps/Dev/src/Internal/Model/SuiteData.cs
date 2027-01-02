@@ -15,7 +15,7 @@ internal sealed record SuiteData
     /// <summary>Whether it shows only its one product, which shares its name and URL ID.</summary>
     public bool IsSingle { get; set; }
 
-    /// <summary>Minutes between status updates.</summary>
+    /// <summary>Minutes between status updates from when the suite set them, only read for changes from then, and kept for an earlier version.</summary>
     public int StatusMinutes { get; set; }
 
     /// <summary>Where backups went before the portal had Spaces, only read to delete them.</summary>
@@ -104,11 +104,14 @@ internal sealed record SuiteData
     /// <summary>Gets or sets the personal agents added to it, by their identifiers.</summary>
     public Dictionary<string, AddedData> Added { get; set; } = new();
 
-    /// <summary>Gets or sets its default agent and level.</summary>
-    public AgentPick? DefaultAgent { get; set; }
+    /// <summary>Gets or sets its default agents, in groups that take turns and fall back, of the uses that have any.</summary>
+    public Dictionary<DefaultUse, List<List<string>>> Defaults { get; set; } = new();
 
-    /// <summary>Gets or sets who does each suite job.</summary>
-    public Dictionary<SuiteJobKind, List<List<AgentPick>>> JobPicks { get; set; } = new();
+    /// <summary>Gets or sets its default agent and level from when agents had levels, only read to carry it over.</summary>
+    public LevelPick? DefaultAgent { get; set; }
+
+    /// <summary>Gets or sets who did each suite job when agents had levels, only read to carry them over.</summary>
+    public Dictionary<SuiteJobKind, List<List<LevelPick>>> JobPicks { get; set; } = new();
 
     /// <summary>Gets or sets whose turn it is in each group.</summary>
     public Dictionary<string, int> Turns { get; set; } = new();
@@ -116,6 +119,9 @@ internal sealed record SuiteData
     /// <summary>Gets or sets the waits Hosts have been told of.</summary>
     public HashSet<string> Notified { get; set; } = [];
 
-    /// <summary>Gets or sets the version of its engines and agents, zero before there were agents.</summary>
+    /// <summary>Gets or sets the version of its engines and agents: zero before there were agents, one while they had levels.</summary>
     public int AgentsVersion { get; set; }
+
+    /// <summary>Gets or sets the version of its cycles: zero while they had a prompt and an owner.</summary>
+    public int CyclesVersion { get; set; }
 }

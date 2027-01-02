@@ -27,6 +27,12 @@ internal interface IEngines
     /// <param name="engine">The image engine.</param>
     /// <returns>Whether it can.</returns>
     bool IsReady(ImageEngineData engine);
+
+    /// <summary>Has an image engine leave models that OpenAI no longer offers for its newest, which its owner is told.</summary>
+    /// <param name="engine">The image engine.</param>
+    /// <param name="models">The models that are gone; those it does not name are passed over.</param>
+    /// <remarks>Only within <see cref="IStore.Run{T}" />.</remarks>
+    void GiveUp(ImageEngineData engine, IReadOnlyList<string> models);
 }
 
 /// <inheritdoc />
@@ -54,6 +60,18 @@ internal sealed class Engines(IStore store, IRunnerLink link, IPeople people) : 
 
     /// <inheritdoc />
     public bool IsReady(ImageEngineData engine)
-        => !engine.IsUnready && (engine.OwnerId.Length == 0 || people.Find(engine.OwnerId) is not null)
+        => !engine.IsUnready && !engine.LacksModels && (engine.OwnerId.Length == 0 || people.Find(engine.OwnerId) is not null)
             && store.Global.Runners.Find(engine.ComputerId) is { IsRemoved: false } runner && link.IsOnline(runner.Id);
+
+    /// <inheritdoc />
+    public void GiveUp(ImageEngineData engine, IReadOnlyList<string> models)
+    {
+        string[] gone = engine.IsLocal ? [] : [.. new[] { engine.FastModel, engine.StrongModel }.OfType<string>().Distinct().Where(models.Contains)];
+        if (gone.Length > 0)
+        {
+            engine.FastModel = gone.Contains(engine.FastModel) ? null : engine.FastModel;
+            engine.StrongModel = gone.Contains(engine.StrongModel) ? null : engine.StrongModel;
+            engine.GoneModels = [.. engine.GoneModels.Union(gone)];
+        }
+    }
 }

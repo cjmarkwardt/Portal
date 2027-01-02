@@ -145,13 +145,13 @@
                                 <input type="checkbox" class="switch" @bind="share" />
                             </label>
                         }
-                        @if (Levels.Count > 0)
+                        @if (Offered.Count > 0)
                         {
                             <label for="suite-agent">Default Agent</label>
-                            <select id="suite-agent" value="@DefaultKey" @onchange="args => defaultKey = (string)args.Value!">
-                                @foreach ((string key, string label, AgentPick _) in Levels)
+                            <select id="suite-agent" value="@DefaultId" @onchange="args => defaultId = (string)args.Value!">
+                                @foreach (AgentInfo agent in Offered)
                                 {
-                                    <option value="@key" @key="key">@label</option>
+                                    <option value="@agent.Id" @key="agent.Id">@agent.Name</option>
                                 }
                             </select>
                         }
@@ -181,7 +181,7 @@
     private IReadOnlyList<AgentView> agents = [];
     private readonly HashSet<string> chosen = [];
     private bool share = true;
-    private string defaultKey = string.Empty;
+    private string defaultId = string.Empty;
 
     /// <summary>Gets or sets what an older address asked for, which may be a page of its own now.</summary>
     [SupplyParameterFromQuery]
@@ -191,14 +191,12 @@
     private IReadOnlyList<SuiteSummary> Listed => all || Session.User is null ? suites : [.. suites.Where(suite => suite.Tracked)];
 
     // Only what the suite will have and everyone may use can be its default.
-    private IReadOnlyList<(string Key, string Label, AgentPick Pick)> Levels
-        => share ? [.. Added.SelectMany(agent => agent.Levels.Select(level => (Of(agent.Id, level.Id), $"{agent.Name} · {level.Name}", new AgentPick { AgentId = agent.Id, LevelId = level.Id })))] : [];
+    private IReadOnlyList<AgentInfo> Offered => share ? [.. Added] : [];
 
     private IEnumerable<AgentInfo> Added => agents.Select(agent => agent.Agent).Where(agent => chosen.Contains(agent.Id));
 
-    // Until one is chosen, or once the one chosen is gone, the first agent's own default level.
-    private string DefaultKey
-        => Levels.Any(option => option.Key == defaultKey) ? defaultKey : Added.Select(agent => Of(agent.Id, agent.DefaultLevelId)).FirstOrDefault() ?? string.Empty;
+    // Until one is chosen, or once the one chosen is gone, the first.
+    private string? DefaultId => (Offered.FirstOrDefault(agent => agent.Id == defaultId) ?? Offered.FirstOrDefault())?.Id;
 
     /// <inheritdoc />
     protected override async Task Load()
@@ -244,7 +242,7 @@
         product = new();
         chosen.Clear();
         share = true;
-        defaultKey = string.Empty;
+        defaultId = string.Empty;
         creating = true;
 
         // Optional, so the form does not wait for them and does without them where they cannot be read.
@@ -270,14 +268,11 @@
         }
     }
 
-    private string Of(string agentId, string levelId) => $"{agentId}/{levelId}";
-
     private async Task Create()
     {
         FirstProduct? first = single ? new() { Kind = product.Kind, StartingVersion = product.StartingVersion, Import = product.Source } : null;
         string[] added = [.. Added.Select(agent => agent.Id)];
-        AgentPick? usual = Levels.Where(option => option.Key == DefaultKey).Select(option => option.Pick).FirstOrDefault();
-        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Single = first, AgentIds = added, ShareAgents = share, DefaultAgent = usual });
+        IdResult made = await Api.Send(new CreateSuite { Name = name, UrlId = urlId, Single = first, AgentIds = added, ShareAgents = share, DefaultAgentId = DefaultId });
         product = new();
 
         // An imported product is not there to open until all of it is.

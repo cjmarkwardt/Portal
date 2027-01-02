@@ -1,4 +1,4 @@
-@* A change's discussion. *@
+@* The discussion of a change or a mission. *@
 <div class="thread">
     @if (Reported)
     {
@@ -7,20 +7,20 @@
             <div class="entry-body">
                 <div class="entry-head">
                     <Who Person="Writer" /> <span class="muted">reported this</span>
-                    @if (editingId != string.Empty && ((CanPrompt && Report is { Length: > 0 }) || View.CanEditReport || View.CanBanReporter))
+                    @if (editingId != string.Empty && ((CanPrompt && Report is { Length: > 0 }) || View!.CanEditReport || View.CanBanReporter))
                     {
                         <More Small="true">
                             @if (CanPrompt && Report is { Length: > 0 })
                             {
-                                <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
+                                <Act Text="@PromptText" Icon="spark" Run="@(() => OnPrompt(Reporting))" />
                             }
-                            @if (View.CanEditReport)
+                            @if (View!.CanEditReport)
                             {
                                 <button type="button" @onclick="() => { editingId = string.Empty; edited = Report ?? string.Empty; }"><Icon Name="edit" />Edit</button>
                             }
                             @if (View.CanBanReporter)
                             {
-                                <BanAct SuiteId="@View.Summary.SuiteId" User="View.Summary.Reporter" Run="Page.Do" />
+                                <BanAct SuiteId="@SuiteId" User="View.Summary.Reporter" Run="Page.Do" />
                             }
                         </More>
                     }
@@ -37,11 +37,11 @@
                 {
                     <Markdown Text="@Report" />
                 }
-                <Attached Files="View.ReportAttachments" />
+                <Attached Files="View!.ReportAttachments" />
             </div>
         </article>
     }
-    @foreach (Comment comment in View.Comments)
+    @foreach (Comment comment in Comments)
     {
         <article class="entry boxed" @key="comment.Id">
             <RoleAvatar Person="comment.Author" />
@@ -58,7 +58,7 @@
                         }
                         else
                         {
-                            <a class="chip" href="@($"{View.Summary.Address}?tab=files")"><Icon Name="file" /><code>@at</code></a>
+                            <a class="chip" href="@($"{View?.Summary.Address}?tab=files")"><Icon Name="file" /><code>@at</code></a>
                         }
                     }
                     @if (editingId != comment.Id && (comment.CanEdit || comment.CanDelete || comment.CanBan || CanPrompt))
@@ -66,7 +66,7 @@
                         <More Small="true">
                             @if (CanPrompt)
                             {
-                                <Act Text="Make Prompt" Icon="spark" Run="@(() => OnPrompt(comment))" />
+                                <Act Text="@PromptText" Icon="spark" Run="@(() => OnPrompt(comment))" />
                             }
                             @if (comment.CanEdit)
                             {
@@ -74,11 +74,11 @@
                             }
                             @if (comment.CanDelete)
                             {
-                                <Act Text="Delete" Icon="close" Class="danger" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View.Summary.Id, CommentId = comment.Id }))" />
+                                <Act Text="Delete" Icon="close" Class="danger" Confirm="Delete this comment?" Run="@(() => Page.Do(new DeleteComment { ChangeId = View?.Summary.Id, CycleId = Mission?.Summary.Id, CommentId = comment.Id }))" />
                             }
                             @if (comment.CanBan)
                             {
-                                <BanAct SuiteId="@View.Summary.SuiteId" User="comment.Author" Run="Page.Do" />
+                                <BanAct SuiteId="@SuiteId" User="comment.Author" Run="Page.Do" />
                             }
                         </More>
                     }
@@ -101,18 +101,18 @@
     }
 </div>
 
-@if (!Reported && View.Comments.Count == 0)
+@if (!Reported && Comments.Count == 0)
 {
     <Blank Icon="message" Text="No comments yet" />
 }
-@if (View.DiscussionLocked)
+@if (IsLocked)
 {
     <p class="muted with-icon"><Icon Name="shield" />Locked</p>
 }
-@if (View.Can.May(PermissionKeys.Report) && (!View.DiscussionLocked || View.Can.May(PermissionKeys.Moderate)))
+@if (Can.May(PermissionKeys.Report) && (!IsLocked || Can.May(PermissionKeys.Moderate)))
 {
     <div class="dock">
-        <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="Write a comment" Rows="2" OnEnter="Send">
+        <Composer SuiteId="@SuiteId" DictateFor="@(Can.May(PermissionKeys.Dictate) ? View?.Summary.ProductId ?? Mission?.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="Write a comment" Rows="2" OnEnter="Send">
             <Act Text="Comment" Run="Send" Disabled="@(text.Trim().Length == 0 && files.Count == 0)" />
         </Composer>
     </div>
@@ -124,15 +124,19 @@
     private string edited = string.Empty;
     private string? editingId;
 
-    /// <summary>Gets or sets the change.</summary>
-    [Parameter, EditorRequired]
-    public ChangeView View { get; set; } = default!;
+    /// <summary>Gets or sets the change whose discussion it is.</summary>
+    [Parameter]
+    public ChangeView? View { get; set; }
+
+    /// <summary>Gets or sets the mission whose discussion it is, where it is no change's.</summary>
+    [Parameter]
+    public CycleView? Mission { get; set; }
 
     /// <summary>Gets or sets the view that reloads after a change.</summary>
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
 
-    /// <summary>Gets or sets what turns a comment into a prepared prompt.</summary>
+    /// <summary>Gets or sets what turns a comment into a prepared prompt, or quotes it to the planner.</summary>
     [Parameter, EditorRequired]
     public Func<Comment, Task> OnPrompt { get; set; } = default!;
 
@@ -144,23 +148,33 @@
     [Parameter]
     public Func<Task>? OnSent { get; set; }
 
-    private string? Report => View.Report;
+    private string SuiteId => View?.Summary.SuiteId ?? Mission!.Summary.SuiteId;
 
-    private bool Reported => Report is { Length: > 0 } || View.ReportAttachments.Count > 0;
+    private IReadOnlyList<string> Can => View?.Can ?? Mission!.Can;
+
+    private IReadOnlyList<Comment> Comments => View?.Comments ?? Mission!.Comments;
+
+    private bool IsLocked => View?.DiscussionLocked ?? Mission!.DiscussionLocked;
+
+    private string PromptText => View is null ? "Quote To Planner" : "Make Prompt";
+
+    private string? Report => View?.Report;
+
+    private bool Reported => Report is { Length: > 0 } || View?.ReportAttachments.Count > 0;
 
     // Whoever wrote the report, which on a replicated change is not who replicated it.
-    private Person Writer => View.ReportAuthor ?? View.Summary.Reporter;
+    private Person Writer => View!.ReportAuthor ?? View.Summary.Reporter;
 
     // The report as a comment, which is what a prompt is made from.
-    private Comment Reporting => new() { Id = string.Empty, Author = Writer, Text = Report ?? string.Empty, Time = View.Summary.Updated, Attachments = View.ReportAttachments };
+    private Comment Reporting => new() { Id = string.Empty, Author = Writer, Text = Report ?? string.Empty, Time = View!.Summary.Updated, Attachments = View.ReportAttachments };
 
-    private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
+    private bool Finished => View?.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
-    private bool CanPrompt => View.Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report;
+    private bool CanPrompt => View is null ? Mission is { Planner: not null, IsInUse: true } : Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report;
 
     private async Task Send()
     {
-        await Page.Do(new AddComment { ChangeId = View.Summary.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
+        await Page.Do(new AddComment { ChangeId = View?.Summary.Id, CycleId = Mission?.Summary.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
         text = string.Empty;
         files.Clear();
         StateHasChanged();
@@ -172,14 +186,14 @@
 
     private async Task SaveReport()
     {
-        await Page.Do(new EditReport { ChangeId = View.Summary.Id, Text = edited });
+        await Page.Do(new EditReport { ChangeId = View!.Summary.Id, Text = edited });
         editingId = null;
         StateHasChanged();
     }
 
     private async Task SaveEdit()
     {
-        await Page.Do(new EditComment { ChangeId = View.Summary.Id, CommentId = editingId!, Text = edited });
+        await Page.Do(new EditComment { ChangeId = View?.Summary.Id, CycleId = Mission?.Summary.Id, CommentId = editingId!, Text = edited });
         editingId = null;
         StateHasChanged();
     }

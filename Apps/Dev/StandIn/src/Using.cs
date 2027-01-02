@@ -1,0 +1,12 @@
+global using System.Globalization;
+global using System.Reflection;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.RegularExpressions;
+global using Markwardt.LiveAi;
+global using Markwardt.LiveAi.Testing;
+global using Markwardt.Portal.Dev.Protocol;
+global using Markwardt.Portal.Dev.Shared;
+global using Markwardt.Portal.Dev.Worker;
+global using Microsoft.AspNetCore.Builder;

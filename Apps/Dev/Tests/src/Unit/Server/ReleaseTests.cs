@@ -51,13 +51,45 @@ public sealed class ReleaseTests
 
         ReleaseView view = await View(rig, release);
         Assert.Equal(first, view.Summary.Version);
-        Assert.Equal("Better.", view.Highlights);
+        Assert.Equal("- Better.", view.Highlights);
         Assert.Equal("app.dll", Assert.Single(view.Files).Name);
         Assert.Equal(change, Assert.Single(view.Changes).ChangeId);
         Assert.Equal(DeployState.None, view.Summary.Deploy);
         Assert.Equal(ChangeState.Released, (await rig.Change(change)).Summary.State);
         await rig.Merged();
         Assert.NotEqual(first, (await rig.Send("manager", new PreviewRelease { LineId = rig.LineId })).Version);
+    }
+
+    [Fact]
+    public async Task ADownloadOfAReleaseGoesOnWhereItStoppedUnlessTheFileChanged()
+    {
+        await using Rig rig = await Rig.Create(listen: true);
+        await rig.Merged();
+        ReleaseView view = await View(rig, await Release(rig));
+        using HttpClient client = new() { BaseAddress = new(rig.App.Urls.First() + "/") };
+        client.DefaultRequestHeaders.Add("X-Test-User", "owner");
+        string address = $"{DevRoutes.Releases}{rig.SuiteId}/{rig.ProductId}/{view.Summary.Version}/files/app.dll";
+        using HttpResponseMessage whole = await client.GetAsync(address);
+        EntityTagHeaderValue tag = whole.Headers.ETag!;
+
+        async Task<(HttpStatusCode, string)> Rest()
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, address);
+            request.Headers.Range = new RangeHeaderValue(2, null);
+            request.Headers.IfRange = new RangeConditionHeaderValue(tag);
+            using HttpResponseMessage response = await client.SendAsync(request);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        Assert.Equal((HttpStatusCode.PartialContent, "ilt"), await Rest());
+
+        // The same size within the same second, which the time alone would not tell.
+        string file = Assert.Single(Directory.GetFiles(rig.Folder, "app.dll", SearchOption.AllDirectories));
+        DateTime written = File.GetLastWriteTimeUtc(file);
+        await File.WriteAllTextAsync(file, "other");
+        File.SetLastWriteTimeUtc(file, written.AddTicks(written.Ticks % TimeSpan.TicksPerSecond == 0 ? 10 : -10));
+
+        Assert.Equal((HttpStatusCode.OK, "other"), await Rest());
     }
 
     [Fact]

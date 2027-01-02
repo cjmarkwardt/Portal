@@ -7,8 +7,9 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="host">This computer.</param>
 /// <param name="lfs">Git LFS.</param>
 /// <param name="sources">Finds what Setup runs on.</param>
+/// <param name="setups">Puts that in place.</param>
 /// <param name="disk">The suites' folders.</param>
-internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs lfs, ISetupSources sources, ISuiteDisk disk) : ISandbox
+internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs lfs, ISetupSources sources, ISetupFolders setups, ISuiteDisk disk) : ISandbox
 {
     private readonly SemaphoreSlim setting = new(1, 1);
 
@@ -35,6 +36,19 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
         ActionRun setup = new() { Space = spec.Space, JobId = "setup", ProductId = spec.Copy.ProductId, Name = spec.Copy.Name, Folder = spec.Copy.Root, Uses = spec.Uses, Script = "", Output = "", ChangeId = spec.Copy.ChangeId, LineId = spec.Copy.LineId };
         string? problem = await Prepare(setup, cancellation);
         return new DirectEnvironment(spec.Copy.Root, problem);
+    }
+
+    /// <inheritdoc />
+    public async Task<IWorkEnvironment> Browse(SuiteSpace space, string key, IReadOnlyList<UsedFolder> folders, CancellationToken cancellation = default)
+    {
+        string root = space.Build(key);
+        await host.Shell("rm -rf \"$1\" && mkdir -p \"$1\"", [root], cancellation);
+        foreach (UsedFolder folder in folders)
+        {
+            await host.Shell("ln -s \"$1\" \"$2\"", [folder.Folder, $"{root}/{folder.Name}"], cancellation);
+        }
+
+        return new BrowsedFolder(root, root, () => host.Shell("rm -rf \"$1\"", [root], CancellationToken.None));
     }
 
     /// <inheritdoc />
@@ -152,7 +166,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
 
             try
             {
-                await host.Shell("mkdir -p \"$2\" && cp -a --reflink=auto \"$1\" \"$2/$3\" && chmod -R u+w \"$2\"", [source.Folder, copy, run.Name], cancellation);
+                await setups.Fill(run, source, copy, cancellation);
 
                 foreach (UsedFolder used in run.Uses)
                 {
@@ -173,7 +187,7 @@ internal sealed class DirectSandbox(WorkerOptions options, IMachine host, ILfs l
             }
             finally
             {
-                await host.Run(new MachineCommand { Arguments = ["rm", "-rf", copy] }, CancellationToken.None);
+                await setups.Remove(run.Space, copy);
             }
         }
         finally

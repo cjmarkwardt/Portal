@@ -94,7 +94,7 @@ public sealed class ModeTests
     }
 
     [Fact]
-    public async Task AChangeInPlanNeitherCompletesNorMergesByItself()
+    public async Task AChangeInPlanDoesNotCompleteByItselfAndItsAutoMergeFollowsTheMark()
     {
         await using Rig rig = await Rig.Create();
         string change = await rig.Report();
@@ -104,10 +104,6 @@ public sealed class ModeTests
         Assert.Equal(ChangeState.Ready, (await rig.Change(change)).Summary.State);
 
         await rig.Send("developer", new SetComplete { ChangeId = change, Complete = true });
-        await rig.Tick();
-        Assert.Equal(ChangeState.Complete, (await rig.Change(change)).Summary.State);
-
-        await rig.Send("developer", new MergeChange { ChangeId = change });
         Assert.Equal(ChangeState.Merging, (await rig.Change(change)).Summary.State);
     }
 
@@ -115,11 +111,9 @@ public sealed class ModeTests
     public async Task ACyclesChangesStartInAct()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 1 } });
+        await rig.AddCycle();
 
-        await rig.Tick();
-
-        Assert.Equal(ChangeMode.Act, Assert.Single((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes).Mode);
+        Assert.Equal(ChangeMode.Act, Assert.Single(await rig.Pick("Tidy up")).Mode);
     }
 
     [Fact]

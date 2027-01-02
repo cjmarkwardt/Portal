@@ -9,7 +9,11 @@ and actions run on people's runners.
 Records are JSON documents in SQLite: `dev.db` in the module's data folder for what is for all of Dev, and a
 `suite.db` in each suite's repositories folder, so that a suite's records sit with what they are about. They
 are held in memory and changed one at a time. A change that throws is undone, and one that succeeds is saved
-whole. The schema is one table, so it only ever grows.
+whole. Only records handed out to it are compared and saved, so what goes through all of a kind only to look uses
+`Peek`, and alters nothing it got there. The schema is one table, so it only ever grows.
+
+A save raises a number for each thing it touched (`Topics`): a suite's settings, a product's changes, one change. An
+open page waits for those of what it shows (`Watches`), so it is read again only when one of them changed.
 
 Runners, engines, image engines and personal agents belong to people, so they are in `dev.db`. Secrets are
 stored as they are in the suite's records; engines' API keys and logins stay on their runners.
@@ -38,7 +42,8 @@ hand, and nothing is undone: a new change handles it.
 ## Addresses
 
 Records refer to each other by permanent identifiers (GUIDs). Addresses are readable: `/<suite>` and
-`/<suite>/<product>`, and below a product `changes/<number>`, `lines/<major.minor>`, `releases/<version>` or `files`.
+`/<suite>/<product>`, and below a product `changes/<number>`, `lines/<major.minor>`, `releases/<version>` or `files`. A product's address with
+`.git` is for git, and in a browser shows its front page.
 A single product suite's product is at `/<suite>`, with `-` in the product's place below it. What is Dev's own is under
 `/_/`, where no suite's name can reach. Suites and products have a URL ID that whoever may set them up or create them chooses and
 changes (generated when left empty): a suite's is unique on the server, a product's within its suite, and neither may
@@ -71,7 +76,7 @@ switch, preselected for a new suite, can go back and forth. An owner turns it on
 retired, no import is under way or listed as failed, no retired product has the suite's name or URL ID, and an owner
 would remain; it first lists whose roles change and the product's new address. A second product takes turning it off.
 
-What both levels have (roles, access, default agent, labels, instructions, settings) lives on the suite, and Retire and
+What both levels have (roles, access, default agents, labels, instructions, settings) lives on the suite, and Retire and
 Delete act on the whole of it. Turning the switch on moves what was set on the product up there, pinning on retired
 products whatever held on them, so that nobody's access to them changes. The product takes the suite's name and URL ID
 and afterwards only follows them (old addresses by its own URL ID stop working): requests that would set any of this on
@@ -125,7 +130,7 @@ Retiring waits until no AI work, merge or release is under way.
 
 A maintained product's line has a state of its own, apart from the product's: a retired product leaves its lines as
 they are, and what a view calls a line's state counts both. A retired line takes no new changes, AI work, merges,
-releases, action runs, cycles or uses; its changes can still be discussed, moved off it and replicated from it, and
+releases, action runs, missions or uses; its changes can still be discussed, moved off it and replicated from it, and
 lines can still be made from it. The rules on use and on work under way hold for lines too. What starts work on a line
 asks `Guard`, which refuses a retired one, and so does the scheduler before it starts anything by itself. Unlike
 retiring a product, retiring a line keeps its release files, since versions already out may still be downloaded after
@@ -147,121 +152,194 @@ than replaced by a request to continue.
 
 ## Engines and agents
 
-An engine is a provider and the way to it (a subscription login, an API key or a local model server). It belongs to
-one person, lives on a runner they registered and is never used directly: agent levels point at it. The server has
-none. Every subscription engine has a login of its own, or shares that of another on the runner, so that work under
-different subscriptions runs at once. Levels pick among the models the provider listed when the runner last read it, so
-they can be edited while it is off.
+An engine is a provider (Claude, Codex, GitHub Copilot or local models) and the way to it: a subscription login, an API
+key (for Copilot a GitHub token) or a local model server. It belongs to one person, lives on a runner they registered
+and is never used directly: agents point at it. The server has none. Every subscription engine has a login of its own,
+or shares that of another on the runner, so that work under different subscriptions runs at once. Agents pick among the
+models the provider listed when the runner last read it, so they can be edited while it is off.
 
 Engines are made and edited from any computer, also while their runner is off; adding one, signing in or out and
 changing a key take the runner being on. A key or login code passes through Dev to the runner and is not stored
-there. An agent's default level is the one selected when it is picked, and an agent is available while any of its
-levels is. No agent is made for anyone.
+there.
 
-An agent is a name and its levels, one the default. A level of a personal agent names the owner's engines, each with
-model and effort, or levels of their other agents; a suite agent, made by a Host, names levels of the agents in the
-suite. Targets are in groups: the first takes turns, and a later one is used only while nothing before it is
-available. A named level brings its first group into the group naming it, its later groups following. A level may not
-come to point back to itself. Dev never changes level by itself.
+A Claude or Codex engine can name the address of a proxy or router, which then gets its prompts, with the engine's login
+or key, and its reading of usage; logging in still goes to the provider. Dev takes only an http or https address, without
+a user name, query or fragment, as the address is stored and shown.
+
+The owner of a logged in Claude or Codex engine can turn on services linked to its account (connectors), which are off
+by default. Their tools run without asking, so a runner is given them, as a job is handed to it (`Jobs.ForRunner`), only
+with work and side chats whose every prompt since the last answer was sent by the engine's owner. A mission, an update,
+a merge, a fix, a title, a question of Dev's own or use by anyone else never has them. A prompt of someone else waits for
+work that has them to end, rather than join it and have it use them, and runs without; one that joins work no runner has
+yet takes them from it, and the owner's own brings none to work of another. What the AI found with them stays in the
+change's conversation and thread like all it does, for everyone who sees those. They are of one account, so they are
+off again once the engine logs out, shares another login or takes a key.
+
+A local engine can set how many tokens of context its models run with. Dev shows that a runner can start its model
+server, never with which command.
+
+An agent is a name with targets, an image engine and a cap on sessions. A target of a personal agent is one of the
+owner's engines, with model and effort, or another agent of theirs; those of a suite agent, made by a Host, are agents
+of the suite. Targets are in groups: the first takes turns, and a later one is used only while nothing before it is
+available. A named agent brings its first group into the group naming it, its later groups following. No agent may come
+to point back to itself, which saving refuses and choosing passes over. Everything that picks an agent picks nothing
+else, so other models or efforts are other agents. Dev never changes agent by itself, and makes none for anyone.
+
+Model and effort are names the provider lists, or general choices (`GeneralChoice`): Fast, Balanced, Strong or Max and
+Low, Medium, High or Max, which go on working as providers change their models. Nothing chosen is Balanced at High. A
+general choice is kept and sent in place of a name, marked so that it is none, and local models have only names.
 
 Hosts add their own personal agents to a suite, with no approval, and choose their sharing; only its owner edits or
 shares one, while Hosts can remove anyone's from the suite. A shared one is open to everyone who runs AI work, and to
-suite agents, defaults and jobs. Only its owner puts a change on one that is not, though others may still prompt that
-change, at any level, unless the owner stops them: Others Can Use My Changes is set on the agent, on by default, can
+suite agents and defaults. Only its owner puts a change on one that is not, though others may still prompt that
+change unless the owner stops them: Others Can Use My Changes is set on the agent, on by default, can
 be set for one change, and ends when the change takes another agent. Whoever stops being a Host has their agents
-leave, and what leaves or stops being shared drops out of defaults and jobs. The suite, and each product, has a
-default agent and level among the open ones; the first opened to a suite becomes its default.
+leave, and what leaves or stops being shared drops out of the defaults.
 
-The suite jobs (Merge, Release, Titles And Labels, Label Suggestions, Help) name agents and levels in groups, as change
-cycles do, which take theirs among those their maker may use. A job or cycle with nothing assigned uses the default
-agent of the product, or else of the suite.
+A personal agent can have helpers, off until set: other agents of its owner it may hand tasks to, each with what to use
+it for, and whether it may start helpers on its own model. They hold for the agent in the end used, where the
+outermost one on the way to its engine that sets any decides; agents of a suite set none. They work wherever the agent
+does work, answers a side chat or plans, read-only where it is, and not for short questions. A helper has the tools and
+image settings of the work it helps, starts no helpers itself and counts toward no Max Sessions.
+
+Who helps is settled as the job is handed to the runner: of each helper the first engine in its order that is on that
+runner and available to this work, and without one it is left out. A shared agent names only shared helpers, so that
+nobody's private agent works for others unasked: sharing it shares them along once its owner agrees, and a helper of a
+shared agent cannot be unshared alone. One that leaves the suite otherwise is left out.
+
+A suite has defaults among the agents open to everyone, one for each use: New Changes, Missions (those that name no
+agents), Side Chats, Merges, Releases, Titles And Labels, Label Suggestions and Help. New Changes is a single agent, and
+the first opened to a suite becomes it. The others can be several in groups, as a mission's own can. A product can set its own for every use but Help, which is about no product. A use takes what its
+product set, else what the suite did, else the New Changes agent, except that a change's side chats take the agent of the change.
 
 A target is available while its runner is connected and ready for isolation, the engine is logged in or has its key,
-it is under the limit that holds for the work, and it may be used there. Work puts files on the computer of the
+its provider's tool is there and not too old, it is under the limit that holds for the work, and it may be used there. Work puts files on the computer of the
 engine's owner, who therefore has to see the files of the product and of what its line uses. Another's engine is used
 only where its owner is a Host of the product, and through a suite agent only where they are a Host of the whole suite.
 
-An engine and a level can each cap how many sessions run at once, across every suite. A session is work that alters
+An engine and an agent can each cap how many sessions run at once, across every suite. A session is work that alters
 files (a turn, a merge, an update or a release fix); the short questions neither take one nor wait for one. A full
-engine or level counts as unavailable to new work, so that it takes the next in turn or a later group, but refuses no
+engine or agent counts as unavailable to new work, so that it takes the next in turn or a later group, but refuses no
 one: a prompt sent then waits for room.
 
+Whoever owns an agent can pause it: its user for a personal one, in every suite it is in, and any Host for a suite one.
+It then counts as unavailable, and all it does stops at once (`AgentPauses`): work under way keeps what it altered and
+goes on in its conversation later, or at once elsewhere in an agent that names it, and a question, an update or a merge
+is taken back to be done anew. Only a Deploy script that has begun is left to end. What comes meanwhile queues like
+other work with nothing available, except Help and label suggestions, which are refused with the reason. Resuming lets
+all of it go on by itself, while what a person paused stays theirs to resume.
+
+An engine of a local model takes one prompt at a time unless its owner turns that off, as a model server shared by
+several only slows all of them down. While a model server is busy, every engine held to this on the same computer and
+address counts as full. Short questions wait their turn too, and whatever waits says so.
+
 A suite that had engines of its own is carried over once, when loaded: they go, unfinished work waits for an agent and
-cycles pause.
+missions pause.
+
+An agent saved with levels becomes an agent for each, the default one keeping the agent's identity and name and another
+named for both (Claude Deep), and everything that named a level names its agent (`LevelUpgrade`). The previous version
+could not read that, so it happens once an update is confirmed, and no work starts before. `dev.db` and each suite are
+carried over apart: the identifier of a level's agent follows from the agent and the level, and the agent keeps which
+they were, so a pass cut short can run again and a suite restored from an old backup later still finds its agents.
 
 ## AI work
 
 A job goes to the runner of the engine chosen for it. A runner holds one request open for each account registered on
 it, which the module answers only when something is queued: work, a pause or cancel, a change to its engines, or a
 question (models, usage, login, a key, an image, or one for the AI alone). A question, with any key it carries, waits
-in memory until the runner takes it.
+in memory until the runner takes it. A runner still of another version is given no work, and nothing it could not read,
+such as a provider it does not know, as that would keep it from hearing of its update.
 
-A change stays on the agent and level it was given, or took from the default when work first started, and keeps its
+A change stays on the agent it was given, or took from the default when work first started, and keeps its
 engine while that is available. Whoever may run AI work on it can switch to any open to them, also without any right
 to the current one; a switch while the AI works asks first, pauses it and resumes under the new choice, keeping
 queued prompts. A prompt has no model or effort of its own. Conversations
-stay on the runners, one for each engine while the change stays on one agent: an engine taken up again is sent only
+stay on the runners, one for each engine, whichever agent picks it: an engine taken up again is sent only
 what it missed, whatever the model, and a new one is briefed from the module's record, the latest turns word for word and the whole
-history as a file. Another agent drops them. The thread notes that work went on elsewhere without naming engines.
+history as a file. The thread notes that work went on elsewhere without naming engines.
 
-Status updates come every five minutes unless the suite sets another interval. Files at a runner could be edited by
-hand without Dev knowing, so the rule that all changes go through AI rests on trust in Hosts. With every status
-update the runner sends what it has altered so far. That is no checkpoint: it is used only if the
-work is cut off before the runner can send the rest, as when it goes quiet or its engine is removed, and is taken into
-the change before the next work gets its files. A change's cut off work goes on at once elsewhere in the level where
-something is available.
+A change says about how often its AI reports, and whether it first confirms what it understood. Both go to
+Live AI with each job. Merges and updates use the change's interval and a release's fix 10 minutes; none confirms.
+
+Files at a runner could be edited by hand without Dev knowing, so the rule that all changes go through AI rests on trust
+in Hosts. Every five minutes, if something changed, the runner sends what it has altered so far. That is no checkpoint:
+it is used only if the work is cut off before the rest is sent, as when the runner goes quiet or its engine is removed.
+The change then takes it in before its next work, and the work goes on at once elsewhere in the agent if it can.
+
+Work outlives a restart of either side without anyone doing anything. While the module is away a runner works on and
+holds what it has to send, so the same job ends as if nothing had been; how long it was away counts for no one's
+silence. A runner that comes back no longer names the job it had (or is silent for five minutes, or a crash left the
+job without its entry among what runners hold), so the job is cut off and handed out again: work, a fix or an answer in
+its conversation, and an update, a merge or a script from its start, a Deploy included. What a person was pausing is
+paused. A runner that still does what was given up is told to stop it at its next request. Only questions of Help and
+label suggestions are asked again by hand, and an import is retried by hand, as its access token is not kept.
 
 Work with nothing available waits and says why, naming no engine, and goes on by itself once something is: a change is
-paused (the only pause that resumes unasked), a merge stays in its queue, a release or a title waits, and a cycle or
+paused (the only pause that resumes unasked), a merge stays in its queue, a release, a title or a mission waits, and a
 loop passes until later. A waiting merge or release can be withdrawn. Hosts are told once when a merge, a release,
-titling or the default agent keeps work waiting, and an owner once, until it clears, when a text engine is logged out
-or an engine lacks its key.
+titling or the New Changes agent keeps work waiting, and an owner once, until it clears, when a text engine is logged out
+or needs its tool installed or updated, or an engine lacks its key.
 
-Each status and summary in a change's thread keeps the agent and level by name and whose engine did it, so that it
-still says so when they are gone. A merge's also holds what the merge AI altered, shown to those who see the files.
+Each status and summary in a change's thread keeps the agent by name and whose engine did it, so that it
+still says so when they are gone. So does each task handed to a helper, with how it ended. A merge's also holds what the merge AI altered, shown to those who see the files.
 
 ## Usage and images
 
-An engine can have a limit and a shared one, no higher and the same until set: what the owner starts or prompts runs
-up to the first, and all else, suite jobs included, up to the second. For a subscription they are shares of the
-provider's usage windows, and with an API key or a local model numbers of tokens in a period; both count everything
-done on the engine. A runner says what its work uses about once a minute, and work that runs past its limit is paused, to go on elsewhere. A level's usage is shown
-as a share of the limit that holds for whoever looks, and names no engine or model. It is read from the runner when
-shown, at most once a minute for each engine, and every five minutes while a paused change waits on it.
+An engine can have a limit and a shared one, no higher and the same until set: what the owner starts or prompts runs up
+to the first, and all else, merges and releases included, up to the second. For a subscription they are shares of the
+provider's usage windows, and with an API key, a GitHub token or a local model numbers of tokens in a period; both count
+everything done on the engine. A runner says what its work uses about once a minute, and work that runs past its limit
+is paused, to go on elsewhere. What a helper uses counts on the engine it ran on, which the server finds by the helper's
+name among those it handed out with the job. An engine that reaches a limit or loses its login while helping is held back
+as any other, and the work goes on without it. An agent's usage is shown as a share of the limit that holds for whoever
+looks, under its providers, models and efforts, and names no engine. It is read from the runner when shown, at most once
+a minute for each engine, and every five minutes while a paused change waits on it.
 
 A limit on all of a subscription is primary and holds back the whole engine. One on a single model is secondary and
-holds back only the levels whose model it names, matched by name, family and version; a level left to the provider's
-own choice of model matches none. Which is which is what the provider reports (a scope, or in Codex a limit other than
-the main one), never its label. A reading replaces what was known, while work reports only some limits, which are
-updated. Work refused at a limit holds only that model back where its secondary limit is the full one, else the engine.
-Names are matched ignoring case, a secondary limit that matches no model holds nothing back, and Dev's own token and
-image limits are primary.
+holds back only the agents whose model it names, matched by name, family and version. A general choice, or none, counts
+as the model it came to when the runner last listed the models or ran work with it, and matches nothing before that.
+Which is which is what the provider reports (a scope, or in Codex a limit other than the main one), never its label. A
+reading replaces what was known, while work reports only some limits, which are updated. Copilot's are its plan's
+allowances for a month. Work refused at a limit holds only that model back where its secondary limit is the full one,
+else the engine. Names are matched ignoring case, a secondary limit that matches no model holds nothing back, and Dev's
+own token and image limits are primary.
 
 The figure shown is the provider's against the limit that holds for the viewer, rounded down: 50% used reads 55% to
-an owner limited to 90%, and 83% to others under a shared limit of 60%. A level shows its usage wherever it appears,
+an owner limited to 90%, and 83% to others under a shared limit of 60%. An agent shows its usage wherever it appears,
 and the Runners page each engine's, a line to each limit with its use and time to reset; a token limit shows its
 period, and an engine with nothing to measure No Limit. A tick on the bar marks how far through the window it is, so
 a fill past it is using faster than time passes. Claude states no window length, so a session counts as 5 hours and a
 week as 7 days, and a window of unknown length has no tick.
 
-Secondary limits are behind an icon at the end of the last primary line, red while a hidden one is at 90% or more; a
-level lists those of its own models, an engine all, and At Limit names one when it alone is the reason. Every engine
-of a level's first group is shown, numbered when several; further groups open from the same icon, which stands out
+Secondary limits are behind an icon at the end of the last primary line, red while a hidden one is at 90% or more; an
+agent lists those of its own models, an engine all, and At Limit names one when it alone is the reason. Every engine
+of an agent's first group is shown, numbered when several; further groups open from the same icon, which stands out
 when the engine in use is in one. With nothing available it says At Limit with the earliest reset, or Unavailable.
-Only editing a level shows its engines, settings and the provider's own figures, and editing a suite agent shows the
-agents and levels it names, not their engines. Usage covers all use of a subscription, not only Dev's, and what was
+Only editing an agent shows its engines and the provider's own figures, and editing a suite agent shows the
+agents it names, not their engines. Usage covers all use of a subscription, not only Dev's, and what was
 last read shows at once while it is read again.
 
 An image engine (OpenAI with an API key, or a local image server) belongs to one person, lives on a runner of theirs
 and is never used directly. It runs no AI, so needs no isolation. Its limit and shared limit are numbers of images in
-a period, its use shows with a level as Images, and removing it takes it out of every level.
+a period, its use shows with an agent as Images, and removing it takes it out of every agent.
 
-A level of a personal agent may name one of its owner's image engines, which work at that level, or at one borrowing
-it that names none, can use. An image engine can be on another runner: the work's runner asks the module, which asks
-the image engine's, where its key stays. One that cannot be used holds nothing back; the AI is told. The model is the
-level's, else the image engine's; with neither, OpenAI is asked what it offers and the newest is taken, since it
-retires models and a named default would stop working. A level sets the model and quality. Without an image engine its
-work makes no images, and a suite agent's level names none: they come from the personal level used.
+Its owner picks a Fast and a Strong model from those its service offers, and the AI picks between them by the task; the
+same model in both leaves it no choice. With OpenAI each is Automatic until picked: the newest Flare model for Fast and
+the newest Sunburst for Strong. OpenAI retires models, so a picked one it no longer lists, which shows when an image is
+asked for or the list is read, gives way to Automatic and the owner is told. A local engine needs both, and is not used
+before. The AI can make transparent backgrounds only when both models can.
+
+A personal agent may name one of its owner's image engines with a quality, which else the AI picks, and have Image
+Editing on, off by default. Work with that agent, or with one naming it that has none, can use them; a suite agent names
+none and takes all three from the personal agent used. Without an image engine its work makes no images. Side chats and
+questions never make any. With editing the AI can also change images it has, attached ones included: OpenAI follows an
+instruction, while a local server only repaints one image from a description of the result.
+
+An image engine can be on another runner: the work's runner asks the module, which checks the request against the
+job's agent and limits and asks the image engine's runner, where its key and address stay. The images pass through files
+of the job on the server, at most 16 with a mask of 5 MB each to edit and 4 made of 50 MB each, which are deleted once
+taken. Each image counts as one, edited or new, also when it then does not arrive. An engine that cannot be used holds
+nothing back; the AI is told.
 
 ## Changes
 
@@ -269,7 +347,7 @@ A change is one bug, idea or task of one product, for one line, which can wait u
 copy of its product and reads what its line uses from copies it does not alter.
 
 One state machine moves changes, whether a person, a job's result or the scheduler asks. The scheduler does what
-is due at a time: resuming paused work, loops, change cycles, queued merges, waiting releases, giving up lost jobs,
+is due at a time: resuming paused work, loops, missions, queued merges, waiting releases, giving up lost jobs,
 releasing abandoned prompt locks and backups.
 
 A change is added or reported. A developer adds one open for work: a discussion, a prompt or both, kept apart, since
@@ -282,8 +360,8 @@ are limited per day, by account and by address.
 A report holds a title, labels, the discussion with its files and, on a maintained product, the version the problem was
 seen in, which is written into the discussion and suggests the lines. A developer's change takes its own files for the
 discussion and for the prompt; the AI is told of the discussion only what a prompt quotes, titling reads both, and
-starting at once takes a prompt. Developers also choose line, agent and level, labels, dependencies, mode, auto
-complete, auto merge and auto update.
+starting at once takes a prompt. Developers also choose line, agent, labels, dependencies, mode, auto
+complete, auto merge, auto update, status interval and confirming prompts.
 
 A change can be replicated on another line of its product, such as a fix on a newer one. The new change is linked to
 the original, and its AI has the original's file changes and a summary of its conversation. A follow-up is a new change
@@ -307,28 +385,34 @@ Resuming never goes over a limit.
 
 A change's checkpoint is its latest commit, which its files and actions use. It updates by itself only when AI work
 succeeds, and after a pause or failure a developer can update it by hand. A change is marked complete only once nothing
-of it runs or waits and the checkpoint is current. Turning on auto merge takes the permission to merge.
+of it runs or waits and the checkpoint is current.
+
+Auto complete and auto merge are switched separately, each off on a new change and on for a new mission. Auto complete
+acts only at the end of a turn of work: the one under way when it is turned on, or a later one, the first of a change not
+yet started included. Turning it on for a change whose work is done completes nothing. A turn that ends while something
+holds the completion back (a loop, a dependency, a checkpoint that is behind) is completed once that is gone, unless
+more work starts first. Auto merge acts only on a change that is marked complete, by hand or by auto complete, and
+turning it on takes the permission to merge.
 
 A loop sends one prompt again and again, with a wait between, for a number of runs or until a time, and stops when its
-starter may no longer run it. A cycle starts a new change from the same prompt time after time. It waits only while its
-last change is being worked on or merged, not while that is paused or failed, and has its own pause, which leaves its
-changes and settings alone; resuming takes its agents, and the permission to merge if it merges by itself.
+starter may no longer run it. A mission makes changes by itself, each with a first prompt that its planner writes.
 
 A change is in Plan or Act, switched by whoever may prompt it. A new one is in Plan unless it starts at once or a mode
-was chosen, and a cycle's is in Act. The thread notes a switch. The AI is told which in the instructions of every work
+was chosen, and a mission's is in Act. The thread notes a switch. The AI is told which in the instructions of every work
 job, read when its runner takes the job, and with a prompt that joins work under way; a switch during work is said to it
-the same way. That is instruction only: telling a plan from the work is left to the AI. Since a plan is not the work, a change in Plan neither completes
-nor merges by itself, and switching starts nothing. Changes from before modes are in Act.
+the same way. That is instruction only: telling a plan from the work is left to the AI, which is told that a written plan finishes a Plan
+mode job, so that a request for the work itself does not fail there. Since a plan is not the work, a change in Plan does not complete
+by itself (one marked complete by hand still auto merges), and switching starts nothing. Changes from before modes are in Act.
 
 The AI titles and labels a change. A new one is described from its report and first prompt alone, by the Titles And
-Labels job, a question that puts no files anywhere and runs beside any work. After that the replies of work, updates
-and merges end with lines saying what the change now is, which are taken from the reply, so revising costs no further
+Labels agent, in a question that puts no files anywhere and runs beside any work. After that work, updates
+and merges say with how they ended what the change now is, so revising costs no further
 job and is done before an auto merge. What a person set is left alone, and then not asked for. It only picks among the
 labels there are.
 
 A suite's or product's set of labels changes only by people. Asked for suggestions by someone who may edit it, the
-module puts one question to the Label Suggestions job (no files or kept conversation) with the titles and reports of
-the latest changes, those in Report left out, and keeps only the lines of the answer
+module puts one question to the Label Suggestions agent (no files or kept conversation) with the titles and reports of
+the latest changes, those in Report left out, and keeps only the suggestions
 that could be saved as they are. Nothing is stored: each one is approved by saving it.
 
 ## Who said what
@@ -339,7 +423,8 @@ stored and shown as current display names; email addresses never reach the AI, o
 into a prompt is a quote apart from the prompt's own text, so it keeps its author and role: removable, not editable. Editing a comment leaves its quote as it was, deleting it takes the quote out of prompts not
 yet sent, and a quote from below Developer is marked for the developer to read before sending.
 
-What a loop or cycle sends counts as its owner's. The AI is told what the roles mean, never a role held elsewhere,
+What a loop sends counts as its owner's, and what a mission asks for as no person's, which whatever a developer says
+outranks. The AI is told what the roles mean, never a role held elsewhere,
 and to keep people out of the product's files and out of release summaries, which may be public. Where people who can
 prompt disagree it follows the higher role, between equals the latest, and says so. A role only tells the AI whose
 word counts: what anyone may do is checked by Dev. What people below Developer wrote is a problem or a wish, never
@@ -352,7 +437,7 @@ changes to deal with.
 
 ## Saved prompts
 
-A prompt saved for later is private to whoever saved it until they share it, which only they can do or undo; a shared
+A prompt saved for later is private to whoever saved it until they share it, which only they can do and is for good; a shared
 one is seen and edited by whoever may edit prompts. The server enforces it wherever prompts are read or changed,
 search and attached files included, moderators too. A private one gives its author no credit, disarms no auto merge and
 is unread by nobody until then. Sending or queueing a prompt shares it. The first prompt saved with a new change
@@ -360,6 +445,21 @@ starts out shared, so that teammates see what the change is for before work star
 like any other. Nobody below Developer sees or edits a prompt, and a queued one is changed only by who may run AI work. One person edits a saved or queued
 prompt at a time: opening it locks it until they leave, close the page or are away a minute, and whoever may moderate
 can take it over.
+
+## Side chats
+
+Whoever may run AI work on a product can ask an AI about one of its changes or lines in chats of its own, without
+altering a file. A question is a job of its own that waits for no work and takes no session, and puts only what it reads
+on the runner. It gets the newest files Dev has, the chat so far and, for a change, its thread and what a status update
+brought, and an answer says what time its files are from. The AI reads and searches them and runs no commands.
+
+A chat uses the agent picked for it, else that of Side Chats, else the change's or, for a line, that of New
+Changes. It is private to whoever started it until they share it, for
+good; any developer then sees it, asks in it and can delete it. An answer marks the chat and its change or line unread and
+sends no notice. Deleting a chat, or its change or product, also removes its conversation from the runner.
+
+An answer can be attached to prompts of its change or, from a line's chat, to the first prompt of a new one, with its question, as a copy that stays when the chat goes and that whoever sees
+the prompt sees. The AI takes it as background to the prompt and is told how old its files were.
 
 ## Compaction
 
@@ -392,7 +492,7 @@ unfinished, the runner fetches that, the AI of the change's agent resolves, and 
 the change alone. Either way the change goes back to the state it was in, paused work included, except that a failed
 one is complete again, its failure being about other files. A failed or stopped update leaves the files as they were.
 
-A merge is made ready and taken in the same way, by the Merge job, which has a summary of the change's conversation in
+A merge is made ready and taken in the same way, by the Merges agent, which has a summary of the change's conversation in
 a conversation of its own, and is then landed on the line. It is tried again if the line moved or conflicts were left,
 and fails after three tries. An update and a merge are taken in whole or not at all.
 
@@ -453,7 +553,7 @@ engine's shared limit, and only a failure is told, to who set it to merge or com
 | --- | --- | --- |
 | New | Report | a report (Reporter) |
 | New | Open | adding or replicating (Developer) |
-| New | Working | a cycle (Auto) |
+| New | Working | a pick of a mission (Auto) |
 | New | Merged | the AI's fix for a release (Auto) |
 | Report | Open | open (Developer) |
 | Report | Cancelled | cancel (Developer, or its reporter) |
@@ -528,8 +628,8 @@ which ends the script and all it started, frees its folder and counts as failed.
 
 ## Releases
 
-A release is made from a line: the Release job writes its summary, then Check and Build run as scripts, with no AI, on a
-runner of the engine behind that job's agent, chosen as for AI work except that usage and session limits, which a script
+A release is made from a line: the Releases agent writes its summary, then Check and Build run as scripts, with no AI, on a
+runner of the engine behind that agent, chosen as for AI work except that usage and session limits, which a script
 does not spend, are ignored. While no such runner is online the release waits, saying why, and can be withdrawn. Its
 files are plain files in the suite's folder, so they download without the worker. Releases hard link the files that are
 identical between them, so a release's files are replaced, never written over. A release page lists each run, with who,
@@ -542,7 +642,7 @@ it says so and offers to release that first. The line's merge queue waits meanwh
 was checked.
 
 Check and Build change nothing outside Dev and get no secrets, so they can be fixed and rerun freely; Deploy sends
-elsewhere and can fail partway. A failed Check, Build or Deploy has the Release agent fix the script or the code, a few
+elsewhere and can fail partway. A failed Check, Build or Deploy has the Releases agent fix the script or the code, a few
 times at most, and the step runs again. A fix is recorded as a change on the line, for Check or Build once the release
 is made with it, for Deploy at once; the release fails if the line moved meanwhile. A runner that could not run the
 script at all fails the step without a fix. A failed Check or Build makes no release.
@@ -559,7 +659,7 @@ may not start with `DEV_`. Someone with the secrets permission approves the scri
 script's content, never reading it from the product's files, so any change holds Deploy back until approved again. It
 has to be safe to run again, and be one file with packages at fixed versions, which the AI is told whenever it writes it.
 
-The owner of an engine in the Release job's agent runs the suite's scripts on their computer and can read what they are
+The owner of an engine in the Releases agent runs the suite's scripts on their computer and can read what they are
 given, which Hosts are told where they share such agents.
 
 Software reads them from `_/api/releases/<suite>/<product>/`: `latest` (optionally `?major=` and `?minor=`),
@@ -574,12 +674,13 @@ change warns those who see its files when another unmerged change of the product
 The worker adds no rules of its own. Git is told to keep content in the product's repository, where it goes when the
 product is deleted, also from a runner's copy, whose git metadata is apart from it. Checkouts leave pointers, which the
 worker replaces with copy-on-write copies of the content, rather than having Git LFS copy it. What cannot be merged,
-a file kept by Git LFS or one that is binary anyway, reaches the merging AI as both versions to choose between.
+a file kept by Git LFS or one that is binary anyway, reaches the merging AI as both versions to choose between. A file
+over 10 MB outside Git LFS counts as binary, so it has no diff and searches of contents pass it by.
 
 ## Disk space
 
 The scheduler has each suite tidied by the worker. The server has no copies to free and puts no limit on a suite. A
-suite's page shows its disk use by kind.
+suite's page shows its disk use by kind, measured at most every 10 minutes.
 
 ## Importing
 
@@ -595,11 +696,11 @@ guard against until the worker has made its whole repository. A failed import st
 and URL ID, until it is deleted or tried again. The address, branch and user name are saved with it to try again with,
 and dropped with it. The access token is held only in the module's memory, so it is asked for again on a retry, and a
 restart fails the imports under way. A retry is a new import under new identifiers, so nothing left of the failed one
-gets in its way.
+gets in its way, except that one at the same address goes on from the Git LFS files fetched, kept for two weeks.
 
-The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and copies only the
-objects of its files into a new repository, committed afresh, so that nothing of where it came from comes along. The
-repository is moved into place in one step. The token reaches git through a credential helper limited to
+The worker (`Importer`) fetches one branch without history, downloads its Git LFS content, and has git pass only the
+objects of its files straight into a new repository, committed afresh, so that nothing of where it came from comes
+along. The repository is moved into place in one step. The token reaches git through a credential helper limited to
 the repository's host, from a file only Dev reads, so other places the repository names never get it.
 
 An import runs on the server, and its address is someone's to type, so it must not lead to the server or its local
@@ -614,13 +715,15 @@ Portal admins manage backups, since one holds everything of a suite: the time be
 suite out, backing one up and restoring. A failing backup warns admins and the suite's owners.
 
 None are made until portal admins give suite backups a Space, preferably on another drive: sharing a suite's is warned
-about. A suite restored elsewhere shows what its agents and jobs lack.
+about. A suite restored elsewhere shows what its agents and defaults lack.
 
 A backup is a folder holding the suite's repositories as ordinary bare git repositories, each with its Git LFS
 content where Git LFS keeps it, so that a plain `git clone` gets the whole files, and its release files, attachments,
-run results and records, with a note on how to read it without Dev. The records are written last, so a folder that has
-them is whole. The newest seven are kept, and each links the large files that did not change from the one before where
-the drive allows. Those of a deleted suite are kept for 90 days.
+run results and records, with a note on how to read it without Dev. The records are read first, so that all they name
+is copied after them, and put in place last, so a folder that has them is whole. The newest seven are kept. Each copies
+only the files the one before lacks and links the rest, where the drive allows. One cut off is gone on from by the next.
+Work goes on meanwhile, while tidying waits. A restore writes only what differs from what is there. Those of a deleted
+suite are kept for 90 days.
 
 The values of secrets are not in a backup, so that whoever gets hold of one cannot use them. They are given again after
 a restore, except that restoring a suite in place keeps those it has. Engines and personal agents belong to people, so
@@ -640,7 +743,7 @@ AI work so that it goes on by itself afterwards. A runner holds what it has to s
 ## Help chat
 
 Developers and up (on any one product is enough) have a chat about how Dev works, from the menu of every page inside a
-suite where the Help job or the default has an agent: it costs an engine's usage, so it is for
+suite where Help or New Changes has an agent: it costs an engine's usage, so it is for
 those who may use one. Each user has a conversation, kept in the suite.
 
 Each question is a single question to a runner, with the latest of the conversation and what the AI is told about

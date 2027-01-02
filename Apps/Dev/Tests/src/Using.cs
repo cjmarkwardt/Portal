@@ -30,3 +30,6 @@ global using Microsoft.AspNetCore.Components.Rendering;
 global using Microsoft.AspNetCore.Components.Web;
 global using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 global using Microsoft.Extensions.Logging.Abstractions;
+global using Markwardt.Portal.Dev.StandIn;
+global using Markwardt.LiveAi;
+global using Markwardt.LiveAi.Testing;

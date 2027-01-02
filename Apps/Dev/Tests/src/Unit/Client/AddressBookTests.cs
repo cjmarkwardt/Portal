@@ -54,6 +54,8 @@ public sealed class AddressBookTests
     [InlineData("_/suites/s", true, true)]
     [InlineData("runners/app", true, false)]
     [InlineData("s/-/changes/1", true, false)]
+    [InlineData("s.git", true, false)]
+    [InlineData("s/p.git", true, false)]
     [InlineData("_/changes/c", true, false)]
     public void APathSaysByItsFormWhetherItMayNameASuiteOrWhatIsInOne(string path, bool isEntity, bool isSuiteRoot)
         => Assert.Equal((isEntity, isSuiteRoot), (path.IsEntity, path.IsSuiteRoot));

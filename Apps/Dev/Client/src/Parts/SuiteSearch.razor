@@ -40,5 +40,8 @@
     protected override string Key => $"{SuiteId} {Text}";
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { SuiteId = SuiteId };
+
+    /// <inheritdoc />
     protected override async Task Load() => results = (await Api.Send(new Search { SuiteId = SuiteId, Text = Text })).Results;
 }

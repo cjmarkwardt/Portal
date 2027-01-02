@@ -31,14 +31,23 @@ Assigning data that already exists elsewhere is a move. It needs maintenance, an
 maintenance from being turned off and backups and restores from running. It is refused where the target already
 has files or too little room.
 
+Within one device, data is renamed, which takes no time or room. To another, or where a drive is mounted inside what
+moves (which a rename would leave behind), it is copied. A rename that turns out to cross mounts after all is taken
+back, and that data copied.
+
 A move is journaled in the database and goes through three phases, resumed or undone after a restart:
 
-1. **Copy** into a folder beside the target named for the move, with `cp -a`, which keeps modes, times, links and
-   hard links. The copy is then compared byte by byte, and every file recorded. A failure here removes only the
-   copy.
-2. **Place** renames the copies into position and records the new assignment.
+1. **Copy**, of what is not renamed, into a folder beside the target named for the move. `cp -a --attributes-only` makes
+   everything but the contents, keeping modes, times, links and hard links; each file is then read once, hashed
+   and written. Once all is flushed to the drive, every copy is read back from it and its hash compared. A failure here
+   removes only the copy.
+2. **Place** renames the copies, or the data itself, into position, flushes that and records the new assignment. A
+   failure before it is recorded removes the copies, and renames back what was renamed.
 3. **Clean** removes from the old place only files that match the record. Anything added or changed since stays
    and is reported.
+
+The records of what was copied are a file with a line for each in `moves/` in the data folder, what is in a folder
+before the folder, and are never held in memory as a whole.
 
 What a later move has made the data again is not deleted as the old copy of an earlier one. No link is ever
 followed when deleting.

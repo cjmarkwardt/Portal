@@ -37,6 +37,9 @@ public sealed record ProductView
     /// <summary>Whether in use.</summary>
     public required LifeState State { get; init; }
 
+    /// <summary>Whether a side chat of its line holds an answer the viewer waits for and has not seen.</summary>
+    public bool HasUnreadAnswer { get; init; } = false;
+
     /// <summary>What the viewer may do on it.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 
@@ -76,11 +79,11 @@ public sealed record ProductView
     /// <summary>Its lines, newest first.</summary>
     public IReadOnlyList<LineSummary> Lines { get; init; } = [];
 
+    /// <summary>The unfinished changes of its lines, for those who see changes.</summary>
+    public IReadOnlyList<LineCount> Unfinished { get; init; } = [];
+
     /// <summary>Its releases, newest first.</summary>
     public IReadOnlyList<ReleaseSummary> Releases { get; init; } = [];
-
-    /// <summary>Its change cycles.</summary>
-    public IReadOnlyList<CycleInfo> Cycles { get; init; } = [];
 
     /// <summary>Download tokens, for those who manage releases.</summary>
     public IReadOnlyList<DownloadToken> Tokens { get; init; } = [];
@@ -93,12 +96,6 @@ public sealed record ProductView
 
     /// <summary>The major number a new major line would get.</summary>
     public int NextMajor { get; init; } = 0;
-
-    /// <summary>The agents the viewer may give a cycle.</summary>
-    public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
-
-    /// <summary>What a cycle without agents of its own uses.</summary>
-    public AgentPick? DefaultAgent { get; init; }
 
     /// <summary>For others, that no agent is set up.</summary>
     public bool HasNoAgent { get; init; } = false;

@@ -25,11 +25,39 @@ public static class DevRoutes
     /// <summary>GET a zip of what the query names: <c>product</c> with <c>line</c>, <c>release</c> or <c>change</c>.</summary>
     public static readonly string Zip = "_/api/zip";
 
-    /// <summary>GET the content of one of a job's files, followed by the job, then the query <c>sha256</c>.</summary>
+    /// <summary>GET one file of what the query names as for <see cref="Zip" />, with its <c>path</c>, as it is.</summary>
+    public static readonly string File = "_/api/file";
+
+    /// <summary>
+    /// POST a fetch of git with its first protocol, followed by the job, a slash and the product; answers what git does.
+    /// Only the commits the job was given can be asked for.
+    /// </summary>
+    public static readonly string RunnerFetch = "_/api/runner/fetch/";
+
+    /// <summary>
+    /// GET a content that a state of the job names, in part when asked with <c>Range</c>, or POST one Dev asked for after
+    /// a push, in parts with the query <c>offset</c> and <c>size</c>; followed by the job, the product and the content's
+    /// checksum with slashes between.
+    /// </summary>
+    public static readonly string RunnerLfs = "_/api/runner/lfs/";
+
+    /// <summary>
+    /// POST a pack of git in parts with the query <c>commit</c>, <c>upload</c>, <c>offset</c> and <c>size</c>, followed by
+    /// the job; answers a <see cref="PushReceived" /> once it is whole.
+    /// </summary>
+    public static readonly string RunnerPush = "_/api/runner/push/";
+
+    /// <summary>GET a file attached to what a job was asked, or a release file it was given, followed by the job, then the query <c>id</c>.</summary>
     public static readonly string RunnerBlob = "_/api/runner/blob/";
 
     /// <summary>POST the content of a file a job made, followed by the job, then the query <c>name</c>; in parts as an attachment is.</summary>
     public static readonly string RunnerUpload = "_/api/runner/upload/";
+
+    /// <summary>
+    /// GET or POST a file of a request for images, followed by the job, the request and the file's name as
+    /// <see cref="ImageFiles" /> gives it, with slashes between; sent in parts as an attachment is.
+    /// </summary>
+    public static readonly string RunnerImage = "_/api/runner/image/";
 
     /// <summary>GET the runner for a platform, followed by <c>linux</c> or <c>windows</c>.</summary>
     public static readonly string RunnerDownload = "_/runner/";

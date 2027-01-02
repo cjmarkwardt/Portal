@@ -157,8 +157,9 @@ alone. The Privacy page says what is kept, why and for how long.
 A zip of the account's details, avatar, contacts, blocks, messages and their files, notices and which kinds it
 gets, reports it made and records of mail to it (without bodies, which hold codes), plus `modules/<id>/`, written
 by each running module's `IPortalModuleHooks.Export`. Nothing of others is in it but their display names and what
-they sent the account, and no address hashes. It is built in a file that is unlinked at once, one at a time for
-each account.
+they sent the account, and no address hashes. It is sent as it is made, one at a time for each account. What the
+database holds is collected first, so that a failure there is still answered as one; a later one cuts the download
+off without the zip's end.
 
 ## Mail
 

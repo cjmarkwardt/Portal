@@ -11,8 +11,9 @@ internal interface IWeb
     /// <summary>Answers a request, turning what a user should hear into <c>{"error":"..."}</c>.</summary>
     /// <param name="context">The request.</param>
     /// <param name="handle">Does the work.</param>
+    /// <param name="isRunner">Whether a runner asks, which tries again by itself what is refused only for now.</param>
     /// <returns>The result.</returns>
-    Task<IResult> Answer(HttpContext context, Func<Task<IResult>> handle);
+    Task<IResult> Answer(HttpContext context, Func<Task<IResult>> handle, bool isRunner = false);
 
     /// <summary>Requires the header that other sites cannot send.</summary>
     /// <param name="context">The request.</param>
@@ -50,7 +51,7 @@ internal sealed class Web(IAccess access, [FromKeyedServices(DevModule.Key)] IPo
     }
 
     /// <inheritdoc />
-    public async Task<IResult> Answer(HttpContext context, Func<Task<IResult>> handle)
+    public async Task<IResult> Answer(HttpContext context, Func<Task<IResult>> handle, bool isRunner = false)
     {
         try
         {
@@ -58,7 +59,8 @@ internal sealed class Web(IAccess access, [FromKeyedServices(DevModule.Key)] IPo
         }
         catch (DevException exception)
         {
-            return Error(exception.Message, exception.Status == 503 ? StatusCodes.Status400BadRequest : exception.Status);
+            // A runner sends again what is refused only for now, while a person is told.
+            return Error(exception.Message, exception.IsPassing && !isRunner ? StatusCodes.Status400BadRequest : exception.Status);
         }
         catch (PartException exception)
         {

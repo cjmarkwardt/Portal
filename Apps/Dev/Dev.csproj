@@ -12,7 +12,7 @@
     <AssemblyName>Markwardt.Portal.Dev</AssemblyName>
     <RuntimeIdentifiers>linux-x64</RuntimeIdentifiers>
     <!-- The other projects of the module have folders of their own here. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**;Shared/**;Protocol/**;Worker/**;Runner/**;Tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Client/**;Shared/**;Protocol/**;Worker/**;Runner/**;Tests/**;StandIn/**</DefaultItemExcludes>
     <!-- The program the portal runs beside the module, packed with it. -->
     <PortalWorkerProject>$(MSBuildThisFileDirectory)Worker/Dev.Worker.csproj</PortalWorkerProject>
   </PropertyGroup>
@@ -38,7 +38,7 @@
     <EmbeddedResource Include="Runner\scripts\install.ps1" LogicalName="runner/install.ps1" WithCulture="false" />
     <!-- What the help chat's AI is told: the user guide first, then the main design documents, so it stays as current as they do. Not all of them, which would pass what one argument holds. -->
     <EmbeddedResource Include="src\Internal\Help\Guide.md" LogicalName="help/0-guide.md" WithCulture="false" />
-    <EmbeddedResource Include="..\..\Docs\Components\Dev.md;..\..\Docs\Components\DevPeople.md;..\..\Docs\Components\DevRunner.md;..\..\Docs\Components\DevIsolation.md" LogicalName="help/docs-%(Filename).md" WithCulture="false" />
+    <EmbeddedResource Include="..\..\Docs\Components\Dev.md;..\..\Docs\Components\DevMissions.md;..\..\Docs\Components\DevPeople.md;..\..\Docs\Components\DevRunner.md;..\..\Docs\Components\DevIsolation.md" LogicalName="help/docs-%(Filename).md" WithCulture="false" />
     <EmbeddedResource Include="Client\wwwroot\actions.schema.json" LogicalName="help/z-actions.schema.json" WithCulture="false" />
   </ItemGroup>
 

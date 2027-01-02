@@ -73,9 +73,15 @@ internal sealed record ProductData
     /// <summary>Download tokens.</summary>
     public List<TokenData> Tokens { get; set; } = [];
 
+    /// <summary>The number of the newest cycle, so that none is used twice.</summary>
+    public int NextCycle { get; set; }
+
     /// <summary>Change cycles.</summary>
     public List<CycleData> Cycles { get; set; } = [];
 
-    /// <summary>Gets or sets its own default agent and level.</summary>
-    public AgentPick? DefaultAgent { get; set; }
+    /// <summary>Gets or sets its own default agents, in groups that take turns and fall back, of the uses that have any.</summary>
+    public Dictionary<DefaultUse, List<List<string>>> Defaults { get; set; } = new();
+
+    /// <summary>Gets or sets its default agent and level from when agents had levels, only read to carry it over.</summary>
+    public LevelPick? DefaultAgent { get; set; }
 }

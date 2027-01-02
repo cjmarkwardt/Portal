@@ -1,8 +1,8 @@
 namespace Markwardt.Portal.Dev;
 
 /// <summary>
-/// What holds git back: an address that gave too many bad tokens is refused for a while, and those without a token run
-/// only so many at a time, in all and from one address.
+/// What holds git back: an address that gave too many bad tokens is refused for a while, those without a token run
+/// only so many at a time, in all and from one address, and nothing goes on that is taken too slowly.
 /// </summary>
 internal interface IGitLimits
 {
@@ -24,6 +24,11 @@ internal interface IGitLimits
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>The turn, to dispose once done, or null when none came free.</returns>
     Task<IDisposable?> Enter(string address, bool isContent, CancellationToken cancellation = default);
+
+    /// <summary>Starts to watch how long one answer takes.</summary>
+    /// <param name="cancellation">Ends with the request.</param>
+    /// <returns>What it is sent with, to dispose once done.</returns>
+    IGitPace Pace(CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -143,6 +148,10 @@ internal sealed class GitLimits(TimeProvider time) : IGitLimits
             }
         }
     }
+
+    /// <inheritdoc />
+    public IGitPace Pace(CancellationToken cancellation = default)
+        => new GitPace(time, cancellation);
 
     private void Leave((string Address, bool IsContent) key)
     {

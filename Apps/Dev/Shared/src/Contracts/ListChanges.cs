@@ -22,4 +22,7 @@ public sealed record ListChanges : IRequest<ChangeList>
 
     /// <summary>Only matching this text.</summary>
     public string? Text { get; init; }
+
+    /// <summary>Only these, each group a page at a time, or none for all at once.</summary>
+    public IReadOnlyList<ChangeGroup> Groups { get; init; } = [];
 }

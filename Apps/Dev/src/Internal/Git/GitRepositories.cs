@@ -47,9 +47,9 @@ internal sealed class GitRepositories(IStore store, IAccess access, IAddresses a
         List<LineData> lines = [.. suite.Lines.Where(line => line.ProductId == product.Id)
             .OrderByDescending(line => line.State == LifeState.Active).ThenByDescending(line => line.Major).ThenByDescending(line => line.Minor)];
         List<GitRef> refs = [.. lines.Select(line => new GitRef { Name = $"refs/heads/{addresses.LineName(product, line)}", LineId = line.Id })];
-        refs.AddRange(suite.Changes.Where(change => change.ProductId == product.Id && change.State is not (ChangeState.Merged or ChangeState.Released))
+        refs.AddRange(suite.Changes.Peek().Where(change => change.ProductId == product.Id && change.State is not (ChangeState.Merged or ChangeState.Released))
             .Select(change => new GitRef { Name = $"refs/heads/changes/{change.Number}", ChangeId = change.Id }));
-        refs.AddRange(suite.Releases.Where(release => release.ProductId == product.Id && release.IsPublished)
+        refs.AddRange(suite.Releases.Peek().Where(release => release.ProductId == product.Id && release.IsPublished)
             .Select(release => release.Version).Distinct()
             .Select(version => addresses.Shown(suite, product.Id, version)!)
             .Where(release => release.Commit is not null)

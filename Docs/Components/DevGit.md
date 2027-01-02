@@ -7,7 +7,8 @@ A product's source can be cloned and fetched with git, read only: `GitEndpoints`
 
 A product's page address with `.git`: `<suite>.git` or `<suite>/<product>.git`, by URL ID or permanent identifier,
 `-` standing for the product that has the suite's URL ID. Only git's smart HTTP and Git LFS downloads are served;
-push is refused.
+push is refused. A browser asking for the bare address gets the app, which shows the product's front page there; git
+only asks for paths below it.
 
 The refs are made for each request: a branch for each line (`main` on a rolling product, else `major.minor`; the
 newest active one is the head), one `changes/<number>` for each change not merged or released, and a tag for each
@@ -28,8 +29,10 @@ listed in Download My Data.
 The worker builds a throwaway bare repository for the request, holding only those refs and borrowing the product's
 objects, and runs `git upload-pack` in it with no hooks and no global or system settings. The module passes the
 traffic through. Nothing of the client reaches git's arguments or environment. Git LFS files are sent by the module
-from the same repository.
+from the same repository, also from a place in the middle, so that a download goes on where it broke off.
 
-A request is limited in size and time, and none is served in maintenance. Without a token, only a few clones and file
+A request is limited in size, and none is served in maintenance. An answer may go on as long as it is taken at a usable
+speed: one that averages less than 10 KB a second over any 5 minutes of sending is cut, so that nobody holds a place by
+trickling. Preparing has 10 minutes, given anew only after as much was sent as 5 minutes need. Without a token, only a few clones and file
 downloads run at once, fewer per address, and others wait briefly before being refused; bad tokens are limited per
 address.

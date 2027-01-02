@@ -14,12 +14,18 @@ internal interface IDrives
     /// <summary>Gets what tells the drive of a folder apart from others.</summary>
     string Device(string folder);
 
+    /// <summary>
+    /// Tells whether a file or folder can be renamed into an existing folder: both are on one device, and nothing is
+    /// mounted on it or below it, which would stay behind.
+    /// </summary>
+    bool CanRename(string path, string folder);
+
     /// <summary>Gets the folder a path leads to, with every link on the way followed.</summary>
     string Resolve(string path);
 }
 
 /// <inheritdoc />
-internal sealed class Drives : IDrives
+internal sealed class Drives(string mounts = "/proc/self/mountinfo") : IDrives
 {
     /// <inheritdoc />
     public long Free(string folder)
@@ -35,24 +41,29 @@ internal sealed class Drives : IDrives
         string path = Resolve(folder);
         string device = string.Empty;
         int longest = -1;
-        foreach (string line in File.ReadLines("/proc/self/mountinfo"))
+        foreach ((string number, string mount) in Mounted())
         {
-            string[] parts = line.Split(' ');
-            if (parts.Length < 5)
-            {
-                continue;
-            }
-
-            string mount = parts[4].Replace("\\040", " ").Replace("\\011", "\t").Replace("\\012", "\n").Replace("\\134", "\\");
-
             // Of two on the same folder, the later one is on top.
             if ((mount == "/" || path == mount || path.StartsWith($"{mount}/", StringComparison.Ordinal)) && mount.Length >= longest)
             {
-                (device, longest) = (parts[2], mount.Length);
+                (device, longest) = (number, mount.Length);
             }
         }
 
         return device;
+    }
+
+    /// <inheritdoc />
+    public bool CanRename(string path, string folder)
+    {
+        if (UnixFiles.Look(path) is not { } moving || UnixFiles.Look(Resolve(folder))?.Device != moving.Device)
+        {
+            return false;
+        }
+
+        // A link is renamed itself, so only what leads to it is followed.
+        string resolved = Path.Combine(Resolve(Path.GetDirectoryName(path)!), Path.GetFileName(path));
+        return !Mounted().Any(mounted => mounted.Folder == resolved || mounted.Folder.StartsWith($"{resolved}/", StringComparison.Ordinal));
     }
 
     /// <inheritdoc />
@@ -71,4 +82,8 @@ internal sealed class Drives : IDrives
 
         return resolved;
     }
+
+    private IEnumerable<(string Device, string Folder)> Mounted()
+        => File.ReadLines(mounts).Select(line => line.Split(' ')).Where(parts => parts.Length >= 5)
+            .Select(parts => (parts[2], parts[4].Replace("\\040", " ").Replace("\\011", "\t").Replace("\\012", "\n").Replace("\\134", "\\")));
 }

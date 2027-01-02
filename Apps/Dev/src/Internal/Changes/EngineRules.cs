@@ -13,7 +13,12 @@ internal interface IEngineRules
     /// <returns>Whether it does.</returns>
     bool SignsIn(EngineData engine);
 
-    /// <summary>Checks and takes over the name, address and limits of an engine.</summary>
+    /// <summary>Whether an engine can use services linked to its account, which takes a sign-in of a provider that has them.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <returns>Whether it can.</returns>
+    bool HasConnectors(EngineData engine);
+
+    /// <summary>Checks and takes over the name, addresses, linked services and limits of an engine.</summary>
     /// <param name="engine">The engine.</param>
     /// <param name="info">The engine as it is to be.</param>
     /// <exception cref="DevException">Something of it is not allowed.</exception>
@@ -40,13 +45,21 @@ internal interface IEngineRules
 /// <inheritdoc />
 internal sealed class EngineRules : IEngineRules
 {
+    private readonly int mostConnectors = 50;
+
+    private readonly int longestText = 500;
+
     /// <inheritdoc />
     public bool IsListed(ProviderKind provider)
-        => provider is ProviderKind.Claude or ProviderKind.Codex;
+        => provider is not ProviderKind.Local;
 
     /// <inheritdoc />
     public bool SignsIn(EngineData engine)
         => !engine.HasKey && IsListed(engine.Provider);
+
+    /// <inheritdoc />
+    public bool HasConnectors(EngineData engine)
+        => SignsIn(engine) && TakesAddress(engine.Provider);
 
     /// <inheritdoc />
     public void Apply(EngineData engine, EngineInfo info)
@@ -63,8 +76,19 @@ internal sealed class EngineRules : IEngineRules
             throw new DevException("The shared limit can be no higher than your own.");
         }
 
+        if (info.ContextTokens is < 1_024 or > 10_000_000)
+        {
+            throw new DevException("A context is from 1,024 to 10,000,000 tokens, or left empty.");
+        }
+
+        string? address = Address(engine, info.Address);
+        List<EngineConnector>? connectors = info.Connectors is { } given ? Connectors(engine, given) : null;
         engine.Name = name;
+        engine.Address = address;
+        engine.Connectors = connectors ?? engine.Connectors;
+        engine.ContextTokens = engine.Provider == ProviderKind.Local ? info.ContextTokens : null;
         engine.Server = string.IsNullOrWhiteSpace(info.Server) ? null : info.Server.Trim();
+        engine.IsOnePromptAtATime = info.IsOnePromptAtATime;
         engine.MaxSessions = info.MaxSessions;
         engine.LimitPercent = info.LimitPercent;
         engine.SharedPercent = info.SharedPercent;
@@ -95,4 +119,43 @@ internal sealed class EngineRules : IEngineRules
             engine.SignInId = Ids.New();
         }
     }
+
+    // Live AI takes another address for these two alone, which are also those whose accounts have services linked to them.
+    private bool TakesAddress(ProviderKind provider)
+        => provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    private string? Address(EngineData engine, string? given)
+    {
+        string address = given?.Trim() ?? "";
+        if (address.Length == 0)
+        {
+            return null;
+        }
+
+        if (!TakesAddress(engine.Provider))
+        {
+            throw new DevException("Only Claude and Codex can be reached at another address.");
+        }
+
+        // Anyone who sees the engine's settings would see a name or password in it.
+        return address.Length <= longestText && Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https"
+            && uri is { Host.Length: > 0, UserInfo.Length: 0, Query.Length: 0, Fragment.Length: 0 }
+                ? address
+                : throw new DevException("The address needs to begin with http:// or https:// and has no user name, query or fragment.");
+    }
+
+    private List<EngineConnector> Connectors(EngineData engine, IReadOnlyList<EngineConnector> given)
+    {
+        if (given.Count > 0 && !HasConnectors(engine))
+        {
+            throw new DevException("Connectors take a Claude or Codex engine that logs in.");
+        }
+
+        return given.Count <= mostConnectors && given.All(connector => Named(connector.Id) && Named(connector.Name))
+            ? [.. given.DistinctBy(connector => connector.Id)]
+            : throw new DevException("Those connectors are not ones there are.");
+    }
+
+    private bool Named(string text)
+        => text.Trim().Length > 0 && text.Length <= longestText && !text.Any(char.IsControl);
 }

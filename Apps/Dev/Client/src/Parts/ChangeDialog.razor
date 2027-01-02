@@ -25,6 +25,7 @@
                 <span class="muted small">For the AI</span>
             </div>
             <Composer SuiteId="@SuiteId" DictateFor="@(options.CanDictate ? productId : null)" @bind-Value="prompt" Files="promptFiles" Placeholder="Tell the AI what to do" Rows="4" OnEnter="Send" />
+            <AttachedAnswers Items="answers" OnRemove="answer => answers.Remove(answer)" />
         </div>
         @if (HasSide)
         {
@@ -60,8 +61,8 @@
                         <h3>AI</h3>
                         @if (HasAgents)
                         {
-                            <AgentLevelPicker @key="productId" Agents="options.Agents" @bind-Value="pick" SuiteId="@SuiteId" Fallback="options.Default"
-                                              EmptyText="@(options.Default is null ? null : options.Agents.Named(options.Default) is { } usual ? $"Default ({usual})" : "Default")" />
+                            <AgentPicker @key="productId" Agents="options.Agents" @bind-Value="agentId" SuiteId="@SuiteId" Fallback="@options.DefaultAgentId"
+                                              EmptyText="@(options.DefaultAgentId is null ? null : options.Agents.Named(options.DefaultAgentId) is { } usual ? $"Default ({usual})" : "Default")" />
                         }
                         @if (options.CanRun)
                         {
@@ -85,7 +86,7 @@
                                         <small>Needs a prompt</small>
                                     }
                                 </span>
-                                <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (pick ?? options.Default) is null)" @onchange="args => start = args.Value is true" />
+                                <input type="checkbox" class="switch" checked="@Starting" disabled="@(!Startable || (agentId ?? options.DefaultAgentId) is null)" @onchange="args => start = args.Value is true" />
                             </label>
                         }
                         @if (options.CanRun)
@@ -112,10 +113,18 @@
                             {
                                 <DelayField @bind-Minutes="delay" />
                             }
+                            <label class="option">
+                                <span>Status Interval <small>Minutes</small></span>
+                                <IntervalField Id="report-status" @bind-Minutes="status" />
+                            </label>
+                            <label class="option">
+                                <span>Confirm Prompts</span>
+                                <input type="checkbox" class="switch" @bind="confirms" />
+                            </label>
                         }
-                        @if (options.CanRun && Mode == ChangeMode.Plan && (autoComplete || autoMerge))
+                        @if (options.CanRun && Mode == ChangeMode.Plan && autoComplete)
                         {
-                            <p class="muted small">A change in Plan neither completes nor merges by itself.</p>
+                            <p class="muted small">A change in Plan does not complete by itself.</p>
                         }
                     </section>
                 }
@@ -156,18 +165,21 @@
     private readonly List<Attachment> discussionFiles = [];
     private readonly List<Attachment> promptFiles = [];
     private readonly HashSet<string> labelIds = [];
+    private readonly List<AttachedAnswer> answers = [];
     private string productId = string.Empty;
     private string lineId = string.Empty;
     private string discussion = string.Empty;
     private string prompt = string.Empty;
     private string version = string.Empty;
-    private AgentPick? pick;
+    private string? agentId;
     private ChangeMode? mode;
     private bool start;
     private bool autoComplete;
     private bool autoMerge;
     private bool autoUpdate;
     private int delay = 1440;
+    private int status = 10;
+    private bool confirms = true;
     private IReadOnlyList<LineSummary> suggested = [];
     private ReportOptions options = new();
     private IReadOnlyList<ChangeSummary> changes = [];
@@ -189,17 +201,21 @@
     [Parameter]
     public string? Follows { get; set; }
 
+    /// <summary>Gets or sets the answers of the line's side chats to attach to the prompt.</summary>
+    [Parameter]
+    public IReadOnlyList<AttachedAnswer> Answers { get; set; } = [];
+
     /// <summary>Gets or sets what closes it.</summary>
     [Parameter]
     public EventCallback OnClose { get; set; }
 
     private ProductSummary? Product => Products.FirstOrDefault(product => product.Id == productId);
 
-    private bool HasAgents => options.CanRun && (options.Agents.Count > 0 || options.Default is not null);
+    private bool HasAgents => options.CanRun && (options.Agents.Count > 0 || options.DefaultAgentId is not null);
 
     private bool HasSide => Product?.Kind == ProductKind.Maintained || options.CanRun || options.CanMerge || (options.CanDepend && Candidates.Count > 0) || depends.Count > 0 || options.Labels.Count > 0;
 
-    private string? Missing => Filled ? null : "Write a discussion, a prompt or both.";
+    private string? Missing => Filled ? null : answers.Count > 0 ? "Write a prompt to go with the answers." : "Write a discussion, a prompt or both.";
 
     private IReadOnlyList<ChangeSummary> Candidates
         => [.. changes
@@ -211,11 +227,11 @@
 
     private bool Prompted => !string.IsNullOrWhiteSpace(prompt);
 
-    private bool Filled => Prompted || !string.IsNullOrWhiteSpace(discussion);
+    private bool Filled => answers.Count > 0 ? Prompted : Prompted || !string.IsNullOrWhiteSpace(discussion);
 
     private bool Startable => Lined && Prompted;
 
-    private bool Starting => start && HasAgents && Startable && (pick ?? options.Default) is not null;
+    private bool Starting => start && HasAgents && Startable && (agentId ?? options.DefaultAgentId) is not null;
 
     // One set by hand stays as set, whatever is then turned on or off.
     private ChangeMode Mode => mode ?? (Starting ? ChangeMode.Act : ChangeMode.Plan);
@@ -225,6 +241,7 @@
     {
         productId = Products.Count > 0 ? Products[0].Id : string.Empty;
         lineId = LineId ?? string.Empty;
+        answers.AddRange(Answers);
         try
         {
             changes = (await Api.Send(new ListChanges { SuiteId = SuiteId })).Changes;
@@ -279,7 +296,7 @@
     {
         options = new();
         labelIds.Clear();
-        pick = null;
+        agentId = null;
         mode = null;
         string asked = productId;
         ReportOptions answer;
@@ -298,7 +315,7 @@
             options = answer;
 
             // Without a default, one of those the reporter may use is chosen.
-            pick = answer.Default is null ? answer.Agents.Select(agent => agent.DefaultPick).FirstOrDefault(item => item is not null) : null;
+            agentId = answer.DefaultAgentId is null ? answer.Agents.FirstOrDefault()?.Id : null;
         }
     }
 
@@ -343,15 +360,17 @@
             Discussion = discussion,
             DiscussionAttachmentIds = [.. discussionFiles.Select(file => file.Id)],
             Prompt = prompt,
+            AnswerIds = [.. answers.Select(answer => answer.Id)],
             PromptAttachmentIds = [.. promptFiles.Select(file => file.Id)],
             SeenInVersion = version.Trim().Length == 0 ? null : version.Trim(),
-            AgentId = HasAgents ? pick?.AgentId : null,
-            LevelId = HasAgents ? pick?.LevelId : null,
+            AgentId = HasAgents ? agentId : null,
             Start = Starting,
             Mode = options.CanRun ? mode : null,
             AutoComplete = options.CanRun && autoComplete,
             AutoMerge = options.CanMerge && autoMerge,
             AutoUpdateMinutes = options.CanRun && autoUpdate ? delay : null,
+            StatusMinutes = options.CanRun ? status : 10,
+            ConfirmsPrompts = !options.CanRun || confirms,
             LabelIds = [.. labelIds],
             Dependencies = [.. depends.Select(item => new DependencyChoice { ChangeId = item.ChangeId, Strict = item.Strict })],
         });

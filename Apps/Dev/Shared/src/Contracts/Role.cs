@@ -14,7 +14,7 @@ public enum Role
     /// <summary>Works on changes, with the AI too.</summary>
     Developer,
 
-    /// <summary>Also adds their own agents to the suite, makes suite agents and assigns suite jobs.</summary>
+    /// <summary>Also adds their own agents to the suite, makes suite agents and sets default agents.</summary>
     Host,
 
     /// <summary>Manages releases, lines, members and the like.</summary>

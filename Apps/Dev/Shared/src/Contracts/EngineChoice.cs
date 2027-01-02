@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>An engine a personal agent's level can point at.</summary>
+/// <summary>An engine a personal agent can point at.</summary>
 public sealed record EngineChoice
 {
     /// <summary>Its identifier.</summary>
@@ -20,4 +20,7 @@ public sealed record EngineChoice
 
     /// <summary>What the provider lists, as the runner last read it.</summary>
     public IReadOnlyList<ModelOption> Models { get; init; } = [];
+
+    /// <summary>The model each general choice comes to there, as far as it is known.</summary>
+    public IReadOnlyDictionary<string, string> General { get; init; } = new Dictionary<string, string>();
 }

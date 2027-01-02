@@ -89,15 +89,18 @@ public sealed class FormatsTests
     public void ImageModelsOfOpenAiAreNamedAsItWritesThemAndOthersAsTheyAre(string model, string shown)
         => Assert.Equal(shown, model.AsImageModel);
 
-    [Fact]
-    public void TheDefaultImageModelIsNamedWhereItIsKnown()
+    [Theory]
+    [InlineData(false, null, null, "Automatic", null)]
+    [InlineData(false, "gpt-image-2", "gpt-image-2", "GPT Image 2", null)]
+    [InlineData(false, "gpt-image-2", null, "Fast GPT Image 2 · Strong Automatic", null)]
+    [InlineData(true, null, null, null, "Models Missing")]
+    [InlineData(true, "xl", null, "Fast xl · Strong Missing", "Models Missing")]
+    [InlineData(true, "xl", "xl", "xl", null)]
+    public void AnImageEngineShowsItsModelsAndWhatItLacks(bool isLocal, string? fast, string? strong, string? models, string? lack)
     {
-        ModelList listed = new() { Models = [new() { Name = "gpt-image-2.6-flare" }] };
+        ImageEngineInfo engine = new() { Id = "i", Name = "Images", IsLocal = isLocal, FastModel = fast, StrongModel = strong, HasKey = true };
 
-        Assert.Equal("Default (GPT Image 2.6 Flare)", listed.ImageDefault(false));
-        Assert.Equal("Default (GPT Image 2)", listed.ImageDefault(false, "gpt-image-2"));
-        Assert.Equal("Default (sd-xl)", listed.ImageDefault(true, "sd-xl"));
-        Assert.Equal("Default", listed.ImageDefault(true));
-        Assert.Equal("Default", ((ModelList?)null).ImageDefault(false));
+        Assert.Equal((models, lack), (engine.Models, engine.Lack));
+        Assert.Equal(isLocal ? lack : "Key Missing", (engine with { HasKey = false }).Lack);
     }
 }

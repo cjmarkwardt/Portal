@@ -103,7 +103,7 @@ public sealed class SecurityTests : IDisposable
     [Fact]
     public async Task DataMovedBackIsNotDeletedAsTheOldCopyOfAnEarlierMove()
     {
-        await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures(), also: services => services.AddSingleton<IFileTree>(tree));
+        await using TestPortal portal = await TestPortal.Start(modules: Published.Fixtures(), also: services => services.AddSingleton<IFileTree>(tree).AddSingleton<IDrives>(new TestDrives()));
         using Browser admin = await portal.Admin();
         string space = await portal.Space(admin, "Drive", drive.File("space"));
         string from = portal.Spaces.Folder(new("fixture", "files", "one"))!;

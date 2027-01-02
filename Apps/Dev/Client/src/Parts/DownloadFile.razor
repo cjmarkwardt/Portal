@@ -1,0 +1,12 @@
+@* The button that downloads one file of a state as it is. *@
+<a class="button ghost small" href="@($"{DevRoutes.File}?{Target.Query}&path={Uri.EscapeDataString(Path)}")" download="@Path[(Path.LastIndexOf('/') + 1)..]" title="Download" aria-label="Download"><Icon Name="download" /></a>
+
+@code {
+    /// <summary>Gets or sets the files it is among.</summary>
+    [Parameter, EditorRequired]
+    public FileTarget Target { get; set; } = default!;
+
+    /// <summary>Gets or sets its path.</summary>
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = string.Empty;
+}

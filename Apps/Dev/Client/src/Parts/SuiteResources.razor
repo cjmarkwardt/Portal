@@ -1,5 +1,4 @@
 @inherits LiveView
-@implements IAsyncDisposable
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (use is not null)
     {
@@ -32,13 +31,6 @@
     public string SuiteId { get; set; } = string.Empty;
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync()
-    {
-        gone.Cancel();
-        return ValueTask.CompletedTask;
-    }
-
-    /// <inheritdoc />
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender)
@@ -48,9 +40,16 @@
     }
 
     /// <inheritdoc />
+    protected override Watched? Watching => null;
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => gone.Cancel();
+
+    /// <inheritdoc />
     protected override async Task Load() => use = await Api.Send(new GetResources { SuiteId = SuiteId });
 
-    // Use changes without anything being recorded.
+    // Use changes without anything being recorded. What the disk holds is measured far less often than it is asked for.
     private async Task Poll()
     {
         try

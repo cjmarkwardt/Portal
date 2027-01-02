@@ -13,4 +13,7 @@ internal sealed record MovePart
 
     /// <summary>Gets their names, none of which was in the target.</summary>
     public required IReadOnlyList<string> Names { get; init; }
+
+    /// <summary>Gets a value indicating whether they are renamed, both folders being on one drive, rather than copied.</summary>
+    public bool IsRenamed { get; init; }
 }

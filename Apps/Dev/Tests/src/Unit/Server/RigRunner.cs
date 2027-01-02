@@ -12,7 +12,7 @@ internal sealed class RigRunner(Rig rig)
     private readonly ConcurrentQueue<string> summarizing = new();
     private long number;
 
-    /// <summary>What it writes at once for a release's summary, or null to leave that waiting like other work.</summary>
+    /// <summary>What it says at once is new in a release, or null to leave that waiting like other work.</summary>
     public string? Summary { get; set; } = "Better.";
 
     public string Id { get; set; } = "";
@@ -82,7 +82,7 @@ internal sealed class RigRunner(Rig rig)
             while (await rig.Store.Run(() => rig.Store.Global.Runners.Find(Id) is { IsRemoved: false }))
             {
                 string[] active = await rig.Store.Run(() => rig.Store.Suites.SelectMany(suite => suite.Jobs).Where(job => job.ComputerId == Id && job.Delivered is not null).Select(job => job.Id).ToArray());
-                RunnerJobs found = await rig.Get<IRunnerService>().Poll(Id, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true, ActiveJobIds = active, Engines = -1 });
+                RunnerJobs found = await rig.Get<IRunnerService>().Poll(Id, Rig.AppUrl, new() { Version = rig.RunnerVersion, IsIsolationReady = true, ActiveJobIds = active, Engines = -1 });
                 foreach (RunnerQuery query in found.Queries)
                 {
                     Asked.Add(query);
@@ -114,7 +114,7 @@ internal sealed class RigRunner(Rig rig)
     {
         while (summarizing.TryDequeue(out string? jobId))
         {
-            await Report(new() { Number = ++number, JobId = jobId, Kind = WorkerEventKind.Completed, Text = Summary ?? "" });
+            await Report(new() { Number = ++number, JobId = jobId, Kind = WorkerEventKind.Completed, Text = JsonSerializer.Serialize(new ReleaseHighlights { Highlights = [Summary ?? ""] }, DevJson.Options) });
             await Take();
         }
     }
@@ -143,7 +143,7 @@ internal sealed class RigRunner(Rig rig)
 
     /// <summary>What the worker makes of the work a job sent back.</summary>
     public CheckpointResult? Result(ApplyWork work)
-        => results.GetValueOrDefault(Path.GetFileName(Path.GetDirectoryName(work.Folder))!);
+        => work.Commit?.StartsWith("sent-", StringComparison.Ordinal) == true ? results.GetValueOrDefault(work.Commit["sent-".Length..]) : null;
 
     private async Task Accept(RunnerJob job)
     {
@@ -153,20 +153,22 @@ internal sealed class RigRunner(Rig rig)
             return;
         }
 
-        if (job.Kind is not (RunnerJobKind.Work or RunnerJobKind.Ask))
+        if (job.Kind is not (RunnerJobKind.Work or RunnerJobKind.Ask or RunnerJobKind.Chat))
         {
             Controls.Add(job);
             return;
         }
 
         JobData data = await rig.Store.Run(() => rig.Store.Suite(job.SuiteId)!.Jobs.Find(job.Id)! with { });
-        SourceManifest? manifest = job.Kind == RunnerJobKind.Work ? await rig.Get<IRunnerService>().Manifest(Id, job.Id) : null;
+        SourceManifest? manifest = job.Kind is RunnerJobKind.Work or RunnerJobKind.Chat ? await rig.Get<IRunnerService>().Manifest(Id, job.Id) : null;
         Jobs.Add(new()
         {
             JobId = job.Id,
             Kind = data.Kind,
             ChangeId = data.ChangeId,
             ReleaseId = data.ReleaseId,
+            CycleId = data.CycleId,
+            ChatId = data.ChatId,
             Prompt = manifest?.Prompt ?? job.Prompt ?? "",
             Instructions = job.Instructions ?? "",
             Engine = new(job.EngineId!, job.Model, job.Effort),
@@ -206,16 +208,25 @@ internal sealed class RigRunner(Rig rig)
         results[item.JobId] = new() { Commit = item.Commit, HasChanges = item.Kind == WorkerEventKind.Completed ? item.HasChanges : item.HasChanges || hasFiles };
         string[] sent = [.. Sent.Where(job => job.TargetJobId == item.JobId).Select(job => job.Id)];
         bool isLimit = item.Kind == WorkerEventKind.LimitReached;
+        string? pushed = Jobs.Last(job => job.JobId == item.JobId).Kind is JobKind.Work or JobKind.Update or JobKind.Merge or JobKind.Fix ? $"sent-{item.JobId}" : null;
+        if (pushed is not null)
+        {
+            await runners.Pushed(Id, item.JobId, pushed, await runners.Push(Id, item.JobId, pushed, "pack"));
+        }
+
         await runners.Finish(Id, new()
         {
             JobId = item.JobId,
-            Success = item.Kind is WorkerEventKind.Completed or WorkerEventKind.Paused || item.IsRejection,
-            Summary = item.IsRejection ? $"REJECT: {item.Text}" : item.Kind == WorkerEventKind.Completed ? item.Text : null,
-            Error = item.IsRejection ? null : isLimit ? "The usage limit." : item.Kind == WorkerEventKind.Failed ? item.Text : null,
+            Success = item.Kind is WorkerEventKind.Completed or WorkerEventKind.Paused,
+            Summary = item.Kind == WorkerEventKind.Completed ? item.Text : null,
+            Error = isLimit ? "The usage limit." : item.Kind == WorkerEventKind.Failed ? item.Text : null,
             Paused = item.Kind == WorkerEventKind.Paused || isLimit,
+            Pushed = pushed,
             ResetsAt = item.ResetsAt,
             Joined = IsRefusing ? [] : sent,
             IsUnprompted = item.IsUnprompted,
+            Report = item.Report ?? (item.Kind == WorkerEventKind.Completed ? new() : null),
+            Model = item.Model,
             Tokens = item.Tokens,
             Windows = item.Windows,
         });

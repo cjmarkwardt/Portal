@@ -9,7 +9,8 @@ namespace Markwardt.Portal.Dev.Worker;
 /// <param name="host">This computer.</param>
 /// <param name="lfs">Git LFS.</param>
 /// <param name="resources">The limits of the machine.</param>
-internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILfs lfs, IResources resources) : ISandbox
+/// <param name="program">Searches and copies files where they are.</param>
+internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContainerImages images, IMachine host, ILfs lfs, IResources resources, IFileProgram program) : ISandbox
 {
     private readonly double fullShare = 0.9;
 
@@ -17,7 +18,8 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
 
     private readonly ConcurrentDictionary<string, IncusEnvironment> entered = new();
 
-    /// <inheritdoc />
+    private readonly SemaphoreSlim shipping = new(1, 1);
+
     // The AI's commands running now, which the next one gives way to when memory is short.
     private int commands;
 
@@ -49,6 +51,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         exec dotnet "${1%.runtimeconfig.json}.dll"
         """;
 
+    /// <inheritdoc />
     public bool IsIsolated => true;
 
     /// <inheritdoc />
@@ -56,7 +59,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     {
         await incus.Ensure(null, cancellation);
         string root = await incus.Attach(suite, cancellation);
-        SuiteSpace space = new() { Suite = suite, Machine = incus.Machine, Root = root, Gate = gates.GetOrAdd(suite.Id, _ => new SemaphoreSlim(1, 1)) };
+        SuiteSpace space = new() { Suite = suite, Machine = incus.Machine, Root = root, Gate = gates.GetOrAdd(suite.Key, _ => new SemaphoreSlim(1, 1)) };
         await lfs.Prepare(space, cancellation);
         return space;
     }
@@ -67,7 +70,8 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         SuiteSpace space = spec.Space;
         IMachine machine = space.Machine;
         ActionRun setup = new() { Space = space, JobId = "setup", ProductId = spec.Copy.ProductId, Name = spec.Copy.Name, Folder = spec.Copy.Root, Uses = spec.Uses, Script = "", Output = "", ChangeId = spec.Copy.ChangeId, LineId = spec.Copy.LineId };
-        List<string> mounts = ["-v", $"{spec.Copy.Root}:/work"];
+        string temp = space.Temp(spec.Copy.ChangeId);
+        List<string> mounts = ["-v", $"{spec.Copy.Root}:/work", "-v", $"{temp}:/temp"];
 
         foreach (UsedFolder used in spec.Uses)
         {
@@ -77,47 +81,71 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         // Folders the used ones are mounted on, made by this worker's user rather than by the container.
         await machine.Must(new MachineCommand { Arguments = ["sh", "-c", "cd \"$1\" && shift && for name in \"$@\"; do mkdir -p \"$name\"; done", "sh", spec.Copy.Root, .. spec.Uses.Select(used => used.Name)] }, cancellation);
         (string image, string? problem) = await images.Product(setup, cancellation);
-        string key = Short($"{space.Suite.Id}/{spec.Copy.ChangeId}");
+        string key = Short($"{space.Suite.Key}/{spec.Copy.ChangeId}");
         string container = $"devc-{key}";
+        // Emptied rather than made anew, as a container has the folder itself; one left running could still write to it.
+        await machine.Shell("podman stop -t 2 \"$1\" >/dev/null 2>&1; podman unshare sh -c 'mkdir -p \"$1\" && find \"$1\" -mindepth 1 -delete' sh \"$2\"", [container, temp], cancellation);
         // What one piece of work takes too much of fails alone, rather than the machine with all of them.
         string ceiling = $"{Ceiling()}m";
         // The change reads the packages merged code has cached and keeps what it adds to itself.
         string upper = Upper(key);
         string[] cache = ["-v", $"{await Cache(machine, spec.Copy.ProductId, cancellation)}:/cache:O,upperdir={upper}/upper,workdir={upper}/work", "-e", "NUGET_PACKAGES=/cache/nuget"];
         await machine.Shell("mkdir -p \"$1/upper\" \"$1/work\"", [upper], cancellation);
-        string specification = Short(string.Join('\n', [image, ceiling, .. mounts, .. cache]));
+        // A read copy made anew is another folder, though its path is the same.
+        string made = spec.Uses.Count == 0 ? "" : await machine.Shell("for folder; do stat -c '%i %W' \"$folder.index\" 2>/dev/null; done; true", [.. spec.Uses.Select(used => used.Folder)], cancellation);
+        string specification = Short(string.Join('\n', [image, ceiling, made, .. mounts, .. cache]));
         CommandResult kept = await machine.Run(new MachineCommand { Arguments = ["sh", "-c", "[ \"$(podman inspect -f '{{index .Config.Labels \"dev.spec\"}}' \"$1\" 2>/dev/null)\" = \"$2\" ] && podman start \"$1\" >/dev/null", "sh", container, specification] }, cancellation);
 
         if (!kept.IsSuccess)
         {
             await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", container] }, cancellation);
-            await machine.Must(new MachineCommand { Arguments = ["podman", "run", "-d", "--init", "--name", container, "--label", $"dev.spec={specification}", "--label", $"dev.suite={space.Suite.Id}", "--memory", ceiling, .. mounts, .. cache, "-w", "/work", image, "sleep", "infinity"] }, cancellation);
+            await machine.Must(new MachineCommand { Arguments = ["podman", "run", "-d", "--init", "--name", container, "--label", $"dev.spec={specification}", "--label", $"dev.suite={space.Suite.Key}", "--memory", ceiling, .. mounts, .. cache, "-w", "/work", image, "sleep", "infinity"] }, cancellation);
         }
 
         string standard = await images.Base(machine, cancellation);
+        string shipped = await Ship(machine, cancellation);
         string server = $"devf-{key}";
-        await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server] }, cancellation);
-        FileMount mount = new(Path.Combine(Path.GetFullPath(options.Data), "mounts", Short(space.Suite.Id), spec.Copy.ChangeId.AsId()), host);
-        await mount.Open(machine.Start(new MachineCommand { Arguments = ["podman", "run", "--rm", "-i", "--network", "none", "--name", server, "--label", $"dev.suite={space.Suite.Id}", .. mounts, standard, "/usr/lib/openssh/sftp-server"] }), cancellation);
-        IncusEnvironment environment = new(machine, mount, incus, container, server, problem, Hold, Running);
+        // A container of its own, without the copy: what empties the folder from this computer follows links in it.
+        string passer = $"devt-{key}";
+        await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server, passer] }, cancellation);
+        FileMount mount = new(Mount(space, spec.Copy.ChangeId), "/work", host);
+        FileMount passed = new(Mount(space, $"{spec.Copy.ChangeId}-temp"), "/temp", host);
+        await mount.Open(machine.Start(new MachineCommand { Arguments = ["podman", "run", "--rm", "-i", "--network", "none", "--name", server, "--label", $"dev.suite={space.Suite.Key}", "--memory", ceiling, .. mounts, "-v", $"{shipped}:/opt/liveai:ro", standard, "/usr/lib/openssh/sftp-server"] }), cancellation);
+        try
+        {
+            await passed.Open(machine.Start(new MachineCommand { Arguments = ["podman", "run", "--rm", "-i", "--network", "none", "--name", passer, "--label", $"dev.suite={space.Suite.Key}", "--memory", ceiling, "-v", $"{temp}:/temp", standard, "/usr/lib/openssh/sftp-server"] }), cancellation);
+        }
+        catch
+        {
+            await mount.DisposeAsync();
+            await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server, passer] }, CancellationToken.None);
+            throw;
+        }
+
+        IncusEnvironment environment = new(machine, mount, passed, incus, container, [server, passer], temp, problem, Hold, Running, () => StartFiles(machine, server, ["-e", "LIVEAI_TEMP=/temp"]));
         entered[key] = environment;
         return environment;
     }
 
     /// <inheritdoc />
-    private long Ceiling()
-        => Math.Max(2048, resources.Effective.VmMemoryGb * 1024L * 3 / 4);
-
-    // The memory, in kilobytes, a new command waits to see free; none when it would wait for nobody.
-    private long Hold()
-        => Volatile.Read(ref commands) == 0 ? 0 : Math.Min(1024L * 1024, resources.Effective.VmMemoryGb * 1024L * 1024 / 8);
-
-    private void Running(Process command)
+    public async Task<IWorkEnvironment> Browse(SuiteSpace space, string key, IReadOnlyList<UsedFolder> folders, CancellationToken cancellation = default)
     {
-        Interlocked.Increment(ref commands);
-        _ = command.WaitForExitAsync().ContinueWith(_ => Interlocked.Decrement(ref commands), TaskScheduler.Default);
+        IMachine machine = space.Machine;
+        string standard = await images.Base(machine, cancellation);
+        string shipped = await Ship(machine, cancellation);
+        string server = $"devq-{Short($"{space.Suite.Key}/{key}")}";
+        await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server] }, cancellation);
+        FileMount mount = new(Mount(space, key), "/work", host);
+        IEnumerable<string> mounts = folders.SelectMany(folder => (string[])["-v", $"{folder.Folder}:/work/{folder.Name}:ro"]);
+        await mount.Open(machine.Start(new MachineCommand { Arguments = ["podman", "run", "--rm", "-i", "--read-only", "--network", "none", "--name", server, "--label", $"dev.suite={space.Suite.Key}", "--memory", $"{Ceiling()}m", .. mounts, "-v", $"{shipped}:/opt/liveai:ro", standard, "/usr/lib/openssh/sftp-server", "-R"] }), cancellation);
+        return new BrowsedFolder(mount.Folder, "/work", async () =>
+        {
+            await mount.DisposeAsync();
+            await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", server] }, CancellationToken.None);
+        }, () => StartFiles(machine, server, []));
     }
 
+    /// <inheritdoc />
     public async Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
     {
         IMachine machine = run.Space.Machine;
@@ -128,12 +156,12 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             return new CommandResult { ExitCode = 1, Error = $"Setup failed: {problem}" };
         }
 
-        string name = $"devr-{Short($"{run.Space.Suite.Id}/{run.JobId}")}";
+        string name = $"devr-{Short($"{run.Space.Suite.Key}/{run.JobId}")}";
         await machine.Shell("podman rm -f \"$1\" >/dev/null 2>&1; mkdir -p \"$2\"", [name, run.Output], cancellation);
         // Only merged code adds to the product's cache; anything else writes over it in a layer thrown away with the run.
         // Deploy has a cache that no product code ever writes to, since it is given secrets.
         string cache = $"{await Cache(machine, run.IsDeploy ? DeployCache(run.ProductId) : run.ProductId, cancellation)}:/cache{(run.ChangeId is null ? "" : ":O")}";
-        List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Id}", "--memory", $"{Ceiling()}m", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", cache, "-e", "NUGET_PACKAGES=/cache/nuget"];
+        List<string> arguments = ["podman", "run", "--rm", "--init", "--name", name, "--label", $"dev.suite={run.Space.Suite.Key}", "--memory", $"{Ceiling()}m", "-v", $"{run.Folder}:/work", "-v", $"{run.Output}:/output", "-v", cache, "-e", "NUGET_PACKAGES=/cache/nuget"];
         arguments.AddRange(run.Variables("/output").SelectMany(variable => (string[])["-e", $"{variable.Key}={variable.Value}"]));
 
         foreach (string secret in run.Secrets.Keys)
@@ -167,15 +195,15 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     /// <inheritdoc />
     public async Task Remove(SuiteSpace space, string changeId, CancellationToken cancellation = default)
     {
-        string key = Short($"{space.Suite.Id}/{changeId}");
+        string key = Short($"{space.Suite.Key}/{changeId}");
 
         if (entered.TryRemove(key, out IncusEnvironment? environment))
         {
             await environment.DisposeAsync();
         }
 
-        await space.Machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", $"devc-{key}", $"devf-{key}"] }, cancellation);
-        await space.Machine.Run(new MachineCommand { Arguments = ["podman", "unshare", "rm", "-rf", Upper(key)] }, cancellation);
+        await space.Machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", $"devc-{key}", $"devf-{key}", $"devt-{key}"] }, cancellation);
+        await space.Machine.Run(new MachineCommand { Arguments = ["podman", "unshare", "rm", "-rf", Upper(key), space.Temp(changeId)] }, cancellation);
     }
 
     /// <inheritdoc />
@@ -186,10 +214,10 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
     public async Task Delete(SuiteRef suite, CancellationToken cancellation = default)
     {
         await incus.Ensure(null, cancellation);
-        await incus.Machine.Shell("for id in $(podman ps -aq --filter \"label=dev.suite=$1\"); do podman rm -f \"$id\" >/dev/null; done; true", [suite.Id.AsId()], cancellation);
+        await incus.Machine.Shell("for id in $(podman ps -aq --filter \"label=dev.suite=$1\"); do podman rm -f \"$id\" >/dev/null; done; true", [suite.Key], cancellation);
         await incus.Detach(suite, cancellation);
         File.Delete(Path.Combine(Path.GetFullPath(suite.Location), "disk.img"));
-        string mounts = Path.Combine(Path.GetFullPath(options.Data), "mounts", Short(suite.Id));
+        string mounts = Path.Combine(Path.GetFullPath(options.Data), "mounts", Short(suite.Key));
 
         if (Directory.Exists(mounts))
         {
@@ -236,7 +264,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
         // Inside the machine where it is there and the disk attached, and else by what the image takes here.
         if (await incus.IsRunning(cancellation))
         {
-            CommandResult disk = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", "mountpoint -q \"$1\" && df -B1 --output=used \"$1\" | tail -n1", "sh", $"/suites/{suite.Id.AsId()}"] }, cancellation);
+            CommandResult disk = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", "mountpoint -q \"$1\" && df -B1 --output=used \"$1\" | tail -n1", "sh", incus.Mounted(suite)] }, cancellation);
             if (long.TryParse(disk.Output.Trim(), CultureInfo.InvariantCulture, out long used))
             {
                 return used;
@@ -281,7 +309,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             await machine.Shell("podman volume rm \"dev-cache-$1\" >/dev/null 2>&1 && rm -f \"$HOME/.dev-cache-used/$1\"; true", [product], cancellation);
         }
 
-        await incus.Root("btrfs filesystem sync \"$1\" && fstrim \"$1\"; fstrim / 2>/dev/null; true", [space.Root], cancellation);
+        await incus.Root("btrfs subvolume sync \"$1\" >/dev/null 2>&1; btrfs filesystem sync \"$1\" && fstrim \"$1\"; fstrim / 2>/dev/null; true", [space.Root], cancellation);
     }
 
     /// <inheritdoc />
@@ -294,6 +322,50 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
 
         entered.Clear();
     }
+
+    private long Ceiling()
+        => Math.Max(2048, resources.Effective.VmMemoryGb * 1024L * 3 / 4);
+
+    // The memory, in kilobytes, a new command waits to see free; none when it would wait for nobody.
+    private long Hold()
+        => Volatile.Read(ref commands) == 0 ? 0 : Math.Min(1024L * 1024, resources.Effective.VmMemoryGb * 1024L * 1024 / 8);
+
+    private void Running(Process command)
+    {
+        Interlocked.Increment(ref commands);
+        _ = command.WaitForExitAsync().ContinueWith(_ => Interlocked.Decrement(ref commands), TaskScheduler.Default);
+    }
+
+    private string Mount(SuiteSpace space, string key)
+        => Path.Combine(Path.GetFullPath(options.Data), "mounts", Short(space.Suite.Key), key.AsId());
+
+    // Live AI's program for files, put into the machine once for each version; the move makes it all there or not at all.
+    private async Task<string> Ship(IMachine machine, CancellationToken cancellation)
+    {
+        string folder = $"/home/dev/.dev-files/{program.Version}";
+        await shipping.WaitAsync(cancellation);
+        try
+        {
+            if (!(await machine.Run(new MachineCommand { Arguments = ["test", "-f", $"{folder}/{program.Name}"] }, cancellation)).IsSuccess)
+            {
+                string arriving = $"{folder}-arriving";
+                await machine.Shell("rm -rf \"$1\"", [arriving], cancellation);
+                await machine.Push(host, program.Folder, arriving, cancellation);
+                await machine.Shell("rm -rf \"$2\" && mv -T \"$1\" \"$2\" && for other in \"${2%/*}\"/*; do [ \"$other\" = \"$2\" ] || rm -rf \"$other\"; done", [arriving, folder], cancellation);
+            }
+
+            return folder;
+        }
+        finally
+        {
+            shipping.Release();
+        }
+    }
+
+    // It runs beside the files, in the container that serves them, and ends with its input.
+    private Process StartFiles(IMachine machine, string server, string[] variables)
+        => Process.Start(machine.Start(new MachineCommand { Arguments = ["podman", "exec", "-i", "-w", "/work", "-e", "DOTNET_EnableDiagnostics=0", .. variables, server, "dotnet", $"/opt/liveai/{program.Name}"] }))
+            ?? throw new InvalidOperationException("The program for files could not be started.");
 
     private string DeployCache(string productId)
         => $"deploy-{productId}";
@@ -322,7 +394,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             mountpoint -q "$root" || exit 0
             total() { column=$1; shift; btrfs filesystem du -s --raw "$@" 2>/dev/null | awk -v column="$column" 'NR > 1 { sum += $column } END { printf "%.0f", sum }'; }
             printf 'Repositories And Large Files\t%s\n' "$(total 1 "$root/repos")"
-            printf 'Copies\t%s\n' "$(total 2 $(ls -d "$root/copies" "$root/gits" "$root/shared" "$root/prepared" "$root/build" 2>/dev/null))"
+            printf 'Copies\t%s\n' "$(total 2 $(ls -d "$root/copies" "$root/gits" "$root/shared" "$root/lines" "$root/outgoing" "$root/build" "$root/temp" 2>/dev/null))"
             sum=0
             base=$(podman images --filter 'reference=localhost/dev-base' --format '{{.ID}}' | head -n1)
             common=$([ -n "$base" ] && podman image inspect -f '{{.Size}}' "$base" || echo 0)
@@ -338,7 +410,7 @@ internal sealed class IncusSandbox(WorkerOptions options, IIncus incus, IContain
             done
             printf 'Package Caches and Setup Images\t%s\n' "$sum"
             """;
-        CommandResult result = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", script, "sh", $"/suites/{suite.Id.AsId()}"] }, cancellation);
+        CommandResult result = await incus.Machine.Run(new MachineCommand { Arguments = ["sh", "-c", script, "sh", incus.Mounted(suite)] }, cancellation);
         return
         [
             .. result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries)

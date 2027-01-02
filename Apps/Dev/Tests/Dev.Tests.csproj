@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Protocol\Dev.Protocol.csproj" />
     <ProjectReference Include="..\Worker\Dev.Worker.csproj" />
     <ProjectReference Include="..\Runner\Dev.Runner.csproj" />
+    <ProjectReference Include="..\StandIn\Dev.StandIn.csproj" />
     <ProjectReference Include="..\..\..\Modules\Modules.csproj" />
   </ItemGroup>
 

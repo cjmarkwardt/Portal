@@ -1,6 +1,4 @@
-@inherits LiveView
-@inject IDevScripts Scripts
-@inject IViewChoices Choices
+@inherits PanedView
 <Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     @if (view is not null && product is not null)
     {
@@ -38,9 +36,9 @@
                 {
                     <button type="button" class="quiet" title="Add a change that depends on this one" @onclick="() => following = Id"><Icon Name="plus" />Follow-Up</button>
                 }
-                @if (wide == true || !IsFileSection)
+                @if (IsWide == true || !IsFileSection)
                 {
-                    <button type="button" class="quiet" aria-expanded="@(details ? "true" : "false")" @onclick="() => details = !details">Details</button>
+                    <button type="button" class="quiet" aria-expanded="@(HasDetails ? "true" : "false")" @onclick="() => HasDetails = !HasDetails">Details</button>
                 }
                 @* Whoever only reads finds the download alone there. *@
                 @if (view.Can.May(PermissionKeys.Report) || CanBrowse)
@@ -69,6 +67,10 @@
         @if (view.UpdateFailure is not null)
         {
             <div class="card notice flash bad"><Icon Name="alert" /><span class="grow"><strong>Update Failed</strong><br />@view.UpdateFailure</span></div>
+        }
+        @if (view.IsUpdateWaiting)
+        {
+            <div class="card notice waiting"><Icon Name="clock" /><span class="grow"><strong>Update Waiting</strong><br />It starts once its agent is available.</span></div>
         }
         @if (view.DuplicateOf is { } original)
         {
@@ -108,7 +110,7 @@
         }
 
         @* A wide window shows the files and both conversations side by side, a narrow one shows one section at a time. *@
-        @if (wide == false)
+        @if (IsWide == false)
         {
             <nav class="tabbar page-tabs" aria-label="Sections">
                 @if (view.HasFiles && CanBrowse)
@@ -118,14 +120,18 @@
                 }
                 @if (Works)
                 {
-                    <a class="@(Section == "work" ? "active" : null)" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "work" ? "page" : null)">Work</a>
+                    <a class="@(Section == "work" ? "active" : null)" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "work" ? "page" : null)">Work@(AttachedCount)</a>
+                }
+                @if (Chats)
+                {
+                    <a class="@(Section == "chats" ? "active" : null)" href="@($"{change.Address}?tab=chats")" aria-current="@(Section == "chats" ? "page" : null)">Side Chats@(UnreadMark)</a>
                 }
                 <a class="@(Section == "discussion" ? "active" : null)" href="@($"{change.Address}?tab=discussion")" aria-current="@(Section == "discussion" ? "page" : null)">Discussion <span class="count">@view.Comments.Count</span></a>
             </nav>
         }
         <div class="@Layout" @ref="layout">
             <div class="change-main">
-                @if (wide == true && CanBrowse)
+                @if (IsWide == true && CanBrowse)
                 {
                     <section class="pane files-pane@(Collapsed("files"))" aria-label="Files">
                         @if (IsCollapsed("files"))
@@ -138,8 +144,8 @@
                 @* Kept while another section shows, so that what is typed stays. *@
                 @if (Works)
                 {
-                    <section class="pane work-pane@(Collapsed("work"))" aria-label="Work" hidden="@(wide != true && Section != "work")">
-                        @if (wide == true)
+                    <section class="pane work-pane@(Collapsed("work"))" aria-label="Work" hidden="@(IsWide != true && Section is not ("work" or "chats"))">
+                        @if (IsWide == true)
                         {
                             @if (IsCollapsed("work"))
                             {
@@ -150,17 +156,31 @@
                                 @Separator("Resize Files And Work")
                             }
                             <header class="pane-head">
-                                <h2><Icon Name="spark" />Work</h2>
+                                @if (Chats)
+                                {
+                                    <nav class="pane-tabs" aria-label="AI">
+                                        <a class="@(Section == "chats" ? null : "active")" href="@($"{change.Address}?tab=work")" aria-current="@(Section == "chats" ? null : "page")">Work@(AttachedCount)</a>
+                                        <a class="@(Section == "chats" ? "active" : null)" href="@($"{change.Address}?tab=chats")" aria-current="@(Section == "chats" ? "page" : null)">Side Chats@(UnreadMark)</a>
+                                    </nav>
+                                }
+                                else
+                                {
+                                    <h2><Icon Name="spark" />Work</h2>
+                                }
                                 @Collapser("work", "Work", "back")
                             </header>
                         }
-                        <div class="pane-body" @key="Id" @ref="conversation">
-                            <ChangeWork View="view" Page="this" />
+                        <div class="pane-body" @key="Id" @ref="conversation" hidden="@(Section == "chats")">
+                            <ChangeWork View="view" Page="this" Answers="attached" OnRemoveAnswer="Toggle" />
                         </div>
+                        @if (Chats)
+                        {
+                            <SideChats @key="@($"chats-{Id}")" Place="ChatPlace" ChatId="@(Section == "chats" ? Chat : null)" Shown="@(Section == "chats")" Attached="attached" OnToggle="Toggle" OnUnread="isUnread => hasAnswer = isUnread" />
+                        }
                     </section>
                 }
-                <section class="pane talk-pane@(Collapsed("talk"))" aria-label="Discussion" hidden="@(wide != true && Section != "discussion")">
-                    @if (wide == true)
+                <section class="pane talk-pane@(Collapsed("talk"))" aria-label="Discussion" hidden="@(IsWide != true && Section != "discussion")">
+                    @if (IsWide == true)
                     {
                         @if (IsCollapsed("talk"))
                         {
@@ -177,35 +197,35 @@
                     }
                     <div class="pane-body" @key="Id" @ref="discussion">
                         <Discussion View="view" Page="this" OnPrompt="MakePrompt" OnSent="() => Scripts.ToEnd(discussion)"
-                                    OnFile="@(wide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, ChooseFile) : default)" />
+                                    OnFile="@(IsWide == true && CanBrowse ? EventCallback.Factory.Create<string>(this, ChooseFile) : default)" />
                     </div>
                 </section>
-                @if (wide == false && IsFileSection && view.HasFiles && CanBrowse)
+                @if (IsWide == false && IsFileSection && view.HasFiles && CanBrowse)
                 {
                     <div class="files-shown">
                         <StateSwitch Label="Files Shown" Text="@(Section == "browse" ? "All" : "Changed")" Other="@(Section == "browse" ? "Changed" : "All")" Glyph="@(Section == "browse" ? "folder" : "diff")"
                                      Href="@(Section == "browse" ? $"{change.Address}?tab=files" : $"{change.Address}/files")" />
                     </div>
                 }
-                @if (wide == false && Section == "files")
+                @if (IsWide == false && Section == "files")
                 {
                     <ChangedFilesView @key="Id" View="view" Page="this" OnPrompt="MakePrompt" />
                 }
-                else if (wide == false && Section == "browse")
+                else if (IsWide == false && Section == "browse")
                 {
                     @Files
                 }
             </div>
-            @if (wide == true || !IsFileSection)
+            @if (IsWide == true || !IsFileSection)
             {
                 <aside class="side">
-                    <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="details"
+                    <ChangeSide @key="Id" View="view" Product="product" Labels="labels" Session="Session" Page="this" Shown="HasDetails"
                                 OnFollow="@(CanAdd ? EventCallback.Factory.Create<string>(this, id => following = id) : default)" />
                 </aside>
             }
         </div>
 
-        @if (wide == true && Files is not null)
+        @if (IsWide == true && Files is not null)
         {
             <Panel Title="Files" OnClose="OnCloseFiles">@Files</Panel>
         }
@@ -220,17 +240,15 @@
     private ChangeView? view;
     private ProductView? product;
     private IReadOnlyList<Label> labels = [];
-    private readonly HashSet<string> collapsed = [];
+    private readonly List<AttachedAnswer> attached = [];
     private IReadOnlyList<ProductSummary> products = [];
     private string? following;
-    private bool details;
-    private bool? wide;
+    private bool hasAnswer;
     private string? selected;
     private string? followed;
     private ElementReference conversation;
     private ElementReference discussion;
     private ElementReference layout;
-    private IAsyncDisposable? watching;
 
     /// <summary>Gets or sets the change.</summary>
     [Parameter]
@@ -239,6 +257,10 @@
     /// <summary>Gets or sets the section shown.</summary>
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
+
+    /// <summary>Gets or sets the side chat opened.</summary>
+    [SupplyParameterFromQuery]
+    public string? Chat { get; set; }
 
     /// <summary>Gets or sets what browses the change's files, when the address asks for them.</summary>
     [Parameter]
@@ -251,14 +273,39 @@
     /// <inheritdoc />
     protected override string Key => Id;
 
-    private string Layout => wide == true
-        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(Works ? string.Empty : " no-work")}{(details ? " shown" : string.Empty)}{string.Concat(Sections.Where(IsCollapsed).Select(section => $" collapsed-{section}"))}"
-        : IsFileSection ? "stacked" : details ? "with-side shown" : "with-side";
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ChangeId = Id };
 
-    private IReadOnlyList<string> Sections => [.. new[] { CanBrowse ? "files" : null, Works ? "work" : null, "talk" }.OfType<string>()];
+    private string Layout => IsWide == true
+        ? $"workspace{(CanBrowse ? " with-files" : string.Empty)}{(Works ? string.Empty : " no-work")}{(HasDetails ? " shown" : string.Empty)}{CollapsedPanes}"
+        : IsFileSection ? "stacked" : HasDetails ? "with-side shown" : "with-side";
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<string> Panes => [.. new[] { CanBrowse ? "files" : null, Works ? "work" : null, "talk" }.OfType<string>()];
 
     // The AI's work is not shown to reporters.
     private bool Works => view is not null && view.Can.May(PermissionKeys.SeeWork);
+
+    private bool Chats => Works && view!.Can.May(PermissionKeys.RunAi);
+
+    private ChatPlace ChatPlace
+    {
+        get
+        {
+            ChangeSummary change = view!.Summary;
+            return new()
+            {
+                ChangeId = change.Id,
+                SuiteId = change.SuiteId,
+                Address = change.Address,
+                DictateFor = view.Can.May(PermissionKeys.Dictate) ? change.ProductId : null,
+                Agents = view.Agents,
+                Usual = view.SideChatAgentIds.Count == 0 ? "Change's Agent" : $"Default ({view.Agents.Named(view.SideChatAgentIds)})",
+                CanAsk = change.LineId is not null && change.State != ChangeState.Report,
+                Pick = change.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled ? null : "Attach To Prompt",
+            };
+        }
+    }
 
     private bool CanBrowse => view is not null && view.Can.May(PermissionKeys.SeeFiles) && view.Summary.LineId is not null;
 
@@ -291,46 +338,16 @@
         }
     }
 
-    // Where all that there are were collapsed, such as on a change without files, they are all open.
-    private bool IsCollapsed(string section)
-        => wide == true && collapsed.Contains(section) && Sections.Any(other => !collapsed.Contains(other));
-
-    private string Collapsed(string section) => IsCollapsed(section) ? " collapsed" : string.Empty;
-
-    private RenderFragment Bar(string section, string title, string icon)
-        => @<button type="button" class="pane-bar" title="Expand @title" aria-label="Expand @title" aria-expanded="false" @onclick="() => Collapse(section, false)">
-            <Icon Name="@icon" /><span>@title</span>
-        </button>;
-
-    private RenderFragment Collapser(string section, string title, string icon)
-        => @<button type="button" class="ghost small collapser" title="Collapse @title" aria-label="Collapse @title" aria-expanded="true"
-                    disabled="@(Sections.Count(other => !IsCollapsed(other)) <= 1)" @onclick="() => Collapse(section, true)">
-            <Icon Name="@icon" />
-        </button>;
-
-    private async Task Collapse(string section, bool isCollapsed)
-    {
-        if (isCollapsed ? collapsed.Add(section) : collapsed.Remove(section))
-        {
-            StateHasChanged();
-            await Choices.KeepCollapsed(collapsed);
-        }
-    }
-
     private async Task ChooseFile(string path)
     {
         selected = path;
         await Collapse("files", false);
     }
 
-    // Heard by the script that resizes, which takes it for the one between its pane and the pane to the left.
-    private RenderFragment Separator(string label)
-        => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
-
     // On a narrow window there is nothing to browse until something is changed.
     private string Section
-        => Files is not null && wide == false && view?.HasFiles == true && CanBrowse ? "browse"
-            : (Tab == "work" && Works) || (Tab == "files" && CanBrowse) ? Tab : "discussion";
+        => Files is not null && IsWide == false && view?.HasFiles == true && CanBrowse ? "browse"
+            : (Tab == "work" && Works) || (Tab == "chats" && Chats) || (Tab == "files" && CanBrowse) ? Tab : "discussion";
 
     private bool IsFileSection => Section is "files" or "browse";
 
@@ -340,22 +357,16 @@
         view = null;
         product = null;
         following = null;
-        details = false;
+        HasDetails = false;
         selected = null;
+        hasAnswer = false;
+        attached.Clear();
     }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            collapsed.UnionWith(await Choices.FindCollapsed());
-            watching = await Scripts.Watch("(min-width: 75rem) and (min-height: 32rem)", matches =>
-            {
-                wide = matches;
-                InvokeAsync(StateHasChanged);
-            });
-        }
+        await base.OnAfterRenderAsync(firstRender);
 
         // The AI's conversation opens on what was said last and the discussion on the report; both stay at their end once there.
         if (Loaded && view is not null && followed != Id)
@@ -370,10 +381,6 @@
             await Scripts.Resizable(layout);
         }
     }
-
-    /// <inheritdoc />
-    protected override void Disposing()
-        => _ = watching?.DisposeAsync().AsTask();
 
     /// <inheritdoc />
     protected override async Task Load()
@@ -400,6 +407,19 @@
         if (next.Summary.Unread && Session.User is not null)
         {
             await Api.Send(new MarkSeen { ChangeId = id });
+        }
+    }
+
+    private RenderFragment? UnreadMark => hasAnswer ? @<span class="unread-mark" title="New Answer"></span> : null;
+
+    // What goes along with the prompt is on the other tab from where it is attached.
+    private RenderFragment? AttachedCount => attached.Count > 0 ? @<span class="count" title="Answers Attached">@attached.Count</span> : null;
+
+    private void Toggle(AttachedAnswer answer)
+    {
+        if (attached.RemoveAll(other => other.Id == answer.Id) == 0)
+        {
+            attached.Add(answer);
         }
     }
 

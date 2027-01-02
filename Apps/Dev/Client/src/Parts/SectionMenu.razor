@@ -1,11 +1,12 @@
 @* What a page does not show itself, in the menu in its corner. *@
 @if (Links.Count > 0 || ChildContent is not null || Help is not null)
 {
+    <span class="menu-button">
     <More Label="Menu">
         @foreach (HeaderLink link in Links)
         {
             <a href="@link.Url" download="@link.Download" @key="link.Url">
-                <Icon Name="@(link.Icon ?? "more")" />@link.Text
+                <Icon Name="@(link.Icon ?? "more")" />@link.Text@(IsNews(link) ? Mark : null)
             </a>
         }
         @if (Links.Count > 0 && ChildContent is not null)
@@ -15,6 +16,11 @@
         @ChildContent
         <HelpEntry />
     </More>
+    @if (Links.Any(IsNews))
+    {
+        @Mark
+    }
+    </span>
 }
 
 @code {
@@ -30,5 +36,13 @@
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a side chat behind the menu holds an answer the viewer has not seen.</summary>
+    [Parameter]
+    public bool HasUnreadAnswer { get; set; }
+
+    private RenderFragment Mark => @<span class="unread-mark" title="New Answer"></span>;
+
     private IReadOnlyList<HeaderLink> Links => Place?.Menu ?? [];
+
+    private bool IsNews(HeaderLink link) => HasUnreadAnswer && link.Url.EndsWith("?tab=chats", StringComparison.Ordinal);
 }

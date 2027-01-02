@@ -80,12 +80,33 @@ internal interface IRepositoryStore
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>A task that completes once it is recorded.</returns>
     Task Mark(SuiteSpace space, string productId, string changeId, string commit, CancellationToken cancellation = default);
+
+    /// <summary>Removes the states kept of a change beside its branch: what an update of it was prepared as and, once it ended, what was seen of its work.</summary>
+    /// <param name="space">The suite.</param>
+    /// <param name="changeId">The change.</param>
+    /// <param name="hasEnded">Whether the change was merged or deleted.</param>
+    /// <param name="cancellation">Cancels the request.</param>
+    /// <returns>A task that completes once they are gone.</returns>
+    Task Drop(SuiteSpace space, string changeId, bool hasEnded, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
 internal sealed class RepositoryStore(IGit git) : IRepositoryStore
 {
+    // The record of the update goes last, so that what was cut off is done again.
+    private readonly string drop = """
+        [ -e "$2" ] || [ "$4" = ended ] || exit 0
+        for repository in "$1"/repos/*.git; do
+          [ -d "$repository" ] || continue
+          { echo "delete refs/updating/$3"; [ "$4" != ended ] || printf "delete refs/%s/$3\n" looking pushed; } | git --git-dir="$repository" update-ref --stdin || exit 1
+        done
+        rm -f "$2"
+        """;
+
+    // By the number of changes, as their names are what takes memory.
+    private readonly BoundedCache<IReadOnlyList<string>> lacked = new(200_000, changes => changes.Count + 1);
+
     /// <inheritdoc />
     public async Task Create(SuiteSpace space, string productId, string lineId, CancellationToken cancellation = default)
     {
@@ -170,17 +191,41 @@ internal sealed class RepositoryStore(IGit git) : IRepositoryStore
         string line = await Head(space, productId, lineId, cancellation);
         string repository = space.Repository(productId);
         string prefix = "refs/heads/changes/";
-        Dictionary<string, string> commits = (await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname) %(objectname)", prefix] }, cancellation))
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(entry => entry.Split(' '))
-            .ToDictionary(parts => parts[0][prefix.Length..], parts => parts[1]);
+        Dictionary<string, string> commits = [];
+
+        // What the line has merged is marked apart from its commits, so the marks are a part of its state.
+        using IncrementalHash marks = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        bool Take(string entry)
+        {
+            if (entry.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                string[] parts = entry[prefix.Length..].Split(' ');
+                commits[parts[0]] = parts[1];
+            }
+            else
+            {
+                marks.AppendData(Encoding.UTF8.GetBytes(entry + "\n"));
+            }
+
+            return true;
+        }
+
+        await git.Parts(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname) %(objectname)", prefix, "refs/merged/"] }, "\n", Take, cancellation);
+        string merges = Convert.ToHexStringLower(marks.GetHashAndReset());
         Dictionary<string, IReadOnlyList<string>> lacking = [];
 
         // Many changes start from the same commit, which is asked about once.
         foreach (IGrouping<string, string> at in changeIds.Where(commits.ContainsKey).GroupBy(change => commits[change]))
         {
-            string merged = await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname)", $"--merged={line}", $"--no-merged={at.Key}", "refs/merged/"] }, cancellation);
-            IReadOnlyList<string> missing = [.. merged.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(reference => reference["refs/merged/".Length..])];
+            IReadOnlyList<string> missing = await lacked.Get(
+                $"{repository} {line} {at.Key} {merges}",
+                async () =>
+                {
+                    string merged = await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname)", $"--merged={line}", $"--no-merged={at.Key}", "refs/merged/"] }, cancellation);
+                    return [.. merged.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(reference => reference["refs/merged/".Length..])];
+                },
+                cancellation);
 
             foreach (string change in at)
             {
@@ -194,6 +239,10 @@ internal sealed class RepositoryStore(IGit git) : IRepositoryStore
     /// <inheritdoc />
     public Task Mark(SuiteSpace space, string productId, string changeId, string commit, CancellationToken cancellation = default)
         => git.Run(space, new GitCall { Directory = space.Repository(productId), Arguments = ["update-ref", $"refs/merged/{changeId.AsId()}", commit] }, cancellation);
+
+    /// <inheritdoc />
+    public Task Drop(SuiteSpace space, string changeId, bool hasEnded, CancellationToken cancellation = default)
+        => space.Machine.Shell(drop, [space.Root, space.Update(changeId), changeId.AsId(), hasEnded ? "ended" : ""], cancellation);
 
     private string Line(string lineId)
         => $"refs/heads/lines/{lineId.AsId()}";

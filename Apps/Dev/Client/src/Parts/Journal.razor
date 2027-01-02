@@ -1,0 +1,169 @@
+@* The journal of a minor line, a major line, a product or a suite: notes of developers and agents. *@
+@inherits LiveView
+<Loading Loaded="Loaded" Problem="@Problem">
+    @if (view is not null)
+    {
+        <div class="section-head">
+            <span class="count" title="Notes">@view.Notes.Count/@JournalLimits.Notes</span>
+            @if (view.CanWrite)
+            {
+                <button type="button" class="quiet" disabled="@IsFull" title="@(IsFull ? "The journal is full." : null)" @onclick="() => Edit(null)"><Icon Name="plus" />Add</button>
+            }
+        </div>
+        <div class="card flush">
+            @if (view.Notes.Count == 0)
+            {
+                <Blank Icon="note" Text="No notes" />
+            }
+            <ul class="list notes">
+                @foreach (JournalNote note in view.Notes)
+                {
+                    <li class="with-links" @key="note.Id">
+                        <div class="item">
+                            <span class="item-text">
+                                <span class="item-title">@note.Text</span>
+                                <span class="item-meta">
+                                    @if (note.Origin is { } origin)
+                                    {
+                                        <span>
+                                            @if (origin.Address is not null)
+                                            {
+                                                <a href="@origin.Address" title="@origin.Title">@origin.ProductName #@origin.Number</a>
+                                            }
+                                            else
+                                            {
+                                                @($"{origin.ProductName} #{origin.Number}")
+                                            }
+                                        </span>
+                                        <span>@Stands(origin)</span>
+                                    }
+                                    @if (note.Author is not null)
+                                    {
+                                        <Who Person="note.Author" />
+                                    }
+                                    <When Time="note.Time" />
+                                    @if (note.Details.Length > 0)
+                                    {
+                                        <button type="button" class="link small" aria-expanded="@(open.Contains(note.Id) ? "true" : "false")" @onclick="() => Toggle(note)">@(open.Contains(note.Id) ? "Hide Details" : "Details")</button>
+                                    }
+                                </span>
+                                @if (note.Details.Length > 0 && open.Contains(note.Id))
+                                {
+                                    <Markdown Text="@note.Details" />
+                                }
+                            </span>
+                        </div>
+                        @if (view.CanWrite)
+                        {
+                            <span class="links">
+                                <Act Text="Locked" Icon="@(note.IsLocked ? "lock" : "unlock")" IconOnly="true" Class="@(note.IsLocked ? "ghost small set" : "ghost small")" Pressed="@(note.IsLocked ? "true" : "false")"
+                                     Title="@(note.IsLocked ? "Locked: agents can neither edit nor remove it" : "Unlocked: agents can edit and remove it")"
+                                     Run="@(() => Do(new LockNote { SuiteId = SuiteId, NoteId = note.Id, IsLocked = !note.IsLocked }))" />
+                                <button type="button" class="ghost small" title="Edit" aria-label="Edit" @onclick="() => Edit(note)"><Icon Name="edit" /></button>
+                                <Act Text="Remove" Icon="trash" IconOnly="true" Class="ghost small danger" Confirm="Remove the note for good?"
+                                     Run="@(() => Do(new RemoveNote { SuiteId = SuiteId, NoteId = note.Id }))" />
+                            </span>
+                        }
+                        else if (note.IsLocked)
+                        {
+                            <span class="links" title="Locked"><Icon Name="lock" /></span>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</Loading>
+
+@if (editing)
+{
+    <FormDialog Title="Note" Wide="true" Kept="@(text != textBefore || details != detailsBefore)" OnSubmit="Save" OnClose="() => editing = false">
+        <label for="note-text">Text</label>
+        <textarea id="note-text" @bind="text" @bind:event="oninput" maxlength="@JournalLimits.Text" required></textarea>
+        <label for="note-details">Details</label>
+        <textarea id="note-details" @bind="details" @bind:event="oninput" maxlength="@JournalLimits.Details"></textarea>
+    </FormDialog>
+}
+
+@code {
+    private readonly HashSet<string> open = [];
+    private JournalView? view;
+    private bool editing;
+    private string? edited;
+    private string text = string.Empty;
+    private string details = string.Empty;
+    private string textBefore = string.Empty;
+    private string detailsBefore = string.Empty;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product, also for one of its lines, or null for the suite's own journal.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets the number of the major line whose journal it is.</summary>
+    [Parameter]
+    public int? Major { get; set; }
+
+    /// <summary>Gets or sets the minor line whose journal it is.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{SuiteId}/{ProductId}/{Major}/{LineId}";
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { JournalsOfId = SuiteId };
+
+    private bool IsFull => view?.Notes.Count >= JournalLimits.Notes;
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        editing = false;
+        open.Clear();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => view = await Api.Send(new GetJournal { SuiteId = SuiteId, ProductId = ProductId, Major = Major, LineId = LineId });
+
+    private string Stands(NoteOrigin origin)
+        => origin.State switch
+        {
+            NoteOriginState.Merged => origin.LineName is null ? "Merged" : $"Merged Into {origin.LineName}",
+            NoteOriginState.Cancelled => "Cancelled",
+            _ => "Not Merged",
+        };
+
+    private void Toggle(JournalNote note)
+    {
+        if (!open.Remove(note.Id))
+        {
+            open.Add(note.Id);
+        }
+    }
+
+    private void Edit(JournalNote? note)
+    {
+        edited = note?.Id;
+        text = textBefore = note?.Text ?? string.Empty;
+        details = detailsBefore = note?.Details ?? string.Empty;
+        editing = true;
+    }
+
+    private async Task Save()
+    {
+        if (edited is null)
+        {
+            await Do(new AddNote { SuiteId = SuiteId, ProductId = ProductId, Major = Major, LineId = LineId, Text = text, Details = details });
+        }
+        else
+        {
+            await Do(new EditNote { SuiteId = SuiteId, NoteId = edited, Text = text, Details = details });
+        }
+    }
+}

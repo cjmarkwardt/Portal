@@ -11,7 +11,8 @@ namespace Markwardt.Portal.Dev;
 /// <param name="time">The clock.</param>
 /// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
-internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IAgents agents, IAgentViews agentViews) : IHandlers
+/// <param name="chats">The side chats.</param>
+internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, IChangeMachine machine, IAttachments attachments, IWorkerClient worker, IPeople people, TimeProvider time, IAgents agents, IAgentViews agentViews, ISideChats chats) : IHandlers
 {
     private readonly TimeSpan lockTime = TimeSpan.FromMinutes(1);
     private readonly string implement = "Fully implement the plan.";
@@ -81,16 +82,16 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
     // The change's agent, or the default, must be there and open to whoever asks.
     private void RequireAgent(ChangeRef item, Caller caller)
     {
-        AgentPick pick = agents.Of(item.Suite, item.Change)
+        string agentId = agents.Of(item.Suite, item.Change)
             ?? throw new DevException(agentViews.Open(item.Suite).Count == 0 ? "Add an agent to the suite to start AI work." : "Choose an agent.");
-        if (agents.Level(item.Suite, pick) is null)
+        if (agents.Find(item.Suite, agentId) is null)
         {
             throw new DevException("Its agent is gone. Choose another.");
         }
 
         if (!machine.MayRun(item.Suite, item.Change, caller.Require().Id))
         {
-            throw DevException.Forbidden($"You may not use {agents.Name(item.Suite, pick)}.");
+            throw DevException.Forbidden($"You may not use {agents.Name(item.Suite, agentId)}.");
         }
     }
 
@@ -138,6 +139,10 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         return new() { Id = id, AuthorId = comment.AuthorId, AuthorRole = comment.AuthorRole, Text = comment.Text, AttachmentIds = [.. comment.AttachmentIds], File = comment.File, Line = comment.Line };
     }
 
+    // The answers asked to be attached, keeping what the prompt already holds, whose chats may be gone.
+    private List<AnswerData> Answered(ChangeRef item, string userId, IReadOnlyList<string>? ids, List<AnswerData> held)
+        => ids is null ? held : [.. ids.Distinct().Select(id => held.FirstOrDefault(answer => answer.Id == id) ?? chats.Answer(item.Suite, userId, id, chat => chat.ChangeId == item.Change.Id))];
+
     // What someone without the permission to merge wrote must not merge by itself.
     private void DisarmMerge(ChangeRef item, string userId)
     {
@@ -177,11 +182,13 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw new DevException("The prompt is empty.");
         }
 
+        prompt.Answers = Answered(item, user.Id, request.AnswerIds, prompt.Answers);
         prompt.Text = request.Text;
         prompt.Quotes = quotes;
         prompt.AuthorId = user.Id;
         prompt.AuthorRole = access.Actual(() => access.RoleOf(item.Suite.Data, user.Id, item.Product));
         prompt.AttachmentIds = [.. request.AttachmentIds];
+        prompt.IsOfCycle = false;
         if (item.Change.Queued.Contains(prompt))
         {
             // It now runs on the authority of who wrote it last.
@@ -204,7 +211,7 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         machine.Touch(item.Change, userId);
     }
 
-    // Only whoever saved it shares it, and takes it back.
+    // Only whoever saved it shares it, which others may have built on since and so stays.
     private void Share(SharePrompt request, Caller caller)
     {
         ChangeRef item = guard.Change(request.ChangeId, caller);
@@ -222,26 +229,19 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw DevException.Forbidden("Only whoever saved it shares it.");
         }
 
-        if (prompt.IsPrivate == !request.Shared)
+        if (!request.Shared && !prompt.IsPrivate)
+        {
+            throw new DevException("A shared prompt stays shared.");
+        }
+
+        if (!request.Shared || !prompt.IsPrivate)
         {
             return;
         }
 
         prompt.OwnerId = userId;
-        prompt.IsPrivate = !request.Shared;
-        if (request.Shared)
-        {
-            Contributed(item, userId);
-            return;
-        }
-
-        // Whoever was editing it loses sight of it.
-        if (prompt.LockedById != userId)
-        {
-            prompt.LockedById = null;
-        }
-
-        machine.Touch(item.Change, userId);
+        prompt.IsPrivate = false;
+        Contributed(item, userId);
     }
 
     private void Remove(RemovePrompt request, Caller caller)
@@ -325,16 +325,18 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
         string[] files = [.. (prepared?.AttachmentIds ?? []).Union(request.AttachmentIds)];
         attachments.Check(suite, user.Id, [.. request.AttachmentIds.Except(prepared?.AttachmentIds ?? [])]);
         // A prepared prompt sent as it is stays its writer's words.
-        bool isUnchanged = prepared is not null && text == prepared.Text && request.QuoteIds is null && request.AttachmentIds.Count == 0 && prepared.AuthorId.Length > 0;
+        bool isUnchanged = prepared is not null && text == prepared.Text && request.QuoteIds is null && request.AnswerIds is null && request.AttachmentIds.Count == 0 && (prepared.AuthorId.Length > 0 || prepared.IsOfCycle);
         PromptData next = new()
         {
             Id = Ids.New(),
             Text = text,
             AuthorId = isUnchanged ? prepared!.AuthorId : user.Id,
             AuthorRole = isUnchanged ? prepared!.AuthorRole : access.Actual(() => access.RoleOf(suite.Data, user.Id, item.Product)),
+            IsOfCycle = isUnchanged && prepared!.IsOfCycle,
             UserId = user.Id,
             AttachmentIds = [.. files],
             Quotes = quotes,
+            Answers = Answered(item, user.Id, request.AnswerIds, prepared?.Answers ?? []),
         };
         if (prepared is not null)
         {
@@ -376,9 +378,9 @@ internal sealed class WorkHandlers(IStore store, IGuard guard, IAccess access, I
             throw new DevException("It takes no prompts in this state.");
         }
 
-        if (agents.Of(suite, change) is { } pick && agents.Level(suite, pick) is not null && !machine.MayRun(suite, change, caller.Require().Id))
+        if (agents.Of(suite, change) is { } agentId && agents.Find(suite, agentId) is not null && !machine.MayRun(suite, change, caller.Require().Id))
         {
-            throw DevException.Forbidden($"You may not use {agents.Name(suite, pick)}.");
+            throw DevException.Forbidden($"You may not use {agents.Name(suite, agentId)}.");
         }
 
         machine.SetMode(suite, change, request.Mode, caller.Require().Id);

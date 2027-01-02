@@ -1,0 +1,112 @@
+@* A mission's settings, changed in place by developers. *@
+@inject IDevApi Api
+@if (View.Summary.CanEdit && options is not null && draft is not null)
+{
+    <form class="cycle-side" @onsubmit="Save">
+        <label for="side-name">Name</label>
+        <input id="side-name" type="text" maxlength="100" @bind="draft.Name" required />
+        @if (View.Summary.LineName != View.Summary.ProductName)
+        {
+            <label for="side-line">Line</label>
+            <select id="side-line" @bind="draft.LineId">
+                @if (options.Lines.All(line => line.Id != View.Info.LineId))
+                {
+                    <option value="@View.Info.LineId">@View.Summary.LineName (Retired)</option>
+                }
+                @foreach (LineSummary line in options.Lines)
+                {
+                    <option value="@line.Id">@line.Name</option>
+                }
+            </select>
+        }
+        <CycleForm Draft="draft" Options="options" SuiteId="@View.Summary.SuiteId" />
+        @if (error is not null)
+        {
+            <p class="bad" role="alert">@error</p>
+        }
+        <div class="row end">
+            <button type="button" class="quiet" @onclick="Discard">Discard</button>
+            <button type="submit" disabled="@saving">Save</button>
+        </div>
+    </form>
+}
+else
+{
+    <dl class="props">
+        @if (View.Summary.LineName != View.Summary.ProductName)
+        {
+            <dt>Line</dt>
+            <dd><a class="plain-link" href="@View.Summary.LineAddress">@View.Summary.LineName</a></dd>
+        }
+        <dt>Changes</dt>
+        <dd>@View.Summary.Runs@(View.Summary.MaxRuns is { } all ? $" of {all}" : null) made</dd>
+    </dl>
+}
+
+@code {
+    private CycleDraft? draft;
+    private CycleOptions? options;
+    private string? error;
+    private bool saving;
+
+    /// <summary>Gets or sets a value indicating whether the details are on screen.</summary>
+    [Parameter]
+    public bool Shown { get; set; }
+
+    /// <summary>Gets or sets the mission.</summary>
+    [Parameter, EditorRequired]
+    public CycleView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        // What someone else saves meanwhile shows unless something is being edited here. The same settings keep their draft,
+        // as everything shown of a new one is made anew.
+        if (draft is null || (!draft.IsChanged && draft.Differs(View.Info)))
+        {
+            draft = new(View.Info);
+        }
+
+        if (Shown && View.Summary.CanEdit && options is null)
+        {
+            try
+            {
+                options = await Api.Send(new GetCycleOptions { ProductId = View.Summary.ProductId });
+            }
+            catch (DevError refused)
+            {
+                error = refused.Message;
+            }
+        }
+    }
+
+    private void Discard()
+    {
+        draft = new(View.Info);
+        error = null;
+    }
+
+    private async Task Save()
+    {
+        error = null;
+        saving = true;
+        try
+        {
+            CycleInfo next = draft!.Info(View.Summary.ProductId);
+            await Page.Do(new SaveCycle { Cycle = next });
+            draft = new(View.Info);
+        }
+        catch (DevError refused)
+        {
+            error = refused.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

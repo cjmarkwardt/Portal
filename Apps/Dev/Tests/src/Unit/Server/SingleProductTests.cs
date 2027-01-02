@@ -215,7 +215,7 @@ public sealed class SingleProductTests
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductName { ProductId = product, Name = "Other" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductUrlId { ProductId = product, UrlId = "other" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductAccess { ProductId = product, Visibility = Visibility.Public }));
-        await rig.Send("owner", new SaveDefaultAgent { SuiteId = rig.SuiteId, ProductId = product, Pick = rig.Agent });
+        await rig.Send("owner", new SaveAgentDefault { SuiteId = rig.SuiteId, ProductId = product, Default = new() { Use = DefaultUse.Merges, Groups = [[rig.AgentId]] } });
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetProductState { ProductId = product, State = LifeState.Retired }));
 
         // Naming the product names the suite.
@@ -224,7 +224,9 @@ public sealed class SingleProductTests
 
         Assert.Equal(Role.Developer, (await rig.Send("owner", new GetMembers { SuiteId = rig.SuiteId })).Members.Single(item => item.User.Id == "reporter").Role);
         Assert.Null(Assert.Single((await Suite(rig, rig.SuiteId)).Labels, item => item.Id == label).ProductId);
-        Assert.Empty((await rig.Send("owner", new GetSuiteAgents { SuiteId = rig.SuiteId })).Products);
+        SuiteAgentsView agents = await rig.Send("owner", new GetSuiteAgents { SuiteId = rig.SuiteId });
+        Assert.Empty(agents.Products);
+        Assert.Equal([[rig.AgentId]], agents.Defaults.Single(item => item.Use == DefaultUse.Merges).Groups);
     }
 
     [Fact]
@@ -342,7 +344,6 @@ public sealed class SingleProductTests
             Name = name,
             Source = settings.Source,
             Visibility = settings.Visibility,
-            StatusMinutes = settings.StatusMinutes,
         });
 
     // A single product suite whose import has failed.

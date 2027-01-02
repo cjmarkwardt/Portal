@@ -2,7 +2,7 @@
 @implements IDisposable
 @if (Windows.Count > 0)
 {
-    <div class="level-usage">
+    <div class="usage-view">
         <UsageLines Windows="Windows" Open="open" Tail="@(Windows.Any(window => window.Scope is not null) ? More : null)" />
     </div>
 }

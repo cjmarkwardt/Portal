@@ -17,6 +17,9 @@ public sealed record Prompt
     /// <summary>The comments quoted in it.</summary>
     public IReadOnlyList<Quote> Quotes { get; init; } = [];
 
+    /// <summary>The answers of side chats attached to it.</summary>
+    public IReadOnlyList<AttachedAnswer> Answers { get; init; } = [];
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<Attachment> Attachments { get; init; } = [];
 
@@ -29,7 +32,7 @@ public sealed record Prompt
     /// <summary>Whether others who may edit prompts see it, or only whoever saved it.</summary>
     public bool IsShared { get; init; } = true;
 
-    /// <summary>Whether the viewer saved it, and so shares it or takes it back.</summary>
+    /// <summary>Whether it is private and the viewer saved it, and so may share it.</summary>
     public bool CanShare { get; init; } = false;
 
     /// <summary>Whether it is the change's first prepared prompt.</summary>

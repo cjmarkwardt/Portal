@@ -135,8 +135,12 @@ internal sealed class SingleHandlers(IGuard guard, IPeople people, IAddresses ad
         product.ReportLimit = null;
         product.CommentLimit = null;
         product.CompactDays = null;
-        data.DefaultAgent = product.DefaultAgent ?? data.DefaultAgent;
-        product.DefaultAgent = null;
+        foreach ((DefaultUse use, List<List<string>> groups) in product.Defaults)
+        {
+            data.Defaults[use] = groups;
+        }
+
+        product.Defaults = new();
         foreach (LabelData label in data.Labels.Where(label => label.ProductId == product.Id))
         {
             label.ProductId = null;

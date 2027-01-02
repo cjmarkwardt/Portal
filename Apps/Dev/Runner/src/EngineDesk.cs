@@ -8,8 +8,8 @@ internal interface IEngineDesk
     /// <param name="client">Sends as that registration.</param>
     /// <param name="query">The question.</param>
     /// <param name="cancellation">Ends the wait.</param>
-    /// <returns>Once answered.</returns>
-    Task Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default);
+    /// <returns>Whether which engines can work may have changed.</returns>
+    Task<bool> Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default);
 
     /// <summary>Forgets an engine that was removed, and a sign-in no engine uses any more.</summary>
     /// <param name="registrationId">The registration.</param>
@@ -24,14 +24,17 @@ internal interface IEngineDesk
     /// <returns>Once forgotten.</returns>
     Task ForgetAll(string registrationId, CancellationToken cancellation = default);
 
-    /// <summary>The engines that cannot work for want of a sign-in or a key.</summary>
+    /// <summary>Finds the engines that cannot work for want of a sign-in, a key or a tool.</summary>
     /// <param name="registrationId">The registration.</param>
     /// <param name="engines">The registration's engines, as Dev has them.</param>
     /// <param name="cancellation">Ends the wait.</param>
-    /// <returns>Their identifiers.</returns>
-    Task<IReadOnlyList<string>> Unready(string registrationId, IReadOnlyList<RunnerAccount> engines, CancellationToken cancellation = default);
+    /// <returns>Which they are.</returns>
+    Task<EngineReadiness> Check(string registrationId, IReadOnlyList<RunnerAccount> engines, CancellationToken cancellation = default);
 
-    /// <summary>Installs the tool of a provider, unless it is there.</summary>
+    /// <summary>Has the next check ask the tools anew, such as after work that could not use one.</summary>
+    void Doubt();
+
+    /// <summary>Installs the tool of a provider, or updates one that is too old.</summary>
     /// <param name="control">The job naming the provider.</param>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>Once the install is under way.</returns>
@@ -41,23 +44,29 @@ internal interface IEngineDesk
 /// <inheritdoc />
 /// <param name="worker">The local worker.</param>
 /// <param name="accounts">The keys and sign-ins.</param>
+/// <param name="servers">The commands that start model servers.</param>
+/// <param name="feed">Follows the worker.</param>
+/// <param name="images">Makes images.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, TextWriter log) : IEngineDesk
+internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, IModelServers servers, IWorkerFeed feed, IImageRelay images, TextWriter log) : IEngineDesk
 {
     // Asking a provider's tool whether it is signed in takes a moment, and every poll would ask.
     private readonly TimeSpan checkedFor = TimeSpan.FromMinutes(10);
 
-    private readonly ConcurrentDictionary<string, (bool IsSignedIn, DateTimeOffset At)> signIns = new();
+    // A missing tool is likely being seen to.
+    private readonly TimeSpan missedFor = TimeSpan.FromMinutes(1);
+
+    private readonly ConcurrentDictionary<(ProviderKind Provider, string? SignIn), (ProviderState State, DateTimeOffset Until)> states = new();
 
     /// <inheritdoc />
-    public async Task Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default)
+    public async Task<bool> Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default)
     {
         ReportAnswer answer;
         try
         {
             answer = OperatingSystem.IsWindows()
                 ? new() { QueryId = query.Id, Problem = "Text engines run on Linux only." }
-                : await Ask(registrationId, query, cancellation);
+                : await Ask(registrationId, client, query, cancellation);
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or JsonException or System.ComponentModel.Win32Exception)
         {
@@ -72,6 +81,8 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
         {
             log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
         }
+
+        return query.Kind is RunnerQueryKind.Account or RunnerQueryKind.Key || answer.Problem is not null && states.IsEmpty;
     }
 
     /// <inheritdoc />
@@ -92,34 +103,61 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
     /// <inheritdoc />
     public async Task ForgetAll(string registrationId, CancellationToken cancellation = default)
     {
+        List<Exception> failures = [];
         foreach (string signIn in await accounts.Delete(registrationId, cancellation))
         {
-            await worker.Send(new RunProviderAction { Action = ProviderAction.Forget, SignIn = signIn }, cancellation);
+            try
+            {
+                await worker.Send(new RunProviderAction { Action = ProviderAction.Forget, SignIn = signIn }, cancellation);
+            }
+            catch (Exception exception) when (exception is IOException or HttpRequestException)
+            {
+                failures.Add(exception);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new IOException(string.Join(' ', failures.Select(failure => failure.Message).Distinct()));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> Unready(string registrationId, IReadOnlyList<RunnerAccount> engines, CancellationToken cancellation = default)
+    public async Task<EngineReadiness> Check(string registrationId, IReadOnlyList<RunnerAccount> engines, CancellationToken cancellation = default)
     {
         List<string> unready = [];
+        List<string> outdated = [];
+        List<string> startable = [];
         foreach (RunnerAccount engine in engines)
         {
-            if (engine.UsesKey)
-            {
-                if (string.IsNullOrEmpty((await accounts.Find(registrationId, engine.Id, cancellation)).ApiKey))
-                {
-                    unready.Add(engine.Id);
-                }
-            }
-            else if (engine is { Provider: ProviderKind.Claude or ProviderKind.Codex, SignInId: { } signIn } && !OperatingSystem.IsWindows()
-                && !await IsSignedIn(engine.Provider.Value, signIn, cancellation))
+            bool isKeyed = !engine.UsesKey || !string.IsNullOrEmpty((await accounts.Find(registrationId, engine.Id, cancellation)).ApiKey);
+            ProviderState? state = engine.Provider is { } provider && !OperatingSystem.IsWindows()
+                ? await State(provider, engine.UsesKey ? null : engine.SignInId, cancellation)
+                : null;
+            bool needsTool = state?.NeedsTool == true;
+            bool needsSignIn = engine is { UsesKey: false, SignInId: not null } && state is { IsSignedIn: false, IsUnknown: false };
+            if (!isKeyed || needsTool || needsSignIn)
             {
                 unready.Add(engine.Id);
             }
+
+            if (needsTool)
+            {
+                outdated.Add(engine.Id);
+            }
+
+            if (engine.Provider == ProviderKind.Local && await servers.Find(engine.Server, cancellation) is not null)
+            {
+                startable.Add(engine.Id);
+            }
         }
 
-        return unready;
+        return new() { Unready = unready, Outdated = outdated, Startable = startable };
     }
+
+    /// <inheritdoc />
+    public void Doubt()
+        => states.Clear();
 
     /// <inheritdoc />
     public async Task Install(RunnerJob control, CancellationToken cancellation = default)
@@ -129,78 +167,83 @@ internal sealed class EngineDesk(ILocalWorker worker, IAccountStore accounts, Te
             return;
         }
 
-        ProviderList list = await worker.Send(new RunProviderAction { Provider = provider }, cancellation);
-        if (!list.Providers.Any(state => state.Provider == provider && (state.IsInstalled || state.IsInstalling)))
+        ProviderState state = await worker.Send(new RunProviderAction { Provider = provider }, cancellation);
+        if (state.NeedsTool)
         {
             await worker.Send(new RunProviderAction { Action = ProviderAction.Install, Provider = provider }, cancellation);
+            Doubt();
         }
     }
 
-    private async Task<bool> IsSignedIn(ProviderKind provider, string signIn, CancellationToken cancellation)
+    private async Task<ProviderState?> State(ProviderKind provider, string? signIn, CancellationToken cancellation)
     {
-        if (signIns.TryGetValue(signIn, out (bool IsSignedIn, DateTimeOffset At) known) && DateTimeOffset.UtcNow - known.At < checkedFor)
+        if (states.TryGetValue((provider, signIn), out (ProviderState State, DateTimeOffset Until) known) && DateTimeOffset.UtcNow < known.Until)
         {
-            return known.IsSignedIn;
+            return known.State;
         }
 
         try
         {
-            ProviderList list = await worker.Send(new RunProviderAction { Provider = provider, SignIn = signIn }, cancellation);
-            bool isSignedIn = list.Providers.Any(state => state.Provider == provider && state.IsSignedIn);
-            signIns[signIn] = (isSignedIn, DateTimeOffset.UtcNow);
-            return isSignedIn;
+            ProviderState state = await worker.Send(new RunProviderAction { Provider = provider, SignIn = signIn }, cancellation);
+            states[(provider, signIn)] = (state, DateTimeOffset.UtcNow + (state is { IsInstalled: true, IsOutdated: false } ? checkedFor : missedFor));
+            return state;
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or System.ComponentModel.Win32Exception)
         {
             // What cannot be checked is left to be found out by the work.
-            log.WriteLine($"{DateTimeOffset.Now:u} A login could not be checked. {exception.Message}");
-            return true;
+            log.WriteLine($"{DateTimeOffset.Now:u} A provider could not be checked. {exception.Message}");
+            return null;
         }
     }
 
-    private async Task<ReportAnswer> Ask(string registrationId, RunnerQuery query, CancellationToken cancellation = default)
+    private async Task<ReportAnswer> Ask(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default)
     {
         string? engine = query.EngineId;
-        if (engine is not null && query.SignInId is { } signIn && query.Kind != RunnerQueryKind.Models)
+        if (engine is not null && query.SignInId is { } signIn && query.Kind is not (RunnerQueryKind.Models or RunnerQueryKind.Connectors))
         {
             await accounts.Change(registrationId, engine, secret => secret with { SignIn = signIn }, cancellation);
         }
 
         string? saved = engine is null ? null : (await accounts.Find(registrationId, engine, cancellation)).ApiKey;
+        string? start = query.Provider == ProviderKind.Local ? await servers.Find(query.Server, cancellation) : null;
         switch (query.Kind)
         {
             case RunnerQueryKind.Models:
                 // No key given means the one kept; an empty one means the subscription.
                 string? key = query.ApiKey is null ? saved : query.ApiKey.Length > 0 ? query.ApiKey : null;
-                ModelList models = await worker.Send(new ListProviderModels { Provider = query.Provider, ApiKey = key, SignIn = query.SignInId, Server = query.Server, Place = query.Place }, cancellation);
+                ModelList models = await worker.Send(new ListProviderModels { Provider = query.Provider, ApiKey = key, SignIn = query.SignInId, Address = query.Address, Server = query.Server, ServerCommand = start, Place = query.Place }, cancellation);
                 return new() { QueryId = query.Id, Models = models };
+            case RunnerQueryKind.Connectors:
+                return new() { QueryId = query.Id, Connectors = await worker.Send(new ListConnectors { Provider = query.Provider, SignIn = query.SignInId, Place = query.Place }, cancellation) };
             case RunnerQueryKind.Account:
                 // It may just have been signed in or out.
-                signIns.Clear();
-                ProviderList list = await worker.Send(new RunProviderAction { Action = query.Action, Provider = query.Provider, SignIn = query.SignInId, Code = query.Code }, cancellation);
-                return new() { QueryId = query.Id, Account = list.Providers.First(state => state.Provider == query.Provider) };
+                Doubt();
+                return new() { QueryId = query.Id, Account = await worker.Send(new RunProviderAction { Action = query.Action, Provider = query.Provider, SignIn = query.SignInId, Code = query.Code }, cancellation) };
             case RunnerQueryKind.Key when engine is not null:
                 await accounts.Change(registrationId, engine, secret => secret with { ApiKey = string.IsNullOrEmpty(query.ApiKey) ? null : query.ApiKey }, cancellation);
                 return new() { QueryId = query.Id };
             case RunnerQueryKind.Usage when engine is not null:
-                EngineUsage usage = await worker.Send(new GetUsage { Engine = new() { EngineId = engine, Provider = query.Provider, SignIn = query.SignInId, ApiKey = saved } }, cancellation);
+                EngineUsage usage = await worker.Send(new GetUsage { Engine = new() { EngineId = engine, Provider = query.Provider, SignIn = query.SignInId, ApiKey = saved, Address = query.Address } }, cancellation);
                 return new() { QueryId = query.Id, Usage = usage.Windows };
             case RunnerQueryKind.Ask when engine is not null:
-                EngineAnswer said = await worker.Send(
-                    new AskEngine
-                    {
-                        Engine = new() { EngineId = engine, Provider = query.Provider, SignIn = query.SignInId, ApiKey = saved, Server = query.Server, Model = query.Model, Effort = query.Effort },
-                        Prompt = query.Prompt ?? string.Empty,
-                        Instructions = query.Instructions ?? string.Empty,
-                        AllowsWeb = query.AllowsWeb,
-                    },
-                    cancellation);
-                return new() { QueryId = query.Id, Text = said.Text, Problem = said.Problem, Tokens = said.Tokens, Usage = said.Windows };
-            case RunnerQueryKind.Image when query.Image is { } image:
-                ImageAnswer made = await worker.Send(new GenerateImage { Image = image, ApiKey = saved }, cancellation);
-                return new() { QueryId = query.Id, Images = made.Images, Problem = made.Problem };
-            case RunnerQueryKind.ImageModels when query.Image is { } service:
-                ModelList offered = await worker.Send(new ListImageServiceModels { IsLocal = service.IsLocal, Server = service.Server, ApiKey = query.ApiKey ?? saved }, cancellation);
+                EngineSpec asked = new() { EngineId = engine, Provider = query.Provider, SignIn = query.SignInId, ApiKey = saved, Address = query.Address, Server = query.Server, ServerCommand = start, IsOnePromptAtATime = query.IsOnePromptAtATime, ContextTokens = query.ContextTokens, Model = query.Model, Effort = query.Effort };
+                EngineAnswer said = await feed.Ask(
+                    worker,
+                    new AskEngine { Engine = asked, Prompt = query.Prompt ?? string.Empty, Instructions = query.Instructions ?? string.Empty, AllowsWeb = query.AllowsWeb, Shape = query.Shape, JobId = query.Id },
+                    asked,
+                    query.Id,
+                    (waits, ending) => client.Send(new ReportAnswer { QueryId = query.Id, Activity = waits ?? string.Empty }, ending),
+                    cancellation: cancellation);
+                if (said.IsUnavailable)
+                {
+                    Doubt();
+                }
+
+                return new() { QueryId = query.Id, Text = said.Text, Problem = said.Problem, Model = said.Model, Tokens = said.Tokens, Usage = said.Windows };
+            case RunnerQueryKind.Image when query is { Image: not null, ImageJobId: not null, ImageService: not null }:
+                return await images.Make(client, query, saved, cancellation);
+            case RunnerQueryKind.ImageModels when query.ImageService is { } service:
+                ModelList offered = await worker.Send(new ListImageServiceModels { Service = service, ApiKey = query.ApiKey ?? saved }, cancellation);
                 return new() { QueryId = query.Id, Models = offered };
             default:
                 return new() { QueryId = query.Id, Problem = "The runner does not know that question. Update it." };

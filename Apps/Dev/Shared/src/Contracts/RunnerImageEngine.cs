@@ -6,6 +6,6 @@ public sealed record RunnerImageEngine
     /// <summary>The image engine.</summary>
     public required ImageEngineInfo Engine { get; init; }
 
-    /// <summary>The names of the person's agents with a level that names it.</summary>
+    /// <summary>The names of the person's agents that name it.</summary>
     public IReadOnlyList<string> Agents { get; init; } = [];
 }

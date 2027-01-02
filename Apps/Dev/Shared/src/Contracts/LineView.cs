@@ -17,6 +17,9 @@ public sealed record LineView
     /// <summary>Whether the product is in use.</summary>
     public required LifeState State { get; init; }
 
+    /// <summary>Whether a side chat of its line holds an answer the viewer waits for and has not seen.</summary>
+    public bool HasUnreadAnswer { get; init; } = false;
+
     /// <summary>What the viewer may do on the product.</summary>
     public IReadOnlyList<string> Can { get; init; } = [];
 

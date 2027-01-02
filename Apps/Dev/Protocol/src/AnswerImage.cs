@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// Gives work the images it asked for, or says why there are none.
+/// Says that the images work asked for are in the folder of its request, or why there are none.
 /// </summary>
 public sealed record AnswerImage : IRequest<Done>
 {
@@ -11,8 +11,8 @@ public sealed record AnswerImage : IRequest<Done>
     /// <summary>The request, as <see cref="WorkerEvent.Image" /> names it.</summary>
     public required string RequestId { get; init; }
 
-    /// <summary>The images, each as base64.</summary>
-    public IReadOnlyList<string> Images { get; init; } = [];
+    /// <summary>The images, in the order of their files.</summary>
+    public IReadOnlyList<MadeImage> Images { get; init; } = [];
 
     /// <summary>Why there are none.</summary>
     public string? Problem { get; init; }

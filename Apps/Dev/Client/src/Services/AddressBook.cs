@@ -47,6 +47,6 @@ internal static class AddressPaths
         public bool IsEntity => path.Split('/') is not ([""] or ["_", "agents" or "runners" or "not-found"] or ["_", "runs", _]);
 
         /// <summary>Gets a value indicating whether it is a suite's address, which opens the suite or its single product.</summary>
-        public bool IsSuiteRoot => path.Split('/') is [{ Length: > 0 } and not "_"] or ["_", "suites", _];
+        public bool IsSuiteRoot => !path.EndsWith(".git", StringComparison.Ordinal) && path.Split('/') is [{ Length: > 0 } and not "_"] or ["_", "suites", _];
     }
 }

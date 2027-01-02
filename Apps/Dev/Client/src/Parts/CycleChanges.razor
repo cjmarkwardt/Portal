@@ -1,0 +1,69 @@
+@* The changes a mission picked, by where it counts them. *@
+@if (Changes.Count == 0)
+{
+    <Blank Icon="change" Text="No changes yet" />
+}
+@foreach (CycleChangeStatus status in order)
+{
+    IReadOnlyList<CycleChange> held = [.. Changes.Where(change => change.Status == status)];
+    @if (held.Count > 0)
+    {
+        int shown = takes.GetValueOrDefault(status, pageSize);
+        <h3 class="group-head" @key="@($"head {status}")"><span class="dot @status.Style"></span>@status.Shown <span class="count">@held.Count</span></h3>
+        <ul class="list" @key="status">
+            @foreach (CycleChange item in held.Take(shown))
+            {
+                <li @key="item.Number">
+                    @if (item.Change is { } change)
+                    {
+                        <a class="item cycle-change@(change.Unread || change.HasUnreadAnswer ? " unread" : null)" href="@change.Address">
+                            <span class="change-name">
+                                <span class="number">#@item.Number</span>
+                                <span class="item-title">@item.Title</span>
+                            </span>
+                            <span class="item-meta">
+                                <StateBadge State="change.State" IsPausing="change.IsPausing" IsUpdating="change.IsUpdating" AutoResumes="change.AutoResumes" />
+                                @if (change.WaitsOn.Count > 0)
+                                {
+                                    <span class="badge warn" title="Waits on @string.Join(", ", change.WaitsOn)">@(change.IsHeld ? "Blocked" : "Waiting")</span>
+                                }
+                                @if (change.Behind > 0)
+                                {
+                                    <span class="badge warn behind" title="Changes merged since that are not in this one">@change.Behind Behind</span>
+                                }
+                                <span class="item-end"><When Time="change.Updated" /></span>
+                            </span>
+                            @if (item.Detail is not null)
+                            {
+                                <span class="cycle-detail">@item.Detail</span>
+                            }
+                        </a>
+                    }
+                    else
+                    {
+                        <div class="item cycle-change">
+                            <span class="change-name"><span class="number">#@item.Number</span><span class="item-title">@item.Title</span></span>
+                            <span class="cycle-detail">@item.Detail</span>
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+        @if (held.Count > shown)
+        {
+            <button type="button" class="quiet small rest" @key="@($"rest {status}")" @onclick="() => takes[status] = shown + pageSize">More</button>
+        }
+    }
+}
+
+@code {
+    private readonly int pageSize = 50;
+
+    // What needs someone comes first, what is over last.
+    private readonly CycleChangeStatus[] order = [CycleChangeStatus.Stuck, CycleChangeStatus.NeedsYou, CycleChangeStatus.Working, CycleChangeStatus.Merged, CycleChangeStatus.Gone];
+    private readonly Dictionary<CycleChangeStatus, int> takes = [];
+
+    /// <summary>Gets or sets the changes, newest first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<CycleChange> Changes { get; set; } = [];
+}

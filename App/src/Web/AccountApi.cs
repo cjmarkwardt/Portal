@@ -3,7 +3,7 @@ namespace Markwardt.Portal;
 /// <summary>
 /// What a user does with their own account.
 /// </summary>
-internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, IPasskeyStore keys, IAvatarStore avatars, ICodes codes, IPortalCookies cookies, IAccountDeletion deletion, IDataExport data, TimeProvider time) : IEndpointGroup
+internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, IPasskeyStore keys, IAvatarStore avatars, ICodes codes, IPortalCookies cookies, IAccountDeletion deletion, IDataExport data, TimeProvider time, ILogger<AccountApi> logger) : IEndpointGroup
 {
     /// <inheritdoc />
     public void Map(IEndpointRouteBuilder endpoints)
@@ -68,7 +68,34 @@ internal sealed class AccountApi(IAccountService accounts, IPasskeys passkeys, I
         => new() { Warnings = await deletion.Warnings(Id(context), context.RequestAborted) };
 
     private async Task<IResult> Data(HttpContext context)
-        => Results.File(await data.Build(Id(context), context.RequestAborted), "application/zip", $"my-data-{time.GetUtcNow():yyyy-MM-dd}.zip");
+    {
+        bool isBegun = false;
+        try
+        {
+            await data.Write(
+                Id(context),
+                () =>
+                {
+                    isBegun = true;
+                    context.Response.ContentType = "application/zip";
+                    context.Response.Headers.ContentDisposition = $"attachment; filename=my-data-{time.GetUtcNow():yyyy-MM-dd}.zip";
+                    return context.Response.Body;
+                },
+                context.RequestAborted);
+        }
+        catch (Exception exception) when (isBegun)
+        {
+            // Cut off rather than ended, so that the browser says it failed.
+            if (!context.RequestAborted.IsCancellationRequested)
+            {
+                logger.LogWarning(exception, "Writing a download of an account's data failed.");
+            }
+
+            context.Abort();
+        }
+
+        return Results.Empty;
+    }
 
     private async Task<IResult> Delete(HttpContext context, DeleteAccountRequest request)
     {

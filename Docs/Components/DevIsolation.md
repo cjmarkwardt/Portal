@@ -11,7 +11,14 @@ hand on their own computer are not isolated.
 - A change's container holds its copy, and the products it uses read-only, one checkout of a version serving every
   change that uses it.
 - The AI's file tools work on the computer, so the copy is mounted there with `sshfs`, served from a container
-  that holds only that folder and has no network. A link the AI makes can lead nowhere else.
+  that holds only that folder and has no network. A link the AI makes can lead nowhere else. A side chat's has the
+  copy read-only and is all it gets.
+- Finding, searching and copying files would bring all of them over that mount, so Live AI's file program does it in the
+  same container. It ships with the runner, which puts it into the machine once for each version, where the AI cannot
+  write.
+- What the AI passes between its file tools and its commands goes through a folder of the change's own outside the copy
+  (`LIVEAI_TEMP`), which both containers hold. It is emptied before and after each run. It is mounted on the computer too,
+  served from a third container without the copy, since emptying it from there follows the links in it.
 - Secrets are given only to a release's Deploy script.
 - Each container has a high memory ceiling, so that one that runs away fails by itself.
 - A product's Setup script (from its `actions.json`) makes a container image from the line's merged files, which

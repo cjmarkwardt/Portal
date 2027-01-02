@@ -8,18 +8,12 @@ internal enum EngineTaskKind
     /// <summary>Work on a change.</summary>
     Work,
 
-    /// <summary>Summarize the conversation.</summary>
-    Summary,
-
-    /// <summary>Write the title and labels of a report.</summary>
-    Title,
-
-    /// <summary>Summarize the changes of a release.</summary>
-    Highlights,
-
     /// <summary>Answers a question that belongs to no change.</summary>
     Question,
 
     /// <summary>Answers someone's question about Dev, with the web to look things up and nothing else.</summary>
-    Help
+    Help,
+
+    /// <summary>Answers questions about a change, whose files it reads and cannot alter.</summary>
+    Chat
 }

@@ -1,0 +1,64 @@
+@* A mission at a glance: how it stands, its changes by status and when it next picks. *@
+@implements IDisposable
+@inject IClock Clock
+<div class="card cycle-bar">
+    <div class="cycle-line">
+        <a class="cycle-name" href="@Cycle.Address"><Icon Name="flag" />@Cycle.Name</a>
+        <span class="badge @Cycle.State.Style">@Cycle.State</span>
+        @if (ShowProduct)
+        {
+            <span class="chip">@Cycle.ProductName</span>
+        }
+        @if (ShowLine && Cycle.LineName != Cycle.ProductName)
+        {
+            <span class="chip">@Cycle.LineName</span>
+        }
+        @if (Cycle.Why is not null && Cycle.State != CycleState.Running)
+        {
+            <span class="cycle-why">@Cycle.Why</span>
+        }
+        <span class="cycle-end">
+            @if (Next is not null)
+            {
+                <span class="muted small">@Next</span>
+            }
+            @if (Cycle.CanEdit && Cycle.State != CycleState.Finished)
+            {
+                <Act Text="@(Cycle.State.CanResume ? "Resume" : "Pause")" Icon="@(Cycle.State.CanResume ? "play" : "pause")" IconOnly="true" Class="ghost small"
+                     Run="@(() => Do(new PauseCycle { ProductId = Cycle.ProductId, CycleId = Cycle.Id, IsPaused = !Cycle.State.CanResume }))" />
+            }
+        </span>
+    </div>
+    <CycleCountsView Counts="Cycle.Counts" />
+</div>
+
+@code {
+    /// <summary>Gets or sets the mission.</summary>
+    [Parameter, EditorRequired]
+    public CycleSummary Cycle { get; set; } = default!;
+
+    /// <summary>Gets or sets a value indicating whether its product is named.</summary>
+    [Parameter]
+    public bool ShowProduct { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether its line is named.</summary>
+    [Parameter]
+    public bool ShowLine { get; set; }
+
+    /// <summary>Gets or sets what has a request carried out and reloads.</summary>
+    [Parameter, EditorRequired]
+    public Func<IRequest<Done>, Task> Do { get; set; } = default!;
+
+    private string? Next => Cycle.Picks(Clock.Now);
+
+    /// <inheritdoc />
+    public void Dispose()
+        => Clock.Ticked -= Tick;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+        => Clock.Ticked += Tick;
+
+    private void Tick()
+        => _ = InvokeAsync(StateHasChanged);
+}

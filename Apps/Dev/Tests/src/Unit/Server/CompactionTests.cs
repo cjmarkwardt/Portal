@@ -58,7 +58,7 @@ public sealed class CompactionTests
     public async Task TheSuiteOrElseTheProductSaysWhenAndEitherMaySayNever(int suite, int? product)
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Private, Source = Source.Developers, CompactDays = suite, StatusMinutes = 5 });
+        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Private, Source = Source.Developers, CompactDays = suite });
         await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, CompactDays = product });
         string id = await Over(rig);
 

@@ -36,7 +36,7 @@ public sealed class ActionRunnerTests : IDisposable
         RunnerPaths paths = new(Path.Combine(folder, "home")) { Downloads = Path.Combine(folder, "downloads") };
         Mock<ICopy> held = new();
         held.Setup(item => item.Folder).Returns(copy);
-        SourceManifest manifest = new() { Files = [] };
+        SourceManifest manifest = new();
         client.Setup(item => item.Send(It.IsAny<IRequest<SourceManifest>>(), It.IsAny<CancellationToken>())).ReturnsAsync(manifest);
         Mock<ICopyStore> copies = new();
         copies.Setup(item => item.Prepare(client.Object, It.IsAny<RunnerJob>(), manifest, It.IsAny<IJobReporter?>(), It.IsAny<CancellationToken>())).ReturnsAsync(held.Object);
@@ -48,7 +48,7 @@ public sealed class ActionRunnerTests : IDisposable
 
         FinishJob finished = Assert.Single(sent.OfType<FinishJob>());
         Assert.True(finished.Success, finished.Error);
-        Assert.Equal(["out.txt"], finished.OutputFiles);
+        Assert.Equal(["out.txt"], finished.Files.Select(file => file.Name));
         Assert.Equal("made", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "out.txt")));
         Assert.Contains("App True [] []", string.Concat(sent.OfType<ReportJob>().Select(report => report.Output)));
     }
@@ -114,7 +114,7 @@ public sealed class ActionRunnerTests : IDisposable
         dotnet.Setup(item => item.Sdk(It.IsAny<CancellationToken>())).ReturnsAsync("dotnet");
         Mock<ICopy> held = new();
         held.Setup(item => item.Folder).Returns(copy);
-        client.Setup(item => item.Send(It.IsAny<IRequest<SourceManifest>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new SourceManifest { Files = [] });
+        client.Setup(item => item.Send(It.IsAny<IRequest<SourceManifest>>(), It.IsAny<CancellationToken>())).ReturnsAsync(new SourceManifest());
         Mock<ICopyStore> copies = new();
         copies.Setup(item => item.Prepare(client.Object, It.IsAny<RunnerJob>(), It.IsAny<SourceManifest>(), It.IsAny<IJobReporter?>(), It.IsAny<CancellationToken>())).ReturnsAsync(held.Object);
         Mock<IDesktop> desktop = new();

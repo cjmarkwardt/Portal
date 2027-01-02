@@ -101,7 +101,7 @@ public sealed class SightTests
     public async Task MakingASuitePrivateNarrowsEveryoneToMembers()
     {
         await using Rig rig = await Rig.Create();
-        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Public, Source = Source.Everyone, StatusMinutes = 5 };
+        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Public, Source = Source.Everyone };
         await rig.Send("owner", save);
 
         await rig.Send("owner", save with { Visibility = Visibility.Private });

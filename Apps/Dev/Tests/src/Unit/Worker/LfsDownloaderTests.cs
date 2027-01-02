@@ -36,7 +36,19 @@ public sealed class LfsDownloaderTests : IDisposable
         WorkerException refused = await Assert.ThrowsAsync<WorkerException>(() => downloader.Download(Request()));
 
         Assert.Contains("Git LFS", refused.Message);
-        Assert.False(File.Exists(Path.Combine(folder, id[..2], id[2..4], id)));
+        Assert.Empty(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task WhatIsThereIsNotAskedForAgain()
+    {
+        LfsDownloader downloader = Downloader("https://git.example.test/b", content);
+        await downloader.Download(Request());
+        asked.Clear();
+
+        await downloader.Download(Request());
+
+        Assert.Empty(asked);
     }
 
     public void Dispose()

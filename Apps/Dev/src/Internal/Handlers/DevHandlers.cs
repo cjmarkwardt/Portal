@@ -4,22 +4,40 @@ namespace Markwardt.Portal.Dev;
 /// <param name="store">The state.</param>
 /// <param name="access">The permissions.</param>
 /// <param name="worker">The worker.</param>
-internal sealed class DevHandlers(IStore store, IAccess access, IWorkerClient worker) : IHandlers
+/// <param name="versions">When what changed.</param>
+/// <param name="watches">What pages show.</param>
+internal sealed class DevHandlers(IStore store, IAccess access, IWorkerClient worker, IVersions versions, IWatches watches) : IHandlers
 {
     // The renderer wants a flowchart's header on a line of its own, without the semicolon Mermaid allows.
     private readonly Regex flowHeader = new(@"\A(\s*(?:graph|flowchart)(?:[ \t]+[A-Za-z]{2})?)[ \t]*;");
 
     private readonly TimeSpan wait = TimeSpan.FromSeconds(25);
 
+    // More than any page shows at once.
+    private readonly int watchLimit = 50;
+
     /// <inheritdoc />
     public void Register(IRpc rpc)
     {
         rpc.Run<GetSession, Session>(Session);
-        rpc.Add<WaitChanges, WaitResult>(async (request, _, cancellation) => new() { Version = await store.Wait(request.After, wait, cancellation) });
+        rpc.Add<WaitChanges, WaitResult>(Wait);
         rpc.Add<GetHostProblem, TextResult>(async (_, caller, cancellation) => caller.Require().Can("create-suites")
             ? await worker.Send(new CheckHost(), cancellation)
             : throw DevException.Forbidden());
         rpc.Add<DrawDiagram, TextResult>((request, _, _) => Task.FromResult(Draw(request.Source)));
+    }
+
+    private async Task<WaitResult> Wait(WaitChanges request, Caller caller, CancellationToken cancellation = default)
+    {
+        if (request.Watched.Count > watchLimit)
+        {
+            throw new DevException("That is more than can be watched at once.");
+        }
+
+        IReadOnlyList<Watched> watched = request.Watched.Count > 0 ? request.Watched : [new()];
+        List<IReadOnlyCollection<string>> groups = await store.Run(() => watched.Select(one => watches.Of(one, caller)).ToList(), cancellation);
+        (long version, IReadOnlyList<int> changed) = await versions.Wait(request.After, groups, wait, cancellation);
+        return new() { Version = version, Changed = changed };
     }
 
     private Session Session(GetSession request, Caller caller)

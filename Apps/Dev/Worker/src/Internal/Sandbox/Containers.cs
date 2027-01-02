@@ -29,7 +29,8 @@ internal interface IContainerImages
 
 /// <inheritdoc />
 /// <param name="sources">Finds what Setup runs on.</param>
-internal sealed class ContainerImages(ISetupSources sources) : IContainerImages
+/// <param name="setups">Puts that in place.</param>
+internal sealed class ContainerImages(ISetupSources sources, ISetupFolders setups) : IContainerImages
 {
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -87,7 +88,8 @@ internal sealed class ContainerImages(ISetupSources sources) : IContainerImages
 
             try
             {
-                await machine.Shell("podman rm -f \"$3\" >/dev/null 2>&1; rm -rf \"$2\"; mkdir -p \"$2/.output\" && cp -a --reflink=auto \"$1\" \"$2/$4\"", [source.Folder, copy, name, run.Name], cancellation);
+                await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", name] }, cancellation);
+                await setups.Fill(run, source, copy, cancellation);
                 List<string> arguments = ["podman", "run", "--name", name, "-v", $"{copy}:/work"];
 
                 foreach (UsedFolder used in run.Uses)
@@ -109,7 +111,8 @@ internal sealed class ContainerImages(ISetupSources sources) : IContainerImages
             }
             finally
             {
-                await machine.Run(new MachineCommand { Arguments = ["sh", "-c", "podman rm -f \"$1\" >/dev/null 2>&1; podman unshare rm -rf \"$2\"", "sh", name, copy] }, CancellationToken.None);
+                await machine.Run(new MachineCommand { Arguments = ["podman", "rm", "-f", name] }, CancellationToken.None);
+                await setups.Remove(run.Space, copy);
             }
         }
         finally

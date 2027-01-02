@@ -32,12 +32,19 @@ internal sealed class Git : IGit
             "git",
             "-c", "core.hooksPath=/dev/null",
             "-c", "core.fsmonitor=false",
+            "-c", "gc.auto=0",
+            "-c", "maintenance.auto=false",
             "-c", "core.quotePath=false",
             "-c", "core.autocrlf=false",
             "-c", "core.attributesFile=/dev/null",
             "-c", "core.excludesFile=/dev/null",
-            "-c", "filter.lfs.clean=git-lfs clean -- %f",
-            "-c", "filter.lfs.smudge=cat",
+            "-c", "gc.auto=0",
+            "-c", "maintenance.auto=false",
+            "-c", $"filter.lfs.clean=sh {$"{space.Root}/lfs-filter".Quoted()} clean %f",
+            "-c", $"filter.lfs.smudge=sh {$"{space.Root}/lfs-filter".Quoted()} smudge %f",
+
+            // Larger files count as binary: they are neither compared by line nor held in memory.
+            "-c", "core.bigFileThreshold=10m",
             "-c", "filter.lfs.required=true",
             $"--git-dir={call.Directory}"
         ];
@@ -45,12 +52,6 @@ internal sealed class Git : IGit
         if (call.WorkTree is not null)
         {
             arguments.Add($"--work-tree={call.WorkTree}");
-        }
-
-        // A copy's metadata is apart from its product's repository, where the content belongs.
-        if (call.LfsStorage is not null)
-        {
-            arguments.InsertRange(1, ["-c", $"lfs.storage={call.LfsStorage}"]);
         }
 
         arguments.AddRange(call.Arguments);
@@ -73,7 +74,7 @@ internal sealed class Git : IGit
         }
 
         using MemoryStream? input = call.Input is null ? null : new(Encoding.UTF8.GetBytes(call.Input));
-        return await space.Machine.Run(new MachineCommand { Arguments = arguments, Folder = call.WorkTree ?? space.Root, Environment = environment, Input = input, Output = call.Output }, cancellation);
+        return await space.Machine.Run(new MachineCommand { Arguments = arguments, Folder = call.WorkTree ?? space.Root, Environment = environment, Input = call.InputStream ?? input, Output = call.Output, IsWhole = true }, cancellation);
     }
 
     /// <inheritdoc />

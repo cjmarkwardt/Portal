@@ -12,11 +12,17 @@ internal sealed record PromptData
     /// <summary>Who wrote it last.</summary>
     public string AuthorId { get; set; } = "";
 
+    /// <summary>Whether the planner of the cycle that made the change wrote it, and no person.</summary>
+    public bool IsOfCycle { get; set; }
+
     /// <summary>Gets or sets the role the author had when they wrote it.</summary>
     public Role AuthorRole { get; set; }
 
     /// <summary>Gets or sets the comments quoted in it, apart from its own text.</summary>
     public List<QuoteData> Quotes { get; set; } = [];
+
+    /// <summary>Gets or sets the answers of side chats attached to it.</summary>
+    public List<AnswerData> Answers { get; set; } = [];
 
     /// <summary>Files.</summary>
     public List<string> AttachmentIds { get; set; } = [];
@@ -44,7 +50,7 @@ internal sealed record PromptData
     /// <summary>When the lock lapses.</summary>
     public DateTimeOffset LockedUntil { get; set; }
 
-    /// <summary>Who queued it.</summary>
+    /// <summary>Who queued it, empty for the cycle that made the change.</summary>
     public string? UserId { get; set; }
 
     /// <summary>Whether it was sent to work that no longer took it.</summary>

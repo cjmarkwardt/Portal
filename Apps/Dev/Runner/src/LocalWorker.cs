@@ -3,15 +3,7 @@ namespace Markwardt.Portal.Dev.Runner;
 /// <summary>
 /// The worker run on this computer for its local engines: the same program the server runs, asked over a socket.
 /// </summary>
-internal interface ILocalWorker : IAsyncDisposable
-{
-    /// <summary>Sends a request, starting the worker when it is not running.</summary>
-    /// <typeparam name="TResponse">What it is answered with.</typeparam>
-    /// <param name="request">The request.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The answer.</returns>
-    Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default);
-}
+internal interface ILocalWorker : IWorkerCalls, IAsyncDisposable;
 
 /// <inheritdoc />
 /// <param name="paths">Where things are.</param>
@@ -22,21 +14,23 @@ internal sealed class LocalWorker(RunnerPaths paths, IDotnet dotnet) : ILocalWor
 
     private Process? process;
 
+    private bool hasStarted;
+
     private HttpClient? http;
 
-    /// <inheritdoc />
-    public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
-    {
-        HttpClient client = await Start(cancellation);
-        using HttpResponseMessage response = await client.PostAsync(WorkerEnvironment.Rpc + request.GetType().Name, JsonContent.Create(request, request.GetType(), options: DevJson.Options), cancellation);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new IOException($"The local worker failed: {await response.Content.ReadAsStringAsync(cancellation)}");
-        }
+    private WorkerCalls Calls => field ??= new(Start);
 
-        return await response.Content.ReadFromJsonAsync<TResponse>(DevJson.Options, cancellation)
-            ?? throw new IOException("The local worker answered with nothing.");
-    }
+    /// <inheritdoc />
+    public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
+        => Calls.Send(request, cancellation);
+
+    /// <inheritdoc />
+    public Task Give(string path, object about, Stream content, CancellationToken cancellation = default)
+        => Calls.Give(path, about, content, cancellation);
+
+    /// <inheritdoc />
+    public Task<ReadOnlyMemory<byte>> Read(ReadPart request, CancellationToken cancellation = default)
+        => Calls.Read(request, cancellation);
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -75,7 +69,16 @@ internal sealed class LocalWorker(RunnerPaths paths, IDotnet dotnet) : ILocalWor
             start.Environment[WorkerEnvironment.Socket] = socket;
             start.Environment[WorkerEnvironment.Data] = paths.Worker;
             start.Environment[WorkerEnvironment.Runner] = "1";
+
+            // Jobs of an earlier run of this runner are handed out anew by Dev, while one that only lost its worker follows them still.
+            if (!hasStarted)
+            {
+                start.Environment[WorkerEnvironment.Fresh] = "1";
+            }
+
+            process?.Dispose();
             process = Process.Start(start)!;
+            hasStarted = true;
             http?.Dispose();
             http = new HttpClient(new SocketsHttpHandler
             {
@@ -86,7 +89,8 @@ internal sealed class LocalWorker(RunnerPaths paths, IDotnet dotnet) : ILocalWor
                     return new NetworkStream(connection, true);
                 },
             })
-            { BaseAddress = new Uri("http://worker/"), Timeout = TimeSpan.FromMinutes(30) };
+            // A large product takes as long as it takes, and one that has ended closes the connection.
+            { BaseAddress = new Uri("http://worker/"), Timeout = Timeout.InfiniteTimeSpan };
             for (int attempt = 0; attempt < 300 && !File.Exists(socket); attempt++)
             {
                 if (process.HasExited)
@@ -104,4 +108,5 @@ internal sealed class LocalWorker(RunnerPaths paths, IDotnet dotnet) : ILocalWor
             gate.Release();
         }
     }
+
 }

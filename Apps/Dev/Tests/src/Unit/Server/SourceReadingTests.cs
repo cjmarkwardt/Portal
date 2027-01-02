@@ -67,6 +67,7 @@ public sealed class SourceReadingTests
         Assert.Contains((await rig.Send(user, new Search { SuiteId = rig.SuiteId, Text = "sort" })).Results, result => result.Kind == "change");
         Assert.Empty((await rig.Send(user, new Search { SuiteId = rig.SuiteId, Text = "Secret" })).Results);
         await rig.Send(user, new GetChangedFiles { ChangeId = id });
+        await rig.Send(user, new GetFileDiff { ChangeId = id, Path = "a.cs" });
         ResolvedAddress found = await rig.Send(user, new ResolveAddress { Path = change.Summary.Address });
         Assert.Equal((AddressKind.Change, id), (found.Kind, found.Id));
         Assert.Equal(id, (await rig.Send(user, new ResolveAddress { Path = $"_/changes/{id}" })).Id);
@@ -136,6 +137,7 @@ public sealed class SourceReadingTests
 
         await Assert.ThrowsAsync<DevException>(() => rig.From(user, theirs, new GetChange { ChangeId = id }));
         await Assert.ThrowsAsync<DevException>(() => rig.From(user, theirs, new GetChangedFiles { ChangeId = id }));
+        await Assert.ThrowsAsync<DevException>(() => rig.From(user, theirs, new GetFileDiff { ChangeId = id, Path = "a.cs" }));
         await Assert.ThrowsAsync<DevException>(() => rig.From(user, theirs, new ResolveAddress { Path = $"_/changes/{id}" }));
         if (user is not null)
         {
@@ -204,6 +206,7 @@ public sealed class SourceReadingTests
     {
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetChange { ChangeId = id }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetChangedFiles { ChangeId = id }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new GetFileDiff { ChangeId = id, Path = "a.cs" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send(user, new ResolveAddress { Path = $"_/changes/{id}" }));
         try
         {

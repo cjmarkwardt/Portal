@@ -6,9 +6,9 @@ public sealed class CycleAgentTests
     public async Task ACyclesChangesGoToItsAgentsInTurnSkippingOneThatCannotWork()
     {
         await using Rig rig = await Rig.Create();
-        (AgentPick first, string one) = (rig.Agent, rig.EngineId);
-        (AgentPick second, string two) = await Add(rig, "B");
-        (AgentPick third, string three) = await Add(rig, "C");
+        (string first, string one) = (rig.AgentId, rig.EngineId);
+        (string second, string two) = await Add(rig, "B");
+        (string third, string three) = await Add(rig, "C");
         await Save(rig, [[first, second, third]]);
 
         List<string> made = [await Next(rig), await Next(rig)];
@@ -23,8 +23,8 @@ public sealed class CycleAgentTests
     public async Task ACycleFallsBackToItsNextGroupAndWaitsOnlyWhenNoneCanWork()
     {
         await using Rig rig = await Rig.Create();
-        (AgentPick first, string one) = await Add(rig, "B");
-        (AgentPick second, string two) = await Add(rig, "C");
+        (string first, string one) = await Add(rig, "B");
+        (string second, string two) = await Add(rig, "C");
         await Save(rig, [[first], [second]]);
         await Block(rig, one);
 
@@ -34,9 +34,10 @@ public sealed class CycleAgentTests
         await rig.Tick();
 
         Assert.Single((await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes);
+        Assert.Equal(CycleState.Waiting, Assert.Single((await rig.Send("developer", new ListCycles { SuiteId = rig.SuiteId })).Cycles).State);
     }
 
-    private static async Task<(AgentPick Agent, string Engine)> Add(Rig rig, string name)
+    private static async Task<(string Agent, string Engine)> Add(Rig rig, string name)
     {
         string engine = await rig.AddEngine(name);
         return (await rig.AddAgent(name, "owner", [[engine]]), engine);
@@ -45,15 +46,14 @@ public sealed class CycleAgentTests
     private static Task Block(Rig rig, string engine)
         => rig.Store.Run(() => rig.Store.Global.Engines.Find(engine)!.BlockedUntil = rig.Time.GetUtcNow().AddDays(1));
 
-    private static async Task Save(Rig rig, IReadOnlyList<IReadOnlyList<AgentPick>> picks)
-        => await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 1, Picks = picks } });
+    private static async Task Save(Rig rig, IReadOnlyList<IReadOnlyList<string>> agents)
+        => await rig.AddCycle(rig.Cycle() with { AgentIds = agents });
 
     // The change the cycle makes next, finished so that the one after may be made, and the engine it went to.
     private static async Task<string> Next(Rig rig)
     {
         rig.Time.Pass(TimeSpan.FromMinutes(2));
-        await rig.Tick();
-        string change = (await rig.Send("owner", new ListChanges { SuiteId = rig.SuiteId })).Changes.OrderByDescending(item => item.Number).First().Id;
+        string change = Assert.Single(await rig.Pick($"Change {rig.Runner.Jobs.Count}")).Id;
         string engine = rig.Job(change).Engine.EngineId;
         await rig.Complete(change);
         return engine;

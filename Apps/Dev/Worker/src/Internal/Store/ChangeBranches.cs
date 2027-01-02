@@ -2,7 +2,7 @@ namespace Markwardt.Portal.Dev.Worker;
 
 /// <summary>
 /// The server's changes, which are branches of their products' repositories and nothing else: it keeps no copies of
-/// them, and makes their commits from the files sent back to it.
+/// them, and makes their commits from the states pushed to it.
 /// </summary>
 internal interface IChangeBranches
 {
@@ -35,26 +35,20 @@ internal interface IChangeBranches
     /// <returns>The checkpoint, with no commit when nothing is recorded.</returns>
     Task<CheckpointResult> Checkpoint(SuiteSpace space, string changeId, string productId, string lineId, CancellationToken cancellation = default);
 
-    /// <summary>Commits files sent back on a change's branch.</summary>
+    /// <summary>Commits what was pushed on a change's branch.</summary>
     /// <param name="space">The suite.</param>
-    /// <param name="work">What was written and deleted.</param>
+    /// <param name="work">What was pushed.</param>
     /// <param name="cancellation">Cancels the request.</param>
     /// <returns>The checkpoint.</returns>
     Task<CheckpointResult> Apply(SuiteSpace space, ApplyWork work, CancellationToken cancellation = default);
 
-    /// <summary>Makes a line, or a change, hold exactly the files of a folder, ignored ones left out.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">What to import.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>A task that completes once it does.</returns>
-    Task Import(SuiteSpace space, ImportFolder request, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
 /// <param name="repositories">The repositories.</param>
-/// <param name="trees">Makes states.</param>
-internal sealed class ChangeBranches(IGit git, IRepositoryStore repositories, ITreeWriter trees) : IChangeBranches
+/// <param name="pushes">Gives what was pushed.</param>
+internal sealed class ChangeBranches(IGit git, IRepositoryStore repositories, IPushStore pushes) : IChangeBranches
 {
     /// <inheritdoc />
     public async Task Pin(SuiteSpace space, string changeId, string productId, string lineId, bool moves, CancellationToken cancellation = default)
@@ -122,9 +116,9 @@ internal sealed class ChangeBranches(IGit git, IRepositoryStore repositories, IT
         string head = await repositories.Find(space, productId, branch, cancellation) ?? await repositories.Head(space, productId, work.Product.LineId, cancellation);
         // What was prepared for an update is of no use once the change has moved on.
         await Forget(space, work.ChangeId, cancellation);
-        string tree = await trees.Write(space, productId, work.Edit(head), cancellation);
+        string? tree = work.Commit is null ? null : await pushes.Tree(space, productId, work.Commit, head, cancellation);
 
-        if (tree != await Tree(space, productId, head, cancellation))
+        if (tree is not null && tree != await Tree(space, productId, head, cancellation))
         {
             head = (await git.Run(space, Call(space, productId, ["commit-tree", tree, "-p", head, "-F", "-"]).Signed(work.Title, work.Credits), cancellation)).Trim();
         }
@@ -133,55 +127,8 @@ internal sealed class ChangeBranches(IGit git, IRepositoryStore repositories, IT
         return await State(space, productId, work.Product.LineId, head, cancellation);
     }
 
-    /// <inheritdoc />
-    public async Task Import(SuiteSpace space, ImportFolder request, CancellationToken cancellation = default)
-    {
-        using IDisposable held = await space.Lock(cancellation);
-        string head = await repositories.Head(space, request.ProductId, request.LineId, cancellation);
-        List<TreeFile> files = [];
-        Read(new DirectoryInfo(request.Folder), "", files);
-        HashSet<string> present = [.. files.Select(file => file.Path)];
-        string tracked = await git.Run(space, Call(space, request.ProductId, ["ls-tree", "-r", "-z", "--name-only", head]), cancellation);
-        TreeEdit edit = new() { From = head, Deleted = [.. tracked.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(path => !present.Contains(path))], Files = files };
-        string tree = await trees.Write(space, request.ProductId, edit, cancellation);
-        string commit = tree == await Tree(space, request.ProductId, head, cancellation)
-            ? head
-            : (await git.Run(space, Call(space, request.ProductId, ["commit-tree", tree, "-p", head, "-F", "-"]).Signed("Import", []), cancellation)).Trim();
-
-        if (request.ChangeId is { } change)
-        {
-            await git.Run(space, Call(space, request.ProductId, ["update-ref", Branch(change), commit]), cancellation);
-            await Forget(space, change, cancellation);
-        }
-        else if (!await repositories.Advance(space, request.ProductId, request.LineId, commit, head, cancellation))
-        {
-            throw new WorkerException("The line changed while it was imported.");
-        }
-    }
-
     private Task Forget(SuiteSpace space, string changeId, CancellationToken cancellation)
-        => space.Machine.Run(new MachineCommand { Arguments = ["rm", "-f", space.Update(changeId)] }, cancellation);
-
-    private void Read(DirectoryInfo folder, string prefix, List<TreeFile> files)
-    {
-        foreach (FileSystemInfo item in folder.EnumerateFileSystemInfos().Where(item => !item.Name.Equals(".git", StringComparison.OrdinalIgnoreCase)))
-        {
-            string path = prefix + item.Name;
-
-            if (item.LinkTarget is { } link)
-            {
-                files.Add(new TreeFile { Path = path, LinkTarget = link });
-            }
-            else if (item is DirectoryInfo inner)
-            {
-                Read(inner, path + "/", files);
-            }
-            else
-            {
-                files.Add(new TreeFile { Path = path, Source = item.FullName, IsExecutable = OperatingSystem.IsLinux() && item.UnixFileMode.HasFlag(UnixFileMode.UserExecute) });
-            }
-        }
-    }
+        => repositories.Drop(space, changeId, false, cancellation);
 
     private async Task<CheckpointResult> State(SuiteSpace space, string productId, string lineId, string commit, CancellationToken cancellation)
     {

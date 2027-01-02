@@ -57,6 +57,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         import.Url = source.Url.Trim();
         import.Branch = source.Branch.Trim();
         import.UserName = source.UserName.Trim();
+        import.FetchedId ??= Ids.New();
         suite.Imports.Add(import);
         ImportRepository request = new()
         {
@@ -67,6 +68,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
             Branch = import.Branch,
             UserName = import.UserName,
             Token = source.Token.Trim(),
+            FetchedId = import.FetchedId,
         };
 
         store.Defer(saved =>
@@ -82,7 +84,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
     {
         bool isRunning = import.Problem is null;
         suite.Imports.Remove(import.Id);
-        string url = Discard(suite, import.Id, isRunning);
+        string url = Discard(suite, import.Id, import.FetchedId, isRunning);
 
         if (import.UserId == userId)
         {
@@ -111,9 +113,16 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         }
 
         // Under new identifiers, so that nothing left of the failed one, here or in the worker, gets in its way.
+        // Only the large files it fetched are gone on from, which are those of its address and no other's.
         string productId = Ids.New();
+        bool isSame = import.Url == source.Url.Trim();
         suite.Imports.Remove(import.Id);
-        Start(suite, new() { Id = productId, Product = import.Product with { Id = productId, LineId = Ids.New() }, UserId = userId }, source);
+        if (!isSame && import.FetchedId is not null)
+        {
+            outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = import.Id, FetchedId = import.FetchedId });
+        }
+
+        Start(suite, new() { Id = productId, Product = import.Product with { Id = productId, LineId = Ids.New() }, UserId = userId, FetchedId = isSame ? import.FetchedId : null }, source);
     }
 
     /// <inheritdoc />
@@ -196,7 +205,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
         if (suite.Imports.Find(request.ProductId) is not { } import)
         {
             // It was cancelled while the worker was finishing it.
-            Discard(suite, request.ProductId, false);
+            Discard(suite, request.ProductId, request.FetchedId, false);
             return;
         }
 
@@ -225,7 +234,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
 
     // Whatever the worker made of it goes, once it has stopped, and with it a suite that was only for it. Gives where
     // to look now.
-    private string Discard(SuiteState suite, string productId, bool isRunning)
+    private string Discard(SuiteState suite, string productId, string? fetchedId, bool isRunning)
     {
         if (isRunning)
         {
@@ -238,7 +247,7 @@ internal sealed class Imports(IStore store, IWorkerClient worker, IOutbox outbox
             return "./";
         }
 
-        outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = productId });
+        outbox.Add(new DeleteRepository { Suite = suite.Ref, ProductId = productId, FetchedId = fetchedId });
         return $"_/suites/{suite.Id}";
     }
 }

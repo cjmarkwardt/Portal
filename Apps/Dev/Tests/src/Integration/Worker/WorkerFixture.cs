@@ -1,12 +1,15 @@
 namespace Markwardt.Portal.Dev.Worker.Tests;
 
 /// <summary>
-/// A real worker on its socket, without isolation and with the stand-in engine, in a folder of its own. It does both the
+/// A real worker on its socket, without isolation and with a scripted AI, in a folder of its own. It does both the
 /// server's requests and a runner's work, unless started as the server's.
 /// </summary>
 internal sealed class WorkerFixture : IAsyncDisposable
 {
     private readonly IReadOnlyList<Contributor> credits = [new Contributor { Name = "Ada", Email = "ada@example.com" }, new Contributor { Name = "Ben", Email = "ben@example.com" }];
+
+    // Its conversations outlive the worker, as stored ones do.
+    private readonly StandInScript standIn = new();
 
     private readonly HttpClient client;
 
@@ -43,7 +46,7 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public ProductSource App { get; } = new() { ProductId = "p1", Name = "app", LineId = "l1" };
 
-    public EngineSpec Engine { get; } = new() { EngineId = "e1", Provider = ProviderKind.StandIn };
+    public EngineSpec Engine { get; } = new() { EngineId = "e1", Provider = ProviderKind.Claude };
 
     public bool IsDirect { get; set; } = true;
 
@@ -77,9 +80,14 @@ internal sealed class WorkerFixture : IAsyncDisposable
 
     public async Task Run()
     {
-        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsRunner = IsRunner, IsStandIn = IsStandIn, BuildLimit = BuildLimit });
+        app = WorkerHost.Build(new WorkerOptions { Socket = Socket, Data = Data, IsDirect = IsDirect, IsRunner = IsRunner, Prompter = IsStandIn ? standIn.Open : null, BuildLimit = BuildLimit });
         await app.StartAsync();
     }
+
+    /// <summary>What the worker runs on, for what no request asks for.</summary>
+    public T Get<T>()
+        where T : notnull
+        => app!.Services.GetRequiredService<T>();
 
     public async Task Stop()
     {
@@ -107,6 +115,22 @@ internal sealed class WorkerFixture : IAsyncDisposable
         using HttpResponseMessage response = await client.PostAsync("source", content);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<byte[]> Download(TreeRef tree, string path)
+    {
+        using StringContent content = new(System.Text.Json.JsonSerializer.Serialize(new ReadTreeFile { Suite = Suite, Tree = tree, Path = path }, DevJson.Options), Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync(WorkerEnvironment.File, content);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<ZipArchive> Zip(TreeRef tree)
+    {
+        using StringContent content = new(System.Text.Json.JsonSerializer.Serialize(new ZipTree { Suite = Suite, Tree = tree }, DevJson.Options), Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await client.PostAsync(WorkerEnvironment.Zip, content);
+        response.EnsureSuccessStatusCode();
+        return new(new MemoryStream(await response.Content.ReadAsByteArrayAsync()));
     }
 
     public StartJob Work(string changeId, string prompt, JobKind kind = JobKind.Work, ProductSource? product = null)
@@ -184,9 +208,8 @@ internal sealed class WorkerFixture : IAsyncDisposable
     // Both sides of each marked conflict are kept.
     private async Task<ApplyWork> Resolved(string changeId, PreparedUpdate prepared, bool resolves, ProductSource product)
     {
-        string folder = Folder($"{changeId}-resolved-{++jobs}");
         string? named = prepared.Prompt.Split('\n').FirstOrDefault(line => line.StartsWith("Both sides altered these files", StringComparison.Ordinal));
-        List<SourceFile> changed = [];
+        Dictionary<string, byte[]?> files = [];
 
         foreach (string path in resolves && named is not null ? named[(named.LastIndexOf(": ", StringComparison.Ordinal) + 2)..].Trim().Split(", ") : [])
         {
@@ -195,15 +218,76 @@ internal sealed class WorkerFixture : IAsyncDisposable
                 continue;
             }
 
-            string merged = string.Concat(System.Text.RegularExpressions.Regex.Split(text, "(?<=\n)")
-                .Where(line => !line.StartsWith("<<<<<<< ", StringComparison.Ordinal) && line.TrimEnd() != "=======" && !line.StartsWith(">>>>>>> ", StringComparison.Ordinal)));
-            string file = Path.Combine(folder, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            await File.WriteAllTextAsync(file, merged);
-            changed.Add(new() { Product = product.Name, Path = path, Sha256 = "", Size = new FileInfo(file).Length });
+            files[path] = Encoding.UTF8.GetBytes(string.Concat(System.Text.RegularExpressions.Regex.Split(text, "(?<=\n)")
+                .Where(line => !line.StartsWith("<<<<<<< ", StringComparison.Ordinal) && line.TrimEnd() != "=======" && !line.StartsWith(">>>>>>> ", StringComparison.Ordinal))));
         }
 
-        return new() { Suite = Suite, ChangeId = changeId, Product = product, Folder = folder, Changed = changed, Title = $"Change {changeId}", Credits = credits };
+        string? commit = files.Count > 0 ? await Push(changeId, files, prepared.Commit, product) : null;
+        return new() { Suite = Suite, ChangeId = changeId, Product = product, Commit = commit, Title = $"Change {changeId}", Credits = credits };
+    }
+
+    /// <summary>
+    /// Pushes files as a runner does, built on a commit it was given or else on what the change, or its line, has now.
+    /// A file without content is removed, and a shell script can be run.
+    /// </summary>
+    public async Task<string> Push(string changeId, IReadOnlyDictionary<string, byte[]?> files, string? start = null, ProductSource? product = null, IReadOnlyList<string>? wanted = null)
+    {
+        product ??= App;
+        string repository = Path.Combine(Suite.Location, "data", "repos", $"{product.ProductId}.git");
+        string own = Folder($"push-{++jobs}");
+        start ??= (await Git(["--git-dir", repository, "for-each-ref", "--format=%(objectname)", $"refs/heads/changes/{changeId}"])) is { Length: > 0 } head ? head.Trim()
+            : (await Git(["--git-dir", repository, "rev-parse", $"refs/heads/lines/{product.LineId}"])).Trim();
+        await Git(["init", "--bare", "--quiet", own]);
+        await File.WriteAllTextAsync(Path.Combine(own, "objects", "info", "alternates"), $"{repository}/objects\n");
+        await Git(["--git-dir", own, "read-tree", start]);
+
+        foreach ((string path, byte[]? content) in files)
+        {
+            string blob = new('0', 40);
+
+            if (content is not null)
+            {
+                string file = Path.Combine(own, "file");
+                await File.WriteAllBytesAsync(file, content);
+                blob = (await Git(["--git-dir", own, "hash-object", "-w", "--no-filters", file])).Trim();
+            }
+
+            string mode = content is null ? "0" : path.EndsWith(".sh", StringComparison.Ordinal) ? "100755" : "100644";
+            await Git(["--git-dir", own, "update-index", "--index-info"], $"{mode} {blob}\t{path}\n");
+        }
+
+        string tree = (await Git(["--git-dir", own, "write-tree"])).Trim();
+        return await Push(changeId, own, (await Git(["--git-dir", own, "-c", "user.name=r", "-c", "user.email=r@example.com", "commit-tree", tree, "-p", start, "-m", "Work"])).Trim(), start, product, wanted);
+    }
+
+    /// <summary>Pushes a commit made in a repository of its own.</summary>
+    public async Task<string> Push(string changeId, string repository, string commit, string start, ProductSource? product = null, IReadOnlyList<string>? wanted = null)
+    {
+        string packs = Folder("packs");
+        string name = (await Git(["--git-dir", repository, "pack-objects", "--revs", "--quiet", Path.Combine(packs, "push")], $"{commit}\n^{start}\n")).Trim();
+        PushReceived received = await Send(new TakePush { Suite = Suite, ProductId = (product ?? App).ProductId, ChangeId = changeId, Base = start, Commit = commit, Pack = Path.Combine(packs, $"push-{name}.pack") });
+        Assert.Equal(wanted ?? [], received.Wanted.Select(file => file.Id));
+        return commit;
+    }
+
+    /// <summary>Pushes files and has them committed to their change.</summary>
+    public async Task<CheckpointResult> Apply(string changeId, IReadOnlyDictionary<string, byte[]?> files, string title = "Change", string? start = null, IReadOnlyList<string>? wanted = null)
+        => await Send(new ApplyWork { Suite = Suite, ChangeId = changeId, Product = App, Commit = await Push(changeId, files, start, null, wanted), Title = title, Credits = credits });
+
+    /// <summary>Does the same with files that hold text.</summary>
+    public Task<CheckpointResult> Apply(string changeId, params (string Path, string? Text)[] files)
+        => Apply(changeId, files.ToDictionary(file => file.Path, file => file.Text is null ? null : Encoding.UTF8.GetBytes(file.Text)));
+
+    /// <summary>Runs git.</summary>
+    public async Task<string> Git(IReadOnlyList<string> arguments, string? input = null)
+    {
+        using System.Diagnostics.Process git = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("git", arguments) { RedirectStandardInput = true, RedirectStandardOutput = true })!;
+        await git.StandardInput.WriteAsync(input);
+        git.StandardInput.Close();
+        string output = await git.StandardOutput.ReadToEndAsync();
+        await git.WaitForExitAsync();
+        Assert.Equal(0, git.ExitCode);
+        return output;
     }
 
     public async Task<WorkerEvent> Until(Func<WorkerEvent, bool> matches)

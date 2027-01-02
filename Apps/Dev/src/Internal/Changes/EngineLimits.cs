@@ -10,6 +10,12 @@ internal interface IEngineLimits
     /// <param name="isWhole">Whether these are all the windows there are, rather than the ones work hears of.</param>
     void Record(EngineData engine, long tokens, IReadOnlyList<UsageWindow> windows, bool isWhole = false);
 
+    /// <summary>Notes the model that ran for a general choice, whose limits then hold for it.</summary>
+    /// <param name="engine">The engine.</param>
+    /// <param name="model">What the work names, or null for the provider's own choice.</param>
+    /// <param name="ran">The model that ran, or null when that is not known.</param>
+    void Came(EngineData engine, string? model, string? ran);
+
     /// <summary>Notes images made.</summary>
     /// <param name="engine">The image engine.</param>
     /// <param name="images">How many.</param>
@@ -108,6 +114,16 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
             {
                 engine.Windows[at] = window with { Resets = window.Resets ?? engine.Windows[at].Resets };
             }
+        }
+    }
+
+    /// <inheritdoc />
+    public void Came(EngineData engine, string? model, string? ran)
+    {
+        string choice = model ?? GeneralChoice.DefaultModel;
+        if (GeneralChoice.Models.Contains(choice) && ran is { Length: > 0 and <= 200 } && !ran.IsGeneral)
+        {
+            engine.General[choice] = ran;
         }
     }
 
@@ -294,10 +310,16 @@ internal sealed class EngineLimits(TimeProvider time) : IEngineLimits
     private IEnumerable<ModelBlock> Blocks(EngineData engine, string? model)
         => engine.BlockedModels.Where(block => block.Until > time.GetUtcNow() && Names(engine, block.Scope, model));
 
-    // A provider names a limit's model its own way (Fable, GPT-5.3-Codex-Spark), a level by family and perhaps version.
-    // The newest version of a family is listed without its number too, ahead of the numbered ones.
+    // A provider names a limit's model its own way (Fable, GPT-5.3-Codex-Spark), an agent by family and perhaps version.
+    // The newest version of a family is listed without its number too, ahead of the numbered ones. A general choice is the
+    // model it comes to, and so is none at all.
     private bool Names(EngineData engine, string scope, string? model)
     {
+        if (model is null || model.IsGeneral)
+        {
+            model = engine.General.GetValueOrDefault(model ?? GeneralChoice.DefaultModel);
+        }
+
         if (model is null)
         {
             return false;

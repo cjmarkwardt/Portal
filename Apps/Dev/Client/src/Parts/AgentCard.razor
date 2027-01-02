@@ -1,0 +1,35 @@
+@* One agent of a list: its name, models and usage, and what can be done with it. *@
+<div class="card agent-card">
+    <div class="section-head">
+        <h3>
+            <Icon Name="spark" />@View.Agent.Name
+            @if (View.Owner is not null)
+            {
+                <span class="muted small"><Who Person="View.Owner" /></span>
+            }
+            @if (View.IsShared && !View.IsSuite)
+            {
+                <span class="badge accent">Shared</span>
+            }
+        </h3>
+        @if (Menu is not null)
+        {
+            <More Small="true" Label="@View.Agent.Name">@Menu</More>
+        }
+    </div>
+    <AgentUsageView Usage="View.Usage" AgentId="@View.Agent.Id" SuiteId="@SuiteId" />
+</div>
+
+@code {
+    /// <summary>Gets or sets the agent.</summary>
+    [Parameter, EditorRequired]
+    public AgentView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the suite it is looked at in, or null for an own agent.</summary>
+    [Parameter]
+    public string? SuiteId { get; set; }
+
+    /// <summary>Gets or sets what its menu offers, or null for no menu.</summary>
+    [Parameter]
+    public RenderFragment? Menu { get; set; }
+}

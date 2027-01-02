@@ -41,4 +41,11 @@ public sealed class ModelOptionTests
     [Fact]
     public void WithoutModelsToGoByWhatIsAskedForStands()
         => Assert.Equal(("any", "high"), Array.Empty<ModelOption>().Settings("any", "high", "other", "low"));
+
+    [Theory]
+    [InlineData("@strong", true, "Strong")]
+    [InlineData("opus", false, "Opus")]
+    [InlineData(null, false, null)]
+    public void AGeneralChoiceIsToldFromANameAndShownWithoutItsMark(string? name, bool isGeneral, string? shown)
+        => Assert.Equal((isGeneral, shown), (name.IsGeneral, name?.Capitalized));
 }

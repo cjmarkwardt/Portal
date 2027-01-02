@@ -117,20 +117,8 @@ public sealed class UpdateTests
         await worker.Do("c1", "write a.txt merged\\n");
         await worker.Merge("c1");
 
-        // A computer sends back whole files, altered from the commit it was given.
-        string folder = worker.Folder("sent");
-        await File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "mine\n");
-        await worker.Send(new ApplyWork
-        {
-            Suite = worker.Suite,
-            ChangeId = "c2",
-            Product = worker.App,
-            Folder = folder,
-            Changed = [new() { Product = "app", Path = "a.txt", Sha256 = "", Size = 5 }],
-            Deleted = [],
-            Title = "Mine",
-            Credits = [],
-        });
+        // A computer sends back what it altered of the commit it was given.
+        await worker.Apply("c2", ("a.txt", "mine\n"));
         await worker.Merge("c2");
 
         string? merged = await worker.Text(worker.Line(), "a.txt");

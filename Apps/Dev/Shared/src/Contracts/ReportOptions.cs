@@ -27,5 +27,5 @@ public sealed record ReportOptions
     public IReadOnlyList<AgentChoice> Agents { get; init; } = [];
 
     /// <summary>What would be used without a choice.</summary>
-    public AgentPick? Default { get; init; }
+    public string? DefaultAgentId { get; init; }
 }

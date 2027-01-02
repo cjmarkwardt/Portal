@@ -16,9 +16,10 @@ internal interface IIsolation
     Task<IsolationSetup> SetUp(CancellationToken cancellation = default);
 
     /// <summary>Removes the virtual machine, once nothing is preparing it.</summary>
+    /// <param name="isKept">Whether it is only stopped.</param>
     /// <param name="cancellation">Cancels the removal.</param>
     /// <returns>A task that completes once it is gone.</returns>
-    Task Remove(CancellationToken cancellation = default);
+    Task Remove(bool isKept, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -113,13 +114,13 @@ internal sealed class Isolation(WorkerOptions options, IMachine host, IIncus inc
     }
 
     /// <inheritdoc />
-    public async Task Remove(CancellationToken cancellation = default)
+    public async Task Remove(bool isKept, CancellationToken cancellation = default)
     {
         await preparing.WaitAsync(cancellation);
 
         if (await Has(incus.Command, cancellation))
         {
-            await incus.Delete(cancellation);
+            await (isKept ? incus.Stop(cancellation) : incus.Delete(cancellation));
         }
 
         failure = null;

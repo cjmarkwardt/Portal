@@ -31,35 +31,52 @@ internal static class Paths
         }
     }
 
-    /// <summary>Copies a folder's content into another, sharing files that an earlier copy already has.</summary>
+    /// <summary>
+    /// Makes a folder hold what another does, writing only the files that differ in size or time. Each is only ever there
+    /// whole, so a copy that was cut off goes on with what it has.
+    /// </summary>
     /// <param name="from">The folder, which need not be there.</param>
     /// <param name="to">The destination.</param>
     /// <param name="previous">An earlier copy of the folder, whose files of the same size and time are linked to where the drive can.</param>
-    public static void Copy(string from, string to, string? previous = null)
+    /// <param name="cancellation">Cancels the copy.</param>
+    public static void Copy(string from, string to, string? previous = null, CancellationToken cancellation = default)
     {
         if (!Directory.Exists(from))
         {
+            Delete(to);
             return;
         }
 
+        bool isBegun = Directory.Exists(to);
         Directory.CreateDirectory(to);
         foreach (string folder in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
         {
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, folder)));
+            string target = Path.Combine(to, Path.GetRelativePath(from, folder));
+            if (File.Exists(target))
+            {
+                File.Delete(target);
+            }
+
+            Directory.CreateDirectory(target);
         }
 
         foreach (string file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
         {
+            cancellation.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(from, file);
-            string target = Path.Combine(to, relative);
-            if (previous is not null && new FileInfo(Path.Combine(previous, relative)) is { Exists: true } earlier
-                && earlier.Length == new FileInfo(file).Length && earlier.LastWriteTimeUtc == File.GetLastWriteTimeUtc(file)
-                && Link(earlier.FullName, target))
+            try
             {
-                continue;
+                Bring(file, Path.Combine(to, relative), previous is null ? null : Path.Combine(previous, relative));
             }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException && !File.Exists(file))
+            {
+                // It was deleted meanwhile.
+            }
+        }
 
-            File.Copy(file, target, true);
+        if (isBegun)
+        {
+            Clear(to, from, cancellation);
         }
     }
 
@@ -72,8 +89,7 @@ internal static class Paths
     /// <returns>Whether it was linked; a drive may not be able to.</returns>
     public static bool Link(string existing, string target)
     {
-        string made = $"{target}.link";
-        File.Delete(made);
+        string made = Path.Combine(Path.GetDirectoryName(target)!, $".{Guid.NewGuid():N}.link");
         if (CreateLink(existing, made) != 0)
         {
             return false;
@@ -94,6 +110,46 @@ internal static class Paths
     {
         await using FileStream stream = File.OpenRead(file);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellation));
+    }
+
+    private static void Bring(string file, string target, string? earlier)
+    {
+        FileInfo source = new(file);
+        long size = source.Length;
+        DateTime time = source.LastWriteTimeUtc;
+        bool IsSame(string other)
+            => new FileInfo(other) is { Exists: true } found && found.Length == size && found.LastWriteTimeUtc == time;
+
+        if (IsSame(target) || (earlier is not null && IsSame(earlier) && Link(earlier, target)))
+        {
+            return;
+        }
+
+        // Never into what is there, which may be shared with another copy.
+        string partial = Path.Combine(Path.GetDirectoryName(target)!, $".{Guid.NewGuid():N}.partial");
+        File.Copy(file, partial);
+        Delete(target);
+        File.Move(partial, target, true);
+    }
+
+    private static void Clear(string folder, string other, CancellationToken cancellation)
+    {
+        foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!File.Exists(Path.Combine(other, Path.GetRelativePath(folder, file))))
+            {
+                File.Delete(file);
+            }
+        }
+
+        foreach (string inner in Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).ToList())
+        {
+            if (!Directory.Exists(Path.Combine(other, Path.GetRelativePath(folder, inner))))
+            {
+                Delete(inner);
+            }
+        }
     }
 
     [DllImport("libc", EntryPoint = "link", SetLastError = true)]

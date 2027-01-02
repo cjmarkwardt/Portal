@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Shared;
 
 /// <summary>
-/// A change cycle.
+/// The settings of a mission.
 /// </summary>
 public sealed record CycleInfo
 {
@@ -17,17 +17,17 @@ public sealed record CycleInfo
     /// <summary>The name.</summary>
     public required string Name { get; init; }
 
-    /// <summary>The prompt.</summary>
-    public required string Text { get; init; }
+    /// <summary>How many of its changes it keeps working.</summary>
+    public int AtOnce { get; init; } = 1;
 
-    /// <summary>Minutes between changes.</summary>
+    /// <summary>Minutes between picks.</summary>
     public int IntervalMinutes { get; init; } = 1440;
 
-    /// <summary>How many changes at most.</summary>
-    public int? MaxRuns { get; init; }
+    /// <summary>How many unmerged changes it has at most, or null for any number.</summary>
+    public int? MaxUnmerged { get; init; }
 
-    /// <summary>Changes made.</summary>
-    public int Runs { get; init; } = 0;
+    /// <summary>How many changes it makes in all, or null for any number.</summary>
+    public int? MaxRuns { get; init; }
 
     /// <summary>Whether its changes complete by themselves.</summary>
     public bool AutoComplete { get; init; } = false;
@@ -35,12 +35,12 @@ public sealed record CycleInfo
     /// <summary>Whether its changes merge by themselves.</summary>
     public bool AutoMerge { get; init; } = false;
 
-    /// <summary>Whether it is paused.</summary>
-    public bool IsPaused { get; init; } = false;
+    /// <summary>About how many minutes lie between the reports of the AI on its changes, 0 for none.</summary>
+    public int StatusMinutes { get; init; } = 20;
 
-    /// <summary>Why it stopped.</summary>
-    public string? Problem { get; init; }
+    /// <summary>Whether the AI first says what it understood of a prompt on its changes.</summary>
+    public bool ConfirmsPrompts { get; init; } = false;
 
-    /// <summary>Agents and levels in groups that take turns and fall back. Empty for the default.</summary>
-    public IReadOnlyList<IReadOnlyList<AgentPick>> Picks { get; init; } = [];
+    /// <summary>Shared agents in groups that take turns and fall back. Empty for the default.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> AgentIds { get; init; } = [];
 }

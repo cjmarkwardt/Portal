@@ -14,13 +14,19 @@
             <Product @key="found.Id" Id="@found.Id" />
             break;
         case { Kind: AddressKind.Line }:
-            <Line @key="found.Id" Id="@found.Id" Tab="@(found.IsFiles ? TabUnder : Tab)" />
+            <Line @key="found.Id" Id="@found.Id" Tab="@(found.IsFiles ? TabUnder : Tab)" Chat="@Chat" />
             break;
         case { Kind: AddressKind.Change }:
             <Change @key="found.Id" Id="@found.Id" Files="@(found.IsFiles ? Browser : null)" OnCloseFiles="CloseFiles" />
             break;
+        case { Kind: AddressKind.Cycle }:
+            <Cycle @key="found.Id" Id="@found.Id" />
+            break;
         case { Kind: AddressKind.Release }:
             <Release @key="found.Id" Id="@found.Id" />
+            break;
+        case { Kind: AddressKind.Git }:
+            <Front @key="found.Id" Id="@found.Id" />
             break;
     }
     @* A change places its own, as they are a section of it on a narrow window. *@
@@ -47,11 +53,16 @@
     [SupplyParameterFromQuery]
     public string? Tab { get; set; }
 
+    /// <summary>Gets or sets the side chat the address asks for.</summary>
+    [SupplyParameterFromQuery]
+    public string? Chat { get; set; }
+
     /// <inheritdoc />
     public void Dispose()
     {
         Navigation.LocationChanged -= Moved;
         State.Changed -= Retry;
+        State.Unfollow(this);
     }
 
     /// <inheritdoc />
@@ -92,6 +103,7 @@
         }
 
         bool isAgain = path == shown;
+        long since = State.Version;
         shown = path;
         try
         {
@@ -102,6 +114,7 @@
             }
 
             (found, problem, refusal, shown) = (next, null, null, next.Path);
+            Watch(since);
             if (next.Path != path)
             {
                 Navigation.NavigateTo(next.Path + (end < 0 ? string.Empty : address[end..]), replace: true);
@@ -116,9 +129,21 @@
             }
 
             (found, problem, refusal, shown) = (null, error.Message, error.Status, null);
+            Watch(since);
         }
 
         StateHasChanged();
+    }
+
+    private void Watch(long since)
+    {
+        if (found is not null && shown?.IsSuiteRoot != true)
+        {
+            State.Unfollow(this);
+            return;
+        }
+
+        State.Follow(this, found?.Kind switch { AddressKind.Suite => new() { SuiteId = found.Id }, AddressKind.Product => new() { ProductId = found.Id }, _ => new() }, since, Retry);
     }
 
     private RenderFragment Browser

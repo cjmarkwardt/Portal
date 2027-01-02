@@ -18,10 +18,10 @@ public sealed record CreateSuite : IRequest<IdResult>
     public bool ShareAgents { get; init; } = true;
 
     /// <summary>
-    /// The suite's default agent and level, of one of <see cref="AgentIds" /> that is shared, or null for the default level
-    /// of the first of them.
+    /// The suite's default agent for new changes, one of <see cref="AgentIds" /> that is shared, or null for the first of
+    /// them.
     /// </summary>
-    public AgentPick? DefaultAgent { get; init; }
+    public string? DefaultAgentId { get; init; }
 
     /// <summary>
     /// The product of a single product suite, or null for a suite that holds several. A suite whose product cannot be

@@ -84,15 +84,23 @@ internal sealed class ReleaseEndpoints(IWeb web, IStore store, IAccess access, I
     {
         Caller caller = web.Caller(context);
         await people.Refresh(caller.User, context.RequestAborted);
-        string path = await store.Run(
+        (string path, string checksum) = await store.Run(
             () =>
             {
                 SuiteState suite = Require(context, caller, suiteId, productId);
-                return Find(suite, productId, version) is { IsRetired: false } release && release.Files.Any(file => file.Name == name)
-                    ? Path.Combine(releases.Folder(suite, release.Id), name)
+                return Find(suite, productId, version) is { IsRetired: false } release && release.Files.FirstOrDefault(file => file.Name == name) is { } file
+                    ? (Path.Combine(releases.Folder(suite, release.Id), name), file.Sha256)
                     : throw DevException.Missing("The file");
             },
             context.RequestAborted);
-        return File.Exists(path) && new FileInfo(path).LinkTarget is null ? Results.File(path, "application/octet-stream", name) : throw DevException.Missing("The file");
+        FileInfo found = new(path);
+        if (!found.Exists || found.LinkTarget is not null)
+        {
+            throw DevException.Missing("The file");
+        }
+
+        // The tag changes whenever the file does, so that a download only goes on with the file it began with.
+        EntityTag tag = new($"\"{checksum}-{found.LastWriteTimeUtc.Ticks:x}-{found.Length:x}\"");
+        return Results.File(path, "application/octet-stream", name, found.LastWriteTimeUtc, tag, enableRangeProcessing: true);
     }
 }

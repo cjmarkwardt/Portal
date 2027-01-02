@@ -29,7 +29,7 @@ internal sealed class ScriptJob(ISandbox sandbox, IJobFiles jobFiles) : IJobRunn
             IsDeploy = job.IsDeploy,
             Step = step => _ = context.Report(WorkerEventKind.Step, step)
         };
-        (CommandResult result, IReadOnlyList<WorkerFile> files) = await jobFiles.Run(run, job.Folder, job.Uses, job.OutputFolder, cancellation);
+        (CommandResult result, IReadOnlyList<WorkerFile> files) = await jobFiles.Run(run, job, cancellation);
         await context.Flush();
         string problem = result.IsSuccess ? "" : $"The script ended with exit code {result.ExitCode}.\n{result.Tail.Masked(secrets)}";
         return context.End(WorkerEventKind.Finished, problem) with { Success = result.IsSuccess, Files = files };

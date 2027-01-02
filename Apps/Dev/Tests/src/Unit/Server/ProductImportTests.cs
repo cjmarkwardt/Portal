@@ -82,6 +82,32 @@ public sealed class ProductImportTests
         Assert.Equal("Thing", (await rig.Send("owner", new GetProduct { ProductId = again.Id })).Name);
     }
 
+    [Theory]
+    [InlineData("https://git.example.test/team/thing.git", true)]
+    [InlineData("https://git.example.test/team/other.git", false)]
+    public async Task TheLargeFilesFetchedAreKeptForAnotherTryAtTheSameAddress(string url, bool isSame)
+    {
+        await using Rig rig = await Rig.Create();
+        Fails(rig);
+        string id = await Import(rig, "Thing");
+        await Failed(rig);
+        string kept = rig.Worker.Of<ImportRepository>()[0].FetchedId!;
+        await Until(() => Task.FromResult(rig.Worker.Of<DeleteRepository>().Count == 1));
+        Assert.Null(rig.Worker.Of<DeleteRepository>()[0].FetchedId);
+
+        await rig.Send("owner", new RetryProductImport { SuiteId = rig.SuiteId, ProductId = id, Import = source with { Url = url } });
+        await Until(() => Task.FromResult(rig.Worker.Of<ImportRepository>().Count == 2));
+        await Failed(rig);
+
+        string again = rig.Worker.Of<ImportRepository>()[1].FetchedId!;
+        Assert.Equal(isSame, again == kept);
+        await Until(() => Task.FromResult(rig.Worker.Of<DeleteRepository>().Count(item => item.ProductId == id) == (isSame ? 1 : 2)));
+        Assert.Equal(!isSame, rig.Worker.Of<DeleteRepository>().Any(item => item.FetchedId == kept));
+
+        await rig.Send("owner", new CancelProductImport { SuiteId = rig.SuiteId, ProductId = Assert.Single((await Suite(rig)).Imports).Id });
+        await Until(() => Task.FromResult(rig.Worker.Of<DeleteRepository>().Any(item => item.FetchedId == again)));
+    }
+
     [Fact]
     public async Task AnImportNeedsRoomAlsoWhenTriedAgain()
     {

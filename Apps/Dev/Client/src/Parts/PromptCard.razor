@@ -16,7 +16,7 @@
         }
         @if (!editing && !Queued && Prompt.CanShare)
         {
-            <StateSwitch Label="Sharing" Text="@(Prompt.IsShared ? "Shared" : "Private")" Other="@(Prompt.IsShared ? "Private" : "Shared")" Glyph="@(Prompt.IsShared ? "people" : "shield")" OnSwitch="Share" />
+            <Act Text="Share" Icon="people" Class="ghost small" Confirm="Share this prompt? It stays shared." Run="Share" />
         }
         @if (!editing && Prompt.CanEdit && (!HeldByOther || CanModerate))
         {
@@ -36,6 +36,7 @@
     @if (editing)
     {
         <Quotes Items="quotes" OnRemove="quote => quotes.Remove(quote)" />
+        <AttachedAnswers Items="answers" OnRemove="answer => answers.Remove(answer)" />
         <Composer SuiteId="@SuiteId" DictateFor="DictateFor" @bind-Value="text" Files="files" Placeholder="Prompt" OnEnter="Save">
             <ChildContent>
                 <Act Text="Save" Run="Save" />
@@ -56,6 +57,7 @@
         {
             <Markdown Text="@Prompt.Text" />
         }
+        <AttachedAnswers Items="Prompt.Answers" />
         <Attached Files="Prompt.Attachments" />
         @if (CanSend)
         {
@@ -84,6 +86,7 @@
 @code {
     private readonly List<Attachment> files = [];
     private readonly List<Quote> quotes = [];
+    private readonly List<AttachedAnswer> answers = [];
     private CancellationTokenSource? holding;
     private bool editing;
     private string text = string.Empty;
@@ -170,6 +173,8 @@
         files.AddRange(Prompt.Attachments);
         quotes.Clear();
         quotes.AddRange(Prompt.Quotes);
+        answers.Clear();
+        answers.AddRange(Prompt.Answers);
         lost = null;
         editing = true;
         holding = new CancellationTokenSource();
@@ -204,7 +209,7 @@
 
     private async Task Save()
     {
-        await Api.Send(new SavePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Text = text, QuoteIds = [.. quotes.Select(quote => quote.Id)], AttachmentIds = [.. files.Select(file => file.Id)] });
+        await Api.Send(new SavePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Text = text, QuoteIds = [.. quotes.Select(quote => quote.Id)], AnswerIds = [.. answers.Select(answer => answer.Id)], AttachmentIds = [.. files.Select(file => file.Id)] });
         await Leave();
     }
 
@@ -233,7 +238,7 @@
         }
     }
 
-    private async Task Share() => await Page.Do(new SharePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Shared = !Prompt.IsShared });
+    private async Task Share() => await Page.Do(new SharePrompt { ChangeId = ChangeId, PromptId = Prompt.Id, Shared = true });
 
     private async Task Update() => await Page.Do(new UpdateChange { ChangeId = ChangeId });
 

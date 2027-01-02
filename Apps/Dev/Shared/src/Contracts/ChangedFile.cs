@@ -17,8 +17,8 @@ public sealed record ChangedFile
     /// <summary>Lines removed.</summary>
     public int Removed { get; init; } = 0;
 
-    /// <summary>The unified diff, or null when binary or too big.</summary>
-    public string? Diff { get; init; }
+    /// <summary>What its difference is of, which is another once the change alters it otherwise.</summary>
+    public string Version { get; init; } = "";
 
     /// <summary>Whether it is binary.</summary>
     public bool IsBinary { get; init; } = false;

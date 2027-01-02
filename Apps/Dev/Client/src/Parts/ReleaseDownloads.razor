@@ -1,0 +1,22 @@
+@* The files of a release, each to download. *@
+<div class="card flush">
+    @if (Files.Count == 0)
+    {
+        <Blank Icon="download" Text="No files" />
+    }
+    <ul class="list">
+        @foreach (ReleaseFile file in Files)
+        {
+            <li @key="file.Name">
+                <a class="item" href="@file.Url" download><Icon Name="download" /><span class="item-title">@file.Name</span><span class="item-end">@file.Size.Size</span></a>
+                <CopyText Text="@file.Sha256" Label="SHA-256" />
+            </li>
+        }
+    </ul>
+</div>
+
+@code {
+    /// <summary>Gets or sets the files.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ReleaseFile> Files { get; set; } = [];
+}

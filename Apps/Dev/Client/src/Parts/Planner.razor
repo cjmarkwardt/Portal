@@ -1,0 +1,67 @@
+@* The chat with a mission's planner. *@
+@if (Chat.Messages.Count == 0 && View.Changes.Count == 0 && Activity is null)
+{
+    <Blank Icon="spark" Text="Say what the mission is for. Until then it picks what it judges worth doing." />
+}
+<ChatThread Messages="Chat.Messages" Picks="View.Changes" Activity="@Activity" Problem="@Chat.Problem"
+            OnStop="@(Chat.IsAnswering || Chat.IsWaiting ? () => Page.Do(new StopPlanner { CycleId = Id }) : null)"
+            OnRetry="@(View.IsInUse ? () => Page.Do(new RetryPlanner { CycleId = Id }) : null)" />
+@if (View.IsInUse)
+{
+    <div class="dock">
+        <Quotes Items="Shown" OnRemove="quote => OnUnquote.InvokeAsync(quote.Id)" />
+        <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" AllowsFiles="false"
+                  @bind-Value="text" Placeholder="Tell or ask the planner" Rows="2" OnEnter="Send">
+            <Act Text="Send" Icon="up" Title="Ctrl+Enter" Run="Send" Disabled="@(Chat.IsAnswering || (text.Trim().Length == 0 && Quoted.Count == 0))" />
+        </Composer>
+    </div>
+}
+
+@code {
+    private string text = string.Empty;
+
+    /// <summary>Gets or sets the mission.</summary>
+    [Parameter, EditorRequired]
+    public CycleView View { get; set; } = default!;
+
+    /// <summary>Gets or sets the view that reloads after a change.</summary>
+    [Parameter, EditorRequired]
+    public LiveView Page { get; set; } = default!;
+
+    /// <summary>Gets or sets the comments to quote with what is said next.</summary>
+    [Parameter]
+    public IReadOnlyList<Comment> Quoted { get; set; } = [];
+
+    /// <summary>Gets or sets what takes one of them off again, or with nothing all of them.</summary>
+    [Parameter]
+    public EventCallback<string?> OnUnquote { get; set; }
+
+    /// <summary>Gets or sets what brings what was just said into view.</summary>
+    [Parameter]
+    public Func<Task>? OnSent { get; set; }
+
+    private PlannerView Chat => View.Planner!;
+
+    private string Id => View.Summary.Id;
+
+    private string? Activity
+        => Chat.IsAnswering ? Chat.Activity is { Length: > 0 } activity && activity != "Working" ? activity : "Answering"
+            : Chat.IsWaiting ? "Answers once an agent is available"
+            : View.Summary.IsPicking ? "Picking"
+            : null;
+
+    private IReadOnlyList<Quote> Shown
+        => [.. Quoted.Select(comment => new Quote { Id = comment.Id, Author = comment.Author, Role = comment.Author.Role, Text = comment.Text, Attachments = comment.Attachments })];
+
+    private async Task Send()
+    {
+        await Page.Do(new AskPlanner { CycleId = Id, Text = text, QuoteIds = [.. Quoted.Select(comment => comment.Id)] });
+        text = string.Empty;
+        await OnUnquote.InvokeAsync(null);
+        StateHasChanged();
+        if (OnSent is not null)
+        {
+            await OnSent();
+        }
+    }
+}

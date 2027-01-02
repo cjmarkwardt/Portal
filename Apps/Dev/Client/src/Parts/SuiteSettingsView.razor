@@ -15,8 +15,6 @@
                     <div class="card">
                         <label for="settings-name">Name</label>
                         <input id="settings-name" type="text" @bind="name" @bind:after="Edited" maxlength="80" required />
-                        <label for="settings-status">Status Interval (Minutes)</label>
-                        <input id="settings-status" type="number" min="1" max="1440" @bind="status" @bind:after="Edited" />
                         @if (Folder is not null)
                         {
                             <label>Folder Name</label>
@@ -130,7 +128,6 @@
     private bool deleting;
     private string name = string.Empty;
     private string confirmation = string.Empty;
-    private int status;
     private string? saveError;
     private Visibility visibility;
     private Source source;
@@ -158,6 +155,9 @@
     protected override string Key => Suite.Id;
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { SuiteId = Suite.Id };
+
+    /// <inheritdoc />
     protected override async Task Load()
     {
         if (!Suite.Can.May(PermissionKeys.SuiteSettings))
@@ -171,7 +171,6 @@
         if (!dirty)
         {
             name = settings.Name;
-            status = settings.StatusMinutes;
             visibility = settings.Visibility;
             source = settings.Source;
             reports = settings.ReportLimit;
@@ -200,7 +199,7 @@
         saveError = null;
         try
         {
-            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, Visibility = visibility, Source = source, ReportLimit = reports, CommentLimit = comments, CompactDays = compact, StatusMinutes = status });
+            await Api.Send(new SaveSuiteSettings { SuiteId = Suite.Id, Name = name, Visibility = visibility, Source = source, ReportLimit = reports, CommentLimit = comments, CompactDays = compact });
             dirty = false;
             await Reload();
         }

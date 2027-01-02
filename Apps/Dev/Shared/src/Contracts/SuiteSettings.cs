@@ -22,7 +22,4 @@ public sealed record SuiteSettings
 
     /// <summary>Days after which a merged or cancelled change is compacted; 0 for never.</summary>
     public int CompactDays { get; init; } = 30;
-
-    /// <summary>How often the AI reports status.</summary>
-    public int StatusMinutes { get; init; } = 5;
 }

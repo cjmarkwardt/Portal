@@ -1,4 +1,6 @@
 @inject IMarkdown Renderer
+@inject IHighlighter Highlighter
+@inject IDevScripts Scripts
 <div class="md">
     @foreach (MarkdownPart part in parts)
     {
@@ -16,6 +18,7 @@
 @code {
     private IReadOnlyList<MarkdownPart> parts = [];
     private string? rendered;
+    private (string?, int)? sought;
 
     /// <summary>Gets or sets the markdown.</summary>
     [Parameter]
@@ -25,34 +28,71 @@
     [Parameter]
     public Func<string, Task<string?>>? Picture { get; set; }
 
+    /// <summary>Gets or sets the path of the file the text is, when it is one: it then reads as on GitHub, and links within the files.</summary>
+    [Parameter]
+    public string? File { get; set; }
+
+    /// <summary>Gets or sets what makes the address of a file or folder among those, and of a heading of it; needed with <see cref="File" />.</summary>
+    [Parameter]
+    public Func<string, string?, string>? Link { get; set; }
+
+    /// <summary>Gets or sets what sets the identifiers of the file's headings apart from everything else on the page.</summary>
+    [Parameter]
+    public string Prefix { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the heading of the file to scroll to.</summary>
+    [Parameter]
+    public string? Anchor { get; set; }
+
+    /// <summary>Gets or sets what counts the times an address was opened, so that the same heading is gone to again.</summary>
+    [Parameter]
+    public int Visit { get; set; }
+
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
-        if (rendered == Text)
+        // Where the file links to depends on the address it is read at.
+        string key = File is null ? Text : $"{Link!(File, null)}\n{Text}";
+        if (rendered == key)
         {
             return;
         }
 
+        rendered = key;
         string text = Text;
-        rendered = text;
-        parts = Renderer.Render(text);
-        if (Picture is null)
-        {
-            return;
-        }
-
+        FileDocument? file = File is null ? null : new() { Path = File, Link = Link!, Prefix = Prefix };
+        parts = Renderer.Render(text, file: file);
         Dictionary<string, string> pictures = [];
-        foreach (string address in Renderer.Pictures(text))
+        foreach (string address in Picture is null ? [] : Renderer.Pictures(text))
         {
-            if (await Picture(address) is { } shown)
+            if (await Picture!(address) is { } shown)
             {
                 pictures[address] = shown;
             }
         }
 
-        if (pictures.Count > 0 && rendered == text)
+        Dictionary<(string Language, string Code), string> highlighted = [];
+        foreach ((string language, string code) in file is null ? [] : Renderer.Codes(text))
         {
-            parts = Renderer.Render(text, pictures);
+            if (await Highlighter.Highlight(code, language) is { } markup)
+            {
+                highlighted[(language, code)] = markup;
+            }
+        }
+
+        if ((pictures.Count > 0 || highlighted.Count > 0) && rendered == key)
+        {
+            parts = Renderer.Render(text, pictures, file is null ? null : file with { Highlighted = highlighted });
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (File is not null && !string.IsNullOrEmpty(Anchor) && parts.Count > 0 && sought != (Anchor, Visit))
+        {
+            sought = (Anchor, Visit);
+            await Scripts.Reveal($"{Prefix}md-{Anchor}", "start");
         }
     }
 }

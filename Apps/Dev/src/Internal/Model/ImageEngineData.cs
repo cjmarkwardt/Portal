@@ -21,8 +21,17 @@ internal sealed record ImageEngineData
     /// <summary>Gets or sets the address of the local server.</summary>
     public string? Server { get; set; }
 
-    /// <summary>Gets or sets the model it uses where a level names none, or null for the default.</summary>
+    /// <summary>Gets or sets the model it had while an agent could name another, only read to make both of it.</summary>
     public string? Model { get; set; }
+
+    /// <summary>Gets or sets the model for most images, or null for OpenAI's newest Flare model.</summary>
+    public string? FastModel { get; set; }
+
+    /// <summary>Gets or sets the model for images with fine detail, or null for OpenAI's newest Sunburst model.</summary>
+    public string? StrongModel { get; set; }
+
+    /// <summary>Gets or sets the models OpenAI no longer offers that it named, until its owner is told.</summary>
+    public List<string> GoneModels { get; set; } = [];
 
     /// <summary>Gets or sets a value indicating whether its runner keeps a key for it.</summary>
     public bool HasKey { get; set; }
@@ -42,6 +51,14 @@ internal sealed record ImageEngineData
     /// <summary>Gets or sets the images recently made, each as that many tokens.</summary>
     public List<TokenUse> Uses { get; set; } = [];
 
-    /// <summary>Gets or sets a value indicating whether its owner has been told that it is signed out or lacks its key.</summary>
+    /// <summary>Gets or sets a value indicating whether its owner has been told that it lacks its key or models.</summary>
     public bool IsOwnerTold { get; set; }
+
+    /// <summary>Gets a value indicating whether it is a local server whose models are not both picked, which has no others to go by.</summary>
+    [JsonIgnore]
+    public bool LacksModels => IsLocal && (FastModel is null || StrongModel is null) && Model is null;
+
+    /// <summary>Gets what it makes images with.</summary>
+    [JsonIgnore]
+    public ImageService Service => new() { IsLocal = IsLocal, Server = Server, FastModel = FastModel ?? Model, StrongModel = StrongModel ?? Model };
 }

@@ -31,6 +31,8 @@ public sealed class VirtualMachineTests
             await worker.Send(new CreateRepository { Suite = worker.Suite, ProductId = "p1", LineId = "l1" });
 
             await Files(worker);
+            await Questions(worker);
+            await Passing(worker);
             await Network(worker, ((System.Net.IPEndPoint)listener.LocalEndpoint).Port);
             await Stopping(worker, instance);
             await Actions(worker);
@@ -94,6 +96,73 @@ public sealed class VirtualMachineTests
         Assert.Null((await worker.Merge("c1")).Problem);
     }
 
+    private async Task Questions(WorkerFixture worker)
+    {
+        string commit = (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text;
+        AskAbout about = new() { Suite = worker.Suite, ChangeId = "c1", SessionId = "chat-1", Products = [worker.App with { Commit = commit }], Engine = worker.Engine, Prompt = "> read hello.txt\n> read ../.attachments/history.md\n> write hello.txt\n> write more.txt\n> read hello.txt", Instructions = "Only read.", Record = "All of it." };
+
+        Assert.Equal("hi\nAll of it.\nRefused.\nRefused.\nhi", (await worker.Send(about)).Text);
+        Assert.Equal("hi", (await worker.Send(about with { Prompt = "> read hello.txt" })).Text);
+    }
+
+    // What Live AI itself does with the files of a change: its program works beside them, and its temporary folder is the
+    // one commands have.
+    private async Task Passing(WorkerFixture worker)
+    {
+        await worker.Do("c1", "run echo left > $LIVEAI_TEMP/left.txt");
+        ISandbox sandbox = worker.Get<ISandbox>();
+        IFileProgram program = worker.Get<IFileProgram>();
+        SuiteSpace space = await sandbox.Open(worker.Suite);
+        ChangeCopy copy = await worker.Get<ICopyStore>().Ensure(space, "c1", worker.App);
+        await using IWorkEnvironment environment = await sandbox.Enter(new EnvironmentSpec { Space = space, Copy = copy });
+        Assert.Empty(Directory.GetFileSystemEntries(environment.TempFolder!));
+        int started = 0;
+        Mock<Markwardt.LiveAi.IToolProcessStarter> starter = new();
+        starter.Setup(item => item.Start(It.IsAny<Markwardt.LiveAi.PromptToolCommand>()))
+            .Returns<Markwardt.LiveAi.PromptToolCommand>(command =>
+            {
+                Assert.Equal((program.Command, environment.Folder, environment.TempFolder), (command.Command, command.WorkspaceFolder, command.TempFolder));
+                started++;
+                return environment.StartFiles()!;
+            });
+        await using Markwardt.LiveAi.Prompter prompter = new(worker.Folder("liveai"), environment: new() { ToolProcesses = starter.Object, FileToolCommand = program.Command });
+
+        await using (Markwardt.LiveAi.IPromptSession session = await prompter.Create(new Markwardt.LiveAi.ClaudeSetup { WorkspacePath = environment.Folder }, new() { TempFolder = environment.TempFolder }))
+        {
+            List<string> found = [];
+            await foreach (Markwardt.LiveAi.StoreEntry entry in session.Workspace.List("", true))
+            {
+                found.Add(entry.Path);
+            }
+
+            System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
+            await session.Workspace.Copy("app/big.bin", ".liveai-temp/big.bin");
+            Console.WriteLine($"Copying 6 MB in the machine took {time.Elapsed}.");
+            Assert.Contains("app/big.bin", found);
+            Assert.True(started >= 2);
+            Assert.Equal("6000000", (await Output(environment, "stat -c %s $LIVEAI_TEMP/big.bin")).Trim());
+            Assert.Equal("", await Output(environment, "echo made > $LIVEAI_TEMP/made.txt"));
+            Assert.Equal("made", (await File.ReadAllTextAsync(Path.Combine(environment.TempFolder!, "made.txt"))).Trim());
+            Assert.Equal("", await Output(environment, "mkdir $LIVEAI_TEMP/nested && ln -s /work/app $LIVEAI_TEMP/nested/app"));
+        }
+
+        Assert.Contains("big.bin", await Output(environment, "ls -A /work/app"));
+
+        Assert.DoesNotContain("made.txt", await Output(environment, "ls -A $LIVEAI_TEMP"));
+        Assert.DoesNotContain("made.txt", await Output(environment, "ls -A /work /work/app"));
+    }
+
+    private async Task<string> Output(IWorkEnvironment environment, string command)
+    {
+        using System.Diagnostics.Process process = environment.Start(environment.Folder, command, environment.TempFolder);
+        process.StandardInput.Close();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        string output = await process.StandardOutput.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.Equal("", await error);
+        return output;
+    }
+
     private async Task Network(WorkerFixture worker, int port)
     {
         List<string> own = [.. System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
@@ -148,11 +217,8 @@ public sealed class VirtualMachineTests
 
     private async Task Actions(WorkerFixture worker)
     {
-        string work = worker.Folder("actions");
-        await File.WriteAllTextAsync(Path.Combine(work, "setup.cs"), setup);
-        await File.WriteAllTextAsync(Path.Combine(work, "action.cs"), action);
-        await File.WriteAllTextAsync(Path.Combine(work, "actions.json"), """{"setup":"setup.cs"}""");
-        await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeId = "c4", Folder = work });
+        string Line(string content) => content.Replace("\n", "\\n", StringComparison.Ordinal);
+        await worker.Do("c4", $$"""write setup.cs {{Line(setup)}}""" + "\n" + $"write action.cs {Line(action)}" + "\n" + """write actions.json {"setup":"setup.cs"}""");
         string output = worker.Folder("out");
 
         Dictionary<string, string> others = new() { ["app/setup.cs"] = setup, ["app/actions.json"] = """{"setup":"setup.cs"}""" };
@@ -233,18 +299,10 @@ public sealed class VirtualMachineTests
         Console.WriteLine($"Resources: {use}");
         Assert.True(use.MemoryBytes > 0 && use.DiskBytes > 0);
 
-        string zip = Path.Combine(worker.Root, "line.zip");
-        await worker.Send(new ZipTree { Suite = worker.Suite, Tree = worker.Line(), Destination = zip });
-
-        using (System.IO.Compression.ZipArchive archive = await System.IO.Compression.ZipFile.OpenReadAsync(zip))
+        using (ZipArchive archive = await worker.Zip(worker.Line()))
         {
             Assert.Equal(6000000, archive.Entries.Single(entry => entry.FullName.EndsWith("big.bin", StringComparison.Ordinal)).Length);
         }
-
-        string backup = worker.Folder("backup");
-        await worker.Send(new BackUpSuite { Suite = worker.Suite, Destination = backup });
-        await worker.Send(new DeleteSuiteData { Suite = worker.Suite });
-        await worker.Send(new RestoreSuiteData { Suite = worker.Suite, Source = backup });
 
         Assert.Equal("hi", await worker.Text(worker.Line(), "hello.txt"));
         await worker.Stop();

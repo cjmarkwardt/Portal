@@ -46,6 +46,12 @@ internal sealed class TestFileTree : IFileTree
     /// <summary>Gets or sets what happens once a copy has been made; it is told where.</summary>
     public Func<string, CancellationToken, Task>? Copied { get; set; }
 
+    /// <summary>Gets or sets what is told of each rename before it is done.</summary>
+    public Action<string, string>? Renaming { get; set; }
+
+    /// <summary>Gets or sets what says whether a rename is answered with crossing drives.</summary>
+    public Func<string, bool>? Crosses { get; set; }
+
     /// <summary>Gets or sets a value indicating whether deleting what was moved fails.</summary>
     public bool KeepsOld { get; set; }
 
@@ -61,25 +67,60 @@ internal sealed class TestFileTree : IFileTree
     public Task<long> Size(IReadOnlyList<string> paths, CancellationToken cancellation = default)
         => real.Size(paths, cancellation);
 
-    public async Task Copy(IReadOnlyList<string> paths, string folder, CancellationToken cancellation = default)
+    public Task Copy(IReadOnlyList<string> paths, string folder, CancellationToken cancellation = default)
+        => real.Copy(paths, folder, cancellation);
+
+    public async IAsyncEnumerable<FileRecord> CopyRecorded(string source, string folder, IReadOnlyList<string> names, [EnumeratorCancellation] CancellationToken cancellation = default)
     {
-        await real.Copy(paths, folder, cancellation);
+        await foreach (FileRecord record in real.CopyRecorded(source, folder, names, cancellation))
+        {
+            yield return record;
+        }
+
         if (Copied is { } then)
         {
             await then(folder, cancellation);
         }
     }
 
-    public Task<IReadOnlyList<FileRecord>> Verify(string source, string copy, IReadOnlyList<string> names, CancellationToken cancellation = default)
-        => real.Verify(source, copy, names, cancellation);
+    public Task Verify(string copy, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default)
+        => real.Verify(copy, records, cancellation);
 
-    public void DeleteRecorded(string folder, IReadOnlyList<FileRecord> records)
+    public Task DeleteRecorded(string folder, IAsyncEnumerable<FileRecord> records, CancellationToken cancellation = default)
+        => KeepsOld ? throw new IOException("The test keeps the old data.") : real.DeleteRecorded(folder, records, cancellation);
+
+    public bool Rename(string from, string to)
     {
-        if (KeepsOld)
-        {
-            throw new IOException("The test keeps the old data.");
-        }
-
-        real.DeleteRecorded(folder, records);
+        Renaming?.Invoke(from, to);
+        return Crosses?.Invoke(from) != true && real.Rename(from, to);
     }
+
+    public void Flush(string folder)
+        => real.Flush(folder);
+}
+
+/// <summary>
+/// The drives of this computer, where a test says whether two folders are on one.
+/// </summary>
+internal sealed class TestDrives : IDrives
+{
+    private readonly Drives real = new();
+
+    /// <summary>Gets or sets a value indicating whether data is renamed rather than copied.</summary>
+    public bool IsOne { get; set; }
+
+    public long Free(string folder)
+        => real.Free(folder);
+
+    public long Size(string folder)
+        => real.Size(folder);
+
+    public string Device(string folder)
+        => real.Device(folder);
+
+    public bool CanRename(string path, string folder)
+        => IsOne && real.CanRename(path, folder);
+
+    public string Resolve(string path)
+        => real.Resolve(path);
 }

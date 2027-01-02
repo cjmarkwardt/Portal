@@ -12,6 +12,9 @@ public sealed class EngineTests
     private static async Task<EngineInfo> Engine(Rig rig, string name = "Claude")
         => (await rig.Send("owner", new GetRunners())).Runners.Single(runner => runner.Id == rig.Runner.Id).Engines.Single(engine => engine.Engine.Name == name).Engine;
 
+    private static string? Default(SuiteAgentsView view)
+        => view.Defaults.FirstOrDefault(item => item.Use == DefaultUse.NewChanges)?.Groups.SelectMany(group => group).SingleOrDefault();
+
     private static void Used(Rig rig, double percent)
         => rig.Runner.Answers[RunnerQueryKind.Usage] = query => new() { QueryId = query.Id, Usage = [new() { Name = "Session", Percent = percent }] };
 
@@ -22,12 +25,12 @@ public sealed class EngineTests
         string suite = (await rig.Send("owner", new CreateSuite { Name = "Next" })).Id;
         SuiteAgentsView empty = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
 
-        await rig.Send("owner", new AddSuiteAgent { SuiteId = suite, AgentId = rig.Agent.AgentId, IsShared = false });
-        AgentPick? unshared = (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default;
-        await rig.Send("owner", new AddSuiteAgent { SuiteId = suite, AgentId = rig.Agent.AgentId, IsShared = true });
+        await rig.Send("owner", new AddSuiteAgent { SuiteId = suite, AgentId = rig.AgentId, IsShared = false });
+        SuiteAgentsView unshared = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
+        await rig.Send("owner", new AddSuiteAgent { SuiteId = suite, AgentId = rig.AgentId, IsShared = true });
 
-        Assert.Equal((0, (AgentPick?)null, (AgentPick?)null), (empty.Agents.Count, empty.Default, unshared));
-        Assert.Equal(rig.Agent, (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default);
+        Assert.Equal((0, (string?)null, (string?)null), (empty.Agents.Count, Default(empty), Default(unshared)));
+        Assert.Equal(rig.AgentId, Default(await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })));
     }
 
     [Theory]
@@ -37,24 +40,23 @@ public sealed class EngineTests
     {
         await using Rig rig = await Rig.Create();
 
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId], ShareAgents = isShared })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.AgentId], ShareAgents = isShared })).Id;
 
         SuiteAgentsView agents = await rig.Send("owner", new GetSuiteAgents { SuiteId = suite });
-        Assert.Equal(rig.Agent.AgentId, Assert.Single(agents.Agents).Agent.Id);
-        Assert.Equal(isShared ? rig.Agent : null, agents.Default);
+        Assert.Equal(rig.AgentId, Assert.Single(agents.Agents).Agent.Id);
+        Assert.Equal(isShared ? rig.AgentId : null, Default(agents));
     }
 
     [Fact]
     public async Task ASuiteStartsWithTheDefaultAgentItIsGiven()
     {
         await using Rig rig = await Rig.Create();
-        AgentInfo mine = Assert.Single((await rig.Send("owner", new GetAgents())).Agents, agent => agent.Agent.Id == rig.Agent.AgentId).Agent;
+        AgentInfo mine = Assert.Single((await rig.Send("owner", new GetAgents())).Agents, agent => agent.Agent.Id == rig.AgentId).Agent;
         string other = (await rig.Send("owner", new SaveAgent { Agent = mine with { Id = string.Empty, Name = "Second" } })).Id;
-        AgentPick second = new() { AgentId = other, LevelId = mine.DefaultLevelId };
 
-        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId, other], DefaultAgent = second })).Id;
+        string suite = (await rig.Send("owner", new CreateSuite { Name = "Next", AgentIds = [rig.AgentId, other], DefaultAgentId = other })).Id;
 
-        Assert.Equal(second, (await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })).Default);
+        Assert.Equal(other, Default(await rig.Send("owner", new GetSuiteAgents { SuiteId = suite })));
     }
 
     [Theory]
@@ -63,7 +65,7 @@ public sealed class EngineTests
     public async Task ASuiteIsNotCreatedWithADefaultAgentItWouldNotHaveForAll(bool isAdded, bool isShared)
     {
         await using Rig rig = await Rig.Create();
-        CreateSuite request = new() { Name = "Next", AgentIds = isAdded ? [rig.Agent.AgentId] : [], ShareAgents = isShared, DefaultAgent = rig.Agent };
+        CreateSuite request = new() { Name = "Next", AgentIds = isAdded ? [rig.AgentId] : [], ShareAgents = isShared, DefaultAgentId = rig.AgentId };
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", request));
 
@@ -75,7 +77,7 @@ public sealed class EngineTests
     {
         await using Rig rig = await Rig.Create();
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new CreateSuite { Name = "Next", AgentIds = [rig.Agent.AgentId] }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new CreateSuite { Name = "Next", AgentIds = [rig.AgentId] }));
 
         Assert.Single(await rig.Spaces.Items("repositories"));
     }
@@ -84,7 +86,7 @@ public sealed class EngineTests
     public async Task NoAiWorkStartsWithoutAnAgent()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.Agent.AgentId });
+        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.AgentId });
 
         string change = await rig.Report();
         DevException sent = await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." }));
@@ -96,16 +98,16 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task ARemovedEngineLeavesEveryLevelAndItsRunnerForgetsIt()
+    public async Task ARemovedEngineLeavesEveryAgentAndItsRunnerForgetsIt()
     {
         await using Rig rig = await Rig.Create();
         string other = await rig.AddEngine("Other");
-        AgentPick agent = await rig.AddAgent("Two", "owner", [[rig.EngineId, other], [other]]);
+        string agent = await rig.AddAgent("Two", "owner", [[rig.EngineId, other], [other]]);
 
         await rig.Send("owner", new RemoveEngine { EngineId = other });
 
-        AgentView view = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent.AgentId);
-        Assert.Equal(rig.EngineId, Assert.Single(Assert.Single(Assert.Single(view.Agent.Levels).Groups)).EngineId);
+        AgentView view = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent);
+        Assert.Equal(rig.EngineId, Assert.Single(Assert.Single(view.Agent.Groups)).EngineId);
         RunnerJob forget = Assert.Single(rig.Runner.Controls, control => control.Kind == RunnerJobKind.Forget);
         Assert.Equal(other, forget.EngineId);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new RemoveEngine { EngineId = other }));
@@ -126,7 +128,7 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task ALevelShowsUsageAgainstTheLimitThatHoldsForWhoLooks()
+    public async Task AnAgentShowsUsageAgainstTheLimitThatHoldsForWhoLooks()
     {
         await using Rig rig = await Rig.Create();
         Used(rig, 50);
@@ -134,8 +136,8 @@ public sealed class EngineTests
         await rig.Send("owner", new ReadEngineUsage { EngineId = rig.EngineId });
         string change = await rig.Report();
 
-        LevelUsage owner = (await rig.Change(change)).Agent!.Usage;
-        LevelUsage developer = (await rig.Change(change, "developer")).Agent!.Usage;
+        AgentUsage owner = (await rig.Change(change)).Agent!.Usage;
+        AgentUsage developer = (await rig.Change(change, "developer")).Agent!.Usage;
 
         Assert.Equal(55, Assert.Single(Assert.Single(Assert.Single(owner.Groups).Engines).Windows).Percent);
         Assert.Equal(83, Assert.Single(Assert.Single(Assert.Single(developer.Groups).Engines).Windows).Percent);
@@ -177,12 +179,12 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task UsageOfALevelIsReadAnewAtMostOnceAMinute()
+    public async Task UsageOfAnAgentIsReadAnewAtMostOnceAMinute()
     {
         await using Rig rig = await Rig.Create();
         Used(rig, 10);
         string change = await rig.Report();
-        ReadLevelUsage read = new() { SuiteId = rig.SuiteId, AgentId = rig.Agent.AgentId, LevelId = rig.Agent.LevelId };
+        ReadAgentUsage read = new() { SuiteId = rig.SuiteId, AgentId = rig.AgentId };
         int Asked() => rig.Runner.Asked.Count(query => query.Kind == RunnerQueryKind.Usage);
         async Task<double> Shown() => Assert.Single((await rig.Change(change)).Agent!.Usage.Groups[0].Engines[0].Windows).Percent;
 
@@ -293,4 +295,22 @@ public sealed class EngineTests
     [InlineData(null, "medium")]
     public void AnEffortNotAllowedGivesWayToMedium(string? wanted, string expected)
         => Assert.Equal(expected, new ModelOption { Name = "opus", Efforts = ["low", "medium", "high"] }.EffortFor(wanted));
+
+    [Fact]
+    public async Task AnEngineTakesOnePromptAtATimeUnlessThatIsTurnedOff()
+    {
+        await using Rig rig = await Rig.Create();
+        string id = await rig.AddEngine("Local", provider: ProviderKind.Local);
+        EngineInfo first = await Engine(rig, "Local");
+
+        await rig.Send("owner", Save(rig, first with { Server = "http://localhost:11434", IsOnePromptAtATime = false }));
+        string agent = await rig.AddAgent("Mine", "owner", [[id]]);
+        string change = await rig.Report();
+        await rig.Send("owner", new SetAgent { ChangeId = change, AgentId = agent });
+        await rig.Send("owner", new SendPrompt { ChangeId = change, Text = "Fix it." });
+
+        Assert.True(first.IsOnePromptAtATime);
+        Assert.False((await Engine(rig, "Local")).IsOnePromptAtATime);
+        Assert.False(rig.Job(change).Handed.IsOnePromptAtATime);
+    }
 }

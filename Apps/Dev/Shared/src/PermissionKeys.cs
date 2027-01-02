@@ -107,6 +107,6 @@ public static class PermissionKeys
     /// <summary>Speaking instead of typing, which the server's computer turns into text.</summary>
     public static readonly string Dictate = "dictate";
 
-    /// <summary>Making suite agents, setting defaults, assigning suite jobs and removing agents.</summary>
+    /// <summary>Making suite agents, setting defaults and removing agents.</summary>
     public static readonly string ManageAgents = "manage-agents";
 }

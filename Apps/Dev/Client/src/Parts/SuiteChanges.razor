@@ -16,7 +16,7 @@
     <div class="filters">
         <label class="search">
             <Icon Name="search" />
-            <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="args => Filter(() => text = (string)args.Value!)" />
+            <input type="search" placeholder="Title, report or #number" aria-label="Filter By Text" value="@text" @oninput="Type" />
         </label>
         @* A board's columns are the states. *@
         @if (!Boarded)
@@ -66,19 +66,21 @@
         }
     </div>
 }
+<CycleBars SuiteId="@Suite.Id" ProductId="@(ProductOnly ? ProductId : null)" LineId="@LineId" />
 <Loading Loaded="Loaded" Problem="@Problem">
-    @if (Boarded)
+    @if (isBoard)
     {
         <div class="board">
-            @foreach ((string title, ChangeState column, IReadOnlyList<ChangeSummary> cards) in Columns)
+            @foreach (Group group in listed)
             {
-                <section class="@(cards.Count == 0 ? "empty" : null)" @key="title">
-                    <h2><StateIcon State="column" />@title <span class="count">@cards.Count</span></h2>
-                    <ChangeList Changes="cards" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="@(LineId is null)" Cards="true" Empty="@null" />
+                <section class="@(group.Count == 0 ? "empty" : null)" @key="group.Title">
+                    <h2><StateIcon State="group.States[0]" />@group.Title <span class="count">@group.Count</span></h2>
+                    <ChangeList Changes="group.Changes" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="@(LineId is null)" Cards="true" Empty="@null" />
+                    @Rest(group)
                 </section>
             }
         </div>
-        @if (Columns.All(column => column.Changes.Count == 0))
+        @if (listed.All(group => group.Count == 0))
         {
             <Blank Icon="change" Text="@(Filtered ? "No change matches" : "Nothing to do")" />
         }
@@ -86,13 +88,42 @@
     else
     {
         <div class="card flush">
-            <ChangeList Changes="Shown" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" Grouped="true" Empty="@(Filtered ? "No change matches" : "No unfinished changes")" />
+            @foreach (Group group in listed.Where(group => group.Count > 0))
+            {
+                <h3 class="group-head" @key="@($"head {group.Title}")"><StateIcon State="group.States[0]" />@group.Title <span class="count">@group.Count</span></h3>
+                <ChangeList @key="group.Title" Changes="group.Changes" Labels="Suite.Labels" ShowProduct="@(!ProductOnly)" ShowLine="true" />
+                @Rest(group)
+            }
+            @if (listed.All(group => group.Count == 0))
+            {
+                <Blank Icon="change" Text="@(Filtered ? "No change matches" : "No unfinished changes")" />
+            }
         </div>
     }
 </Loading>
 
 @code {
-    private IReadOnlyList<ChangeSummary> changes = [];
+    private readonly int pageSize = 50;
+
+    // Long enough that a word typed is asked for once.
+    private readonly TimeSpan typing = TimeSpan.FromMilliseconds(300);
+
+    // Released and cancelled changes are on the list only.
+    private readonly List<(string Title, ChangeState[] States)> columns =
+    [
+        ("Reports", [ChangeState.Report]),
+        ("Open", [ChangeState.Open]),
+        ("In Progress", [ChangeState.Working, ChangeState.Paused, ChangeState.Failed]),
+        ("Ready", [ChangeState.Ready]),
+        ("Complete", [ChangeState.Complete, ChangeState.Merging]),
+        ("Unreleased", [ChangeState.Merged]),
+    ];
+
+    // How many of a group are asked for, where that is more than a page.
+    private readonly Dictionary<string, int> takes = [];
+    private IReadOnlyList<Group> listed = [];
+    private bool isBoard;
+    private CancellationTokenSource? pause;
     private string text = string.Empty;
     private string product = string.Empty;
     private string line = string.Empty;
@@ -128,27 +159,16 @@
     /// <inheritdoc />
     protected override string Key => $"{Suite.Id} {ProductId} {LineId}";
 
+    /// <inheritdoc />
+    protected override Watched? Watching => product.Length == 0 ? new() { SuiteId = Suite.Id } : new() { ProductId = product };
+
     private bool Boarded => choice ?? StartsAsBoard;
 
-    // Released and cancelled changes are on the list only.
-    private IReadOnlyList<(string Title, ChangeState State, IReadOnlyList<ChangeSummary> Changes)> Columns
-    {
-        get
-        {
-            IReadOnlyList<ChangeSummary> In(params ChangeState[] states) => [.. changes.Where(change => states.Contains(change.State))];
-            return
-            [
-                ("Reports", ChangeState.Report, In(ChangeState.Report)),
-                ("Open", ChangeState.Open, In(ChangeState.Open)),
-                ("In Progress", ChangeState.Working, In(ChangeState.Working, ChangeState.Paused, ChangeState.Failed)),
-                ("Ready", ChangeState.Ready, In(ChangeState.Ready)),
-                ("Complete", ChangeState.Complete, In(ChangeState.Complete, ChangeState.Merging)),
-                ("Unreleased", ChangeState.Merged, In(ChangeState.Merged)),
-            ];
-        }
-    }
-
-    private IReadOnlyList<ChangeSummary> Shown => state.Length > 0 ? changes : [.. changes.Where(change => !change.State.IsOver)];
+    // What the list shows by state, and the board by column.
+    private IReadOnlyList<(string Title, ChangeState[] States)> Wanted
+        => Boarded ? columns
+            : Enum.TryParse(state, out ChangeState chosen) ? [(chosen.ToString(), [chosen])]
+            : [.. Enum.GetValues<ChangeState>().Where(item => state.Length > 0 || !item.IsOver).OrderBy(item => item.Rank).Select(item => (item.ToString(), new[] { item }))];
 
     private IReadOnlyList<LineSummary> Lines => Suite.Products.FirstOrDefault(item => item.Id == product)?.Lines ?? [];
 
@@ -161,32 +181,70 @@
         choice = null;
         product = ProductId ?? string.Empty;
         filtering = false;
+        takes.Clear();
     }
 
     /// <inheritdoc />
     protected override async Task Load()
     {
         choice = await Choices.Find(Key);
-        changes = (await Api.Send(new ListChanges
+        bool boarded = Boarded;
+        IReadOnlyList<(string Title, ChangeState[] States)> wanted = Wanted;
+        Shared.ChangeList found = await Api.Send(new ListChanges
         {
             SuiteId = Suite.Id,
             ProductId = product.Length == 0 ? null : product,
             LineId = LineId ?? (line.Length == 0 ? null : line),
-            State = !Boarded && Enum.TryParse(state, out ChangeState wanted) ? wanted : null,
             LabelId = label.Length == 0 ? null : label,
             Text = text.Length == 0 ? null : text,
-        })).Changes;
+            Groups = [.. wanted.Select(group => new ChangeGroup { States = group.States, Take = takes.GetValueOrDefault(group.Title, pageSize) })],
+        });
+        isBoard = boarded;
+        listed = [.. wanted.Zip(found.Counts, (group, count) => new Group(group.Title, group.States, count, [.. found.Changes.Where(change => group.States.Contains(change.State))]))];
     }
 
-    // The list may ask the server for one state, which the board does not.
-    private async Task Look(bool isBoard)
+    /// <inheritdoc />
+    protected override void Disposing()
     {
-        choice = isBoard;
-        await Choices.Keep(Key, isBoard);
-        if (state.Length > 0)
+        pause?.Cancel();
+        pause?.Dispose();
+    }
+
+    private RenderFragment? Rest(Group group)
+        => group.Changes.Count >= group.Count ? null
+            : @<button type="button" class="quiet small rest" @key="@($"rest {group.Title}")" @onclick="() => TakeMore(group)">More</button>;
+
+    private Task TakeMore(Group group)
+    {
+        takes[group.Title] = group.Changes.Count + pageSize;
+        return Reload();
+    }
+
+    private async Task Look(bool boarded)
+    {
+        choice = boarded;
+        await Choices.Keep(Key, boarded);
+        await Reload();
+    }
+
+    // Asked for once typing pauses.
+    private async Task Type(ChangeEventArgs args)
+    {
+        text = (string)args.Value!;
+        pause?.Cancel();
+        pause?.Dispose();
+        pause = new();
+        try
         {
-            await Reload();
+            await Task.Delay(typing, pause.Token);
         }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        takes.Clear();
+        await Reload();
     }
 
     private string? Set(string value) => value.Length > 0 ? "set" : null;
@@ -201,6 +259,9 @@
     private async Task Filter(Action apply)
     {
         apply();
+        takes.Clear();
         await Reload();
     }
+
+    private sealed record Group(string Title, ChangeState[] States, int Count, IReadOnlyList<ChangeSummary> Changes);
 }

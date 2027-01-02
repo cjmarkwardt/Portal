@@ -1,8 +1,7 @@
 namespace Markwardt.Portal.Tests;
 
 /// <summary>
-/// A real portal with the Dev module it comes with. Its worker runs without isolation, with the stand-in engine and
-/// real git.
+/// A real portal with the Dev module it comes with. Its worker runs without isolation and with real git.
 /// </summary>
 internal sealed class DevPortal : IAsyncDisposable
 {
@@ -16,7 +15,6 @@ internal sealed class DevPortal : IAsyncDisposable
     {
         // The portal starts the worker with its own environment.
         Environment.SetEnvironmentVariable("DEV_SANDBOX", "direct");
-        Environment.SetEnvironmentVariable("DEV_STAND_IN", "1");
     }
 
     private DevPortal(TestPortal portal)

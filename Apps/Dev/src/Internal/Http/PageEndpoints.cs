@@ -31,6 +31,8 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
         app.MapGet(DevRoutes.ActionsSchema, () => Results.Stream(typeof(PageEndpoints).Assembly.GetManifestResourceStream("help/z-actions.schema.json")!, "application/schema+json")).AllowAnonymous();
         app.MapGet(DevRoutes.Zip, (HttpContext context, string product, string? line, string? release, string? change)
             => web.Answer(context, () => Zip(context, new() { ProductId = product, LineId = line, ReleaseId = release, ChangeId = change }))).AllowAnonymous();
+        app.MapGet(DevRoutes.File, (HttpContext context, string product, string path, string? line, string? release, string? change)
+            => web.Answer(context, () => Download(context, new() { ProductId = product, LineId = line, ReleaseId = release, ChangeId = change }, path))).AllowAnonymous();
     }
 
     private async Task<IResult> Request(HttpContext context, string name)
@@ -84,7 +86,7 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
             },
             context.Request.Body,
             context.Request.ContentLength,
-            (whole, token) => attachments.Upload(suiteId, name, whole, caller, token),
+            (path, token) => attachments.Take(suiteId, name, path, caller, token),
             context.RequestAborted);
         return taken.Answer is { } attachment
             ? Results.Json(attachment, DevJson.Options)
@@ -154,21 +156,28 @@ internal sealed class PageEndpoints(IWeb web, IRpc rpc, IStore store, IGuard gua
         Caller caller = web.Caller(context);
         await people.Refresh(caller.User, context.RequestAborted);
         Browsed found = await store.Run(() => browser.Find(target, caller), context.RequestAborted);
-        string folder = Path.Combine(found.Suite.Location, "zips");
-        Directory.CreateDirectory(folder);
-        string file = Path.Combine(folder, Ids.New() + ".zip");
-        try
-        {
-            await worker.Send(new ZipTree { Suite = found.Suite, Tree = found.Tree, Destination = file }, context.RequestAborted);
 
-            // The file goes once it has been read.
-            FileStream content = new(file, FileMode.Open, FileAccess.Read, FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-            return Results.File(content, "application/zip", found.Name + ".zip");
-        }
-        catch
+        // Sent as it is made, so that nothing of it is written here or held in memory.
+        Stream content = await worker.Zip(new() { Suite = found.Suite, Tree = found.Tree }, context.RequestAborted);
+        return Results.Stream(content, "application/zip", found.Name + ".zip");
+    }
+
+    private async Task<IResult> Download(HttpContext context, FileTarget target, string path)
+    {
+        RequireRunning();
+        Caller caller = web.Caller(context);
+        await people.Refresh(caller.User, context.RequestAborted);
+        Browsed found = await store.Run(() => browser.Find(target, caller), context.RequestAborted);
+        if (!Paths.IsSafe(path))
         {
-            File.Delete(file);
-            throw;
+            throw new DevException("That is not a path of the product.");
         }
+
+        Stream content = await worker.Download(new() { Suite = found.Suite, Tree = found.Tree, Path = path }, context.RequestAborted);
+
+        // What people wrote, which a browser must save and never take for a page of Dev.
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.Stream(content, "application/octet-stream", path[(path.LastIndexOf('/') + 1)..]);
     }
 }

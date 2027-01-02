@@ -4,6 +4,7 @@ public sealed class SpaceMoveTests : IDisposable
 {
     private readonly TempFolder drive = new();
     private readonly TestFileTree tree = new();
+    private readonly TestDrives drives = new();
 
     [Fact]
     public async Task DataMovesOnlyInMaintenanceAndArrivesAsItWas()
@@ -168,8 +169,10 @@ public sealed class SpaceMoveTests : IDisposable
         Assert.Contains("left in", await portal.Mover.Failure());
     }
 
-    [Fact]
-    public async Task AMoveCutOffWhileItWasPuttingCopiesInPlaceTakesThemBack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMoveCutOffWhileItWasPuttingCopiesInPlaceTakesThemBack(bool isOld)
     {
         await using TestPortal portal = await Start();
         using Browser admin = await portal.Admin();
@@ -178,30 +181,179 @@ public sealed class SpaceMoveTests : IDisposable
         string to = Directory.CreateDirectory(drive.File("space/fixture/files")).FullName;
 
         // The state a crash between the renames leaves: checked, noted and in place, but not yet switched to.
-        await tree.Copy([Path.Combine(from, "one")], to);
-        IReadOnlyList<FileRecord> records = await tree.Verify(from, to, ["one"]);
-        MoveJournal journal = new()
+        List<FileRecord> records = await tree.CopyRecorded(from, to, ["one"]).ToListAsync();
+        MoveJournal journal = Cut(from, to);
+        string moves = Directory.CreateDirectory(Path.Combine(portal.Config.DataFolder, "moves")).FullName;
+        if (isOld)
         {
-            Id = "0123456789abcdef",
-            Phase = MoveJournal.Placing,
-            Parts = [new MovePart { From = from, To = to, Names = ["one"] }],
-            Choices = [],
-        };
-        Directory.CreateDirectory(Path.Combine(portal.Config.DataFolder, "moves"));
-        await File.WriteAllTextAsync(Path.Combine(portal.Config.DataFolder, "moves", $"{journal.Id}.json"), JsonSerializer.Serialize(new Dictionary<int, IReadOnlyList<FileRecord>> { [0] = records }));
+            // As the version before noted it: all in one document, folders ahead of what is in them.
+            records.Reverse();
+            await File.WriteAllTextAsync(Path.Combine(moves, $"{journal.Id}.json"), JsonSerializer.Serialize(new Dictionary<int, IReadOnlyList<FileRecord>> { [0] = records }));
+        }
+        else
+        {
+            await File.WriteAllLinesAsync(Path.Combine(moves, $"{journal.Id}-0.jsonl"), records.Select(record => JsonSerializer.Serialize(record)));
+        }
+
         await portal.Services.GetRequiredService<ISettingsStore>().Set("spaces.move", JsonSerializer.Serialize(journal));
 
         await portal.Restart();
 
         Assert.Empty(Directory.EnumerateFileSystemEntries(to));
         Assert.Equal("kept", File.ReadAllText(Path.Combine(from, "one", "data")));
+        Assert.Empty(Directory.EnumerateFiles(moves));
+    }
+
+    [Fact]
+    public async Task WithinADriveDataIsRenamedRatherThanCopied()
+    {
+        await using TestPortal portal = await Start();
+        using Browser admin = await portal.Admin();
+        string space = await portal.Space(admin, "Drive", drive.File("space"));
+        string from = await Fill(portal);
+        FileFacts before = UnixFiles.Look(Path.Combine(from, "data"))!;
+        await portal.Maintain(admin, true);
+        drives.IsOne = true;
+
+        // No room is needed for it.
+        await portal.Services.GetRequiredService<ISpaces>().SetMinimum(1_000_000);
+        Assert.Equal("Moving the data.", (await portal.Assign(admin, "fixture", "files", space)).Message);
+        await portal.Mover.Wait();
+
+        Assert.Null(await portal.Mover.Failure());
+        string to = portal.Spaces.Folder(new("fixture", "files", "one"))!;
+        Assert.Equal(drive.File("space/fixture/files/one"), to);
+        Assert.Equal(before, UnixFiles.Look(Path.Combine(to, "data")));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserExecute, File.GetUnixFileMode(Path.Combine(to, "locked")));
+        Assert.False(Directory.Exists(from));
+        Assert.Equal(["one"], Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(to)!).Select(path => Path.GetFileName(path)));
+    }
+
+    [Fact]
+    public async Task ARenameThatCrossesDrivesAfterAllIsUndoneAndTheDataCopied()
+    {
+        await using TestPortal portal = await Start();
+        using Browser admin = await portal.Admin();
+        string space = await portal.Space(admin, "Drive", drive.File("space"));
+        string from = await Fill(portal);
+        string other = portal.Spaces.Folder(new("fixture", "files", "two"))!;
+        await File.WriteAllTextAsync(Path.Combine(other, "data"), "other");
+        ulong number = UnixFiles.Look(Path.Combine(from, "data"))!.Number;
+        await portal.Maintain(admin, true);
+        drives.IsOne = true;
+        bool wasRenamed = false;
+        tree.Renaming = (path, _) => wasRenamed |= path == from;
+        tree.Crosses = path => path == other;
+
+        await portal.Assign(admin, "fixture", "files", space);
+        await portal.Mover.Wait();
+
+        Assert.True(wasRenamed);
+        Assert.Null(await portal.Mover.Failure());
+        string to = drive.File("space/fixture/files");
+        Assert.NotEqual(number, UnixFiles.Look(Path.Combine(to, "one", "data"))!.Number);
+        Assert.Equal(("kept", "other"), (File.ReadAllText(Path.Combine(to, "one", "data")), File.ReadAllText(Path.Combine(to, "two", "data"))));
+        Assert.Equal(["one", "two"], Directory.EnumerateFileSystemEntries(to).Select(path => Path.GetFileName(path)).Order());
+        Assert.False(Directory.Exists(from));
+        Assert.False(Directory.Exists(other));
+    }
+
+    [Fact]
+    public async Task ARenameThatFailsHalfwayIsTakenBack()
+    {
+        await using TestPortal portal = await Start();
+        using Browser admin = await portal.Admin();
+        string space = await portal.Space(admin, "Drive", drive.File("space"));
+        string from = await Fill(portal);
+        string other = portal.Spaces.Folder(new("fixture", "files", "two"))!;
+        await File.WriteAllTextAsync(Path.Combine(other, "data"), "other");
+        await portal.Maintain(admin, true);
+        drives.IsOne = true;
+        tree.Renaming = (path, _) =>
+        {
+            if (path == other)
+            {
+                throw new IOException("The test lets it fail.");
+            }
+        };
+
+        await portal.Assign(admin, "fixture", "files", space);
+        await portal.Mover.Wait();
+
+        Assert.Contains("lets it fail", await portal.Mover.Failure());
+        Assert.Equal(from, portal.Spaces.Folder(new("fixture", "files", "one")));
+        Assert.Equal(("kept", "other"), (File.ReadAllText(Path.Combine(from, "data")), File.ReadAllText(Path.Combine(other, "data"))));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(drive.File("space/fixture/files")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMoveCutOffBetweenRenamesIsTakenBackOnceTheSpaceIsThere(bool isLookedFor)
+    {
+        await using TestPortal portal = await Start();
+        using Browser admin = await portal.Admin();
+        await portal.Space(admin, "Drive", drive.File("space"));
+        string one = await Fill(portal);
+        string from = Path.GetDirectoryName(one)!;
+        Directory.CreateDirectory(Path.Combine(from, "two"));
+        await File.WriteAllTextAsync(Path.Combine(from, "two", "data"), "other");
+        string to = Directory.CreateDirectory(drive.File("space/fixture/files")).FullName;
+        MoveJournal journal = Cut(from, to, "one", "two");
+        journal = journal with { Parts = [journal.Parts[0] with { IsRenamed = true }] };
+        await portal.Services.GetRequiredService<ISettingsStore>().Set("spaces.move", JsonSerializer.Serialize(journal));
+        Directory.Move(one, Path.Combine(to, "one"));
+        if (isLookedFor)
+        {
+            // Something asked for the folder before the move was cleared up.
+            Directory.CreateDirectory(one);
+        }
+
+        await portal.Restart();
+
+        Assert.Equal(("kept", "other"), (File.ReadAllText(Path.Combine(one, "data")), File.ReadAllText(Path.Combine(from, "two", "data"))));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(to));
+        Assert.Contains("interrupted", await portal.Mover.Failure());
+    }
+
+    [Fact]
+    public async Task AMoveCutOffAfterTheSwitchStaysMoved()
+    {
+        await using TestPortal portal = await Start();
+        using Browser admin = await portal.Admin();
+        string space = await portal.Space(admin, "Drive", drive.File("space"));
+        string one = await Fill(portal);
+        string from = Path.GetDirectoryName(one)!;
+        string to = Directory.CreateDirectory(drive.File("space/fixture/files")).FullName;
+        MoveJournal journal = Cut(from, to);
+        SpaceKey key = new("fixture", "files");
+        journal = journal with { Phase = MoveJournal.Cleaning, Parts = [journal.Parts[0] with { IsRenamed = true }], Choices = [new() { Key = key, Space = space }] };
+        Directory.Move(one, Path.Combine(to, "one"));
+        await portal.Spaces.Choose([(key, space)]);
+        await portal.Services.GetRequiredService<ISettingsStore>().Set("spaces.move", JsonSerializer.Serialize(journal));
+
+        await portal.Restart();
+
+        Assert.Equal(Path.Combine(to, "one"), portal.Spaces.Folder(key with { Item = "one" }));
+        Assert.Equal("kept", File.ReadAllText(Path.Combine(to, "one", "data")));
+        Assert.Null(await portal.Services.GetRequiredService<ISettingsStore>().Get("spaces.move"));
+        Assert.Null(await portal.Services.GetRequiredService<ISettingsStore>().Get("spaces.leftovers"));
     }
 
     public void Dispose()
         => drive.Dispose();
 
     private Task<TestPortal> Start()
-        => TestPortal.Start(modules: Published.Fixtures(), also: services => services.AddSingleton<IFileTree>(tree));
+        => TestPortal.Start(modules: Published.Fixtures(), also: services => services.AddSingleton<IFileTree>(tree).AddSingleton<IDrives>(drives));
+
+    private static MoveJournal Cut(string from, string to, params string[] names)
+        => new()
+        {
+            Id = "0123456789abcdef",
+            Phase = MoveJournal.Placing,
+            Parts = [new MovePart { From = from, To = to, Names = names.Length == 0 ? ["one"] : names }],
+            Choices = [],
+        };
 
     // An item with what has to survive a move: permissions, links, a second name of a file and a folder that is read-only.
     private async Task<string> Fill(TestPortal portal)

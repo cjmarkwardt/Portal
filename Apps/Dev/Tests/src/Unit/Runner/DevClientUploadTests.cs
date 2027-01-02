@@ -8,13 +8,13 @@ public sealed class DevClientUploadTests : IDisposable
         => File.Delete(file);
 
     [Fact]
-    public async Task ASmallFileGoesWhole()
+    public async Task ASmallFileGoesInOnePart()
     {
         PartServer server = new();
         await Send(server, 1000);
 
         Assert.Equal(await File.ReadAllBytesAsync(file), server.Taken);
-        Assert.DoesNotContain("upload=", Assert.Single(server.Requests), StringComparison.Ordinal);
+        Assert.Equal(0, Assert.Single(server.Offsets));
     }
 
     [Fact]
@@ -29,17 +29,6 @@ public sealed class DevClientUploadTests : IDisposable
         Assert.Equal(
             [0L, DevRoutes.PartSize, DevRoutes.PartSize, DevRoutes.PartSize * 2L, 0, DevRoutes.PartSize, DevRoutes.PartSize * 2L],
             server.Offsets);
-    }
-
-    [Fact]
-    public async Task AServerThatTakesOnlyWholeFilesIsSentTheWholeFile()
-    {
-        PartServer server = new() { IsOld = true };
-
-        await Send(server, DevRoutes.PartSize + 10);
-
-        Assert.Equal(await File.ReadAllBytesAsync(file), server.Taken);
-        Assert.Equal(2, server.Requests.Count);
     }
 
     private async Task Send(PartServer server, int size)

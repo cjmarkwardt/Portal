@@ -7,4 +7,7 @@ public sealed record WaitResult
 {
     /// <summary>The version.</summary>
     public required long Version { get; init; }
+
+    /// <summary>The places of what changed among what is watched.</summary>
+    public IReadOnlyList<int> Changed { get; init; } = [];
 }

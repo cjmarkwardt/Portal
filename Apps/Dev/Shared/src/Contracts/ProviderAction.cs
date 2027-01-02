@@ -8,7 +8,7 @@ public enum ProviderAction
     /// <summary>Only say how the providers are.</summary>
     Check,
 
-    /// <summary>Install its tool.</summary>
+    /// <summary>Install its tool, or update the one there is.</summary>
     Install,
 
     /// <summary>Start signing in a subscription.</summary>

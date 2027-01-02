@@ -16,7 +16,10 @@
         <div class="actions">
             @if (ChildContent is null)
             {
-                @Attach
+                @if (AllowsFiles)
+                {
+                    @Attach
+                }
                 @if (DictateFor is not null)
                 {
                     <button type="button" class="ghost@(recording ? " recording" : string.Empty)" disabled="@transcribing" title="@(recording ? "Stop" : "Voice Input")" aria-label="@(recording ? "Stop" : "Voice Input")" @onclick="Dictate">
@@ -35,16 +38,8 @@
                 {
                     <span class="activity" role="status"><span class="spinner" aria-hidden="true"></span>@(uploading ? "Attaching" : "Writing...")</span>
                 }
-                <SplitButton>
-                    <ChildContent>@ChildContent</ChildContent>
-                    <Menu>
-                        @Actions
-                        @if (DictateFor is not null && !recording)
-                        {
-                            <button type="button" disabled="@transcribing" @onclick="Dictate"><Icon Name="mic" />Voice Input</button>
-                        }
-                        @Attach
-                    </Menu>
+                <SplitButton Menu="@(AllowsFiles || Actions is not null || (DictateFor is not null && !recording) ? Others : null)">
+                    @ChildContent
                 </SplitButton>
             }
         </div>
@@ -76,8 +71,12 @@
     public EventCallback<string> ValueChanged { get; set; }
 
     /// <summary>Gets or sets the attached files, which are added to and removed from.</summary>
-    [Parameter, EditorRequired]
+    [Parameter]
     public List<Attachment> Files { get; set; } = [];
+
+    /// <summary>Gets or sets a value indicating whether files can be attached.</summary>
+    [Parameter]
+    public bool AllowsFiles { get; set; } = true;
 
     /// <summary>Gets or sets the hint.</summary>
     [Parameter]
@@ -105,6 +104,19 @@
     /// <summary>Gets or sets what Ctrl+Enter does, if anything.</summary>
     [Parameter]
     public Func<Task>? OnEnter { get; set; }
+
+    private RenderFragment Others
+        => @<text>
+            @Actions
+            @if (DictateFor is not null && !recording)
+            {
+                <button type="button" disabled="@transcribing" @onclick="Dictate"><Icon Name="mic" />Voice Input</button>
+            }
+            @if (AllowsFiles)
+            {
+                @Attach
+            }
+        </text>;
 
     // In the menu it is named like the rest; on its own it is an icon.
     private RenderFragment Attach

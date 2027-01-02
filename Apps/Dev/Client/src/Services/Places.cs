@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Client;
 
 /// <summary>
-/// Works out where in Dev an address is: a suite, a product, a line or a change, each inside the one before, and what the
+/// Works out where in Dev an address is: a suite, a product, a line, a change or a mission, each inside the one before, and what the
 /// page's own menu offers there.
 /// </summary>
 internal interface IPlaces
@@ -53,6 +53,8 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             AddressKind.Product => await Product(found.Id, session, cancellation),
             AddressKind.Line => await Line(found.Id, session, cancellation),
             AddressKind.Change => await Change(found.Id, cancellation),
+            AddressKind.Cycle => await Cycle(found.Id, cancellation),
+            AddressKind.Git => await Front(found, cancellation),
             _ => await Release(found.Id, cancellation),
         };
     }
@@ -88,6 +90,11 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
                 menu.Add(new("Labels", $"{url}?tab=labels") { Icon = "label" });
             }
 
+            if (can.Contains(PermissionKeys.Develop))
+            {
+                menu.Add(Journal(url));
+            }
+
             if (can.Contains(PermissionKeys.Resources))
             {
                 menu.Add(new("Resources", $"{url}?tab=resources") { Icon = "gauge" });
@@ -107,6 +114,18 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Menu = menu,
             SuiteId = id,
             HelpSuiteId = id,
+        };
+    }
+
+    // A product's git address, which says of itself what it offers.
+    private async Task<Place> Front(ResolvedAddress found, CancellationToken cancellation = default)
+    {
+        FrontView front = await api.Send(new GetFront { ProductId = found.Id }, cancellation);
+        return new()
+        {
+            Title = front.Name,
+            Url = found.Path,
+            Trail = [Suites, .. await SuiteLinks(front.SuiteId, cancellation)],
         };
     }
 
@@ -138,15 +157,22 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Download Zip", $"{DevRoutes.Zip}?product={product.Id}&line={line.Id}") { Icon = "download", Download = true });
         }
 
-        if (takesPart)
+        if (line is not null && product.Can.Contains(PermissionKeys.RunAi))
         {
-            menu.Add(new("Cycles", $"{url}?tab=cycles") { Icon = "cycle" });
+            menu.Add(SideChats(url));
+        }
+
+        if (product.Can.Contains(PermissionKeys.Develop))
+        {
+            menu.Add(Journal(url));
         }
 
         if (product.Can.Contains(PermissionKeys.Download))
         {
             menu.Add(new("Release API", $"{url}?tab=downloads") { Icon = "link" });
         }
+
+        menu.Add(new("Front Page", $"{url}.git") { Icon = "overview" });
 
         // Who only reports, without being a member, does not see the members.
         if (sole is null ? (takesPart && product.IsMember) || product.Can.Contains(PermissionKeys.ManageMembers) : sole.IsMember || sole.Can.Contains(PermissionKeys.ManageMembers))
@@ -210,6 +236,16 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             menu.Add(new("Uses", $"{url}?tab=uses") { Icon = "link" });
         }
 
+        if (line.Can.Contains(PermissionKeys.RunAi))
+        {
+            menu.Add(SideChats(url));
+        }
+
+        if (line.Can.Contains(PermissionKeys.Develop))
+        {
+            menu.Add(Journal(url));
+        }
+
         if (line.Can.Contains(PermissionKeys.SeeFiles))
         {
             menu.Add(new("Files", line.Line.FilesAddress) { Icon = "folder" });
@@ -247,6 +283,27 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             Trail = trail,
             Up = up,
             HelpSuiteId = change.SuiteId,
+        };
+    }
+
+    private async Task<Place> Cycle(string id, CancellationToken cancellation = default)
+    {
+        CycleSummary cycle = (await api.Send(new GetCycle { CycleId = id }, cancellation)).Summary;
+        HeaderLink? up = null;
+        List<HeaderLink> trail = [Suites, .. await SuiteLinks(cycle.SuiteId, cancellation), new(cycle.ProductName, cycle.ProductAddress) { Icon = "product" }];
+        if (cycle.LineAddress != cycle.ProductAddress)
+        {
+            trail.Add(new(cycle.LineName, cycle.LineAddress) { Icon = "line" });
+            up = UpToLine(trail[^1], cycle.ProductName);
+        }
+
+        return new()
+        {
+            Title = cycle.Name,
+            Url = cycle.Address,
+            Trail = trail,
+            Up = up,
+            HelpSuiteId = cycle.SuiteId,
         };
     }
 
@@ -297,6 +354,12 @@ internal sealed class Places(IDevApi api, IAddressBook addresses) : IPlaces
             HelpSuiteId = product.SuiteId,
         };
     }
+
+    private HeaderLink SideChats(string url)
+        => new("Side Chats", $"{url}?tab=chats") { Icon = "message" };
+
+    private HeaderLink Journal(string url)
+        => new("Journal", $"{url}?tab=journal") { Icon = "note" };
 
     private IReadOnlyList<HeaderLink> DownloadsLast(IReadOnlyList<HeaderLink> menu)
         => [.. menu.OrderBy(link => link.Download)];

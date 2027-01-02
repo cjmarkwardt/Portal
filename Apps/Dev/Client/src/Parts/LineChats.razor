@@ -1,0 +1,85 @@
+@* A line's side chats, whose answers can be picked out and taken along into a new change. *@
+@inherits LiveView
+<div class="line-chats">
+    @if (list is not null)
+    {
+        <SideChats Place="Place" ChatId="@ChatId" Shown="true" Attached="picked" OnToggle="Toggle" />
+    }
+    else if (Problem is not null)
+    {
+        <p class="bad" role="alert">@Problem</p>
+    }
+    @if (picked.Count > 0 && CanAdd)
+    {
+        <div class="picked-bar">
+            <span>@picked.Count @(picked.Count == 1 ? "Answer" : "Answers")</span>
+            <button type="button" class="quiet small" @onclick="picked.Clear">Clear</button>
+            <button type="button" class="small" @onclick="() => adding = true"><Icon Name="plus" />New Change</button>
+        </div>
+    }
+</div>
+@if (adding)
+{
+    <ChangeDialog SuiteId="@Product.SuiteId" Products="@([Product.Summary])" LineId="@(Product.Kind == ProductKind.Rolling ? null : Line.Line.Id)" Answers="@([.. picked])" OnClose="() => adding = false" />
+}
+
+@code {
+    private readonly List<AttachedAnswer> picked = [];
+    private SideChatList? list;
+    private bool adding;
+
+    /// <summary>Gets or sets the line.</summary>
+    [Parameter, EditorRequired]
+    public LineView Line { get; set; } = default!;
+
+    /// <summary>Gets or sets its product.</summary>
+    [Parameter, EditorRequired]
+    public ProductView Product { get; set; } = default!;
+
+    /// <summary>Gets or sets the address of the line's page.</summary>
+    [Parameter, EditorRequired]
+    public string Address { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the chat opened, or null for the list of them.</summary>
+    [Parameter]
+    public string? ChatId { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => Line.Line.Id;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ChatsOfId = Line.Line.Id };
+
+    private bool CanAdd => Line.Can.May(PermissionKeys.AddChanges) && Line.State == LifeState.Active;
+
+    private ChatPlace Place => new()
+    {
+        LineId = Line.Line.Id,
+        SuiteId = Product.SuiteId,
+        Address = Address,
+        DictateFor = Line.Can.May(PermissionKeys.Dictate) ? Product.Id : null,
+        Agents = list!.Agents,
+        Usual = list.DefaultAgentIds.Count == 0 ? null : $"Default ({list.Agents.Named(list.DefaultAgentIds)})",
+        CanAsk = Line.State == LifeState.Active,
+        Pick = CanAdd ? "Select" : null,
+    };
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        list = null;
+        picked.Clear();
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => list = await Api.Send(new GetSideChats { LineId = Line.Line.Id });
+
+    private void Toggle(AttachedAnswer answer)
+    {
+        if (picked.RemoveAll(other => other.Id == answer.Id) == 0)
+        {
+            picked.Add(answer);
+        }
+    }
+}

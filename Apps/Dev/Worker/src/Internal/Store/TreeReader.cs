@@ -19,64 +19,24 @@ internal interface ITreeReader
     /// <returns>Its content.</returns>
     Task<FileContent> Read(SuiteSpace space, ReadTreeFile request, CancellationToken cancellation = default);
 
-    /// <summary>Finds files by name or content.</summary>
+    /// <summary>Writes the whole of a file, as it is; a file kept by pointer as what it points to.</summary>
     /// <param name="space">The suite.</param>
-    /// <param name="request">What to find.</param>
+    /// <param name="request">Which.</param>
+    /// <param name="output">Where it is written.</param>
     /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The hits.</returns>
-    Task<SearchHits> Search(SuiteSpace space, SearchTree request, CancellationToken cancellation = default);
-
-    /// <summary>Gets what a change altered.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">Which change.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The files.</returns>
-    Task<ChangedFiles> Diff(SuiteSpace space, DiffChange request, CancellationToken cancellation = default);
-
-    /// <summary>Gets what a change altered as a patch.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">Which change.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The patch.</returns>
-    Task<TextResult> Patch(SuiteSpace space, GetPatch request, CancellationToken cancellation = default);
-
-    /// <summary>Writes the files of a state into a folder of this computer.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="tree">The state.</param>
-    /// <param name="destination">The folder.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>A task that completes once they are written.</returns>
-    Task Export(SuiteSpace space, TreeRef tree, string destination, CancellationToken cancellation = default);
-
-    /// <summary>Writes the files of states into subfolders of a folder of this computer.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">What to write.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>The files written.</returns>
-    Task<SourceManifest> Export(SuiteSpace space, ExportSources request, CancellationToken cancellation = default);
-
-    /// <summary>Writes a zip of a state.</summary>
-    /// <param name="space">The suite.</param>
-    /// <param name="request">What and where.</param>
-    /// <param name="cancellation">Cancels the request.</param>
-    /// <returns>A task that completes once it is written.</returns>
-    Task Zip(SuiteSpace space, ZipTree request, CancellationToken cancellation = default);
+    /// <returns>When it is written.</returns>
+    Task Write(SuiteSpace space, ReadTreeFile request, Stream output, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
 /// <param name="git">Runs git.</param>
 /// <param name="lfs">Git LFS.</param>
 /// <param name="repositories">The repositories.</param>
-/// <param name="copies">Gives the shared copies of states.</param>
-/// <param name="host">This computer.</param>
-/// <param name="trees">Writes states out.</param>
-internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories, ICopyStore copies, IMachine host, ITreeWriter trees) : ITreeReader
+internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories) : ITreeReader
 {
     private readonly int textLimit = 500_000;
 
     private readonly int imageLimit = 5 * 1024 * 1024;
-
-    private readonly int diffLimit = 200_000;
 
     private readonly Dictionary<string, string> images = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -96,19 +56,25 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
         string commit = await repositories.Resolve(space, request.Tree, cancellation);
         string directory = space.Repository(request.Tree.ProductId);
         string folder = request.Path.Trim('/').Length == 0 ? "" : request.Path.AsRelativePath() + "/";
-        string output = await git.Run(space, new GitCall { Directory = directory, Arguments = folder.Length == 0 ? ["ls-tree", "-l", "-z", commit] : ["ls-tree", "-l", "-z", commit, "--", folder] }, cancellation);
-        IReadOnlyDictionary<string, LfsObject> stored = await lfs.List(space, directory, commit, cancellation);
-        List<FileEntry> files = [];
+        List<TreeLine> lines = [];
 
-        foreach (string entry in output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        bool Take(string line)
         {
-            int tab = entry.IndexOf('\t', StringComparison.Ordinal);
-            string[] parts = entry[..tab].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            string path = entry[(tab + 1)..];
-            bool isFolder = parts[1] != "blob";
-            long size = stored.TryGetValue(path, out LfsObject? pointed) ? pointed.Size : long.TryParse(parts[3], CultureInfo.InvariantCulture, out long own) ? own : 0;
-            files.Add(new FileEntry { Path = path, Name = path[(path.LastIndexOf('/') + 1)..], IsFolder = isFolder, Size = isFolder ? 0 : size });
+            lines.Add(TreeLine.Parse(line));
+            return true;
         }
+
+        await git.Parts(space, new GitCall { Directory = directory, Arguments = folder.Length == 0 ? ["ls-tree", "-l", "-z", commit] : ["ls-tree", "-l", "-z", commit, "--", folder] }, "\0", Take, cancellation);
+
+        // Only what is as small as a pointer may be one.
+        IReadOnlyDictionary<string, LfsObject> stored = await lfs.Find(space, directory, [.. lines.Where(line => line.IsFile && line.Size is > 120 and < 1024).Select(line => line.Object)], cancellation);
+        IEnumerable<FileEntry> files = lines.Select(line => new FileEntry
+        {
+            Path = line.Path,
+            Name = line.Path[(line.Path.LastIndexOf('/') + 1)..],
+            IsFolder = !line.IsFile,
+            Size = stored.TryGetValue(line.Object, out LfsObject? pointed) ? pointed.Size : line.Size,
+        });
 
         return new FileList { Files = [.. files.OrderByDescending(file => file.IsFolder).ThenBy(file => file.Name, StringComparer.OrdinalIgnoreCase)] };
     }
@@ -116,25 +82,7 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
     /// <inheritdoc />
     public async Task<FileContent> Read(SuiteSpace space, ReadTreeFile request, CancellationToken cancellation = default)
     {
-        string commit = await repositories.Resolve(space, request.Tree, cancellation);
-        string directory = space.Repository(request.Tree.ProductId);
-        string path = request.Path.AsRelativePath();
-        CommandResult found = await git.Try(space, new GitCall { Directory = directory, Arguments = ["cat-file", "-s", $"{commit}:{path}"] }, cancellation);
-
-        if (!found.IsSuccess)
-        {
-            throw new WorkerException($"There is no file {path}.");
-        }
-
-        long size = long.Parse(found.Output.Trim(), CultureInfo.InvariantCulture);
-        string source = $"{commit}:{path}";
-        string? stored = null;
-
-        if (size < 1024 && lfs.Pointer(await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source] }, cancellation)) is { } pointed)
-        {
-            size = pointed.Size;
-            stored = lfs.Location(space, request.Tree.ProductId, pointed.Id);
-        }
+        (string path, string directory, string source, long size, string? stored) = await Find(space, request, cancellation);
 
         bool isImage = images.TryGetValue(Path.GetExtension(path), out string? type);
         int limit = isImage && size <= imageLimit ? imageLimit : textLimit;
@@ -159,194 +107,44 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
     }
 
     /// <inheritdoc />
-    public async Task<SearchHits> Search(SuiteSpace space, SearchTree request, CancellationToken cancellation = default)
+    public async Task Write(SuiteSpace space, ReadTreeFile request, Stream output, CancellationToken cancellation = default)
+    {
+        (_, string directory, string source, _, string? stored) = await Find(space, request, cancellation);
+
+        if (stored is null)
+        {
+            await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source], Output = output }, cancellation);
+        }
+        else
+        {
+            await space.Machine.Must(new MachineCommand { Arguments = ["cat", stored], Output = output }, cancellation);
+        }
+    }
+
+    // A file of a state: what git calls it, and where its content is when git holds only a pointer to it.
+    private async Task<(string Path, string Directory, string Source, long Size, string? Stored)> Find(SuiteSpace space, ReadTreeFile request, CancellationToken cancellation = default)
     {
         string commit = await repositories.Resolve(space, request.Tree, cancellation);
         string directory = space.Repository(request.Tree.ProductId);
-        List<SearchHit> hits = [];
+        string path = request.Path.AsRelativePath();
+        CommandResult found = await git.Try(space, new GitCall { Directory = directory, Arguments = ["cat-file", "-s", $"{commit}:{path}"] }, cancellation);
 
-        if (request.Query.Length == 0)
+        if (!found.IsSuccess)
         {
-            return new SearchHits();
+            throw new WorkerException($"There is no file {path}.");
         }
 
-        if (!request.Contents)
+        long size = long.Parse(found.Output.Trim(), CultureInfo.InvariantCulture);
+        string source = $"{commit}:{path}";
+        string? stored = null;
+
+        if (size < 1024 && lfs.Pointer(await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source] }, cancellation)) is { } pointed)
         {
-            string names = await git.Run(space, new GitCall { Directory = directory, Arguments = ["ls-tree", "-r", "-z", "--name-only", commit] }, cancellation);
-            hits.AddRange(names.Split('\0', StringSplitOptions.RemoveEmptyEntries).Where(name => name.Contains(request.Query, StringComparison.OrdinalIgnoreCase)).Take(200).Select(name => new SearchHit { Path = name }));
-            return new SearchHits { Hits = hits };
+            size = pointed.Size;
+            stored = lfs.Location(space, request.Tree.ProductId, pointed.Id);
         }
 
-        CommandResult found = await git.Try(space, new GitCall { Directory = directory, Arguments = ["grep", "-n", "-I", "-i", "-F", "-z", "-e", request.Query, commit] }, cancellation);
-
-        foreach (Match match in Regex.Matches(found.Output, $"{Regex.Escape(commit)}:([^\0]*)\0([0-9]+)\0([^\n]*)\n").Take(200))
-        {
-            string text = match.Groups[3].Value.TrimEnd('\r');
-            hits.Add(new SearchHit { Path = match.Groups[1].Value, Line = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), Text = text.Length > 300 ? text[..300] : text });
-        }
-
-        return new SearchHits { Hits = hits };
-    }
-
-    /// <inheritdoc />
-    public async Task<ChangedFiles> Diff(SuiteSpace space, DiffChange request, CancellationToken cancellation = default)
-    {
-        if (await Range(space, request.ProductId, request.ChangeId, request.LineId, cancellation) is not var (from, to))
-        {
-            return new ChangedFiles();
-        }
-
-        string directory = space.Repository(request.ProductId);
-        Task<string> Run(params string[] arguments)
-            => git.Run(space, new GitCall { Directory = directory, Arguments = ["diff", "--no-color", "--no-ext-diff", "--find-renames", .. arguments, from, to] }, cancellation);
-
-        string[] statuses = (await Run("--name-status", "-z")).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        string[] counts = (await Run("--numstat", "-z")).Split('\0');
-        string patch = await Run("--patch");
-        string[] sections = Regex.Split(patch, "^(?=diff --git )", RegexOptions.Multiline).Where(section => section.Length > 0).ToArray();
-        IReadOnlyDictionary<string, LfsObject> before = await lfs.List(space, directory, from, cancellation);
-        IReadOnlyDictionary<string, LfsObject> after = await lfs.List(space, directory, to, cancellation);
-        List<(string Status, string Path, string Old)> files = [];
-
-        for (int index = 0; index + 1 < statuses.Length;)
-        {
-            char status = statuses[index++][0];
-            string old = statuses[index++];
-            string path = status is 'R' or 'C' ? statuses[index++] : old;
-            files.Add((status switch { 'A' or 'C' => "added", 'D' => "deleted", 'R' => "renamed", _ => "modified" }, path, old));
-        }
-
-        Dictionary<string, (string Added, string Removed)> lines = [];
-
-        for (int index = 0; index < counts.Length; index++)
-        {
-            string[] parts = counts[index].Split('\t');
-
-            if (parts.Length != 3)
-            {
-                continue;
-            }
-
-            string path = parts[2];
-
-            if (path.Length == 0)
-            {
-                path = counts[index + 2];
-                index += 2;
-            }
-
-            lines[path] = (parts[0], parts[1]);
-        }
-
-        List<ChangedFile> changed = [];
-
-        foreach (((string status, string path, string old), int index) in files.Select((file, index) => (file, index)))
-        {
-            (string added, string removed) = lines.GetValueOrDefault(path, ("0", "0"));
-            bool binary = added == "-" || before.ContainsKey(old) || after.ContainsKey(path);
-            string? diff = !binary && index < sections.Length && sections.Length == files.Count && sections[index].Length <= diffLimit ? sections[index] : null;
-            changed.Add(new ChangedFile { Path = path, Status = status, IsBinary = binary, Diff = diff, Added = binary ? 0 : int.Parse(added, CultureInfo.InvariantCulture), Removed = binary ? 0 : int.Parse(removed, CultureInfo.InvariantCulture) });
-        }
-
-        return new ChangedFiles { Files = changed };
-    }
-
-    /// <inheritdoc />
-    public async Task<TextResult> Patch(SuiteSpace space, GetPatch request, CancellationToken cancellation = default)
-    {
-        string? lineId = request.LineId ?? (await copies.Find(space, request.ChangeId, cancellation))?.LineId;
-
-        if (await Range(space, request.ProductId, request.ChangeId, lineId, cancellation) is not var (from, to))
-        {
-            return new TextResult { Text = "" };
-        }
-
-        return new TextResult { Text = await git.Run(space, new GitCall { Directory = space.Repository(request.ProductId), Arguments = ["diff", "--no-color", "--no-ext-diff", "--binary", "--find-renames", from, to] }, cancellation) };
-    }
-
-    /// <inheritdoc />
-    public async Task Export(SuiteSpace space, TreeRef tree, string destination, CancellationToken cancellation = default)
-    {
-        string commit = await repositories.Resolve(space, tree, cancellation);
-        string shared;
-
-        using (await space.Lock(cancellation))
-        {
-            shared = await copies.Shared(space, tree.ProductId, commit, cancellation);
-        }
-
-        await space.Machine.Pull(host, shared, destination, cancellation);
-    }
-
-    /// <inheritdoc />
-    public async Task<SourceManifest> Export(SuiteSpace space, ExportSources request, CancellationToken cancellation = default)
-    {
-        List<SourceFile> files = [];
-
-        foreach (TreeSource source in request.Sources)
-        {
-            string folder = Path.Combine(request.Destination, source.Name.AsName());
-            await Export(space, source.Tree, folder, cancellation);
-
-            foreach (string path in Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            {
-                await using FileStream content = File.OpenRead(path);
-                files.Add(new SourceFile
-                {
-                    Product = source.Name,
-                    Path = Path.GetRelativePath(folder, path).Replace('\\', '/'),
-                    Sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(content, cancellation)),
-                    Size = content.Length,
-                    IsExecutable = OperatingSystem.IsLinux() && File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute)
-                });
-            }
-        }
-
-        return new SourceManifest { Files = files };
-    }
-
-    /// <inheritdoc />
-    public async Task Zip(SuiteSpace space, ZipTree request, CancellationToken cancellation = default)
-    {
-        string commit = await repositories.Resolve(space, request.Tree, cancellation);
-        // Files are written out for this zip alone and not kept, unlike those a runner's runs share.
-        string staged = $"{space.Root}/index/zip-{Guid.NewGuid():N}";
-        string temporary = Directory.CreateTempSubdirectory("dev-zip-").FullName;
-
-        try
-        {
-            using (await space.Lock(cancellation))
-            {
-                await trees.Checkout(space, request.Tree.ProductId, commit, staged, cancellation);
-            }
-
-            await space.Machine.Pull(host, staged, temporary, cancellation);
-            File.Delete(request.Destination);
-            await ZipFile.CreateFromDirectoryAsync(temporary, request.Destination, cancellationToken: cancellation);
-        }
-        finally
-        {
-            Directory.Delete(temporary, true);
-            await space.Machine.Run(new MachineCommand { Arguments = ["rm", "-rf", staged] }, CancellationToken.None);
-        }
-    }
-
-    // What a merged change brought to its line, or what a change altered since it parted from its line.
-    private async Task<(string From, string To)?> Range(SuiteSpace space, string productId, string changeId, string? lineId, CancellationToken cancellation)
-    {
-        if (await repositories.Find(space, productId, $"refs/merged/{changeId.AsId()}", cancellation) is { } merged)
-        {
-            return (await repositories.Find(space, productId, $"{merged}^1", cancellation) ?? merged, merged);
-        }
-
-        if (lineId is null || await repositories.Find(space, productId, $"refs/heads/changes/{changeId}", cancellation) is not { } change)
-        {
-            return null;
-        }
-
-        string line = await repositories.Head(space, productId, lineId, cancellation);
-        CommandResult common = await git.Try(space, new GitCall { Directory = space.Repository(productId), Arguments = ["merge-base", change, line] }, cancellation);
-        return (common.IsSuccess ? common.Output.Trim() : line, change);
+        return (path, directory, source, size, stored);
     }
 
     private string? Text(ReadOnlySpan<byte> bytes)

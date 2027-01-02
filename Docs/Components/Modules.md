@@ -37,6 +37,6 @@ answered with how much has arrived. A part that does not start there is passed o
 a send that breaks off goes on from the last part that arrived, also after a restart of the portal.
 
 `IPartUploads`, in the module library, only puts the parts together, in a `parts` folder where the file will go, and
-hands the whole file to the same code that takes one sent at once. Who may send it is checked with every part.
+hands over the whole file there, to be moved into place after the same checks as one sent at once. Who may send it is checked with every part.
 Unfinished files count against what the sender may still send, at most 50 of them, and one without a part for a day
 is dropped when another upload comes. A smaller file is sent at once, as is any file from a page or runner that knows no parts.

@@ -42,9 +42,12 @@ public sealed class PermissionTests
         await rig.Complete(change);
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new GetChangedFiles { ChangeId = change }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new GetFileDiff { ChangeId = change, Path = "a.cs" }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", new GetFileDiff { ChangeId = change, Path = "../a.cs" }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", new ReadFile { Target = new() { ProductId = rig.ProductId, ChangeId = change }, Path = "a.cs" }));
 
         Assert.Empty(rig.Worker.Of<ReadTreeFile>());
+        Assert.Empty(rig.Worker.Of<DiffFile>());
     }
 
     [Theory]
@@ -178,7 +181,7 @@ public sealed class PermissionTests
     public async Task TheSuiteSaysWhoGetsTheSourceUntilAProductDoes()
     {
         await using Rig rig = await Rig.Create();
-        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Private, Source = Source.Members, StatusMinutes = 5 };
+        SaveSuiteSettings save = new() { SuiteId = rig.SuiteId, Name = "Suite", Visibility = Visibility.Private, Source = Source.Members };
 
         await rig.Send("owner", save);
 
@@ -198,7 +201,7 @@ public sealed class PermissionTests
     public async Task APublicProductGivesItsReleasesToAnyone(Visibility suite, Visibility? product, bool open)
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", Source = Source.Developers, Visibility = suite, StatusMinutes = 5 });
+        await rig.Send("owner", new SaveSuiteSettings { SuiteId = rig.SuiteId, Name = "Suite", Source = Source.Developers, Visibility = suite });
         await rig.Send("owner", new SetProductAccess { ProductId = rig.ProductId, Visibility = product });
 
         if (open)

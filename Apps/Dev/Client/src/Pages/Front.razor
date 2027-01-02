@@ -1,0 +1,238 @@
+@* What a product's git address shows in a browser: its README, its files and its releases, to read. *@
+@inherits LiveView
+@inject IDevScripts Scripts
+<Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
+    @if (view is not null)
+    {
+        <PageHead ShowsPath="true" Title="@view.Name">
+            <Badges>
+                @if (view.IsRetired)
+                {
+                    <span class="badge warn">Retired</span>
+                }
+            </Badges>
+            <Actions>
+                @if (line is not null && Choices > 1)
+                {
+                    <select class="line-picker" aria-label="Line" value="@Picked" @onchange="Pick">
+                        @foreach (FrontLine item in view.Lines)
+                        {
+                            <option value="line:@item.Branch" @key="item.Id">@item.Branch</option>
+                            @foreach (ReleaseSummary made in view.HasSource ? item.Releases : [])
+                            {
+                                <option value="release:@made.Version" @key="made.Id">&#160;&#160;@made.Version</option>
+                            }
+                        }
+                    </select>
+                }
+                @if (target is not null)
+                {
+                    <a class="button quiet" href="@($"{DevRoutes.Zip}?{target.Query}")" download><Icon Name="download" />Download Zip</a>
+                }
+                @if (view.NeedsToken && line is not null)
+                {
+                    <button type="button" class="quiet" @onclick="() => cloning = true"><Icon Name="shield" />Tokens</button>
+                }
+                <a class="button quiet" href="@view.ProductAddress"><Icon Name="product" />Product Page</a>
+            </Actions>
+            <About>
+                @if (Clone is { } command)
+                {
+                    <CopyText @key="command" Text="@command" />
+                }
+            </About>
+        </PageHead>
+
+        @if (line is not null)
+        {
+            <div class="front@(view.HasSource ? string.Empty : " bare")">
+                @if (view.HasSource && target is not null)
+                {
+                    <section class="card flush front-files" aria-label="Files">
+                        <FileNavigator Target="target" Current="@shown" Reveal="@reveal" />
+                    </section>
+                    <section class="card flush preview front-file" id="front-file" aria-label="File">
+                        @if (shown is null)
+                        {
+                            <Blank Icon="file" Text="Choose a file" />
+                        }
+                        else
+                        {
+                            <OpenFile Target="target" Path="@shown" At="@(isStale ? null : At)" />
+                        }
+                    </section>
+                }
+                <aside class="front-releases">
+                    @if (downloads is { Count: > 0 })
+                    {
+                        <h2>Downloads <span class="count">@Downloaded?.Version</span></h2>
+                        <ReleaseDownloads Files="downloads" />
+                    }
+                    <h2>Releases <span class="count">@line.Releases.Count</span></h2>
+                    <div class="card flush">
+                        <ReleaseList Releases="line.Releases" />
+                    </div>
+                </aside>
+            </div>
+        }
+    }
+</Loading>
+
+@if (cloning && view is not null)
+{
+    <Panel Title="Clone" OnClose="() => cloning = false">
+        <CloneAccess @key="view.ProductId" ProductId="@view.ProductId" />
+    </Panel>
+}
+
+@code {
+    private FrontView? view;
+    private FrontLine? line;
+    private ReleaseSummary? release;
+    private FileTarget? target;
+    private IReadOnlyList<ReleaseFile>? downloads;
+    private string? shown;
+    private string? reveal;
+    private string? brought;
+    private bool isStale;
+    private bool cloning;
+
+    /// <summary>Gets or sets the product.</summary>
+    [Parameter]
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the line chosen, by its branch.</summary>
+    [SupplyParameterFromQuery]
+    public string? Line { get; set; }
+
+    /// <summary>Gets or sets the release chosen, by its version.</summary>
+    [SupplyParameterFromQuery]
+    public string? Release { get; set; }
+
+    /// <summary>Gets or sets the folder the tree is opened at.</summary>
+    [SupplyParameterFromQuery]
+    public string? Path { get; set; }
+
+    /// <summary>Gets or sets the file or folder chosen.</summary>
+    [SupplyParameterFromQuery]
+    public string? File { get; set; }
+
+    /// <summary>Gets or sets the line of the file chosen.</summary>
+    [SupplyParameterFromQuery]
+    public int? At { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => Id;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ProductId = Id };
+
+    // The release whose files are offered: the one chosen, or the newest of the line.
+    private ReleaseSummary? Downloaded => release ?? line?.Releases.FirstOrDefault();
+
+    private int Choices => view!.Lines.Count + (view.HasSource ? view.Lines.Sum(item => item.Releases.Count) : 0);
+
+    private string Picked => release is { } made ? $"release:{made.Version}" : $"line:{line?.Branch}";
+
+    // The chosen line is named, unless it is the one a clone checks out anyway.
+    private string? Clone
+        => view?.CloneUrl is not { } url || line is null ? null
+            : release is { } made ? $"git clone --branch {made.Version} {url}"
+            : line.Id == view.Lines[0].Id ? $"git clone {url}"
+            : $"git clone --branch {line.Branch} {url}";
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        view = null;
+        line = null;
+        release = null;
+        target = null;
+        downloads = null;
+        shown = null;
+        reveal = null;
+        brought = null;
+        cloning = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+    {
+        FrontView next = await Api.Send(new GetFront { ProductId = Id });
+
+        // A link to a line or release that is retired or missing opens the view a bare address does.
+        FrontLine? head = next.Lines.Count > 0 ? next.Lines[0] : null;
+        FrontLine? chosen = head;
+        ReleaseSummary? made = null;
+        bool stale = false;
+        if (next.HasSource && !string.IsNullOrEmpty(Release))
+        {
+            made = next.Lines.SelectMany(item => item.Releases).FirstOrDefault(item => item.Version == Release);
+            chosen = made is null ? head : next.Lines.First(item => item.Id == made.LineId);
+            stale = made is null;
+        }
+        else if (!string.IsNullOrEmpty(Line))
+        {
+            FrontLine? named = next.Lines.FirstOrDefault(item => item.Branch == Line);
+            chosen = named ?? head;
+            stale = named is null;
+        }
+
+        FileTarget? files = !next.HasSource || chosen is null ? null
+            : made is null ? new() { ProductId = Id, LineId = chosen.Id }
+            : new() { ProductId = Id, ReleaseId = made.Id };
+        string? open = null;
+        string? at = null;
+        if (files is not null)
+        {
+            string? file = stale ? null : File;
+            string? folder = stale ? null : Path;
+            if (!string.IsNullOrEmpty(file))
+            {
+                FileFound found = await Api.Locate(files, file);
+                (open, at) = found.IsMissing ? (await Api.Readme(files, string.Empty), null) : (found.File, found.Folder ?? file);
+            }
+            else if (!string.IsNullOrEmpty(folder))
+            {
+                (open, at) = (await Api.Readme(files, folder) ?? await Api.Readme(files, string.Empty), folder);
+            }
+            else
+            {
+                open = await Api.Readme(files, string.Empty);
+            }
+        }
+
+        ReleaseSummary? offered = made ?? chosen?.Releases.FirstOrDefault();
+        IReadOnlyList<ReleaseFile>? offers = offered is null ? null : (await Api.Send(new GetRelease { ReleaseId = offered.Id })).Files;
+
+        // Taken over together, so that nothing of one state is shown beside another.
+        (view, line, release, target, shown, reveal, downloads, isStale) = (next, chosen, made, files, open, at ?? open, offers, stale);
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A narrow window shows the open file above the rest, so a file chosen below is brought into view.
+        if (shown is not null && !string.IsNullOrEmpty(File) && At is null && brought != File)
+        {
+            brought = File;
+            await Scripts.Reveal("front-file", "start", "(max-width:63.99rem)");
+        }
+    }
+
+    // The file open stays open in the other line or release, where that has it.
+    private void Pick(ChangeEventArgs args)
+    {
+        string[] picked = ((string)args.Value!).Split(':', 2);
+        bool isRelease = picked[0] == "release";
+        string? keep = string.IsNullOrEmpty(File) && string.IsNullOrEmpty(Path) ? null : shown;
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(Navigation.Uri.Split('#')[0], new Dictionary<string, object?>
+        {
+            ["line"] = isRelease || picked[1] == view!.Lines[0].Branch ? null : picked[1],
+            ["release"] = isRelease ? picked[1] : null,
+            ["path"] = null,
+            ["file"] = keep,
+            ["at"] = null,
+        }));
+    }
+}

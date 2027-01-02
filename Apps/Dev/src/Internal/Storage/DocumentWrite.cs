@@ -11,4 +11,10 @@ internal sealed record DocumentWrite
 
     /// <summary>The new content, or null to delete.</summary>
     public string? Json { get; init; }
+
+    /// <summary>The content stored until now, or null for a new one.</summary>
+    public string? Before { get; init; }
+
+    /// <summary>The document, as it was where it is deleted.</summary>
+    public object? Item { get; init; }
 }

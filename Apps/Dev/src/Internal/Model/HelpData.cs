@@ -9,6 +9,9 @@ internal sealed record HelpData
     /// <summary>What was asked and answered, oldest first.</summary>
     public List<HelpEntryData> Messages { get; set; } = [];
 
+    /// <summary>What the question being answered waits for.</summary>
+    public string? Activity { get; set; }
+
     /// <summary>Why the last question was not answered.</summary>
     public string? Problem { get; set; }
 }

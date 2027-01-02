@@ -19,46 +19,7 @@
         <div class="browser-list">
             @if (everything)
             {
-                <ul class="list">
-                    @if (folder.Length > 0)
-                    {
-                        <li><button type="button" class="item" title="Up" @onclick="() => Open(Parent(folder))"><Icon Name="up" /><span class="item-title muted">@folder</span></button></li>
-                    }
-                    @foreach (FileEntry entry in entries)
-                    {
-                        <li @key="entry.Path">
-                            @if (entry.IsFolder)
-                            {
-                                <button type="button" class="item" @onclick="() => Open(entry.Path)">
-                                    <span class="folder-icon"><Icon Name="folder" /></span>
-                                    <span class="item-title">@entry.Name</span>
-                                    @if (changed.Any(file => file.Path.StartsWith(entry.Path + "/", StringComparison.Ordinal)))
-                                    {
-                                        <span class="item-end"><span class="dot altered" title="Has Changes"></span></span>
-                                    }
-                                </button>
-                            }
-                            else
-                            {
-                                <button type="button" class="@Item(entry.Path)" @onclick="() => Choose(entry.Path)">
-                                    <span class="file-icon"><Icon Name="file" /></span>
-                                    <span class="item-title">@entry.Name</span>
-                                    <span class="item-end">
-                                        @if (changed.FirstOrDefault(file => file.Path == entry.Path) is { } altered)
-                                        {
-                                            <span class="good">+@altered.Added</span>
-                                            <span class="bad">-@altered.Removed</span>
-                                        }
-                                    </span>
-                                </button>
-                            }
-                        </li>
-                    }
-                </ul>
-                @if (entries.Count == 0)
-                {
-                    <Blank Icon="folder" Text="Empty" />
-                }
+                <FileTreeView Target="Target" Version="version" Current="@Current" Reveal="@(reveal ?? Current)" OnChoose="Choose" End="Marks" />
             }
             else
             {
@@ -99,14 +60,15 @@
             {
                 <div @key="file.Path" hidden="@(file.Path != Current || AsFile)">
                     <div class="viewer-head">
-                        <span class="viewer-name" title="@file.Path">@file.Path</span>
+                        <span class="viewer-name" title="@file.Path"><bdi dir="ltr">@file.Path</bdi></span>
                         <WrapSwitch />
                         @if (file.Status != "deleted")
                         {
                             <StateSwitch Label="View" Text="Diff" Other="File" Glyph="diff" OnSwitch="() => ShowAs(true)" />
+                            <DownloadFile Target="Target" Path="@file.Path" />
                         }
                     </div>
-                    <Diff File="file" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
+                    <Diff File="file" ChangeId="@View.Summary.Id" Comments="@([.. View.Comments.Where(comment => comment.File == file.Path)])" SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)"
                           CanComment="CanComment" StartOpen="true" OnComment="Comment" OnPrompt="@(View.Can.May(PermissionKeys.EditPrompts) && !Finished && View.Summary.State != ChangeState.Report ? OnPrompt : null)" />
                 </div>
             }
@@ -116,26 +78,14 @@
             }
             else if (!ShowsDiff)
             {
-                <div class="viewer-head">
-                    <span class="viewer-name" title="@Current">@Current</span>
-                    @if (content?.Path == Current && content?.HasSource == true)
-                    {
-                        <button type="button" class="quiet small" @onclick="() => source = !source">@(source ? "Preview" : "Source")</button>
-                    }
-                    <WrapSwitch />
-                    @if (changed.Any(file => file.Path == Current))
-                    {
-                        <StateSwitch Label="View" Text="File" Other="Diff" Glyph="file" OnSwitch="() => ShowAs(false)" />
-                    }
-                </div>
-                @if (refusal is not null)
-                {
-                    <Blank Icon="alert" Text="@refusal" />
-                }
-                else if (content is not null && content.Path == Current)
-                {
-                    <FileView Content="content" Source="source" Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
-                }
+                <OpenFile Target="Target" Path="@Current" Version="version" At="at">
+                    <Tools>
+                        @if (changed.Any(file => file.Path == Current))
+                        {
+                            <StateSwitch Label="View" Text="File" Other="Diff" Glyph="file" OnSwitch="() => ShowAs(false)" />
+                        }
+                    </Tools>
+                </OpenFile>
             }
         </div>
     </div>
@@ -144,13 +94,13 @@
 @code {
     private readonly HashSet<string> seen = [];
     private IReadOnlyList<ChangedFile> changed = [];
-    private IReadOnlyList<FileEntry> entries = [];
-    private FileContent? content;
-    private string? refusal;
-    private string folder = string.Empty;
+    private string? known;
+    private string? reveal;
+    private int version;
+    private int? at;
     private bool everything;
     private bool? asFile;
-    private bool source;
+    private bool addressed;
     private string? last;
     private string? first;
 
@@ -181,6 +131,9 @@
     /// <inheritdoc />
     protected override string Key => View.Summary.Id;
 
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { ChangeId = View.Summary.Id };
+
     private string? Current => Selected ?? first;
 
     // Changed shows what was altered and All what a file holds. A picture is looked at either way, unless it is gone.
@@ -195,28 +148,55 @@
     private FileTarget Target => new() { ProductId = View.Summary.ProductId, ChangeId = View.Summary.Id };
 
     /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Navigation.LocationChanged += Moved;
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+
+        // The address the page was opened at may name a file.
+        if (!addressed)
+        {
+            addressed = true;
+            await Follow();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => Navigation.LocationChanged -= Moved;
+
+    /// <inheritdoc />
     protected override void Reset()
     {
         seen.Clear();
         changed = [];
-        entries = [];
-        content = null;
-        refusal = null;
-        folder = string.Empty;
+        known = null;
+        reveal = null;
+        at = null;
         everything = false;
         asFile = null;
         last = null;
         first = null;
+        addressed = false;
     }
 
     /// <inheritdoc />
     protected override async Task Load()
     {
-        changed = View.HasFiles ? (await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id })).Files : [];
-        if (everything)
+        ChangedFiles next = View.HasFiles ? await Api.Send(new GetChangedFiles { ChangeId = View.Summary.Id, Known = known }) : new();
+        if (!next.IsSame)
         {
-            entries = (await Api.Send(new ListFiles { Target = Target, Path = folder })).Files;
+            (changed, known) = (next.Files, next.Version);
         }
+
+        // What is open is read again with every change, as its files may be other than they were.
+        version++;
 
         // Held from then on: a file altered later must not take the place of the one being read.
         first ??= changed.Count > 0 ? changed[0].Path : null;
@@ -224,31 +204,83 @@
         if (file != last)
         {
             last = file;
-            content = null;
-            refusal = null;
-            asFile = null;
+            asFile = at is null ? null : true;
         }
 
-        if (file is null)
-        {
-            return;
-        }
-
-        if (ShowsDiff)
+        if (file is not null && ShowsDiff)
         {
             seen.Add(file);
+        }
+    }
+
+    private RenderFragment<FileEntry> Marks => entry => __builder =>
+    {
+        if (entry.IsFolder)
+        {
+            if (changed.Any(file => file.Path.StartsWith(entry.Path + "/", StringComparison.Ordinal)))
+            {
+                <span class="item-end"><span class="dot altered" title="Has Changes"></span></span>
+            }
+        }
+        else if (changed.FirstOrDefault(file => file.Path == entry.Path) is { } altered)
+        {
+            <span class="item-end"><span class="good">+@altered.Added</span> <span class="bad">-@altered.Removed</span></span>
+        }
+    };
+
+    private void Moved(object? sender, LocationChangedEventArgs args)
+        => _ = InvokeAsync(Follow);
+
+    // A link to a file of the change, such as one in a document or on a line number, is opened here.
+    private async Task Follow()
+    {
+        Uri address = new(Navigation.Uri);
+        if (!Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Equals(View.Summary.Address, StringComparison.Ordinal))
+        {
             return;
         }
 
+        Dictionary<string, string> query = address.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(pair => pair.Split('=', 2))
+            .Where(pair => pair.Length == 2)
+            .ToDictionary(pair => pair[0], pair => Uri.UnescapeDataString(pair[1]), StringComparer.Ordinal);
+        if (!query.TryGetValue("file", out string? path) || path.Length == 0)
+        {
+            return;
+        }
+
+        FileFound found;
         try
         {
-            content = await Api.Send(new ReadFile { Target = Target, Path = file });
-            refusal = null;
+            found = await Api.Locate(Target, path);
         }
-        catch (DevError error)
+        catch (DevError)
         {
-            refusal = error.Message;
+            return;
         }
+
+        at = query.TryGetValue("at", out string? line) && int.TryParse(line, CultureInfo.InvariantCulture, out int number) ? number : null;
+        if (found.Folder is { } folder)
+        {
+            everything = true;
+            reveal = folder;
+        }
+        else
+        {
+            reveal = path;
+            // The flat list holds only what was altered, so the tree is what shows where any other file is.
+            everything |= found.File is not null && !changed.Any(file => file.Path == found.File);
+        }
+
+        if (found.File is not null || found.IsMissing)
+        {
+            asFile = at is null ? null : true;
+            last = found.File ?? path;
+            await SelectedChanged.InvokeAsync(last);
+        }
+
+        await Reload();
+        StateHasChanged();
     }
 
     private string Item(string path) => path == Current ? "item current" : "item";
@@ -264,14 +296,20 @@
         await Reload();
     }
 
-    private async Task Open(string path)
-    {
-        folder = path;
-        await Reload();
-    }
-
     private async Task Choose(string path)
-        => await SelectedChanged.InvokeAsync(path);
+    {
+        at = null;
+        reveal = null;
+
+        // An address that names a file is kept true to what is chosen, and is then what chooses it.
+        if (Navigation.Uri.Contains("file=", StringComparison.Ordinal))
+        {
+            Navigation.NavigateTo(Navigation.ToFile(path), replace: true);
+            return;
+        }
+
+        await SelectedChanged.InvokeAsync(path);
+    }
 
     private async Task ShowAs(bool file)
     {

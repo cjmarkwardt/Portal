@@ -160,21 +160,7 @@
                     <ProductActions ProductId="@release.ProductId" ReleaseId="@Id" />
                 }
                 <h2>Downloads <span class="count">@view.Files.Count</span></h2>
-                <div class="card flush">
-                    @if (view.Files.Count == 0)
-                    {
-                        <Blank Icon="download" Text="No files" />
-                    }
-                    <ul class="list">
-                        @foreach (ReleaseFile file in view.Files)
-                        {
-                            <li @key="file.Name">
-                                <a class="item" href="@file.Url" download><Icon Name="download" /><span class="item-title">@file.Name</span><span class="item-end">@file.Size.Size</span></a>
-                                <CopyText Text="@file.Sha256" Label="SHA-256" />
-                            </li>
-                        }
-                    </ul>
-                </div>
+                <ReleaseDownloads Files="view.Files" />
             </aside>
         </div>
     }
@@ -203,6 +189,9 @@
 
     /// <inheritdoc />
     protected override string Key => Id;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => view is null ? new() : new() { ProductId = view.Summary.ProductId };
 
     private bool CanMore => view!.Can.May(PermissionKeys.ManageReleases) && (view.Summary.IsRetired || view.Summary.State == RunState.Succeeded);
 

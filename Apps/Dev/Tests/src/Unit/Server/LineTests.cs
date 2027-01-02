@@ -160,12 +160,13 @@ public sealed class LineTests
     public async Task ACycleOfARetiredLineMakesNoChanges()
     {
         await using Rig rig = await Rig.Create();
-        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 1 } });
+        string cycle = await rig.AddCycle();
         await Set(rig, rig.LineId, LifeState.Retired);
 
         await rig.Tick();
 
-        CycleInfo cycle = Assert.Single((await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Cycles);
-        Assert.Equal(("Its line is retired.", 0), (cycle.Problem, cycle.Runs));
+        CycleSummary standing = (await rig.Mission(cycle)).Summary;
+        Assert.Equal((CycleState.Stopped, "Its line is retired", 0), (standing.State, standing.Why, standing.Runs));
+        Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Pick);
     }
 }

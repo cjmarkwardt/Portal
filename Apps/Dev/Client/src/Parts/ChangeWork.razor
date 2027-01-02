@@ -5,7 +5,11 @@
 <div class="thread">
     @foreach (ThreadEntry entry in View.Thread)
     {
-        @if (entry.Kind == ThreadEntryKind.Status)
+        @if (entry.Helper is not null)
+        {
+            <HandedTask @key="entry.Id" Entry="entry" />
+        }
+        else if (entry.Kind == ThreadEntryKind.Status)
         {
             <div class="entry status" @key="entry.Id">
                 <span class="entry-mark"><span class="dot"></span></span>
@@ -45,6 +49,7 @@
                     {
                         <Markdown Text="@entry.Text" />
                     }
+                    <AttachedAnswers Items="entry.Answers" />
                     <Attached Files="entry.Attachments" />
                     @if (entry.Alterations.Count > 0)
                     {
@@ -52,7 +57,7 @@
                             <summary>Altered By The Merge</summary>
                             @foreach (ChangedFile file in entry.Alterations)
                             {
-                                <Diff @key="file.Path" File="file" Comments="[]" SuiteId="@View.Summary.SuiteId" OnComment="NoComment" />
+                                <Diff @key="file.Path" File="file" ChangeId="@View.Summary.Id" Comments="[]" SuiteId="@View.Summary.SuiteId" OnComment="NoComment" />
                             }
                         </details>
                     }
@@ -115,6 +120,7 @@
 @if (CanSend || CanSave)
 {
     <div class="dock">
+        <AttachedAnswers Items="Answers" OnRemove="OnRemoveAnswer" />
         <Composer SuiteId="@View.Summary.SuiteId" DictateFor="@(View.Can.May(PermissionKeys.Dictate) ? View.Summary.ProductId : null)" @bind-Value="text" Files="files" Placeholder="@Hint" Rows="2"
                   OnEnter="@(CanSend ? () => Send(Paused || Later) : SaveForLater)">
             <Options>
@@ -191,6 +197,14 @@
     [Parameter, EditorRequired]
     public LiveView Page { get; set; } = default!;
 
+    /// <summary>Gets or sets the answers of side chats given along with the prompt being written.</summary>
+    [Parameter]
+    public IReadOnlyList<AttachedAnswer> Answers { get; set; } = [];
+
+    /// <summary>Gets or sets what takes one of them off again.</summary>
+    [Parameter]
+    public EventCallback<AttachedAnswer> OnRemoveAnswer { get; set; }
+
     private bool Finished => View.Summary.State is ChangeState.Merging or ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled;
 
     private bool NoLine => View.Summary.LineId is null;
@@ -223,7 +237,7 @@
     private bool Planning => View.CanSetMode && View.Summary.Mode == ChangeMode.Plan;
 
     // What the AI does is often what it said last, which needs no repeating.
-    private string? LastStatus => View.Thread.LastOrDefault() is { Kind: ThreadEntryKind.Status } entry ? entry.Text : null;
+    private string? LastStatus => View.Thread.LastOrDefault(entry => entry.Helper is null) is { Kind: ThreadEntryKind.Status } entry ? entry.Text : null;
 
     // What a merge altered is only shown: it needs no approval, and is not commented on.
     private Task NoComment(string path, int line, string comment, IReadOnlyList<string> attachments)
@@ -237,10 +251,11 @@
         {
             ChangeId = View.Summary.Id,
             Text = text,
+            AnswerIds = [.. Answers.Select(answer => answer.Id)],
             AttachmentIds = [.. files.Select(file => file.Id)],
             Queue = queue,
         });
-        Clear();
+        await Clear();
     }
 
     private async Task Implement()
@@ -249,23 +264,29 @@
         {
             ChangeId = View.Summary.Id,
             Text = text,
+            AnswerIds = [.. Answers.Select(answer => answer.Id)],
             AttachmentIds = [.. files.Select(file => file.Id)],
             Queue = Paused || Later,
             Act = true,
         });
-        Clear();
+        await Clear();
     }
 
     private async Task SaveForLater()
     {
-        await Page.Do(new SavePrompt { ChangeId = View.Summary.Id, Text = text, AttachmentIds = [.. files.Select(file => file.Id)] });
-        Clear();
+        await Page.Do(new SavePrompt { ChangeId = View.Summary.Id, Text = text, AnswerIds = [.. Answers.Select(answer => answer.Id)], AttachmentIds = [.. files.Select(file => file.Id)] });
+        await Clear();
     }
 
-    private void Clear()
+    private async Task Clear()
     {
         text = string.Empty;
         files.Clear();
+        foreach (AttachedAnswer answer in Answers.ToList())
+        {
+            await OnRemoveAnswer.InvokeAsync(answer);
+        }
+
         StateHasChanged();
     }
 
@@ -285,6 +306,6 @@
             MaxRuns = most,
             Until = until is { } end ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Local)) : null,
         });
-        Clear();
+        await Clear();
     }
 }

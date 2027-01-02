@@ -6,9 +6,16 @@ namespace Markwardt.Portal;
 /// </summary>
 internal interface IDataExport
 {
-    /// <summary>Makes the zip, which is gone once the stream is closed.</summary>
-    /// <exception cref="PortalException">One is being made for the account already.</exception>
-    Task<Stream> Build(string userId, CancellationToken cancellation = default);
+    /// <summary>
+    /// Writes the zip as it is made. What the portal's records hold is collected first, so that what fails then does so
+    /// before anything is written. What fails later leaves the zip without its end, so that nothing opens it as a
+    /// whole one.
+    /// </summary>
+    /// <param name="userId">The account.</param>
+    /// <param name="begin">Gives what to write to, once everything is ready to be written.</param>
+    /// <param name="cancellation">Cancels it.</param>
+    /// <exception cref="PortalException">There is no such account, or one is being made for it already.</exception>
+    Task Write(string userId, Func<Stream> begin, CancellationToken cancellation = default);
 }
 
 /// <inheritdoc />
@@ -21,7 +28,6 @@ internal sealed class DataExport(
     IMessageFiles files,
     IModuleCatalog catalog,
     IAccountHooks hooks,
-    PortalConfig config,
     TimeProvider time) : IDataExport
 {
     private readonly ConcurrentDictionary<string, bool> making = new();
@@ -29,7 +35,7 @@ internal sealed class DataExport(
     private readonly JsonSerializerOptions format = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <inheritdoc />
-    public async Task<Stream> Build(string userId, CancellationToken cancellation = default)
+    public async Task Write(string userId, Func<Stream> begin, CancellationToken cancellation = default)
     {
         User user = await users.Find(userId, cancellation) ?? throw new PortalException("That user no longer exists.");
         if (!making.TryAdd(userId, true))
@@ -39,27 +45,30 @@ internal sealed class DataExport(
 
         try
         {
-            string folder = Path.Combine(config.DataFolder, "exports");
-            Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            string path = Path.Combine(folder, Secrets.New());
-            FileStream stream = new(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite });
-            try
-            {
-                // Unnamed at once, so that nothing is left of it however this ends.
-                File.Delete(path);
-                using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))
-                {
-                    await Write(zip, user, cancellation);
-                }
+            List<(string Name, byte[] Content)> records = [];
+            IReadOnlyList<(string Name, string Path)> attached = await Collect(records, user, cancellation);
 
-                stream.Position = 0;
-                return stream;
-            }
-            catch
+            // Not disposed when something fails, as that would end the zip like a whole one. It holds nothing else.
+            Later target = new(begin());
+            ZipArchive zip = await ZipArchive.CreateAsync(target, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, cancellation);
+            foreach ((string name, byte[] content) in records)
             {
-                await stream.DisposeAsync();
-                throw;
+                await Entry(zip, name, new MemoryStream(content), cancellation);
             }
+
+            foreach ((string name, string path) in attached)
+            {
+                // Its sender may have deleted one since.
+                if (File.Exists(path))
+                {
+                    await using FileStream content = File.OpenRead(path);
+                    await Entry(zip, name, content, cancellation);
+                }
+            }
+
+            await Modules(zip, user.Id, cancellation);
+            await zip.DisposeAsync();
+            await target.FlushAsync(cancellation);
         }
         finally
         {
@@ -67,11 +76,12 @@ internal sealed class DataExport(
         }
     }
 
-    private async Task Write(ZipArchive zip, User user, CancellationToken cancellation)
+    // Adds what the portal's records hold, and returns the files that go with them.
+    private async Task<IReadOnlyList<(string Name, string Path)>> Collect(List<(string Name, byte[] Content)> records, User user, CancellationToken cancellation)
     {
         IReadOnlyList<(string, object?)> own = [("$id", user.Id)];
-        await Json(
-            zip,
+        Json(
+            records,
             "account.json",
             new
             {
@@ -92,58 +102,53 @@ internal sealed class DataExport(
                     row => new { Module = row.IsDBNull(0) ? null : row.GetString(0), Joined = Time(row.GetInt64(1)) },
                     own,
                     cancellation),
-            },
-            cancellation);
+            });
         if (await avatars.Find(user.Id, cancellation) is { } avatar)
         {
-            await Entry(zip, $"avatar.{avatar.Type.Split('/')[^1]}", new MemoryStream(avatar.Image.ToArray()), cancellation);
+            records.Add(($"avatar.{avatar.Type.Split('/')[^1]}", avatar.Image.ToArray()));
         }
 
-        await Json(zip, "contacts.json", await Others("message_contacts", own, cancellation), cancellation);
-        await Json(zip, "blocked.json", await Others("message_blocks", own, cancellation), cancellation);
-        await Messages(zip, user.Id, cancellation);
-        await Json(
-            zip,
+        Json(records, "contacts.json", await Others("message_contacts", own, cancellation));
+        Json(records, "blocked.json", await Others("message_blocks", own, cancellation));
+        IReadOnlyList<(string Name, string Path)> attached = await Messages(records, user.Id, cancellation);
+        Json(
+            records,
             "notices.json",
             await database.Query(
                 "SELECT title, text, created, seen FROM notices WHERE user_id = $id ORDER BY id",
                 row => new { Title = row.GetString(0), Text = row.GetString(1), Time = Time(row.GetInt64(2)), Read = row.GetBoolean(3) },
                 own,
-                cancellation),
-            cancellation);
-        await Json(
-            zip,
+                cancellation));
+        Json(
+            records,
             "notice-preferences.json",
             await database.Query(
                 "SELECT module, kind, is_on FROM notice_choices WHERE user_id = $id ORDER BY module, kind",
                 row => new { Module = row.GetString(0), Kind = row.GetString(1), On = row.GetBoolean(2) },
                 own,
-                cancellation),
-            cancellation);
-        await Json(
-            zip,
+                cancellation));
+        Json(
+            records,
             "reports.json",
             await database.Query(
                 "SELECT text, sent, created FROM message_reports WHERE reporter_id = $id ORDER BY id",
                 row => new { Message = row.GetString(0), Sent = Time(row.GetInt64(1)), Reported = Time(row.GetInt64(2)) },
                 own,
-                cancellation),
-            cancellation);
+                cancellation));
 
         // Without the text, whose links would let whoever reads the file in.
-        await Json(
-            zip,
+        Json(
+            records,
             "mail.json",
             await database.Query(
                 "SELECT recipient, subject, status, created FROM mail WHERE user_id = $id OR recipient COLLATE NOCASE = $email ORDER BY id",
                 row => new { To = row.GetString(0), Subject = row.GetString(1), State = row.GetString(2), Time = Time(row.GetInt64(3)) },
                 [("$id", user.Id), ("$email", user.Email)],
-                cancellation),
-            cancellation);
-        await Modules(zip, user.Id, cancellation);
+                cancellation));
+        return attached;
     }
 
-    private async Task Messages(ZipArchive zip, string userId, CancellationToken cancellation)
+    private async Task<IReadOnlyList<(string Name, string Path)>> Messages(List<(string Name, byte[] Content)> records, string userId, CancellationToken cancellation)
     {
         IReadOnlyList<(string, object?)> own = [("$id", userId)];
         DateTimeOffset now = time.GetUtcNow();
@@ -156,8 +161,8 @@ internal sealed class DataExport(
                 cancellation)).Select(file => (file.Message, file.Id, file.Name, file.Size, file.Expires > now && files.Has(file.Id))),
         ];
         ILookup<long, (long Message, string Id, string Name, long Size, bool There)> perMessage = attached.ToLookup(file => file.Message);
-        await Json(
-            zip,
+        Json(
+            records,
             "messages.json",
             (await database.Query(
                 """
@@ -175,16 +180,8 @@ internal sealed class DataExport(
                     message.Text,
                     message.Time,
                     Files = perMessage[message.Id].Select(file => new { file.Name, Bytes = file.Size, Path = file.There ? $"files/{file.Id}/{file.Name}" : null }),
-                }),
-            cancellation);
-        foreach ((long _, string id, string name, long _, bool there) in attached)
-        {
-            if (there)
-            {
-                await using FileStream content = File.OpenRead(files.Path(id));
-                await Entry(zip, $"files/{id}/{name}", content, cancellation);
-            }
-        }
+                }));
+        return [.. attached.Where(file => file.There).Select(file => ($"files/{file.Id}/{file.Name}", files.Path(file.Id)))];
     }
 
     private async Task Modules(ZipArchive zip, string userId, CancellationToken cancellation)
@@ -212,13 +209,77 @@ internal sealed class DataExport(
     private DateTimeOffset Time(long seconds)
         => DateTimeOffset.FromUnixTimeSeconds(seconds);
 
-    private async Task Json(ZipArchive zip, string name, object value, CancellationToken cancellation)
-        => await Entry(zip, name, new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value, format)), cancellation);
+    private void Json(List<(string Name, byte[] Content)> records, string name, object value)
+        => records.Add((name, JsonSerializer.SerializeToUtf8Bytes(value, format)));
 
     private async Task Entry(ZipArchive zip, string name, Stream content, CancellationToken cancellation)
     {
-        await using Stream entry = zip.CreateEntry(name, CompressionLevel.Fastest).Open();
+        await using Stream entry = await zip.CreateEntry(name, CompressionLevel.Fastest).OpenAsync(cancellation);
         await content.CopyToAsync(entry, cancellation);
+    }
+
+    // Even closed asynchronously, a file in a zip writes its last few bytes synchronously, which the server refuses. They
+    // are held until the next write that is not, or the end.
+    private sealed class Later(Stream target) : Stream
+    {
+        private readonly MemoryStream held = new();
+
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+            => held.Write(buffer, offset, count);
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+            => held.Write(buffer);
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Send(cancellationToken);
+            await target.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override async Task FlushAsync(CancellationToken cancellationToken)
+        {
+            await Send(cancellationToken);
+            await target.FlushAsync(cancellationToken);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+            => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin)
+            => throw new NotSupportedException();
+
+        public override void SetLength(long value)
+            => throw new NotSupportedException();
+
+        private async Task Send(CancellationToken cancellation)
+        {
+            if (held.Length > 0)
+            {
+                await target.WriteAsync(held.GetBuffer().AsMemory(0, (int)held.Length), cancellation);
+                held.SetLength(0);
+            }
+        }
     }
 
     // A module's own folder in the zip, which it can write nothing outside of. A file it left open is closed with it.
@@ -235,7 +296,7 @@ internal sealed class DataExport(
             }
 
             await DisposeAsync();
-            return open = zip.CreateEntry($"{folder}/{string.Join('/', parts)}", CompressionLevel.Fastest).Open();
+            return open = await zip.CreateEntry($"{folder}/{string.Join('/', parts)}", CompressionLevel.Fastest).OpenAsync(cancellation);
         }
 
         public async ValueTask DisposeAsync()

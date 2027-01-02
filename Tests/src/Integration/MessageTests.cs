@@ -191,6 +191,17 @@ public sealed class MessageTests
         Assert.Equal("application/octet-stream", download.Content.Headers.ContentType?.MediaType);
         Assert.Contains("sandbox", download.Headers.TryGetValues("Content-Security-Policy", out IEnumerable<string>? policy) ? string.Join(' ', policy) : string.Empty);
         Assert.Equal(1000, (await download.Content.ReadAsByteArrayAsync()).Length);
+
+        // A download that broke off goes on from there, as long as the file is the same.
+        foreach ((string tag, HttpStatusCode answered, int rest) in new[] { (download.Headers.ETag!.Tag, HttpStatusCode.PartialContent, 400), ("\"other\"", HttpStatusCode.OK, 1000) })
+        {
+            using HttpRequestMessage resuming = new(HttpMethod.Get, $"{portal.Url}/_portal/messages/files/{file}");
+            resuming.Headers.Range = new RangeHeaderValue(600, null);
+            resuming.Headers.IfRange = new RangeConditionHeaderValue(tag);
+            using HttpResponseMessage resumed = await leeBrowser.Http.SendAsync(resuming);
+            Assert.Equal((answered, rest), (resumed.StatusCode, (await resumed.Content.ReadAsByteArrayAsync()).Length));
+        }
+
         foreach (Browser other in new[] { kimBrowser, admin })
         {
             Assert.Contains("no such file", (await other.Call($"{portal.Url}/_portal/messages/files/{file}")).Body);
@@ -231,6 +242,8 @@ public sealed class MessageTests
         Assert.Equal(("big.bin", 5L), (file.Name, file.Size));
         Assert.Equal([1, 2, 3, 4, 5], await File.ReadAllBytesAsync(portal.Stored(file.Id)));
         Assert.Equal(5, await portal.Services.GetRequiredService<IDatabase>().Scalar<long>("SELECT SUM(size) FROM message_uploads", [], CancellationToken.None));
+        Assert.Empty(Directory.EnumerateFiles(portal.Services.GetRequiredService<IMessageFiles>().Parts()));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(portal.Stored(file.Id)));
     }
 
     [Fact]

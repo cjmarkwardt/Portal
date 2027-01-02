@@ -68,6 +68,9 @@
     protected override string Key => $"{SuiteId}/{ProductId}";
 
     /// <inheritdoc />
+    protected override Watched? Watching => ProductId is null ? new() { SuiteId = SuiteId } : new() { ProductId = ProductId };
+
+    /// <inheritdoc />
     protected override void Reset()
     {
         view = null;

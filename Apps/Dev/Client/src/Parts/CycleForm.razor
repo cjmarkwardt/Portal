@@ -1,0 +1,71 @@
+@* The settings of a mission: when it picks, what its changes do by themselves and what runs them. *@
+<section class="group">
+    <h3>Picking</h3>
+    <div class="cycle-fields">
+        <label>
+            <span>Every</span>
+            <span class="row nowrap">
+                <input type="number" min="1" aria-label="Every" @bind="Draft.Every" required />
+                <select aria-label="Unit" @bind="Draft.Unit">
+                    <option value="1">Minutes</option>
+                    <option value="60">Hours</option>
+                    <option value="1440">Days</option>
+                </select>
+            </span>
+        </label>
+        <label><span>At Once</span><input type="number" min="1" max="100" title="How many of its changes it keeps working" @bind="Draft.AtOnce" required /></label>
+        <label><span>Max Unmerged</span><input type="number" min="1" placeholder="None" title="Picks no more while this many of its changes are not merged" @bind="Draft.MaxUnmerged" /></label>
+        <label><span>Max Changes</span><input type="number" min="1" placeholder="None" title="How many it makes in all" @bind="Draft.MaxRuns" /></label>
+    </div>
+</section>
+<section class="group">
+    <h3>Changes</h3>
+    <label class="option">
+        <span>Auto Complete</span>
+        <input type="checkbox" class="switch" @bind="Draft.AutoComplete" />
+    </label>
+    <label class="option">
+        <span>
+            Auto Merge
+            @if (!CanMerge)
+            {
+                <small>Turned on by whoever may merge</small>
+            }
+        </span>
+        <input type="checkbox" class="switch" @bind="Draft.AutoMerge" disabled="@(!CanMerge && !Draft.AutoMerge)" />
+    </label>
+    <label class="option">
+        <span>Status Interval <small>Minutes</small></span>
+        <IntervalField Id="cycle-status" @bind-Minutes="Draft.StatusMinutes" />
+    </label>
+    <label class="option">
+        <span>Confirm Prompts</span>
+        <input type="checkbox" class="switch" @bind="Draft.ConfirmsPrompts" />
+    </label>
+</section>
+<section class="group">
+    <h3>Agents</h3>
+    <PickGroups Groups="Draft.Groups" Agents="Options.Agents" SuiteId="@SuiteId" EmptyText="@Usual" />
+</section>
+
+@code {
+    /// <summary>Gets or sets the settings, which are changed here.</summary>
+    [Parameter, EditorRequired]
+    public CycleDraft Draft { get; set; } = default!;
+
+    /// <summary>Gets or sets what there is to choose from.</summary>
+    [Parameter, EditorRequired]
+    public CycleOptions Options { get; set; } = new();
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    // Once on it can be turned off and on again until that is saved.
+    private bool CanMerge => Options.CanMerge || Draft.Saved.AutoMerge;
+
+    private string Usual
+        => Options.Agents.Count == 0 ? "No agent is shared with the suite."
+            : Options.DefaultAgentIds.Count == 0 ? "Choose an agent."
+            : $"Default ({Options.Agents.Named(Options.DefaultAgentIds)})";
+}

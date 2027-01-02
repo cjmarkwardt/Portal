@@ -11,8 +11,11 @@ internal sealed record SetupSource
     /// <summary>The script's content.</summary>
     public string Content { get; init; } = "";
 
-    /// <summary>The folder with the product's files the script runs on.</summary>
+    /// <summary>The folder with the product's files the script runs on, unless <see cref="Commit" /> says which they are.</summary>
     public string Folder { get; init; } = "";
+
+    /// <summary>The state of the line whose files the script runs on, which are put in place only when it does.</summary>
+    public string? Commit { get; init; }
 
     /// <summary>The change whose own image it is, or null for one shared by all with the same script.</summary>
     public string? ChangeId { get; init; }
@@ -34,7 +37,10 @@ internal interface ISetupSources
 }
 
 /// <inheritdoc />
-internal sealed class SetupSources(IActionsReader reader, ICopyStore copies, IRepositoryStore repositories) : ISetupSources
+/// <param name="reader">Reads actions.</param>
+/// <param name="git">Runs git.</param>
+/// <param name="repositories">The repositories.</param>
+internal sealed class SetupSources(IActionsReader reader, IGit git, IRepositoryStore repositories) : ISetupSources
 {
     /// <inheritdoc />
     public async Task<SetupSource> Find(ActionRun run, CancellationToken cancellation = default)
@@ -56,21 +62,15 @@ internal sealed class SetupSources(IActionsReader reader, ICopyStore copies, IRe
         }
 
         // Without a line there is nothing merged to compare with, so what unmerged files set up is theirs alone.
-        if (run.LineId is null)
+        if (run.LineId is null || await repositories.Find(run.Space, run.ProductId, $"refs/heads/lines/{run.LineId.AsId()}", cancellation) is not { } merged
+            || (await reader.Read(run.Space, run.ProductId, merged, cancellation)).Setup is not { } theirs)
         {
             return own with { ChangeId = run.ChangeId };
         }
 
-        string merged;
-
-        using (await run.Space.Lock(cancellation))
-        {
-            merged = await copies.Shared(run.Space, run.ProductId, await repositories.Head(run.Space, run.ProductId, run.LineId, cancellation), cancellation);
-        }
-
-        (string? theirs, string? shared, _) = await Read(machine, merged, cancellation);
-        return theirs is not null && shared == content
-            ? new SetupSource { Script = theirs, Content = content, Folder = merged }
+        CommandResult shared = await git.Try(run.Space, new GitCall { Directory = run.Space.Repository(run.ProductId), Arguments = ["cat-file", "blob", $"{merged}:{theirs.AsRelativePath()}"] }, cancellation);
+        return shared.IsSuccess && shared.Output == content
+            ? new SetupSource { Script = theirs, Content = content, Commit = merged }
             : own with { ChangeId = run.ChangeId };
     }
 
@@ -83,7 +83,7 @@ internal sealed class SetupSources(IActionsReader reader, ICopyStore copies, IRe
             return (null, null, actions.Problem is { } wrong ? $"actions.json: {wrong}" : null);
         }
 
-        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{folder}/{script.AsRelativePath()}"] }, cancellation);
+        CommandResult content = await machine.Run(new MachineCommand { Arguments = ["cat", $"{folder}/{script.AsRelativePath()}"], IsWhole = true }, cancellation);
         return (script, content.IsSuccess ? content.Output : null, null);
     }
 }

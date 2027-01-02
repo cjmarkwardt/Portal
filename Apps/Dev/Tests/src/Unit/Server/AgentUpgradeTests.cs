@@ -9,11 +9,12 @@ public sealed class AgentUpgradeTests
         await using Rig rig = await Rig.Create();
         string change = await rig.Report();
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
-        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60 } });
+        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", IntervalMinutes = 60 } });
         await rig.Store.Run(() =>
         {
             SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
             suite.Data.AgentsVersion = 0;
+            suite.Data.CyclesVersion = 0;
             suite.Data.Engines.Add(new() { Id = "server", Name = "Server", Provider = ProviderKind.Claude, SignInId = "server-sign-in" });
             JobData job = suite.Jobs.Find(suite.Changes.Find(change)!.JobId)!;
             job.ComputerId = null;

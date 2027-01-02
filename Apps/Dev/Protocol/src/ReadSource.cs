@@ -16,4 +16,7 @@ public sealed record ReadSource
 
     /// <summary>Whether it is a Git LFS object.</summary>
     public bool IsLfs { get; init; } = false;
+
+    /// <summary>Where in it to start, for a Git LFS object.</summary>
+    public long Offset { get; init; }
 }

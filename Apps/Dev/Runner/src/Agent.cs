@@ -17,23 +17,28 @@ internal interface IAgent : ILocalDesk
 /// <param name="configs">The setup.</param>
 /// <param name="clients">Makes the client that signs in with a token.</param>
 /// <param name="copies">The copies jobs run in.</param>
+/// <param name="repositories">The products actions are run from.</param>
+/// <param name="contents">The files release scripts handed back.</param>
+/// <param name="git">The git of this computer.</param>
 /// <param name="actions">Runs actions.</param>
 /// <param name="work">Runs AI work.</param>
 /// <param name="scripts">Runs the scripts of releases.</param>
 /// <param name="asks">Has engines write what alters no file.</param>
 /// <param name="engines">Answers about engines.</param>
 /// <param name="isolation">Says whether engines can run.</param>
+/// <param name="keeper">Has the virtual machine there while it is needed.</param>
+/// <param name="layout">Drops what an earlier version kept.</param>
 /// <param name="worker">The local worker.</param>
 /// <param name="updater">Replaces the runner.</param>
 /// <param name="autostart">Has the runner start with the computer.</param>
 /// <param name="server">Listens for Dev's pages.</param>
 /// <param name="address">Where Dev is.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, IDevAddress address, TextWriter log) : IAgent
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IRepositories repositories, IContentStore contents, IGitTool git, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, IIsolationKeeper keeper, ILayoutUpgrade layout, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, IDevAddress address, TextWriter log) : IAgent
 {
     private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
 
-    private readonly TimeSpan longestRetry = TimeSpan.FromMinutes(5);
+    private readonly TimeSpan longestRetry = TimeSpan.FromSeconds(30);
 
     // A page asking how the runner is does not wait long for a check of isolation.
     private readonly TimeSpan statusWait = TimeSpan.FromSeconds(2);
@@ -59,10 +64,6 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     // How many engines Dev last said each registration has.
     private readonly ConcurrentDictionary<string, int> engineCounts = new();
 
-    private readonly SemaphoreSlim isolating = new(1, 1);
-
-    private bool? isIsolationKept;
-
     private bool isLingerTried;
 
     // What an administrator of this computer is to run for the runner to go on while its user is signed out.
@@ -76,6 +77,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     {
         using CancellationTokenRegistration stop = cancellation.Register(stopping.Cancel);
         RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+        await layout.SetAside(cancellation);
         await using IAsyncDisposable? listening = await server.Start(this, cancellation);
         foreach (Registration registration in config.Registrations)
         {
@@ -86,6 +88,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         Track(address.Ask(stopping.Token));
         Track(Isolate(stopping.Token));
         Track(Tidy(stopping.Token));
+        Track(CheckGit(stopping.Token));
         await Task.Delay(Timeout.InfiniteTimeSpan, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach (IDevClient held in opened)
         {
@@ -227,13 +230,25 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         return setup;
     }
 
+    // Found or fetched ahead of the first run that needs it, which says what is wrong when it cannot be.
+    private async Task CheckGit(CancellationToken cancellation = default)
+    {
+        try
+        {
+            await git.Find(cancellation);
+        }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
+        {
+            log.WriteLine($"{DateTimeOffset.Now:u} {exception.Message}");
+        }
+    }
+
     private async Task TellAnew()
     {
         CancellationTokenSource old = Interlocked.Exchange(ref changed, new());
         await old.CancelAsync();
     }
 
-    // The virtual machine is there only while there is a local engine to run in it.
     private async Task Isolate(CancellationToken cancellation = default)
     {
         if (OperatingSystem.IsWindows())
@@ -243,37 +258,18 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
         try
         {
-            await isolating.WaitAsync(cancellation);
-            try
+            RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
+            bool isNeeded = engineCounts.Values.Any(count => count > 0);
+
+            // Without having heard of every registration, one of them may have engines.
+            if (!isNeeded && (!active.IsEmpty || config.Registrations.Any(registration => !engineCounts.ContainsKey(registration.Id))))
             {
-                RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
-                bool isNeeded = engineCounts.Values.Any(count => count > 0);
-
-                // Without having heard of every registration, one of them may have engines.
-                if (isNeeded == isIsolationKept || (!isNeeded && (!active.IsEmpty || config.Registrations.Any(registration => !engineCounts.ContainsKey(registration.Id)))))
-                {
-                    return;
-                }
-
-                if (isNeeded)
-                {
-                    await isolation.SetUp(cancellation);
-                    await TellAnew();
-                }
-                else if (Directory.Exists(paths.Worker))
-                {
-                    await worker.Send(new RemoveIsolation(), cancellation);
-                    if (Directory.Exists(paths.Suites))
-                    {
-                        Directory.Delete(paths.Suites, true);
-                    }
-                }
-
-                isIsolationKept = isNeeded;
+                return;
             }
-            finally
+
+            if (await keeper.Follow(isNeeded, cancellation))
             {
-                isolating.Release();
+                await TellAnew();
             }
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidOperationException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -287,8 +283,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     {
         try
         {
-            copies.Discard($"{registrationId}-{job.CopyKey}");
-            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            SuiteRef suite = paths.Suite(registrationId, job.SuiteId);
             if (OperatingSystem.IsWindows() || job.SessionKey is not { } change || !Directory.Exists(suite.Location))
             {
                 return;
@@ -306,7 +301,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                 {
                     // What the last merged change of a line built is where the next one starts.
                     string? kept = key == change && job.IsMerged ? job.LineId : null;
-                    await worker.Send(new DeleteCopy { Suite = suite, ChangeId = key, LineId = $"line-{key}", KeepAs = kept }, cancellation);
+                    await worker.Send(new DeleteCopy { Suite = suite, ChangeId = key, KeepAs = kept }, cancellation);
                 }
             }
 
@@ -323,7 +318,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     {
         try
         {
-            SuiteRef suite = new() { Id = job.SuiteId, Location = paths.Within(Path.Combine(paths.Suites, registrationId), job.SuiteId) };
+            SuiteRef suite = paths.Suite(registrationId, job.SuiteId);
             if (!Directory.Exists(suite.Location))
             {
                 return;
@@ -361,10 +356,8 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private async Task Answer(string registrationId, IDevClient client, RunnerQuery query, CancellationToken cancellation = default)
     {
-        await engines.Answer(registrationId, client, query, cancellation);
-
-        // Dev hears at once that an engine became ready.
-        if (query.Kind is RunnerQueryKind.Account or RunnerQueryKind.Key)
+        // Dev hears at once that an engine became ready, or that it is not.
+        if (await engines.Answer(registrationId, client, query, cancellation))
         {
             await TellAnew();
         }
@@ -436,6 +429,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             {
                 RunnerConfig config = await configs.Read(cancellation) ?? throw new IOException("This runner is not installed.");
                 IsolationReport report = await isolation.Current(cancellation);
+                EngineReadiness? readiness = accounts.TryGetValue(registration.Id, out IReadOnlyList<RunnerAccount>? had) ? await engines.Check(registration.Id, had, cancellation) : null;
                 using CancellationTokenSource poll = CancellationTokenSource.CreateLinkedTokenSource(cancellation, news);
                 RunnerJobs answer = await client.Send(
                     new PollJobs
@@ -446,7 +440,9 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
                         Version = updater.Version,
                         ActiveJobIds = [.. active.Keys],
                         Engines = engineCounts.GetValueOrDefault(registration.Id, -1),
-                        Unready = accounts.TryGetValue(registration.Id, out IReadOnlyList<RunnerAccount>? had) ? await engines.Unready(registration.Id, had, cancellation) : null,
+                        Unready = readiness?.Unready,
+                        Outdated = readiness?.Outdated ?? [],
+                        Startable = readiness?.Startable ?? [],
                     },
                     poll.Token);
                 wait = firstRetry;
@@ -497,16 +493,27 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     // What goes unused is removed even where nothing is merged or cancelled to set it off.
     private async Task Tidy(CancellationToken cancellation = default)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         TimeSpan wait = firstTidy;
         while (!cancellation.IsCancellationRequested)
         {
             await Task.Delay(wait, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             wait = tidyEvery;
+            try
+            {
+                layout.Delete();
+                copies.Tidy();
+                contents.Tidy();
+                await repositories.Tidy(cancellation);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or OperationCanceledException)
+            {
+                log.WriteLine($"{DateTimeOffset.Now:u} What goes unused could not be removed. {exception.Message}");
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                continue;
+            }
 
             // Only where there are engines is there a machine, and tidying must not make one.
             foreach (string registrationId in engineCounts.Where(count => count.Value > 0).Select(count => count.Key).ToList())
@@ -537,23 +544,32 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
     private async Task Unregister(Registration registration, CancellationToken cancellation = default)
     {
         await configs.Change(config => config! with { Registrations = [.. config.Registrations.Where(kept => kept.Id != registration.Id)] }, cancellation);
-        try
+        await Discard(() => engines.ForgetAll(registration.Id, cancellation));
+        await Discard(() =>
         {
-            await engines.ForgetAll(registration.Id, cancellation);
             string suites = paths.Within(paths.Suites, registration.Id);
             if (Directory.Exists(suites))
             {
                 Directory.Delete(suites, true);
             }
+
+            return Task.CompletedTask;
+        });
+        engineCounts.TryRemove(registration.Id, out _);
+        accounts.TryRemove(registration.Id, out _);
+        loops.TryRemove(registration.Id, out _);
+    }
+
+    private async Task Discard(Func<Task> delete)
+    {
+        try
+        {
+            await delete();
         }
         catch (Exception exception) when (exception is IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException)
         {
             log.WriteLine($"{DateTimeOffset.Now:u} Not all kept for the registration could be removed. {exception.Message}");
         }
-
-        engineCounts.TryRemove(registration.Id, out _);
-        accounts.TryRemove(registration.Id, out _);
-        loops.TryRemove(registration.Id, out _);
     }
 
     private async Task Take(string registrationId, IDevClient client, RunnerJob job, CancellationToken cancellation = default)
@@ -615,8 +631,6 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
 
     private async Task Carry(string? registrationId, IDevClient client, RunnerJob job, CancellationTokenSource cancel)
     {
-        // Until the work has it, a failure leaves the prompt to be run again.
-        bool isHandedOver = false;
         try
         {
             // On Dev's own computer files come straight from it, not by way of its public address.
@@ -633,23 +647,23 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             {
                 await scripts.Run(registrationId ?? throw new InvalidDataException("Only a registration runs release scripts."), client, job, cancel.Token);
             }
-            else if (job.Kind == RunnerJobKind.Ask)
+            else if (job.Kind is RunnerJobKind.Ask or RunnerJobKind.Chat)
             {
-                await asks.Run(registrationId ?? throw new InvalidDataException("Only a registration has AI work."), client, job, cancel.Token);
+                await Doubt(await asks.Run(registrationId ?? throw new InvalidDataException("Only a registration has AI work."), client, job, cancel.Token));
             }
             else
             {
                 string registration = registrationId ?? throw new InvalidDataException("Only a registration has AI work.");
-                SourceManifest manifest = await client.Send(new GetSourceManifest { JobId = job.Id }, cancel.Token);
-
-                // A change's copy belongs to the account that works on it.
-                using ICopy copy = await copies.Prepare(client, job with { CopyKey = $"{registration}-{job.CopyKey}" }, manifest, cancellation: cancel.Token);
-                isHandedOver = true;
-                await work.Run(registration, client, job, manifest, copy, cancel.Token);
+                await Doubt(await work.Run(registration, client, job, cancel.Token));
             }
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (Exception exception) when (cancel.IsCancellationRequested)
+        {
+            // What is stopped, as with the runner itself, has not failed: Dev hands it out again.
+            log.WriteLine($"{DateTimeOffset.Now:u} Job {job.Id} was stopped. {exception.Message}");
         }
         catch (Exception exception)
         {
@@ -657,7 +671,7 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             log.WriteLine($"{DateTimeOffset.Now:u} Job {job.Id} failed. {exception}");
             try
             {
-                await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = exception.Message, IsUnprompted = !isHandedOver }, CancellationToken.None);
+                await client.Send(new FinishJob { JobId = job.Id, Success = false, Error = exception.Message, IsUnprompted = true }, CancellationToken.None);
             }
             catch (HttpRequestException)
             {
@@ -667,6 +681,15 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
         {
             active.TryRemove(job.Id, out _);
             cancel.Dispose();
+        }
+    }
+
+    private async Task Doubt(bool isUsable)
+    {
+        if (!isUsable)
+        {
+            engines.Doubt();
+            await TellAnew();
         }
     }
 

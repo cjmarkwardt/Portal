@@ -39,5 +39,11 @@ public enum WorkerEventKind
     Step,
 
     /// <summary>The AI wants an image made, to be answered with <see cref="AnswerImage" />.</summary>
-    Image
+    Image,
+
+    /// <summary>The AI reads or writes journals, to be answered with <see cref="AnswerJournal" />.</summary>
+    Journal,
+
+    /// <summary>The AI handed a task to a helper, or one ended.</summary>
+    Helper
 }

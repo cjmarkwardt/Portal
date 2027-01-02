@@ -88,6 +88,9 @@
     public EventCallback OnClose { get; set; }
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { IsOwn = true };
+
+    /// <inheritdoc />
     protected override async Task Load()
     {
         view = await Api.Send(new GetBackups());

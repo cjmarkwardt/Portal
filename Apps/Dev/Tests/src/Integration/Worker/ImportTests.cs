@@ -124,7 +124,7 @@ public sealed class ImportTests
             ConnectCallback = async (context, cancellation) => new System.Net.Sockets.NetworkStream(await downloaded.Object.Connect(context.DnsEndPoint.Host, context.DnsEndPoint.Port, cancellation), true),
         });
         Importer importer = new(git, lfs, new RepositoryStore(git), new WorkerOptions { Socket = "s", Data = worker.Data }, new IGuardedProxy.Factory(tunnelled.Object), downloader);
-        SuiteSpace space = new SuiteDisk(host).Space(worker.Suite);
+        SuiteSpace space = new SuiteDisk(host, TimeProvider.System).Space(worker.Suite);
         Directory.CreateDirectory(Path.Combine(space.Root, "repos"));
 
         await importer.Import(space, Request(worker, "x") with { Url = $"{server.Url}/team.git", Token = "token-of-mine" });
@@ -135,6 +135,37 @@ public sealed class ImportTests
         {
             network.Verify(item => item.Connect("127.0.0.1", new Uri(server.Url).Port, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         }
+    }
+
+    [Fact]
+    public async Task TryingAgainKeepsTheLargeFilesFetched()
+    {
+        await using WorkerFixture worker = await WorkerFixture.Start(false);
+        string source = await Source(worker);
+        string store = Path.Combine(source, ".git", "lfs", "objects");
+        string first = Assert.Single(Directory.GetFiles(store, "*", SearchOption.AllDirectories));
+        await File.WriteAllBytesAsync(Path.Combine(source, "more.bin"), RandomNumberGenerator.GetBytes(50_000));
+        await Git(source, "add", "more.bin");
+        await Git(source, "commit", "--quiet", "-m", "More");
+        string second = Assert.Single(Directory.GetFiles(store, "*", SearchOption.AllDirectories), file => file != first);
+        string away = Path.Combine(worker.Root, "away");
+        File.Move(second, away);
+        ImportRepository request = Request(worker, source) with { FetchedId = "f1" };
+        string data = Path.Combine(worker.Suite.Location, "data");
+
+        InvalidOperationException refused = await Assert.ThrowsAsync<InvalidOperationException>(() => worker.Send(request));
+
+        Assert.Contains("Not all", refused.Message);
+        Assert.False(Directory.Exists(Path.Combine(data, "imports", "p1")));
+        Assert.Equal(Path.GetFileName(first), Path.GetFileName(Assert.Single(Directory.GetFiles(Path.Combine(data, "fetched", "f1", "objects"), "*", SearchOption.AllDirectories))));
+
+        // The first is no longer to be had, so that it can only come from what was kept.
+        File.Move(away, second);
+        File.Delete(first);
+        await worker.Send(request with { ProductId = "p2" });
+
+        Assert.Equal(new[] { first, second }.Select(file => Path.GetFileName(file)).Order(), Directory.GetFiles(Path.Combine(data, "repos", "p2.git", "lfs", "objects"), "*", SearchOption.AllDirectories).Select(file => Path.GetFileName(file)).Order());
+        Assert.False(Directory.Exists(Path.Combine(data, "fetched", "f1")));
     }
 
     // Stands in for the internet, since a test's server is on this computer.

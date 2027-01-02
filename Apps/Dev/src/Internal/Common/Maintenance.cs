@@ -1,17 +1,23 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Whether the portal is in maintenance, when Dev does nothing in the background and writes nothing.</summary>
+/// <summary>Whether Dev is to rest, doing nothing in the background and changing nothing: in maintenance, or until an update stays.</summary>
 internal interface IMaintenance
 {
-    /// <summary>Whether it is in maintenance, or about to be.</summary>
+    /// <summary>Whether the portal is in maintenance, or about to be, or is settling.</summary>
     bool IsOn { get; }
+
+    /// <summary>
+    /// Whether an update may still be undone, which takes moments while the portal starts. Agents are only carried over
+    /// after it, so until then nothing is done that would use them or write of them.
+    /// </summary>
+    bool IsSettling { get; }
 
     /// <summary>Notes that maintenance is about to begin.</summary>
     void Begin();
 }
 
 /// <inheritdoc />
-/// <param name="portal">The portal, which says whether it is in maintenance.</param>
+/// <param name="portal">The portal, which says whether it is in maintenance and whether its version stays.</param>
 /// <param name="time">The clock.</param>
 internal sealed class Maintenance([FromKeyedServices(DevModule.Key)] IPortal portal, TimeProvider time) : IMaintenance
 {
@@ -20,11 +26,19 @@ internal sealed class Maintenance([FromKeyedServices(DevModule.Key)] IPortal por
     private readonly Lock gate = new();
     private DateTimeOffset? begun;
 
+    // A version that stays does so until the process ends.
+    private volatile bool isSettled;
+
     /// <inheritdoc />
     public bool IsOn
     {
         get
         {
+            if (IsSettling)
+            {
+                return true;
+            }
+
             lock (gate)
             {
                 if (portal.InMaintenance)
@@ -37,6 +51,9 @@ internal sealed class Maintenance([FromKeyedServices(DevModule.Key)] IPortal por
             }
         }
     }
+
+    /// <inheritdoc />
+    public bool IsSettling => !(isSettled = isSettled || portal.IsSettled);
 
     /// <inheritdoc />
     public void Begin()

@@ -15,7 +15,6 @@ public sealed class OpenReportingTests
             Name = settings.Name,
             Source = settings.Source,
             Visibility = isOpen ? Visibility.Open : Visibility.Private,
-            StatusMinutes = settings.StatusMinutes,
         };
 
     private static Task<Done> Product(Rig rig, bool? isOpen, string user = "owner", Source? source = null)

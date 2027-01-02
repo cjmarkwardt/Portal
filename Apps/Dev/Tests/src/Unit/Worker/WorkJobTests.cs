@@ -16,9 +16,9 @@ public sealed class WorkJobTests
 
     public WorkJobTests()
     {
-        copies.Setup(item => item.Ensure(It.IsAny<SuiteSpace>(), It.IsAny<string>(), It.IsAny<ProductSource>(), It.IsAny<CancellationToken>()))
+        copies.Setup(item => item.Ensure(It.IsAny<SuiteSpace>(), It.IsAny<string>(), It.IsAny<ProductSource>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ChangeCopy { ChangeId = "c", ProductId = "p", Name = "app", LineId = "l", Root = "r" });
-        jobFiles.Setup(item => item.Uses(It.IsAny<SuiteSpace>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ProductSource>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        jobFiles.Setup(item => item.Uses(It.IsAny<SuiteSpace>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<ProductSource>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Mock.Of<IUsedFolders>(item => item.Folders == new List<UsedFolder>()));
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class WorkJobTests
         using CancellationTokenSource stop = new();
         JobRecord record = new() { Work = new StartJob { JobId = "j", Kind = JobKind.Work, Suite = space.Suite, ChangeId = "c", Product = new ProductSource { ProductId = "p", Name = "app", LineId = "l" }, Engine = new EngineSpec { EngineId = "e", Provider = ProviderKind.Claude }, Prompt = "p", Instructions = "" } };
         JobContext context = new(record, Mock.Of<IEventLog>(), Mock.Of<IDataFiles>(), stop);
-        Task<WorkerEvent> run = new WorkJob(sandbox.Object, copies.Object, jobFiles.Object, engine.Object).Run(context, stop.Token);
+        Task<WorkerEvent> run = new WorkJob(sandbox.Object, copies.Object, jobFiles.Object, engine.Object, Mock.Of<IJournalDesk>()).Run(context, stop.Token);
         await preparing.Task.WaitAsync(soon);
 
         await context.Pause(hard);

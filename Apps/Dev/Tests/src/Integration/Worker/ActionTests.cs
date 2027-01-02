@@ -84,16 +84,8 @@ public sealed class ActionTests
     private static string Printed(WorkerFixture worker, string jobId)
         => string.Concat(worker.Events.Where(item => item.JobId == jobId && item.Kind == WorkerEventKind.Output).Select(item => item.Text));
 
-    private static async Task<CheckpointResult> Apply(WorkerFixture worker, string change, string path, string content)
-        => await worker.Send(new ApplyWork
-        {
-            Suite = worker.Suite,
-            ChangeId = change,
-            Product = worker.App,
-            Folder = await Place(worker, change, path, content),
-            Changed = [new SourceFile { Product = "app", Path = path, Sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content))), Size = Encoding.UTF8.GetByteCount(content) }],
-            Title = path
-        });
+    private static Task<CheckpointResult> Apply(WorkerFixture worker, string change, string path, string content)
+        => worker.Apply(change, (path, content));
 
     private static async Task Land(WorkerFixture worker, string path, string content)
     {
@@ -103,12 +95,4 @@ public sealed class ActionTests
         Assert.Null((await worker.Merge(change)).Problem);
     }
 
-    private static async Task<string> Place(WorkerFixture worker, string change, string path, string content)
-    {
-        string folder = worker.Folder($"{change}-work");
-        string file = Path.Combine(folder, path);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        await File.WriteAllTextAsync(file, content);
-        return folder;
-    }
 }

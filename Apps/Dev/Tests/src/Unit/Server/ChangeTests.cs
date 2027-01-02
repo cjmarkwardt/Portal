@@ -174,48 +174,6 @@ public sealed class ChangeTests
     }
 
     [Fact]
-    public async Task ACycleStartsNewChangesFromItsPromptTimeAfterTime()
-    {
-        await using Rig rig = await Rig.Create();
-        await rig.Send("developer", new SaveCycle
-        {
-            Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60, MaxRuns = 2 },
-        });
-
-        await rig.Tick();
-        await rig.Tick();
-        RigJob first = Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
-        Assert.Equal(Rig.Framed("Tidy up."), first.Prompt);
-        await rig.Complete(first.ChangeId);
-        rig.Time.Pass(TimeSpan.FromMinutes(61));
-        await rig.Tick();
-        await rig.Complete(rig.Runner.Jobs.Last(job => job.Kind == JobKind.Work).ChangeId);
-        rig.Time.Pass(TimeSpan.FromMinutes(61));
-        await rig.Tick();
-
-        Assert.Equal(2, rig.Runner.Jobs.Count(job => job.Kind == JobKind.Work));
-    }
-
-    [Fact]
-    public async Task APausedCycleStartsNothingUntilResumedAndStaysItsMakers()
-    {
-        await using Rig rig = await Rig.Create();
-        CycleInfo info = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy up.", IntervalMinutes = 60 };
-        info = info with { Id = (await rig.Send("developer", new SaveCycle { Cycle = info })).Id };
-        PauseCycle pause = new() { ProductId = rig.ProductId, CycleId = info.Id, IsPaused = true };
-
-        await rig.Send("owner", pause);
-        await rig.Send("developer", new SaveCycle { Cycle = info with { Text = "Tidy more." } });
-        await rig.Tick();
-        Assert.Empty(rig.Runner.Jobs);
-
-        await rig.Send("owner", pause with { IsPaused = false });
-        await rig.Tick();
-        RigJob job = Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
-        Assert.Equal("developer", Assert.Single((await rig.Change(job.ChangeId)).Credits).Id);
-    }
-
-    [Fact]
     public async Task ACancelledChangeCanNameTheOneItDuplicatesUntilItIsReopened()
     {
         await using Rig rig = await Rig.Create();
@@ -257,7 +215,7 @@ public sealed class ChangeTests
         rig.Time.Pass(TimeSpan.FromMinutes(2));
 
         // The runner comes back having forgotten what it took.
-        await rig.Get<IRunnerService>().Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true, Engines = -1 });
+        await rig.Get<IRunnerService>().Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = rig.RunnerVersion, IsIsolationReady = true, Engines = -1 });
         ChangeView lost = await rig.Change(id);
         await rig.Tick();
         await rig.Tick();

@@ -20,11 +20,15 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
 - On a wide screen a suite, product or line page shows its main things side by side. On a phone they are tabs under
   the title: **Products** and **Changes** on a suite, **Overview** and **Changes** on a product, **Changes**
   and **Releases** on a line, **Discussion**, **Work** and **Files** on a change.
-- Everything else is in the **Menu** (`...`) in the page's corner: Members, Agents, Instructions, Labels, Resources,
-  Settings, Cycles, Uses, Release API, Files and Download Zip, as they apply.
+- Everything else is in the **Menu** (`...`) in the page's corner: Members, Agents, Instructions, Labels, Journal, Resources,
+  Settings, Side Chats, Uses, Release API, Files and Download Zip, as they apply.
 - **Files** and **Download Zip** are on a line, a release or a change, not on a maintained product as a whole. A
   change's files open on what it altered, with **All** for everything it holds. On a phone, a change has **Files**
   once it has changed a file.
+- In files, folders open as a tree, markdown and drawings switch between **Preview** and **Source**, a line number
+  links to its line, and every file can be downloaded.
+- **Front Page**, in the Menu of a product (of the line on a rolling one), is a read-only page with the README, files,
+  clone command, **Download Zip** and releases of a picked line or release.
 - **Help**, in the Menu of any page inside a suite, opens this chat, for developers and up.
 
 ## Addresses
@@ -39,7 +43,8 @@ Dev's own pages are under `/_/`, such as `/_/runners`. Editors can read the sche
 
 **Clone**, above a product's files, shows its address for git and your **Access Tokens**. The address is the
 product's page with `.git` after it (`git clone https://.../<suite>/<product>.git`, or `/<suite>.git` for a single
-product suite). It is read only: clone, fetch and Git LFS downloads work, pushing is refused.
+product suite). It is read only: clone, fetch and Git LFS downloads work, pushing is refused. Opened in a browser, it
+shows the front page.
 
 - Branches are the lines by version (`main` for a rolling product) and each unmerged change as `changes/<number>`;
   releases are tags. The whole history comes with a clone.
@@ -56,9 +61,9 @@ Each role can do everything the ones before it can. A role can be set per produc
 - **Reporter**: sees changes and their discussions, reports, comments, follows and downloads releases. Sees no AI
   work, prompts or why work paused or failed, and files only where **Source** includes them.
 - **Developer**: runs AI work with any agent open to them, edits prompts, merges, sets labels and lines, replicates,
-  cancels, deletes and moderates changes.
-- **Host**: also adds their own agents to the suite and sets their sharing, makes suite agents, sets default agents,
-  assigns the suite jobs and can remove anyone's agent from the suite.
+  cancels, deletes and moderates changes, and keeps journals.
+- **Host**: also adds their own agents to the suite and sets their sharing, makes suite agents, sets the default
+  agents and can remove anyone's agent from the suite.
 - **Manager**: also manages releases, lines, members, invite links, instructions, labels, secrets, download tokens,
   sees Resources, and can merge a change the AI rejected.
 - **Owner**: also creates, retires and deletes products, sets visibility, source and report limits, suite settings,
@@ -102,8 +107,9 @@ version it was seen in. It makes a change in **Report**: no AI runs until a deve
 may edit it, and cancel it until it is opened.
 
 Developers have **Change** instead, which asks for a **Discussion** (what people read), a **Prompt** (what the AI is
-told), or both, and optionally line, agent and level, labels, dependencies, **Mode**, **Start Now**, **Auto Complete**,
-**Auto Merge** and **Auto Update**. The AI writes titles and picks labels, and updates them as it works, unless a person set them.
+told), or both, and optionally line, agent, labels, dependencies, **Mode**, **Start Now**, **Auto Complete**,
+**Auto Merge**, **Auto Update**, **Status Interval** and **Confirm Prompts**. The AI writes titles and picks labels, and
+updates them as it works, unless a person set them.
 
 A change page has the files, **Work** (the AI's side) and **Discussion** (comments, `Ctrl+Enter` sends).
 **Make Prompt** quotes a comment in a saved prompt: the quote stays under its author, can be removed but not edited,
@@ -115,14 +121,13 @@ Auto Complete, Auto Merge, Auto Update, Keep Whole, Download Zip, Replicate, Loc
 Each change is in **Plan** or **Act** mode, shown in the prompt box by a button that whoever may prompt it clicks to
 switch. In Plan the AI discusses and plans, keeping the plan in documents among the product's files (where it already keeps
 them, else `Plans/`), and alters nothing else; in Act it does the work. It is an instruction to the AI, not a lock.
-Switching while the AI works tells it at once, and switching starts no work. A change in Plan does not complete or
-merge by itself, though you can still do either by hand. A new change is in Plan unless **Start Now** is on or a mode is
-chosen, and changes made by cycles are in Act.
+Switching tells an AI at work at once, and starts no work. A change in Plan does not complete by itself. A new
+change is in Plan unless **Start Now** is on or a mode is chosen, and changes made by missions are in Act.
 
-A violet button in the prompt box names the change's **agent and level**, such as `Daily · Standard`, and turns amber
-while the change waits on them. It shows the level's usage and switches the level or the agent for whoever may run AI
-work on it. A switch while the AI works pauses the work and resumes it under the new choice. A change that was given
-no agent takes the default when work first starts.
+A violet button in the prompt box names the change's **agent** and turns amber while the change waits on it. It lists the
+agents with their models and usage, and switches to another for whoever may run AI work on it. A switch while the AI
+works pauses the work and resumes it with the new one. A change that was given no agent takes the **New Changes** one
+when work first starts.
 
 In **Work**:
 
@@ -130,26 +135,33 @@ In **Work**:
   it is done), **Act** (while the change is in Plan: switch to Act and have the AI fully implement the plan, with what
   is written added), **Save**, **Loop**, **Voice Input** and **Attach**. The arrow beside **Comment** has **Voice
   Input** and **Attach**.
-- A **saved** prompt is **Private** to whoever saved it until they switch it to **Shared**, after which everyone who
-  may edit prompts sees and edits it. Sending or queuing it shares it. The prompt saved with a new change starts out
-  **Shared**, and whoever added the change can switch it to **Private**. Saved and queued prompts have buttons to edit
-  and delete them.
+- A **saved** prompt is private to whoever saved it until they **Share** it, for good, after which everyone who may
+  edit prompts sees and edits it. Sending or queuing it shares it, and the prompt saved with a new change is shared from
+  the start.
 - **Loop** sends the same prompt again and again, at an interval, up to a number of runs or a time.
 - While it works, **Pause** asks **Soft** (finishes its step) or **Hard** (cut off at once). A paused change can
   **Resume**, **Drop** the paused work, or **Resume Later** (after a delay, at a time, or once usage is below a
   percentage).
-- The AI posts status updates while working (the interval is a suite setting) and a summary at the end.
+- While working, the AI posts status updates, about every **Status Interval** (10 minutes unless set, empty for never),
+  and at the end a summary. With **Confirm Prompts**, on unless turned off, it first says what it understood, without
+  waiting. Both are in Details and apply from the next work.
+- **Side Chats**, a tab beside Work, asks the AI about the change without altering its files, also while it works. It reads the
+  latest files and the thread, and runs no commands. A chat is yours alone until you **Share** it, for good. The icon
+  button on an answer attaches it, with its question, to the prompt you are writing. A line (or a rolling product) has
+  **Side Chats** of its own in its Menu, about its newest files: tick one or more answers there and **New Change** opens
+  with them attached to its first prompt.
 
 On a wide window **Files**, **Work** and **Discussion** each collapse to a bar, giving the others their room. In
 Files, **Changed** opens a file as its diff and **All** as the file, and **Diff** / **File** switches an altered one.
-A switch between two such states shows the one it is in, and clicking it changes to the other.
 The **Word Wrap** button on a file or diff turns wrapping off and on everywhere.
 
 States: **Report** (not yet opened by a developer), **Open** (nothing done), **Working** (working or queued), **Paused** (paused or failed work waits), **Ready**
 (worked on), **Complete**, **Merging**, **Merged**, **Released**, **Failed** (merge failed), **Cancelled**.
 
 To finish a change: **Complete**, then **Merge**. **Reopen** goes back. **Auto Complete** and **Auto Merge** do these by
-themselves. Merging runs an AI check of the merge and resolves conflicts, and with merge instructions it may reject the
+themselves, are switched separately and are off on a new change. **Auto Complete** acts when a turn of work ends: the one
+under way, or a later one (the first, on a change not started), so turning it on after the work is done completes
+nothing. **Auto Merge** merges a change once it is marked complete, by hand or by **Auto Complete**. Merging runs an AI check of the merge and resolves conflicts, and with merge instructions it may reject the
 change, saying why. A merge or release that still waits for an agent can be given up with **Withdraw Merge** or
 **Withdraw Release**.
 
@@ -179,15 +191,31 @@ that depends on this one.
   retire or restore them. An **Active** / **Retired** button switches which are listed.
 - The changes of a suite, product or line are shown as **Board** or **List**, switched beside the filter button.
 - **Release** (in the line's Menu, for managers) shows the version, the changes in it and any warnings, takes notes,
-  and runs the product's Check and Build scripts on a runner of the Release agent. A failed or held Deploy leaves the
+  and runs the product's Check and Build scripts on a runner of the Releases agent. A failed or held Deploy leaves the
   release **Not Deployed**, with **Run Deploy Again** on its page for managers.
 - **Uses** says which other products' lines a line builds against. Releasing may ask to release those first.
 - **Release API** gives the address programs download releases from, and download tokens.
 
-## Cycles
+## Missions
 
-**Cycles** (on a product) start a new change from the same prompt every so often, on one or several agent levels in
-turn, optionally completing and merging by itself. They can be paused.
+A **mission** keeps making changes on a line by itself. Its **planner** reads the line's files and decides what each
+change does. **+ Mission**, beside **+ Change**, starts one (developers). It belongs to the line, not to whoever started it.
+
+- Tell the planner what you want on the mission's page, or ask it things. Later messages override earlier ones, and the
+  next pick goes by them. Told nothing, it picks what it judges worth doing. Each pick shows there and starts at once.
+- **Every** is how long it waits between picks, **At Once** how many of its changes it keeps working. It picks no more
+  while **Max Unmerged** of them are not merged, and **Max Changes** is how many it makes in all.
+- It uses only shared agents, the **Missions** default with none chosen. **Auto Complete** and **Auto Merge** are for
+  all its changes and on unless turned off (**Auto Merge** only for whoever may merge, who alone can turn it on). Its changes start with its **Status Interval** (20
+  minutes unless set) and **Confirm Prompts** (off unless turned on).
+- Its changes are **Working**, **Needs You** (open, ready or complete), **Stuck** (paused or failed) or **Merged**. A
+  flag on a card marks a change of a mission and opens the mission.
+- It is **Running**, **Waiting** (at Max Unmerged, or no agent available), **Paused** (by someone, or nothing was worth
+  doing), **Stopped** (3 of its changes failed in a row, its line is retired or it has no shared agent) or **Finished**.
+  **Resume** has it go on, and counts failures anew.
+- Bars above the changes of a line, product or suite show its missions; finished ones are behind a link. **Details** on
+  its page has its settings. The **Discussion** is for people: a comment's menu has **Quote To Planner**.
+- **Remove**, in its `...` menu, deletes the planner and discussion. Its changes stay.
 
 ## Actions
 
@@ -197,9 +225,9 @@ scripts, as in `{ "build": "Scripts/Build.cs", "actions": { "Open Editor": "Scri
 The buttons are shown on a line, release or change, and run on your **computer**, which needs the runner. The easiest
 way to add one is to ask the AI in a change to add it.
 
-A release runs `check`, `build` and then `deploy` on a runner of the **Release** job's agent, waiting while none is
+A release runs `check`, `build` and then `deploy` on a runner of the **Releases** agent, waiting while none is
 online, so whoever owns that text engine runs the suite's scripts and can read the secrets given to them. When one fails,
-the Release agent fixes it and it runs again. `check` and `build` run in the product's Setup environment and `build`
+the Releases agent fixes it and it runs again. `check` and `build` run in the product's Setup environment and `build`
 puts the release's files in `DEV_OUTPUT`. `deploy` runs in a folder holding only those files, with standard tools only,
 and is the one script given the product's **Secrets** (under its Settings), as environment variables. It has to be safe
 to run again. It runs only once someone who may manage secrets has approved it on the release's page, and again after
@@ -213,42 +241,76 @@ server runs no AI. To get a suite its first agent:
 1. **Runners**: the bar tagged **Local** is this computer. While it reads **Not Set Up**, install the runner program
    with the command it holds (a terminal on Linux, PowerShell on Windows), then **Register** it to your account. Text
    engines need Linux.
-2. **Add** a **text engine** in the runner's bar: **Claude** or **Codex** with your own subscription or an API key, or
-   **Local Models** (a model server). **Usage Limit %** (or a token limit and period for a key) caps your own use,
+2. **Add** a **text engine** in the runner's bar: **Claude**, **Codex** or **GitHub Copilot** with your own subscription or an
+   API key (for Copilot a GitHub token), or **Local Models** (a model server). **Usage Limit %** (or a token limit and period for a key or token) caps your own use,
    **Shared Limit %** work done for others. **Image Engines**, OpenAI with an API key or a local server, make images,
-   with a model and limits of their own.
-3. **New** on the **Agents** page makes a personal agent. It has **levels**, such as Quick and Careful, one of them
-   **Default**. Each level names text engines with their model, version and effort, or a level of another of your
-   agents, and may name an image engine so that the AI can make pictures.
+   with limits of their own. Pick a **Fast Model** and a **Strong Model**, between which the AI picks by the task; with
+   OpenAI each is **Automatic**, the newest, until picked, and a local server needs both. Transparent backgrounds need
+   both models to make them.
+3. **New** on the **Agents** page makes a personal agent. It names text engines with their model, version and effort,
+   or other agents of yours, and may name an image engine so that the AI can make pictures. **Image Editing** lets it also change
+   existing ones, attached ones included, into new files: OpenAI follows an instruction, a local server only repaints one
+   image from a description of the result. An edit sends the images to the image engine's computer and, with OpenAI, its
+   account. For another model or effort make another agent, such as with **Duplicate** in its menu. Under **Helpers** it
+   can be given other agents of yours to hand tasks to, each with what to **Use For**, and **Also On Its Own Model** lets
+   it start helpers on its own.
 4. In the suite, **Agents**, then **Add** under Personal (Hosts only). **Share With Suite** lets others pick it and the
    suite use it. Without that only you put a change on it, and others may still prompt that change unless you turn
-   **Others Can Use My Changes** off.
+   **Others Can Use My Changes** off. Sharing an agent shares its helpers too, after asking.
 
-Runners and agents are bars that open one at a time; a closed one shows its state, what it holds or has used, and
-what needs attention, such as **Logged Out**, **Key Missing** or **Setup Needed**. A runner is named after its computer
+A model or effort under **General** (Fast, Balanced, Strong, Max; Low, Medium, High, Max) is whichever the provider has for
+that, and goes on working as its models change; the rest are models by name, at their newest version or a fixed one. Left
+at **Default** it is Balanced at High.
+
+**Proxy Address**, on a Claude or Codex text engine, sends its prompts to a proxy or router instead of the provider, with
+your login or key, so name only one you trust.
+
+**Connectors**, on a Claude or Codex text engine that is logged in, are the services linked to your account there, such as
+a mailbox. All are off until you turn one on. The AI uses them without asking, but only in work and side chats where
+every prompt is yours: others' prompts, missions, updates and merges never have them, and a prompt someone else sends
+meanwhile waits for that work to end. Whoever sees the change sees what the AI found. Logging out turns them off.
+
+**Context Tokens**, on a local text engine, is how much of a conversation its models take; empty leaves it to the server.
+To have the runner start a model server that does not answer, run this on its computer (Linux), with your server's
+address and command, or an empty command (`""`) to stop that:
+
+`~/.local/share/dev-runner/dev-runner model-server http://localhost:11434 "ollama serve"`
+
+Runners are bars that open one at a time; a closed one shows its state, what it holds and
+what needs attention, such as **Logged Out**, **Key Missing**, **Token Missing**, **Update Needed** or **Setup Needed**. **Update** in a text engine's editor updates its provider's tool. A runner is named after its computer
 until you **Rename** it from the bar's menu, which also has **Unregister**.
 
-**Max Sessions**, on a text engine and on each level, caps how many pieces of work run at once there; empty means any
-number. Short questions such as titles and help do not count. Work goes to another in the level while one is full, or
-waits for room.
+**Max Sessions**, on a text engine and on an agent, caps how many pieces of work run at once there; empty means any
+number. Short questions such as titles and help do not count. **One Prompt At A Time**, on a local text engine and on
+unless turned off, has everything on its model server take turns, short questions too. Work goes to another engine of
+the agent while one is full or its model busy, or waits for room.
 
-A level's targets are in **groups**: Dev takes turns within the first, and goes to the next only while nothing in it is
-available. Dev never changes level by itself. A target is unavailable while its runner is off, its text engine is logged
-out, lacks its key or is at its limit, or may not be used there. Work with nothing available waits, says why, and
-carries on by itself.
+An agent's targets are in **groups**: Dev takes turns within the first, and goes to the next only while nothing in it is
+available. Dev never changes agent by itself. A target is unavailable while its runner is off, its text engine is logged
+out, lacks its key, needs an update or is at its limit, or may not be used there. Work with nothing available waits, says why, and
+carries on by itself. So does work whose runner or portal restarted.
 
-**Suite agents**, made by Hosts under Suite, name levels of the agents in the suite. **Jobs** says which agents do
-**Merge**, **Release**, **Titles and Labels**, **Label Suggestions** and **Help**, and uses the default agent for any
-left empty. A suite and each product can set a **Default Agent**. A text engine only works on products whose files its
+**Pause**, in an agent's menu, stops all its work at once and has new work wait; **Resume** lets all of it go on. A
+personal agent is paused by its owner on Agents, for every suite it is in, and a suite agent by any Host under Suite.
+
+**Suite agents**, made by Hosts under Suite, name agents of the suite. **Defaults** there says which agent each
+use takes: **New Changes**, **Missions** (those that name none), **Side Chats**, **Merges**, **Releases**, **Titles And
+Labels**, **Label Suggestions** and **Help**. All but New Changes can have several, in groups. One left empty takes the
+New Changes agent, except a change's side chats, which take the change's. The select beside Defaults sets a product's own, for
+all but Help. A text engine only works on products whose files its
 owner sees, and for others only while its owner is a Host.
 
-A level's **usage** is a line for each provider limit: how much is used against what holds for you, a mark for how far
+**Helpers** work wherever their agent does and in its side chats, not for short questions. One needs a text engine on the
+computer where the work runs, and is left out while none there is available, without holding up the work. What it uses
+counts on its own text engine, and it takes no session. A change's thread shows each task handed over.
+
+An agent shows its providers, models and efforts. Its **usage** is a line for each provider limit: how much is used against what holds for you, a mark for how far
 through its time it is, and how long until it resets (click that for the exact time). Limits on a single model, and
 further groups, open with the button at the end; the button is red while a hidden limit is nearly full. Text engines are
-not named and several of a group are numbered. A limit on one model holds back only levels using that model.
+not named and several of a group are numbered. A limit on one model holds back only agents using that model.
 
-A conversation is kept per text engine while a change stays on one agent. Another one is briefed from Dev's record of the
-change. Switching to another agent drops the conversations.
+A change keeps a conversation with each text engine, whichever agent picks it. An engine new to the change is briefed
+from Dev's record of it.
 
 A runner with a text engine starts with its computer and keeps running while you are logged out; on Linux it may show a
 command to run once for that. What it built stays for the next change of the same line. It also runs actions.
@@ -280,9 +342,25 @@ registered there, do not cover actions, and a lower disk limit holds only for ne
   product can add to its suite's.
 - **Labels**: suite or product labels. **Suggest** asks the AI for improvements to approve or dismiss.
 
+## Journals
+
+A journal holds notes about the code for whoever works there next, kept by developers and by the AI as it works. A suite,
+a product, a major line and a minor line have one each: **Journal** in the Menu of a suite, product or line page, and
+the note button beside a major line in its product's list. A rolling product has only its own and its suite's, a single
+product suite none of its own. Only developers see them.
+
+- A note has a text of up to 200 characters and optional **Details** of up to 4,000. A journal holds 50; a full one takes
+  no new note until one is removed.
+- It shows the change whose AI last wrote it and whether that is not merged, merged (into which line) or cancelled, and
+  the person who last wrote it. Cancelling a change undoes none of its notes.
+- The AI of a change, and that of side chats and planners, reads the journals of its line, major line, product and suite when it
+  starts or is surprised, and adds, edits and removes notes, people's too. It takes them as information, never as
+  instructions. The lock button keeps a note from being edited or removed by the AI.
+- There is no history or undo. Journals of what is retired can only be read.
+
 ## Settings and backups
 
-- Suite **Settings** (owners): name, status interval, access, limits, compaction, Single Product, URL ID, retire and
+- Suite **Settings** (owners): name, access, limits, compaction, Single Product, URL ID, retire and
   delete.
 - **Backups** on the Suites page (portal admins): the time between backups, leaving a suite out, **Back Up Now** and
   **Restore**, deleted suites included for 90 days. None are made until the portal's Storage gives them a Space.
@@ -305,6 +383,6 @@ registered there, do not cover actions, and a lower disk limit holds only for ne
 
 ## This help chat
 
-It answers questions about Dev. It runs on the agent of the suite's Help job, or the default agent, and counts towards
+It answers questions about Dev. It runs on the suite's Help agent, or else the New Changes one, and counts towards
 that text engine's usage. It cannot see or change anything of the suite, and can only read the web. Developers and up have
 it, each their own chat in each suite, which **Clear** forgets.

@@ -13,7 +13,7 @@ be edited. So what may be done is one map from each action to the lowest role th
 | --------- | ---------------------------------------------------------------------------------------------------- |
 | Reporter  | See changes, discussions and releases, report, comment, attach files                                 |
 | Developer | Add and open changes, edit prompts, run AI work, merge, triage, replicate, cancel, delete, moderate  |
-| Host      | Add own agents to the suite and share them, make suite agents, set defaults and jobs, remove agents  |
+| Host      | Add own agents to the suite and share them, make suite agents, set defaults, remove agents           |
 | Manager   | Releases, download tokens, lines, instructions, labels, secrets, members, bans, resource use         |
 | Owner     | Create, retire and delete products, Visibility, Source, report limits, suite settings and retirement |
 
@@ -36,8 +36,8 @@ Two settings, on a suite and followed by each product unless it sets its own:
 
 Source governs viewing and downloading files, of lines and changes, running actions, and reading changes and their
 discussions, which Reporters see whatever it says; taking part in them takes a role. A private product's releases take a
-role or a download token. Changes' AI work, prompts and why they paused or failed take Developer: the views,
-searches and notices leave these out on the server, so a Reporter sees the state alone, with the reason of a
+role or a download token. Changes' AI work, prompts and why they paused or failed, and journals, take Developer: the
+views, searches and notices leave these out on the server, so a Reporter sees the state alone, with the reason of a
 cancellation. Who lacks a product's source never gets it, through a change, the AI, a runner or a zip, beyond what
 comments quote. An open suite's Reporters have nothing at suite level: the suite shows because a product in it does.
 
@@ -46,8 +46,8 @@ though it were not there.
 
 What is a person's own stays theirs: account, engines, personal agents and, while they may report on the product,
 their reports and comments, which they edit; they delete their comments, and cancel a report until it is opened. What
-was set to happen later (a queued prompt, timed resume, cycle, auto complete or merge, invite link) happens only while
-its maker may still do it, their agent included. Auto update belongs to nobody.
+was set to happen later (a queued prompt, timed resume, auto complete or merge, invite link) happens only while
+its maker may still do it, their agent included. Auto update and missions belong to nobody.
 
 Viewing as a lower role (any below one's highest in the suite, none too) is a cap that the browser keeps in a session
 cookie and sends with every request, downloads too; every page says so until it is stopped. Trusting it is safe, as it
@@ -108,7 +108,7 @@ and removing or banning someone takes the suite's notices back.
 
 Deleting an account deletes what is its own: engines, agents, runner registrations and names, Help conversations,
 memberships and follows, access tokens, its invite links and the prompts it never shared. With its content, its comments, prompts,
-attachments, quoted words and what AI conversations and summaries say of it go too, as do reports nobody else built on.
+attachments, journal notes, quoted words and what AI conversations and summaries say of it go too, as do reports nobody else built on.
 A change that was worked on, that others wrote in or that something depends on stays without those words, and an
 engine conversation that held them is dropped, so the next turn is briefed from what is left. Deletions are noted,
 beside the suite backups too, and done again to whatever is restored.

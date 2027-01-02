@@ -15,21 +15,18 @@
         {
             <div class="card"><Blank Icon="spark" Text="No agents" /></div>
         }
-        <div class="bars">
+        <div class="tiles wide agent-cards">
             @foreach (AgentView agent in view.Agents)
             {
-                string id = agent.Agent.Id;
-                <Bar @key="id" Title="@agent.Agent.Name" Glyph="spark" Open="open == id" OnToggle="() => open = open == id ? null : id">
-                    <Summary><AgentSummary View="agent" /></Summary>
-                    <Actions>
-                        <More Small="true" Label="@agent.Agent.Name">
-                            <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
-                            <Act Text="Delete" Icon="close" Class="danger" Confirm="@($"Delete the agent {agent.Agent.Name}?")"
-                                 Run="@(() => Do(new RemoveAgent { AgentId = agent.Agent.Id }))" />
-                        </More>
-                    </Actions>
-                    <ChildContent><AgentLevels View="agent" /></ChildContent>
-                </Bar>
+                <AgentCard @key="agent.Agent.Id" View="agent">
+                    <Menu>
+                        <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
+                        <button type="button" @onclick="() => Edit(agent.Agent.Duplicate())"><Icon Name="copy" />Duplicate</button>
+                        <AgentPause Agent="agent" Do="request => Do(request)" />
+                        <Act Text="Delete" Icon="close" Class="danger" Confirm="@($"Delete the agent {agent.Agent.Name}?")"
+                             Run="@(() => Do(new RemoveAgent { AgentId = agent.Agent.Id }))" />
+                    </Menu>
+                </AgentCard>
             }
         </div>
     }
@@ -45,7 +42,9 @@
     private AgentsView? view;
     private AgentInfo? edited;
     private bool editing;
-    private string? open;
+
+    /// <inheritdoc />
+    protected override Watched? Watching => new() { IsOwn = true };
 
     /// <inheritdoc />
     protected override async Task Load()

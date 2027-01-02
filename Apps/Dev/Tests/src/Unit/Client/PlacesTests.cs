@@ -117,6 +117,20 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task JournalsAreForDevelopers()
+    {
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.Develop));
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Develop));
+        Assert.Equal($"{suiteUrl}?tab=journal", (await Find(suiteUrl, signedIn)).Menu.Single(link => link.Text == "Journal").Url);
+        Assert.Equal($"{productUrl}?tab=journal", (await Find(productUrl, signedIn)).Menu.Single(link => link.Text == "Journal").Url);
+
+        Answer<GetSuite, SuiteView>(Suite(true, PermissionKeys.Report));
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report));
+        Assert.DoesNotContain((await Find(suiteUrl, signedIn)).Menu, link => link.Text == "Journal");
+        Assert.DoesNotContain((await Find(productUrl, signedIn)).Menu, link => link.Text == "Journal");
+    }
+
+    [Fact]
     public async Task ALinesMenuHoldsItsUsesFilesAndDownload()
     {
         Answer<GetProduct, ProductView>(Product());
@@ -138,13 +152,58 @@ public sealed class PlacesTests
     }
 
     [Fact]
+    public async Task SideChatsAreInTheMenuOfALineForThoseWhoRunWork()
+    {
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.RunAi));
+        Assert.Equal($"{productUrl}?tab=chats", (await Find(productUrl, signedIn)).Menu.Single(link => link.Text == "Side Chats").Url);
+
+        Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report));
+        Assert.DoesNotContain((await Find(productUrl, signedIn)).Menu, link => link.Text == "Side Chats");
+
+        Answer<GetProduct, ProductView>(Product() with { Can = [PermissionKeys.SeeChanges, PermissionKeys.RunAi] });
+        Assert.DoesNotContain((await Find(productUrl, signedIn)).Menu, link => link.Text == "Side Chats");
+    }
+
+    [Fact]
+    public async Task AMissionSitsBelowItsLine()
+    {
+        string url = $"{productUrl}/missions/3";
+        Answer<GetProduct, ProductView>(Product());
+        Answer<GetCycle, CycleView>(new()
+        {
+            Summary = new()
+            {
+                Id = "c",
+                Address = url,
+                SuiteId = "s",
+                ProductId = "p",
+                ProductName = "Editor",
+                ProductAddress = productUrl,
+                LineId = "l",
+                LineName = "2.0",
+                LineAddress = lineUrl,
+                Name = "Tidy",
+                State = CycleState.Running,
+                Counts = new(),
+            },
+            Info = new() { Id = "c", ProductId = "p", LineId = "l", Name = "Tidy" },
+        });
+        Names(url, AddressKind.Cycle, "c");
+
+        Place place = await Find(url, signedIn);
+
+        Assert.Equal(("Tidy", lineUrl), (place.Title, place.Up?.Url));
+        Assert.Equal(["Suites", "Tools", "Editor", "2.0"], place.Trail.Select(link => link.Text));
+    }
+
+    [Fact]
     public async Task ARollingProductOffersWhatItsLineDoes()
     {
         Answer<GetProduct, ProductView>(Rolling(PermissionKeys.SeeChanges, PermissionKeys.Report, PermissionKeys.SeeFiles, PermissionKeys.Download));
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Uses", "Files", "Cycles", "Release API", "Members", "Settings", "Download Zip"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Uses", "Files", "Release API", "Front Page", "Members", "Settings", "Download Zip"], place.Menu.Select(link => link.Text));
         Assert.Equal($"{productUrl}/files", place.Menu.Single(link => link.Text == "Files").Url);
     }
 
@@ -169,7 +228,8 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Cycles", "Members", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Front Page", "Members", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal($"{productUrl}.git", place.Menu[0].Url);
     }
 
     [Fact]
@@ -179,7 +239,7 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn with { User = null });
 
-        Assert.Equal(["Uses", "Release API"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Uses", "Release API", "Front Page"], place.Menu.Select(link => link.Text));
     }
 
     [Fact]
@@ -189,7 +249,7 @@ public sealed class PlacesTests
 
         Place place = await Find(productUrl, signedIn);
 
-        Assert.Equal(["Uses", "Files", "Download Zip"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Uses", "Files", "Front Page", "Download Zip"], place.Menu.Select(link => link.Text));
     }
 
     [Fact]
@@ -260,7 +320,7 @@ public sealed class PlacesTests
         Place place = await Find(productUrl, signedIn);
 
         Assert.Equal(["Suites"], place.Trail.Select(link => link.Text));
-        Assert.Equal(["Cycles", "Members", "Agents", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
+        Assert.Equal(["Front Page", "Members", "Agents", "Instructions", "Labels", "Resources", "Settings"], place.Menu.Select(link => link.Text));
         Assert.Equal("s", place.SuiteId);
         Assert.Equal("s", place.HelpSuiteId);
     }

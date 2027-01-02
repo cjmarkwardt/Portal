@@ -43,11 +43,15 @@ public abstract class LiveView : ComponentBase, IDisposable
     /// <summary>Gets what identifies what is shown, so that another starts over.</summary>
     protected virtual string Key => string.Empty;
 
+    /// <summary>Gets what is shown, so that it is loaded again when that changes, or null where it is not.</summary>
+    protected virtual Watched? Watching { get; } = new();
+
     /// <inheritdoc />
     public void Dispose()
     {
         disposed = true;
         State.Changed -= Refresh;
+        State.Unfollow(this);
         Disposing();
         GC.SuppressFinalize(this);
     }
@@ -117,9 +121,11 @@ public abstract class LiveView : ComponentBase, IDisposable
             again = false;
             TaskCompletionSource loading = next;
             next = new();
+            long? since = null;
             try
             {
                 await State.Load();
+                since = State.Version;
                 string at = Key;
                 await Load();
                 if (at == Key)
@@ -151,6 +157,11 @@ public abstract class LiveView : ComponentBase, IDisposable
                 throw;
             }
 
+            if (!disposed && since is { } known)
+            {
+                Follow(known);
+            }
+
             // Shown after each loading: changes can keep arriving faster than they are loaded, such as while the AI works.
             if (!disposed)
             {
@@ -162,6 +173,18 @@ public abstract class LiveView : ComponentBase, IDisposable
 
         isLoading = false;
         next.TrySetResult();
+    }
+
+    private void Follow(long since)
+    {
+        if (Watching is { } watched)
+        {
+            State.Follow(this, watched, since, Refresh);
+        }
+        else
+        {
+            State.Unfollow(this);
+        }
     }
 
     private void Refresh()

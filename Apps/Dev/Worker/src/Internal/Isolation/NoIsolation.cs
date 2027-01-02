@@ -14,6 +14,6 @@ internal sealed class NoIsolation : IIsolation
         => Check(cancellation);
 
     /// <inheritdoc />
-    public Task Remove(CancellationToken cancellation = default)
+    public Task Remove(bool isKept, CancellationToken cancellation = default)
         => Task.CompletedTask;
 }

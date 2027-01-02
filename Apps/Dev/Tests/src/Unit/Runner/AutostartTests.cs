@@ -43,4 +43,29 @@ public sealed class AutostartTests
         Assert.Equal($"sudo loginctl enable-linger {Environment.UserName}", command);
         Assert.StartsWith("sudo -n ", ran[^1], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task ItsUserGetsACommandThatRunsThisVersionWithItsOwnFolder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string folder = Directory.CreateTempSubdirectory("devr it's-").FullName;
+        try
+        {
+            RunnerPaths paths = new(folder);
+            await new Autostart(commands.Object, paths).WriteCommand("/bin/echo", "the program");
+
+            (int code, string output) = await new Commands().Run(paths.Command, ["model-server", "two words"]);
+
+            Assert.Equal((0, "the program model-server two words"), (code, output.Trim()));
+            Assert.Contains("DEV_RUNNER_HOME=", await File.ReadAllTextAsync(paths.Command), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }

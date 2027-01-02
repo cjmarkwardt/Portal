@@ -6,7 +6,7 @@ namespace Markwardt.Portal.Dev.Worker;
 internal interface ITidier
 {
     /// <summary>
-    /// Removes old leftovers, git data and large files nothing reaches, Setup images no script asks for any longer, the
+    /// Packs what is new, removes old leftovers, git data and large files nothing reaches, Setup images no script asks for any longer, the
     /// copies of changes idle for two weeks and, near the disk limit, idle copies and caches; then gives the freed space back.
     /// </summary>
     /// <param name="space">The suite.</param>
@@ -19,38 +19,70 @@ internal interface ITidier
 }
 
 /// <inheritdoc />
-internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore repositories, ICopyStore copies, IActionsReader actions) : ITidier
+internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore repositories, ICopyStore copies, IActionsReader actions, ILfsStates states, IRemovalGate removals) : ITidier
 {
     private readonly double fullShare = 0.9;
 
     private readonly int idleDays = 14;
 
+    private readonly int readDays = 3;
+
+    private readonly TimeSpan unnamed = TimeSpan.FromDays(14);
+
+    private readonly TimeSpan unnamedWhenFull = TimeSpan.FromHours(1);
+
     private readonly string stale = """
         for folder in "$1/build" "$1/index"; do
           [ -d "$folder" ] && find "$folder" -mindepth 1 -maxdepth 1 -mtime +1 -exec sh -c 'chmod -R u+w "$@" 2>/dev/null; rm -rf "$@"' sh {} +
         done
-        [ -d "$1/shared" ] && find "$1/shared" -mindepth 2 -maxdepth 2 -mtime +3 -exec sh -c 'chmod -R u+w "$@" 2>/dev/null; rm -rf "$@"' sh {} +
+        [ -d "$1/fetched" ] && find "$1/fetched" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} +
+        for repository in "$1"/repos/*.git; do
+          [ -d "$repository" ] || continue
+          find "$repository/lfs/partial" "$repository/lfs/arriving" -type f -mtime +7 -delete 2>/dev/null
+          find "$repository/lfs/named" -type f -mtime +30 -delete 2>/dev/null
+          find "$repository/objects/pack" -name '*.keep' -mtime +1 -delete 2>/dev/null
+        done
         true
         """;
 
-    // Every step must succeed, since a list cut short would have what is still used removed.
-    private readonly string sweep = """
+    // The states of changes that ended while nothing could remove them, and on a runner, which gets what it needs of a
+    // change again, those of changes without a copy.
+    private readonly string settle = """
+        places='refs/updating/ refs/looking/ refs/pushed/'
+        [ ! -f "$1/shallow" ] || places="$places refs/starts/ refs/sent/ refs/heads/changes/"
+        git --git-dir="$1" for-each-ref --format='%(refname)' $places | while IFS= read -r name; do
+          change=${name##*/}
+          [ ! -f "$1/shallow" ] || [ ! -d "$2/gits/$change" ] || continue
+          case $name in
+            refs/updating/*) [ ! -e "$2/updates/$change" ] || continue ;;
+            refs/starts/*|refs/sent/*|refs/heads/changes/*) ;;
+            *) if git --git-dir="$1" show-ref --verify --quiet "refs/heads/changes/$change" && ! git --git-dir="$1" show-ref --verify --quiet "refs/merged/$change"; then continue; fi ;;
+          esac
+          git --git-dir="$1" update-ref -d "$name"
+        done
+        """;
+
+    // Says whether a quarter of a repository or more is reached by nothing, which reads its history and so is asked once
+    // a week, and only when it changed. What was set aside less than two weeks ago could not be removed yet.
+    private readonly string weigh = """
         set -e
-        store=$1; shift
-        [ -d "$store" ] || exit 0
+        export LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+        note=$1/dev/weighed
+        mkdir -p "$1/dev"
+        [ -z "$(find "$note" -mtime -7 2>/dev/null)" ] || exit 0
         work=$(mktemp -d)
         trap 'rm -rf "$work"' EXIT
-        : > "$work/keep"
-        for directory in "$@"; do
-          git --git-dir="$directory" cat-file --batch-all-objects --batch-check='%(objectname) %(objecttype) %(objectsize)' > "$work/all"
-          awk '$2 == "blob" && $3 > 100 && $3 < 1024 { print $1 }' "$work/all" > "$work/small"
-          git --git-dir="$directory" cat-file --batch < "$work/small" > "$work/content"
-          LC_ALL=C sed -n 's/^oid sha256:\([0-9a-f]\{64\}\)$/\1/p' "$work/content" >> "$work/keep"
-        done
-        find "$store" -type f -mtime +14 > "$work/old"
-        while IFS= read -r file; do
-          grep -qxF "${file##*/}" "$work/keep" || rm -f "$file"
-        done < "$work/old"
+        find "$1/objects/pack" -name '*.pack' -printf '%s %p\n' | while read -r size pack; do
+          [ -n "$(find "${pack%.pack}.mtimes" -mtime -14 2>/dev/null)" ] || echo "$size ${pack##*/}"
+        done | sort > "$work/packs"
+        git --git-dir="$1" for-each-ref > "$work/references"
+        state=$(cat "$work/packs" "$work/references" | sha256sum)
+        if [ "$state" != "$(cat "$note" 2>/dev/null)" ]; then
+          packed=$(awk '{ sum += $1 } END { printf "%.0f", sum }' "$work/packs")
+          reached=$(git --git-dir="$1" rev-list --all --objects --use-bitmap-index --disk-usage)
+          if [ "$packed" -gt 0 ] && [ $(((packed - reached) * 4)) -ge "$packed" ]; then echo free; exit 0; fi
+        fi
+        echo "$state" > "$note"
         """;
 
     /// <inheritdoc />
@@ -74,8 +106,9 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
             await space.Machine.Shell("touch \"$1\"", [$"{space.Root}/tidied"], cancellation);
         }
 
+        await copies.Sweep(space, readDays, false, cancellation);
         await FreeIdle(space, found, isBusy, cancellation);
-        await Evict(space, found, isBusy, cancellation);
+        await Evict(space, products, found, isWorking, isBusy, cancellation);
 
         // An image being built or about to be run is not yet known to be used, so images wait for a quiet suite.
         if (!isWorking())
@@ -89,29 +122,62 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
 
     private async Task Collect(SuiteSpace space, IReadOnlyList<string> products, IReadOnlyList<ChangeCopy> found, IReadOnlyDictionary<string, IReadOnlyList<string>> keep, CancellationToken cancellation)
     {
+        using IDisposable removing = await removals.Hold(space, cancellation);
         using IDisposable held = await space.Lock(cancellation);
 
         foreach (string product in products)
         {
+            // What was just fetched is for work that is about to start.
+            if (await IsFetching(space, product, cancellation))
+            {
+                continue;
+            }
+
             string repository = space.Repository(product);
+            await Keep(space, repository, keep.GetValueOrDefault(product) ?? [], cancellation);
+            await space.Machine.Shell(settle, [repository, space.Root], cancellation);
 
-            foreach (string commit in keep.GetValueOrDefault(product) ?? [])
+            await Pack(space, repository, cancellation);
+
+            if ((await space.Machine.Shell(weigh, [repository], cancellation)).Trim().Length > 0)
             {
-                await git.Try(space, new GitCall { Directory = repository, Arguments = ["update-ref", $"refs/releases/{commit.AsId()}", commit] }, cancellation);
+                await PackAnew(space, repository, found.Any(copy => copy.ProductId == product), cancellation);
             }
 
-            await git.Run(space, new GitCall { Directory = repository, Arguments = ["gc", "--quiet", "--prune=2.weeks.ago"] }, cancellation);
-            List<string> directories = [repository];
-
-            foreach (ChangeCopy copy in found.Where(copy => copy.ProductId == product))
-            {
-                string metadata = space.Metadata(copy.ChangeId);
-                await git.Run(space, new GitCall { Directory = metadata, Arguments = ["gc", "--quiet", "--prune=2.weeks.ago"] }, cancellation);
-                directories.Add(metadata);
-            }
-
-            await space.Machine.Shell(sweep, [$"{repository}/lfs/objects", .. directories], cancellation);
+            await states.Sweep(space, product, unnamed, cancellation);
         }
+    }
+
+    private async Task Keep(SuiteSpace space, string repository, IReadOnlyList<string> commits, CancellationToken cancellation)
+    {
+        if (commits.Count == 0)
+        {
+            return;
+        }
+
+        string prefix = "refs/releases/";
+        HashSet<string> kept = [.. (await git.Run(space, new GitCall { Directory = repository, Arguments = ["for-each-ref", "--format=%(refname)", prefix] }, cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(name => name[prefix.Length..])];
+
+        foreach (string commit in commits.Where(commit => !kept.Contains(commit)))
+        {
+            await git.Try(space, new GitCall { Directory = repository, Arguments = ["update-ref", $"{prefix}{commit.AsId()}", commit] }, cancellation);
+        }
+    }
+
+    // Puts together only as many packs as what is new asks for, which writes nothing when nothing is.
+    private async Task Pack(SuiteSpace space, string directory, CancellationToken cancellation)
+    {
+        await space.Machine.Shell("[ -z \"$(find \"$1/refs\" -type f -print -quit)\" ] || git --git-dir=\"$1\" pack-refs --all", [directory], cancellation);
+        await git.Run(space, new GitCall { Directory = directory, Arguments = ["repack", "--geometric=2", "-d", "-l", "-n", "--quiet"] }, cancellation);
+        await git.Run(space, new GitCall { Directory = directory, Arguments = ["commit-graph", "write", "--reachable", "--split", "--no-progress"] }, cancellation);
+    }
+
+    // Packs a repository anew without what nothing reaches. A copy may still use some of that, so where there are any it
+    // is only set aside, and goes once it was for two weeks.
+    private async Task PackAnew(SuiteSpace space, string repository, bool isBorrowed, CancellationToken cancellation)
+    {
+        await git.Run(space, new GitCall { Directory = repository, Arguments = ["repack", "--cruft", $"--cruft-expiration={(isBorrowed ? "2.weeks.ago" : "now")}", "-d", "-l", "-n", "--quiet"] }, cancellation);
+        await git.Run(space, new GitCall { Directory = repository, Arguments = ["commit-graph", "write", "--reachable", "--split=replace", "--no-progress"] }, cancellation);
     }
 
     // A copy is made again from its checkpoints when the change is next worked on.
@@ -137,29 +203,19 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
         return true;
     }
 
-    // What can be made again goes first, the longest unused of each kind first, until there is room.
-    private async Task Evict(SuiteSpace space, List<ChangeCopy> found, Func<string, bool> isBusy, CancellationToken cancellation)
+    private async Task<bool> IsFetching(SuiteSpace space, string product, CancellationToken cancellation)
+        => (await space.Machine.Shell("find \"$1/fetched\" -mmin -60 2>/dev/null; true", [space.Repository(product)], cancellation)).Length > 0;
+
+    // Idle copies go first with the large files only they use, and last what the next ones are made from, since without
+    // it they are written whole again.
+    private async Task Evict(SuiteSpace space, IReadOnlyList<string> products, List<ChangeCopy> found, Func<bool> isWorking, Func<string, bool> isBusy, CancellationToken cancellation)
     {
         if (await sandbox.Fill(space, cancellation) < fullShare)
         {
             return;
         }
 
-        string[] spare = (await space.Machine.Shell("for folder in \"$1\"/shared/*/* \"$1\"/prepared/*/*; do [ -d \"$folder\" ] && printf '%s %s\\n' \"$(stat -c %Y \"$folder\")\" \"$folder\"; done | sort -n | cut -d' ' -f2-", [space.Root], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (string folder in spare)
-        {
-            using (await space.Lock(cancellation))
-            {
-                await space.Machine.Shell("chmod -R u+w \"$1\" 2>/dev/null; rm -rf \"$1\" \"$1.commit\"", [folder], cancellation);
-            }
-
-            if (await sandbox.Fill(space, cancellation) < fullShare)
-            {
-                return;
-            }
-        }
-
+        await copies.Sweep(space, 0, false, cancellation);
         string[] idle = (await space.Machine.Shell("for folder in \"$1\"/gits/*; do [ -d \"$folder\" ] && printf '%s %s\\n' \"$(stat -c %Y \"$folder/dev-used\" 2>/dev/null || echo 0)\" \"${folder##*/}\"; done | sort -n | cut -d' ' -f2-", [space.Root], cancellation)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
         foreach (string change in idle)
@@ -168,6 +224,30 @@ internal sealed class Tidier(ISandbox sandbox, IGit git, IRepositoryStore reposi
             {
                 return;
             }
+        }
+
+        if (isWorking())
+        {
+            return;
+        }
+
+        using (await removals.Hold(space, cancellation))
+        {
+            foreach (string product in products)
+            {
+                using IDisposable held = await space.Lock(cancellation);
+
+                if (!await IsFetching(space, product, cancellation))
+                {
+                    await space.Machine.Shell(settle, [space.Repository(product), space.Root], cancellation);
+                    await states.Sweep(space, product, unnamedWhenFull, cancellation);
+                }
+            }
+        }
+
+        if (await sandbox.Fill(space, cancellation) >= fullShare)
+        {
+            await copies.Sweep(space, 0, true, cancellation);
         }
     }
 

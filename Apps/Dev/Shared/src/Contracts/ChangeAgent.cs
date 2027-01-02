@@ -1,19 +1,16 @@
 namespace Markwardt.Portal.Dev.Shared;
 
-/// <summary>The agent and level of a change, as its page shows them.</summary>
+/// <summary>The agent of a change, as its page shows it.</summary>
 public sealed record ChangeAgent
 {
-    /// <summary>The agent and level.</summary>
-    public required AgentPick Pick { get; init; }
+    /// <summary>The agent.</summary>
+    public required string AgentId { get; init; }
 
     /// <summary>The agent's name.</summary>
-    public required string AgentName { get; init; }
+    public required string Name { get; init; }
 
-    /// <summary>The level's name.</summary>
-    public required string LevelName { get; init; }
-
-    /// <summary>The level's usage.</summary>
-    public required LevelUsage Usage { get; init; }
+    /// <summary>Its models and usage.</summary>
+    public required AgentUsage Usage { get; init; }
 
     /// <summary>Whether it is only what would be used when work starts.</summary>
     public bool IsDefault { get; init; } = false;

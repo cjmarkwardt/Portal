@@ -71,6 +71,9 @@
     protected override string Key => ProductId;
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { IsOwn = true };
+
+    /// <inheritdoc />
     protected override void Reset()
     {
         view = null;

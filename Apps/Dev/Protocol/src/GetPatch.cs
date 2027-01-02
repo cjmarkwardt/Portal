@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Protocol;
 
 /// <summary>
-/// What a change altered, as a patch.
+/// What a change altered, as a patch without what binary files hold, cut where it is long.
 /// </summary>
 public sealed record GetPatch : IRequest<TextResult>
 {

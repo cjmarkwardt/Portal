@@ -49,6 +49,13 @@ internal interface IDevScripts
     /// <param name="cancellation">Ends the wait.</param>
     Task Show(string id, CancellationToken cancellation = default);
 
+    /// <summary>Scrolls to an element, putting it where asked.</summary>
+    /// <param name="id">Its identifier.</param>
+    /// <param name="block">Where it comes in the window: start or center.</param>
+    /// <param name="query">A media query the window has to match for anything to happen, if any.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    Task Reveal(string id, string block, string? query = null, CancellationToken cancellation = default);
+
     /// <summary>Keeps keys pressed in a dialog from doing what the browser would with them.</summary>
     /// <param name="panel">The dialog.</param>
     /// <param name="cancellation">Ends the wait.</param>
@@ -131,6 +138,10 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task Show(string id, CancellationToken cancellation = default)
         => await Call("show", cancellation, id);
+
+    /// <inheritdoc />
+    public async Task Reveal(string id, string block, string? query = null, CancellationToken cancellation = default)
+        => await Call("reveal", cancellation, id, block, query);
 
     /// <inheritdoc />
     public async Task HoldKeys(ElementReference panel, CancellationToken cancellation = default)

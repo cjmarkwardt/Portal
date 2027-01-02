@@ -41,9 +41,14 @@ public sealed class DiskTests
         string copies = Path.Combine(worker.Suite.Location, "data", "copies", "c1");
         Assert.True(Directory.Exists(copies));
 
-        CopyFreed freed = await worker.Send(new FreeCopy { Suite = worker.Suite, ChangeId = "c1" });
+        // Work is told to have ended just before it is let go of.
+        long started = Stopwatch.GetTimestamp();
+        while (!(await worker.Send(new FreeCopy { Suite = worker.Suite, ChangeId = "c1" })).IsFreed)
+        {
+            Assert.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(10), "The copy was not freed.");
+            await Task.Delay(50);
+        }
 
-        Assert.True(freed.IsFreed);
         Assert.False(Directory.Exists(copies));
         Assert.Equal("kept", await worker.Text(worker.Change("c1"), "a.txt"));
         await worker.Do("c1", "run cat a.txt > again.txt");
@@ -67,26 +72,25 @@ public sealed class DiskTests
     }
 
     [Fact]
-    public async Task FilesAreListedAndReadFromTheSuiteWithoutCopies()
+    public async Task AStateIsFoundAndItsLargeFilesReadFromWhereTheyAreAsked()
     {
         await using WorkerFixture worker = await WorkerFixture.Start();
-        await worker.Do("c1", tracked + "write a.txt words\nrun head -c 200000 /dev/urandom > big.bin\nwrite run.sh true\nrun chmod +x run.sh");
-        ListSources ask = new() { Suite = worker.Suite, Sources = [new TreeSource { Name = "app", Tree = worker.Change("c1") }] };
+        await worker.Do("c1", tracked + "write a.txt words\nrun head -c 200000 /dev/urandom > big.bin");
+        string commit = (await Git(worker, "rev-parse", "refs/heads/changes/c1")).Trim();
+        string id = Path.GetFileName(Directory.GetFiles(Path.Combine(worker.Suite.Location, "data", "repos", "p1.git", "lfs", "objects"), "*", SearchOption.AllDirectories).Single());
 
-        SourceListing listing = await worker.Send(ask);
-        SourceListing again = await worker.Send(ask);
+        SourceState state = Assert.Single((await worker.Send(new FindSources { Suite = worker.Suite, Sources = [new TreeSource { Name = "app", LineId = "l1", Tree = worker.Change("c1") }] })).Sources);
+        LfsFound named = await worker.Send(new FindLfs { Suite = worker.Suite, ProductId = "p1", Ids = [id], NamedBy = [commit] });
+        LfsFound other = await worker.Send(new FindLfs { Suite = worker.Suite, ProductId = "p1", Ids = [id], NamedBy = [(await Git(worker, "rev-parse", "refs/heads/lines/l1")).Trim()] });
+        ReadSource read = new() { Suite = worker.Suite, ProductId = "p1", Object = id, IsLfs = true };
+        byte[] whole = await worker.Read(read);
+        byte[] rest = await worker.Read(read with { Offset = 150000 });
 
-        Assert.Equal([".gitattributes", "a.txt", "big.bin", "run.sh"], listing.Files.Select(file => file.File.Path).Order(StringComparer.Ordinal));
-        Assert.Equal(listing.Files.Select(file => file.File), again.Files.Select(file => file.File));
-        Assert.True(listing.Files.Single(file => file.File.Path == "run.sh").File.IsExecutable);
-        Assert.True(listing.Files.Single(file => file.File.Path == "big.bin").IsLfs);
-
-        foreach (StoredSource file in listing.Files)
-        {
-            byte[] content = await worker.Read(new ReadSource { Suite = worker.Suite, ProductId = file.ProductId, Object = file.Object, IsLfs = file.IsLfs });
-            Assert.Equal(file.File.Size, content.Length);
-            Assert.Equal(file.File.Sha256, Convert.ToHexStringLower(SHA256.HashData(content)));
-        }
+        Assert.Equal(("app", commit, false), (state.Name, state.Commit, state.IsMerged));
+        Assert.Equal(200000, named.Sizes[id]);
+        Assert.Empty(other.Sizes);
+        Assert.Equal(id, Convert.ToHexStringLower(SHA256.HashData(whole)));
+        Assert.Equal(whole[150000..], rest);
     }
 
     [Fact]

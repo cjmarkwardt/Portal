@@ -1,6 +1,6 @@
 namespace Markwardt.Portal.Dev;
 
-/// <summary>Requests about changes and their discussions.</summary>
+/// <summary>Requests about changes.</summary>
 /// <param name="rpcStore">The state.</param>
 /// <param name="guard">Finds things.</param>
 /// <param name="access">The permissions.</param>
@@ -18,9 +18,11 @@ namespace Markwardt.Portal.Dev;
 /// <param name="pins">Records where a change starts.</param>
 /// <param name="agents">The agents.</param>
 /// <param name="agentViews">What is shown of agents.</param>
-/// <param name="voices">Names people.</param>
 /// <param name="limits">The daily limits of those with no role.</param>
-internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins, IAgents agents, IAgentViews agentViews, IVoices voices, IPostLimits limits) : IHandlers
+/// <param name="chats">The side chats.</param>
+/// <param name="journals">The journals.</param>
+/// <param name="cycles">Keep what became of their changes.</param>
+internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess access, IChangeFactory factory, IChangeMachine machine, IJobs jobs, IBriefs briefs, IViews views, IAttachments attachments, IWorkerClient worker, INotifier notifier, TimeProvider time, IRollingLines rolling, IDependencies dependencies, IPins pins, IAgents agents, IAgentViews agentViews, IPostLimits limits, ISideChats chats, IJournals journals, ICycles cycles) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -39,15 +41,6 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         rpc.Run<GetReportOptions, ReportOptions>(Options);
         rpc.Run<GetChange, ChangeView>((request, caller) => views.ChangePage(guard.Readable(request.ChangeId, caller), caller));
         rpc.Run<ListChanges, ChangeList>(List);
-        rpc.Do<AddComment>(Comment);
-        rpc.Do<EditComment>(Edit);
-        rpc.Do<DeleteComment>(Delete);
-        rpc.Do<LockDiscussion>((request, caller) =>
-        {
-            ChangeRef item = guard.Change(request.ChangeId, caller);
-            guard.Require(item.Suite, caller, PermissionKeys.Moderate, item.Product);
-            item.Change.DiscussionLocked = request.Locked;
-        });
         rpc.Do<SetTitle>(Title);
         rpc.Do<SetLabels>(Labels);
         rpc.Do<SetLine>(Line);
@@ -81,6 +74,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         rpc.Do<SetComplete>(Complete);
         rpc.Do<SetAuto>(Auto);
         rpc.Do<SetAutoUpdate>(AutoUpdate);
+        rpc.Do<SetReporting>(Reporting);
         rpc.Do<MergeChange>((request, caller) =>
         {
             ChangeRef item = guard.Change(request.ChangeId, caller);
@@ -113,6 +107,11 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             throw new DevException("Write the prompt its files go with.");
         }
 
+        if (prompt.Length == 0 && request.AnswerIds.Count > 0)
+        {
+            throw new DevException("Write the prompt the answers go with.");
+        }
+
         if (request.LineId is not null)
         {
             guard.Active(suite, product, suite.Lines.Find(request.LineId) is { } found && found.ProductId == product.Id ? found : throw DevException.Missing("The line"));
@@ -121,24 +120,28 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         attachments.Check(suite, user.Id, [.. request.DiscussionAttachmentIds, .. request.PromptAttachmentIds]);
 
         // Everything asked is checked before the change is made, so that a refusal leaves nothing behind.
-        AgentPick? pick = Settled(request, suite, product, caller);
+        string? agentId = Settled(request, suite, product, caller);
         List<DependencyData> waits = Waits(request, suite, product, caller);
+        List<AnswerData> answers = Answers(request, suite, product, caller);
 
         // Whoever reads either of the two, the AI included, is told the version.
         prompt = Seen(prompt, request.SeenInVersion);
         ChangeData change = factory.Create(suite, product, request.LineId, user.Id, Seen(discussion, request.SeenInVersion), request.DiscussionAttachmentIds, prompt, request.PromptAttachmentIds);
         change.LabelIds = Applicable(suite, product, request.LabelIds);
         change.OwnLabels = change.LabelIds.Count > 0 ? true : null;
-        change.Agent = pick;
+        change.AgentId = agentId;
         change.AutoComplete = request.AutoComplete;
         change.AutoCompleteBy = request.AutoComplete ? user.Id : null;
         change.AutoMerge = request.AutoMerge;
         change.AutoMergeBy = request.AutoMerge ? user.Id : null;
         change.AutoUpdateMinutes = request.AutoUpdateMinutes;
+        change.StatusMinutes = request.StatusMinutes;
+        change.ConfirmsPrompts = request.ConfirmsPrompts;
         change.Mode = request.Mode ?? (request.Start ? ChangeMode.Act : ChangeMode.Plan);
         change.Dependencies = waits;
         change.WasBlocked = dependencies.Unmet(suite, change).Count > 0;
         PromptData? first = change.Prepared.FirstOrDefault();
+        first?.Answers = answers;
         if (request.Start)
         {
             // The first prepared prompt is sent rather than left.
@@ -149,6 +152,18 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
 
         machine.Title(suite, change, first);
         return new() { Id = change.Id };
+    }
+
+    // What was answered about any line of the product is of use on a change of it.
+    private List<AnswerData> Answers(AddChange request, SuiteState suite, ProductData product, Caller caller)
+    {
+        if (request.AnswerIds.Count == 0)
+        {
+            return [];
+        }
+
+        guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        return [.. request.AnswerIds.Distinct().Select(id => chats.Answer(suite, caller.Require().Id, id, chat => chat.CycleId is null && suite.Lines.Find(chat.LineId)?.ProductId == product.Id))];
     }
 
     private IdResult Report(SendReport request, Caller caller)
@@ -335,7 +350,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     }
 
     // The agent a new change is put on, if one was chosen for it.
-    private AgentPick? Settled(AddChange request, SuiteState suite, ProductData product, Caller caller)
+    private string? Settled(AddChange request, SuiteState suite, ProductData product, Caller caller)
     {
         if (request.LabelIds.Count > 0)
         {
@@ -357,7 +372,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             RequireDelay(delay);
         }
 
-        if (request.Start || request.AgentId is not null || request.AutoComplete || request.AutoUpdateMinutes is not null || request.Mode is not null)
+        guard.Interval(request.StatusMinutes);
+        bool isReporting = request.StatusMinutes != 10 || !request.ConfirmsPrompts;
+        if (request.Start || request.AgentId is not null || request.AutoComplete || request.AutoUpdateMinutes is not null || request.Mode is not null || isReporting)
         {
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
         }
@@ -379,9 +396,8 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 : throw new DevException(agentViews.Open(suite).Count == 0 ? "Add an agent to the suite to start AI work." : "Choose an agent.");
         }
 
-        AgentPick pick = new() { AgentId = request.AgentId, LevelId = request.LevelId ?? agents.Find(suite, request.AgentId)?.DefaultLevelId ?? "" };
-        return agents.Level(suite, pick) is not null && agents.MayPut(suite, caller.Require().Id, pick.AgentId)
-            ? pick
+        return agents.Find(suite, request.AgentId) is not null && agents.MayPut(suite, caller.Require().Id, request.AgentId)
+            ? request.AgentId
             : throw DevException.Forbidden("That agent is not one you may choose.");
     }
 
@@ -399,7 +415,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             CanMerge = access.Has(suite.Data, caller.Id, PermissionKeys.Merge, product),
             CanDepend = access.Has(suite.Data, caller.Id, PermissionKeys.Triage, product),
             Agents = canRun ? agentViews.Choices(suite, new() { UserId = caller.Id, Product = product }) : [],
-            Default = canRun ? agents.Default(suite, product) : null,
+            DefaultAgentId = canRun ? agents.Default(suite, product) : null,
             Labels = views.Labels(suite, [product.Id]),
         };
     }
@@ -410,115 +426,39 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
     private ChangeList List(ListChanges request, Caller caller)
     {
         SuiteState suite = guard.Suite(request.SuiteId, caller);
-        IEnumerable<ChangeData> changes = suite.Changes
-            .Where(change => access.Has(suite.Data, caller.Id, PermissionKeys.SeeChanges, suite.Products.Find(change.ProductId))
+        HashSet<string> Permitted(string key) => [.. suite.Products.Where(product => access.Has(suite.Data, caller.Id, key, product)).Select(product => product.Id)];
+        HashSet<string> seen = Permitted(PermissionKeys.SeeChanges);
+        HashSet<string> working = Permitted(PermissionKeys.SeeWork);
+        string? text = string.IsNullOrWhiteSpace(request.Text) ? null : request.Text;
+        List<ChangeData> found = [.. suite.Changes.Peek()
+            .Where(change => seen.Contains(change.ProductId)
                 && (request.ProductId is null || change.ProductId == request.ProductId)
                 && (request.LineId is null || change.LineId == request.LineId)
                 && (request.State is null || change.State == request.State)
                 && (request.LabelId is null || change.LabelIds.Contains(request.LabelId))
-                && (string.IsNullOrWhiteSpace(request.Text) || change.Title.Contains(request.Text, StringComparison.OrdinalIgnoreCase)
-                    || change.Report.Contains(request.Text, StringComparison.OrdinalIgnoreCase)
-                    || (access.Has(suite.Data, caller.Id, PermissionKeys.SeeWork, suite.Products.Find(change.ProductId)) && Prompts(change, caller.Id).Any(prompt => prompt.Contains(request.Text, StringComparison.OrdinalIgnoreCase)))
-                    || $"#{change.Number}" == request.Text.Trim()));
-        return new() { Changes = [.. changes.OrderByDescending(change => change.Updated).Select(change => views.Change(suite, change, caller))] };
+                && (text is null || change.Title.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || change.Report.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || (working.Contains(change.ProductId) && Prompts(change, caller.Id).Any(prompt => prompt.Contains(text, StringComparison.OrdinalIgnoreCase)))
+                    || $"#{change.Number}" == text.Trim()))
+            .OrderByDescending(change => change.Updated)];
+        if (request.Groups.Count == 0)
+        {
+            return new() { Changes = [.. found.Select(change => views.Change(suite, change, caller))] };
+        }
+
+        List<List<ChangeData>> groups = [.. request.Groups.Select(group => group.States.Count == 0 ? found : [.. found.Where(change => group.States.Contains(change.State))])];
+        HashSet<string> given = [.. groups.Zip(request.Groups).SelectMany(pair => pair.First.Take(pair.Second.Take ?? int.MaxValue)).Select(change => change.Id)];
+        return new()
+        {
+            Changes = [.. found.Where(change => given.Contains(change.Id)).Select(change => views.Change(suite, change, caller))],
+            Counts = [.. groups.Select(group => group.Count)],
+        };
     }
 
     // A change can be reported with a prompt alone, so what was asked of the AI is searched as well.
     private IEnumerable<string> Prompts(ChangeData change, string? userId)
         => change.Prepared.Concat(change.Queued).Where(prompt => prompt.IsSeenBy(userId)).Select(prompt => prompt.Text)
             .Concat(change.Thread.Where(entry => entry.Kind == ThreadEntryKind.Prompt).Select(entry => entry.Text));
-
-    private void Comment(AddComment request, Caller caller)
-    {
-        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
-        PortalUser user = caller.Require();
-        guard.Require(suite, caller, PermissionKeys.Report, product);
-        guard.Active(suite, product);
-        if (change.DiscussionLocked && !access.Has(suite.Data, user.Id, PermissionKeys.Moderate, product))
-        {
-            throw DevException.Forbidden("The discussion is locked.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Text) && request.AttachmentIds.Count == 0)
-        {
-            throw new DevException("The comment is empty.");
-        }
-
-        if (request.File is not null)
-        {
-            guard.Require(suite, caller, PermissionKeys.SeeFiles, product);
-        }
-
-        attachments.Check(suite, user.Id, request.AttachmentIds);
-        limits.Take(suite, product, caller, false);
-        change.Comments.Add(new()
-        {
-            Id = Ids.New(),
-            AuthorId = user.Id,
-            AuthorRole = access.Actual(() => access.RoleOf(suite.Data, user.Id, product)),
-            Text = request.Text,
-            Time = time.GetUtcNow(),
-            AttachmentIds = [.. request.AttachmentIds],
-            File = request.File,
-            Line = request.Line,
-        });
-        change.CreditIds.Add(user.Id);
-        machine.Touch(change, user.Id);
-        machine.Activity(suite, change, $"{voices.Mark(user.Id)} commented", user.Id);
-    }
-
-    private void Edit(EditComment request, Caller caller)
-    {
-        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
-        CommentData comment = change.Comments.FirstOrDefault(item => item.Id == request.CommentId) ?? throw DevException.Missing("The comment");
-        guard.Require(suite, caller, PermissionKeys.Report, product);
-        guard.Active(suite, product);
-        if (comment.AuthorId != caller.Id)
-        {
-            throw DevException.Forbidden("Only its author edits a comment.");
-        }
-
-        if (change.DiscussionLocked && !access.Has(suite.Data, caller.Id, PermissionKeys.Moderate, product))
-        {
-            throw DevException.Forbidden("The discussion is locked.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Text) && comment.AttachmentIds.Count == 0)
-        {
-            throw new DevException("The comment is empty.");
-        }
-
-        comment.Text = request.Text;
-        comment.AuthorRole = access.Actual(() => access.RoleOf(suite.Data, comment.AuthorId, product));
-        machine.Touch(change, caller.Id);
-    }
-
-    private void Delete(DeleteComment request, Caller caller)
-    {
-        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
-        CommentData comment = change.Comments.FirstOrDefault(item => item.Id == request.CommentId) ?? throw DevException.Missing("The comment");
-        if (comment.AuthorId != caller.Id || !access.Has(suite.Data, caller.Id, PermissionKeys.Report, product))
-        {
-            guard.Require(suite, caller, PermissionKeys.Moderate, product);
-        }
-
-        change.Comments.Remove(comment);
-        Unquote(change, comment.Id);
-    }
-
-    // A deleted comment goes from the prompts not yet sent, and a prompt that was nothing else goes with it.
-    private void Unquote(ChangeData change, string commentId)
-    {
-        bool Emptied(PromptData prompt)
-            => prompt.Quotes.RemoveAll(quote => quote.Id == commentId) > 0 && prompt.Quotes.Count == 0 && string.IsNullOrWhiteSpace(prompt.Text) && prompt.AttachmentIds.Count == 0;
-
-        change.Prepared.RemoveAll(Emptied);
-        change.Queued.RemoveAll(Emptied);
-        if (change.Retry is { } retry && Emptied(retry))
-        {
-            change.Retry = null;
-        }
-    }
 
     // What is a person's own stays theirs: the reporter of a change may retitle it while they may report.
     private void Title(SetTitle request, Caller caller)
@@ -598,7 +538,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 PromptData? first = source.Prepared.FirstOrDefault(prompt => prompt.IsFirst && prompt.IsSeenBy(user.Id));
                 if (first is null && source.Thread.FirstOrDefault(entry => entry.Kind == ThreadEntryKind.Prompt) is { } sent)
                 {
-                    first = new() { Id = sent.Id, OwnerId = user.Id, Text = sent.Text, AuthorId = sent.WriterId ?? sent.AuthorId, AuthorRole = sent.AuthorRole, AttachmentIds = [.. sent.AttachmentIds], Quotes = [.. sent.Quotes] };
+                    first = new() { Id = sent.Id, OwnerId = user.Id, Text = sent.Text, AuthorId = sent.WriterId ?? sent.AuthorId, AuthorRole = sent.AuthorRole, IsOfCycle = sent.IsOfCycle, AttachmentIds = [.. sent.AttachmentIds], Quotes = [.. sent.Quotes], Answers = [.. sent.Answers] };
                 }
 
                 ChangeData copy = factory.Create(suite, product, request.LineId, user.Id, source.Report, source.ReportAttachmentIds, "", []);
@@ -608,7 +548,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 copy.ReporterRole = source.ReporterRole;
                 if (first is not null)
                 {
-                    copy.Prepared.Add(first with { Id = Ids.New(), IsFirst = true, LockedById = null, UserId = null, IsReturned = false, IsOfPausedWork = false, AttachmentIds = [.. first.AttachmentIds], Quotes = [.. first.Quotes] });
+                    copy.Prepared.Add(first with { Id = Ids.New(), IsFirst = true, LockedById = null, UserId = null, IsReturned = false, IsOfPausedWork = false, AttachmentIds = [.. first.AttachmentIds], Quotes = [.. first.Quotes], Answers = [.. first.Answers] });
                 }
 
                 copy.Title = source.Title;
@@ -617,8 +557,9 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
                 copy.OwnLabels = source.OwnLabels;
                 copy.OriginalId = source.OriginalId ?? source.Id;
                 copy.Mode = source.Mode;
-                string diff = changes.Length <= 200_000 ? changes : changes[..200_000] + "\n[The rest of the changes is left out.]";
-                copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{diff}";
+                copy.StatusMinutes = suite.StatusMinutes(source);
+                copy.ConfirmsPrompts = source.ConfirmsPrompts;
+                copy.History = $"This change replicates one made on another line. Make the same change here.\n\n{briefs.Digest(source)}\nThe original's file changes:\n{changes}";
                 source.OriginalId ??= source.Id;
                 machine.Title(suite, copy, copy.Prepared.FirstOrDefault());
                 machine.Touch(copy, user.Id);
@@ -736,7 +677,10 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         }
 
         machine.Stop(suite, change);
+        chats.DeleteAll(suite, change.Id);
         jobs.Forget(suite, change);
+        journals.Leave(suite, change);
+        cycles.Leave(suite, change);
         suite.Changes.Remove(change.Id);
         notifier.Withdraw($"change:{change.Id}");
         Triaged(suite, product.Id);
@@ -755,9 +699,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         {
             change.State = ChangeState.Ready;
             change.FailureReason = null;
-
-            // Marked incomplete by hand, so it must not complete itself straight away.
-            change.AutoComplete = false;
+            change.CompletionDue = false;
         }
         else
         {
@@ -802,7 +744,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         RequireDelay(minutes);
 
         // It spends what the change's agent spends, so it takes whoever may have that agent work.
-        if (agents.Of(suite, change) is { } pick && agents.Level(suite, pick) is not null && !agents.MayPrompt(suite, change, pick, user.Id))
+        if (agents.Of(suite, change) is { } agentId && agents.Find(suite, agentId) is not null && !agents.MayPrompt(suite, change, agentId, user.Id))
         {
             throw DevException.Forbidden("You may not have its agent work.");
         }
@@ -816,6 +758,32 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
         change.AutoUpdateMinutes = minutes;
         machine.Touch(change, user.Id);
         machine.AutoUpdate(suite, change);
+    }
+
+    private void Reporting(SetReporting request, Caller caller)
+    {
+        (SuiteState suite, ProductData product, ChangeData change) = guard.Change(request.ChangeId, caller);
+        PortalUser user = caller.Require();
+        guard.Active(suite, product, suite.Lines.Find(change.LineId));
+        guard.Require(suite, caller, PermissionKeys.RunAi, product);
+        if (change.State is ChangeState.Merged or ChangeState.Released or ChangeState.Cancelled)
+        {
+            throw new DevException("Nothing more happens to it.");
+        }
+
+        if (change.State == ChangeState.Report)
+        {
+            throw new DevException("Open it first.");
+        }
+
+        if (request.StatusMinutes is { } minutes)
+        {
+            guard.Interval(minutes);
+            change.StatusMinutes = minutes;
+        }
+
+        change.ConfirmsPrompts = request.ConfirmsPrompts ?? change.ConfirmsPrompts;
+        machine.Touch(change, user.Id);
     }
 
     private void Auto(SetAuto request, Caller caller)
@@ -838,6 +806,7 @@ internal sealed class ChangeHandlers(IStore rpcStore, IGuard guard, IAccess acce
             guard.Require(suite, caller, PermissionKeys.RunAi, product);
             change.AutoComplete = request.AutoComplete;
             change.AutoCompleteBy = user.Id;
+            change.CompletionDue = false;
         }
 
         if (request.AutoMerge != change.AutoMerge)

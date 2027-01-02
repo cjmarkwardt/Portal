@@ -45,8 +45,6 @@ internal sealed class GitServer(WorkerOptions options, IGit git) : IGitServer
     // What is wanted and had, one short line each: far more than any repository here has of either.
     private readonly long requestLimit = 64L * 1024 * 1024;
 
-    private readonly TimeSpan longest = TimeSpan.FromHours(1);
-
     private readonly Regex refName = new(@"^refs/(heads|tags)/[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?\z");
 
     private readonly Regex objectId = new(@"^[0-9a-f]{40,64}\z");
@@ -154,7 +152,7 @@ internal sealed class GitServer(WorkerOptions options, IGit git) : IGitServer
         {
             string head = $"refs/heads/{view.Head}";
             await File.WriteAllTextAsync(Path.Combine(served, "HEAD"), $"ref: {(refName.IsMatch(head) ? head : "refs/heads/main")}\n", cancellation);
-            await File.WriteAllTextAsync(Path.Combine(served, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n", cancellation);
+            await File.WriteAllTextAsync(Path.Combine(served, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = true\n\tbigFileThreshold = 10m\n", cancellation);
             await File.WriteAllTextAsync(Path.Combine(served, "objects", "info", "alternates"), Path.Combine(repository, "objects") + "\n", cancellation);
             string shallow = Path.Combine(repository, "shallow");
 
@@ -223,27 +221,25 @@ internal sealed class GitServer(WorkerOptions options, IGit git) : IGitServer
             }
         });
         start.UseShellExecute = false;
-        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        limit.CancelAfter(longest);
         using Process process = Process.Start(start) ?? throw new WorkerException("git did not start.");
         long written = 0;
 
         try
         {
-            Task<string> errors = process.StandardError.ReadToEndAsync(limit.Token);
-            Task feeding = Feed(process, input, limit.Token);
+            Task<string> errors = process.StandardError.ReadToEndAsync(cancellation);
+            Task feeding = Feed(process, input, cancellation);
             byte[] buffer = new byte[81920];
 
             // Copied to the end however slowly the client takes it, which holds git up rather than memory.
-            while (await process.StandardOutput.BaseStream.ReadAsync(buffer, limit.Token) is > 0 and int count)
+            while (await process.StandardOutput.BaseStream.ReadAsync(buffer, cancellation) is > 0 and int count)
             {
-                await output.WriteAsync(buffer.AsMemory(0, count), limit.Token);
+                await output.WriteAsync(buffer.AsMemory(0, count), cancellation);
                 written += count;
             }
 
             await feeding;
             string said = await errors;
-            await process.WaitForExitAsync(limit.Token);
+            await process.WaitForExitAsync(cancellation);
 
             // What git has to say of a request it refuses is in its answer, which the client reads.
             if (process.ExitCode != 0 && written == 0)

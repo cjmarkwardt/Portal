@@ -24,5 +24,8 @@ public enum RunnerQueryKind
     Image,
 
     /// <summary>List the models of an image engine.</summary>
-    ImageModels
+    ImageModels,
+
+    /// <summary>List the services linked to the account of a sign-in.</summary>
+    Connectors
 }

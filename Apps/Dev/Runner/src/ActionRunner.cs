@@ -30,7 +30,7 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
         string output = Path.Combine(paths.Temporary, job.Id);
         Directory.CreateDirectory(output);
         string? error = null;
-        List<string> handed = [];
+        List<HandedFile> handed = [];
 
         // Dev refusing the run's ticket means the run is over, so there is nothing left to do it for.
         using CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -45,7 +45,7 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
             error = await Steps(job, folder, script, output, reporter, stopped.Token);
             foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
             {
-                handed.Add(Keep(file));
+                handed.Add(new() { Name = Keep(file, out long size), Size = size, Sha256 = string.Empty });
             }
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
@@ -63,7 +63,7 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
 
         try
         {
-            await client.Send(new FinishJob { JobId = job.Id, Success = error is null, Error = error, OutputFiles = handed }, CancellationToken.None);
+            await client.Send(new FinishJob { JobId = job.Id, Success = error is null, Error = error, Files = handed }, CancellationToken.None);
         }
         catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
         {
@@ -170,8 +170,9 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
     }
 
     // Into the downloads folder, without replacing what is there.
-    private string Keep(string file)
+    private string Keep(string file, out long size)
     {
+        size = new FileInfo(file).Length;
         Directory.CreateDirectory(paths.Downloads);
         string name = Path.GetFileName(file);
         string target = Path.Combine(paths.Downloads, name);

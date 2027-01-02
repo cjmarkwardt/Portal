@@ -8,7 +8,7 @@ internal sealed record MoveJournal
     /// <summary>Gets the phase in which copies are made beside their places: the old data is the data.</summary>
     public static string Copying { get; } = "copy";
 
-    /// <summary>Gets the phase in which checked copies are put in their places: the old data is still the data.</summary>
+    /// <summary>Gets the phase in which checked copies, and what is renamed, are put in their places: the old place is still the data's.</summary>
     public static string Placing { get; } = "place";
 
     /// <summary>Gets the phase in which the old data is deleted: the new data is the data.</summary>

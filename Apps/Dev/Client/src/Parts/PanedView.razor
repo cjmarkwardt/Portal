@@ -1,0 +1,100 @@
+@* What pages share that show panes side by side on a wide window and one section at a time on a narrow one. *@
+@inherits LiveView
+
+@code {
+    private readonly HashSet<string> collapsed = [];
+    private IAsyncDisposable? watching;
+
+    /// <summary>Gets what the page has of the browser.</summary>
+    [Inject]
+    internal IDevScripts Scripts { get; set; } = default!;
+
+    /// <summary>Gets how things were last looked at.</summary>
+    [Inject]
+    internal IViewChoices Choices { get; set; } = default!;
+
+    /// <summary>Gets a value indicating whether the window is wide enough for panes, or null until that is known.</summary>
+    protected bool? IsWide { get; private set; }
+
+    /// <summary>Gets or sets a value indicating whether the details are on screen.</summary>
+    protected bool HasDetails { get; set; }
+
+    /// <summary>Gets the kind of page, whose collapsed panes are remembered apart from others'.</summary>
+    protected virtual string PaneSet => "change";
+
+    /// <summary>Gets the panes there are, from left to right.</summary>
+    protected virtual IReadOnlyList<string> Panes => [];
+
+    /// <summary>Gets the classes that say which panes are collapsed.</summary>
+    protected string CollapsedPanes => string.Concat(Panes.Where(IsCollapsed).Select(pane => $" collapsed-{pane}"));
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            collapsed.UnionWith(await Choices.FindCollapsed(PaneSet));
+            watching = await Scripts.Watch("(min-width: 75rem) and (min-height: 32rem)", matches =>
+            {
+                IsWide = matches;
+                InvokeAsync(StateHasChanged);
+            });
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Disposing()
+        => _ = watching?.DisposeAsync().AsTask();
+
+    /// <summary>Returns whether a pane is collapsed. Where all that there are were, they are all open.</summary>
+    /// <param name="pane">The pane.</param>
+    /// <returns>Whether so.</returns>
+    protected bool IsCollapsed(string pane)
+        => IsWide == true && collapsed.Contains(pane) && Panes.Any(other => !collapsed.Contains(other));
+
+    /// <summary>Gets the class of a pane that is collapsed.</summary>
+    /// <param name="pane">The pane.</param>
+    /// <returns>The class, or nothing.</returns>
+    protected string Collapsed(string pane) => IsCollapsed(pane) ? " collapsed" : string.Empty;
+
+    /// <summary>Gets what a collapsed pane shows, which expands it.</summary>
+    /// <param name="pane">The pane.</param>
+    /// <param name="title">What it is called.</param>
+    /// <param name="icon">Its icon.</param>
+    /// <returns>The bar.</returns>
+    protected RenderFragment Bar(string pane, string title, string icon)
+        => @<button type="button" class="pane-bar" title="Expand @title" aria-label="Expand @title" aria-expanded="false" @onclick="() => Collapse(pane, false)">
+            <Icon Name="@icon" /><span>@title</span>
+        </button>;
+
+    /// <summary>Gets the button that collapses a pane.</summary>
+    /// <param name="pane">The pane.</param>
+    /// <param name="title">What it is called.</param>
+    /// <param name="icon">Its icon.</param>
+    /// <returns>The button.</returns>
+    protected RenderFragment Collapser(string pane, string title, string icon)
+        => @<button type="button" class="ghost small collapser" title="Collapse @title" aria-label="Collapse @title" aria-expanded="true"
+                    disabled="@(Panes.Count(other => !IsCollapsed(other)) <= 1)" @onclick="() => Collapse(pane, true)">
+            <Icon Name="@icon" />
+        </button>;
+
+    // Heard by the script that resizes, which takes it for the one between its pane and the pane to the left.
+    /// <summary>Gets what is dragged to resize a pane and the one to its left.</summary>
+    /// <param name="label">What it is called.</param>
+    /// <returns>The separator.</returns>
+    protected RenderFragment Separator(string label)
+        => @<div class="resizer" role="separator" aria-orientation="vertical" aria-label="@label" title="Drag to resize, double-click to reset" tabindex="0"></div>;
+
+    /// <summary>Collapses or expands a pane.</summary>
+    /// <param name="pane">The pane.</param>
+    /// <param name="isCollapsed">Whether it is to be collapsed.</param>
+    /// <returns>When that is kept.</returns>
+    protected async Task Collapse(string pane, bool isCollapsed)
+    {
+        if (isCollapsed ? collapsed.Add(pane) : collapsed.Remove(pane))
+        {
+            StateHasChanged();
+            await Choices.KeepCollapsed(collapsed, PaneSet);
+        }
+    }
+}

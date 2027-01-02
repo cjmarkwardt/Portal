@@ -1,0 +1,137 @@
+@* Files as a tree whose folders are read when they are opened. *@
+@inject IDevApi Api
+@inject IDevScripts Scripts
+@if (problem is not null)
+{
+    <p class="bad pad" role="alert">@problem</p>
+}
+<ul class="list tree">
+    @foreach (FileTreeRow row in tree?.Rows ?? [])
+    {
+        FileEntry entry = row.Entry;
+        <li @key="entry.Path" style="@($"--depth:{row.Depth}")">
+            @if (entry.IsFolder)
+            {
+                <button type="button" class="item" aria-expanded="@(row.IsOpen ? "true" : "false")" @onclick="() => Toggle(entry.Path)">
+                    <span class="tree-mark"><Icon Name="@(row.IsOpen ? "down" : "forward")" /></span>
+                    <span class="folder-icon"><Icon Name="folder" /></span>
+                    <span class="item-title">@entry.Name</span>
+                    @End?.Invoke(entry)
+                </button>
+            }
+            else if (Href is not null)
+            {
+                <a class="@Style(entry)" id="@Mark(entry)" href="@Href(entry.Path)">@Named(entry)</a>
+            }
+            else
+            {
+                <button type="button" class="@Style(entry)" id="@Mark(entry)" @onclick="() => OnChoose.InvokeAsync(entry.Path)">@Named(entry)</button>
+            }
+        </li>
+    }
+</ul>
+@if (loaded && tree!.Rows.Count == 0)
+{
+    <Blank Icon="folder" Text="Empty" />
+}
+
+@code {
+    private readonly string prefix = $"tree-{Guid.NewGuid().ToString("N")[..8]}-";
+    private IFileTree? tree;
+    private (FileTarget, int)? read;
+    private string? revealed;
+    private string? sought;
+    private string? problem;
+    private bool loaded;
+
+    /// <summary>Gets or sets the files.</summary>
+    [Parameter, EditorRequired]
+    public FileTarget Target { get; set; } = default!;
+
+    /// <summary>Gets or sets what changes when the files may have, so that they are read again.</summary>
+    [Parameter]
+    public int Version { get; set; }
+
+    /// <summary>Gets or sets the file chosen.</summary>
+    [Parameter]
+    public string? Current { get; set; }
+
+    /// <summary>Gets or sets the file or folder the tree is opened at.</summary>
+    [Parameter]
+    public string? Reveal { get; set; }
+
+    /// <summary>Gets or sets what makes a file's address, where choosing one is going to it.</summary>
+    [Parameter]
+    public Func<string, string>? Href { get; set; }
+
+    /// <summary>Gets or sets what hears that a file was chosen, where it has no address.</summary>
+    [Parameter]
+    public EventCallback<string> OnChoose { get; set; }
+
+    /// <summary>Gets or sets what ends the row of a file or folder.</summary>
+    [Parameter]
+    public RenderFragment<FileEntry>? End { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (read?.Item1 != Target)
+        {
+            FileTarget target = Target;
+            tree = new FileTree(async (folder, cancellation) => (await Api.Send(new ListFiles { Target = target, Path = folder }, cancellation)).Files);
+            (read, revealed, sought, loaded) = (null, null, null, false);
+        }
+
+        if (read != (Target, Version))
+        {
+            read = (Target, Version);
+            await Ask(() => tree!.Refresh());
+            loaded = problem is null;
+        }
+
+        if (loaded && Reveal is { } path && revealed != path)
+        {
+            revealed = path;
+            await Ask(() => tree!.Reveal(path));
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Brought into view once, when the tree is opened at it.
+        if (revealed is not null && sought != revealed && tree!.Rows.Any(row => row.Entry.Path == revealed))
+        {
+            sought = revealed;
+            await Scripts.Show(prefix + revealed);
+        }
+    }
+
+    private async Task Toggle(string folder)
+        => await Ask(() => tree!.Toggle(folder));
+
+    private async Task Ask(Func<Task> ask)
+    {
+        try
+        {
+            await ask();
+            problem = null;
+        }
+        catch (DevError error)
+        {
+            problem = error.Message;
+        }
+    }
+
+    private string Style(FileEntry entry) => entry.Path == Current ? "item current" : "item";
+
+    private string Mark(FileEntry entry) => prefix + entry.Path;
+
+    private RenderFragment Named(FileEntry entry) => __builder =>
+    {
+        <span class="tree-mark"></span>
+        <span class="file-icon"><Icon Name="file" /></span>
+        <span class="item-title">@entry.Name</span>
+        @End?.Invoke(entry)
+    };
+}

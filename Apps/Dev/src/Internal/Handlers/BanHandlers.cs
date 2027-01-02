@@ -10,9 +10,10 @@ namespace Markwardt.Portal.Dev;
 /// <param name="releases">The releases.</param>
 /// <param name="actions">The runs.</param>
 /// <param name="desk">The help chats.</param>
+/// <param name="chats">The side chats.</param>
 /// <param name="notifier">The notifications.</param>
 /// <param name="time">The clock.</param>
-internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits roles, IPeople people, IRemovals removals, IChangeMachine machine, IReleases releases, IActions actions, IHelpDesk desk, INotifier notifier, TimeProvider time) : IHandlers
+internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits roles, IPeople people, IRemovals removals, IChangeMachine machine, IReleases releases, IActions actions, IHelpDesk desk, ISideChats chats, INotifier notifier, TimeProvider time) : IHandlers
 {
     /// <inheritdoc />
     public void Register(IRpc rpc)
@@ -96,6 +97,7 @@ internal sealed class BanHandlers(IGuard guard, IAccess access, IRoleLimits role
 
         desk.Stop(suite.Id, userId);
         suite.Help.Remove(userId);
+        chats.DeletePrivate(suite, userId);
         notifier.Withdraw(suite, userId);
     }
 }

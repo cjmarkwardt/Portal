@@ -23,7 +23,7 @@ public sealed class LegacyUpgradeTests
         // What is installed carries over.
         Assert.NotNull(rig.Store.Global.Runners.Find(rig.Runner.Id));
         Assert.NotNull(rig.Store.Global.Engines.Find(rig.EngineId));
-        Assert.NotNull(rig.Store.Global.Agents.Find(rig.Agent.AgentId));
+        Assert.NotNull(rig.Store.Global.Agents.Find(rig.AgentId));
         Assert.Equal(rig.SuiteId, Assert.Single((await rig.Send("owner", new ListSuites())).Suites).Id);
     }
 
@@ -76,7 +76,7 @@ public sealed class LegacyUpgradeTests
         string current = rig.Get<IRunnerDownloads>().Version("linux");
         Assert.NotEmpty(current);
 
-        RunnerJobs early = await runners.Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = "1", IsIsolationReady = true, ActiveJobIds = [], Engines = -1 });
+        RunnerJobs early = await runners.Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = "0.0.1", IsIsolationReady = true, ActiveJobIds = [], Engines = -1 });
         RunnerJobs updated = await runners.Poll(rig.Runner.Id, Rig.AppUrl, new() { Version = current, IsIsolationReady = true, ActiveJobIds = [], Engines = -1 });
 
         Assert.DoesNotContain(early.Jobs, job => job.Kind == RunnerJobKind.DropSuite);
@@ -152,7 +152,7 @@ public sealed class LegacyUpgradeTests
             state.Data.Name = "Old";
             state.Data.BackupLocation = backups;
             state.Data.LastBackup = rig.Time.GetUtcNow();
-            await new Database().Save(state.File, [.. state.All.SelectMany(documents => documents.Commit())]);
+            await new Database().Save(state.File, [.. state.All.SelectMany(documents => documents.Changes())]);
             await rig.Store.Run(() => rig.Store.Global.Suites.Add(new() { Id = id, Name = "Old", Location = location }));
             return new(id, location, backups, own, foreign);
         }

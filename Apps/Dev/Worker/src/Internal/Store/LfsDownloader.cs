@@ -6,7 +6,7 @@ namespace Markwardt.Portal.Dev.Worker;
 /// </summary>
 internal interface ILfsDownloader
 {
-    /// <summary>Downloads objects into a folder laid out as Git LFS keeps them.</summary>
+    /// <summary>Downloads the objects a folder laid out as Git LFS keeps them does not have yet.</summary>
     /// <param name="request">What to download, from where and as whom.</param>
     /// <param name="cancellation">Stops it.</param>
     /// <returns>A task that completes once all are there.</returns>
@@ -29,7 +29,7 @@ internal sealed class LfsDownloader(Func<HttpMessageHandler> connections) : ILfs
 
         try
         {
-            foreach (LfsObject[] objects in request.Objects.DistinctBy(item => item.Id).Chunk(batch))
+            foreach (LfsObject[] objects in request.Objects.DistinctBy(item => item.Id).Where(item => !IsThere(request, item)).Chunk(batch))
             {
                 Dictionary<string, (Uri Address, IReadOnlyDictionary<string, string> Headers)> found = await Ask(client, request, objects, cancellation);
 
@@ -94,31 +94,46 @@ internal sealed class LfsDownloader(Func<HttpMessageHandler> connections) : ILfs
 
         using HttpResponseMessage response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellation);
         Check(response);
-        string folder = Path.Combine(request.Folder, item.Id[..2], item.Id[2..4]);
-        Directory.CreateDirectory(folder);
-        string file = Path.Combine(folder, item.Id);
+        string file = Location(request, item);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        // Under its own name only once it is whole, as what is there is not downloaded again.
+        string partial = $"{file}.{Guid.NewGuid():N}.partial";
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long size = 0;
 
-        await using (FileStream target = File.Create(file))
-        await using (Stream source = await response.Content.ReadAsStreamAsync(cancellation))
+        try
         {
-            byte[] buffer = new byte[81920];
-
-            // No more than the pointer says is taken, whatever the server sends.
-            for (int read; size <= item.Size && (read = await source.ReadAsync(buffer, cancellation)) > 0; size += read)
+            await using (FileStream target = File.Create(partial))
+            await using (Stream source = await response.Content.ReadAsStreamAsync(cancellation))
             {
-                hash.AppendData(buffer, 0, read);
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellation);
-            }
-        }
+                byte[] buffer = new byte[81920];
 
-        if (size != item.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != item.Id)
+                // No more than the pointer says is taken, whatever the server sends.
+                for (int read; size <= item.Size && (read = await source.ReadAsync(buffer, cancellation)) > 0; size += read)
+                {
+                    hash.AppendData(buffer, 0, read);
+                    await target.WriteAsync(buffer.AsMemory(0, read), cancellation);
+                }
+            }
+
+            if (size != item.Size || Convert.ToHexStringLower(hash.GetHashAndReset()) != item.Id)
+            {
+                throw Incomplete();
+            }
+
+            File.Move(partial, file, true);
+        }
+        finally
         {
-            File.Delete(file);
-            throw Incomplete();
+            File.Delete(partial);
         }
     }
+
+    private bool IsThere(LfsDownload request, LfsObject item)
+        => new FileInfo(Location(request, item)) is { Exists: true } file && file.Length == item.Size;
+
+    private string Location(LfsDownload request, LfsObject item)
+        => Path.Combine(request.Folder, item.Id[..2], item.Id[2..4], item.Id);
 
     // The token is only for the server the repository is on, not wherever that one points.
     private void Authorize(HttpRequestMessage message, LfsDownload request)

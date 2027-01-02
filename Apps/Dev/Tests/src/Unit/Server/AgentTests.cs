@@ -1,12 +1,12 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>Agents, their levels, and how work goes to them.</summary>
+/// <summary>Agents, and how work goes to them.</summary>
 public sealed class AgentTests
 {
-    private static async Task<string> Given(Rig rig, AgentPick agent, string prompt = "Fix it.", string user = "developer")
+    private static async Task<string> Given(Rig rig, string agent, string prompt = "Fix it.", string user = "developer")
     {
         string change = await rig.Report();
-        await rig.Send(user, new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send(user, new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send(user, new SendPrompt { ChangeId = change, Text = prompt });
         return change;
     }
@@ -21,7 +21,7 @@ public sealed class AgentTests
         string one = await rig.AddEngine("One");
         string two = await rig.AddEngine("Two");
         string spare = await rig.AddEngine("Spare");
-        AgentPick agent = await rig.AddAgent("Pair", "owner", [[one, two], [spare]]);
+        string agent = await rig.AddAgent("Pair", "owner", [[one, two], [spare]]);
         async Task<string> Next() => rig.Job(await Given(rig, agent)).Engine.EngineId;
 
         List<string> used = [await Next(), await Next(), await Next()];
@@ -34,12 +34,12 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task ALevelFallsBackWhenItsEngineReachesItsLimitAndTheChangeCarriesOn()
+    public async Task AnAgentFallsBackWhenItsEngineReachesItsLimitAndTheChangeCarriesOn()
     {
         await using Rig rig = await Rig.Create();
         string one = await rig.AddEngine("One");
         string two = await rig.AddEngine("Two");
-        AgentPick agent = await rig.AddAgent("Backed", "owner", [[one], [two]]);
+        string agent = await rig.AddAgent("Backed", "owner", [[one], [two]]);
         string change = await Given(rig, agent);
         RigJob first = rig.Job(change);
         DateTimeOffset resets = rig.Time.GetUtcNow().AddHours(5);
@@ -54,20 +54,75 @@ public sealed class AgentTests
     }
 
     [Fact]
-    public async Task AnotherAgentDropsTheConversationsAndAnotherLevelKeepsThem()
+    public async Task AChangeKeepsItsConversationWithAnEngineWhicheverAgentPicksIt()
     {
         await using Rig rig = await Rig.Create();
-        AgentPick agent = await rig.AddAgent("Two levels", "owner", [rig.Level([[rig.EngineId]]), rig.Level([[rig.EngineId]], "Deep", "high")]);
-        string deep = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent.AgentId).Agent.Levels.Single(level => level.Name == "Deep").Id;
-        string change = await Given(rig, agent);
+        string other = await rig.AddEngine("Other");
+        string deep = await rig.AddAgent(rig.Named("Deep", [[rig.EngineId]], "high"), "owner");
+        string elsewhere = await rig.AddAgent("Elsewhere", "owner", [[other]]);
+        string change = await Given(rig, rig.AgentId);
         await rig.Complete(change);
-        int Forgotten() => rig.Runner.Controls.Count(control => control.Kind == RunnerJobKind.ForgetConversations && control.SessionKey == change);
+        async Task Next(string agent)
+        {
+            await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
+            await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "More." });
+        }
 
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent with { LevelId = deep } });
-        int afterLevel = Forgotten();
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = rig.Agent });
+        await Next(elsewhere);
+        await rig.Complete(change);
+        await Next(deep);
+        (IEnumerable<string> known, string? missed) = await rig.Store.Run(() =>
+            (rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!.Sessions.Keys.ToList(), rig.Store.Suite(rig.SuiteId)!.Jobs.Find(rig.Job(change).JobId)!.Missed));
 
-        Assert.Equal((0, 1), (afterLevel, Forgotten()));
+        Assert.Equal(rig.EngineId, rig.Job(change).Engine.EngineId);
+        Assert.Equal(new[] { rig.EngineId, other }.Order(), known.Order());
+        Assert.NotNull(missed);
+        Assert.DoesNotContain(rig.Runner.Controls, control => control.Kind == RunnerJobKind.ForgetConversations);
+    }
+
+    [Fact]
+    public async Task AnAgentGoesThroughTheAgentsItNamesAndNoneMayComeBackToItself()
+    {
+        await using Rig rig = await Rig.Create();
+        string spare = await rig.AddEngine("Spare");
+        AgentInfo Naming(string name, string id, params string[] agents) => new() { Id = id, Name = name, Groups = [.. agents.Select(agent => (IReadOnlyList<AgentTarget>)[new() { AgentId = agent }])] };
+        string last = await rig.AddAgent("Last", "owner", [[spare]]);
+        string middle = await rig.AddAgent(Naming("Middle", "", rig.AgentId, last), "owner");
+        string top = await rig.AddAgent(Naming("Top", "", middle), "owner");
+
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SaveAgent { Agent = Naming("Last", last, last) }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SaveAgent { Agent = Naming("Last", last, top) }));
+        string first = rig.Job(await Given(rig, top)).Engine.EngineId;
+        await Block(rig, rig.EngineId);
+        string second = rig.Job(await Given(rig, top)).Engine.EngineId;
+
+        Assert.Equal((rig.EngineId, spare), (first, second));
+    }
+
+    [Fact]
+    public async Task AgentsThatNameEachOtherAllTheSameStillHaveTheirOwnEngines()
+    {
+        await using Rig rig = await Rig.Create();
+        string one = await rig.AddAgent("One", "owner", [[rig.EngineId]]);
+        string two = await rig.AddAgent(new AgentInfo { Id = "", Name = "Two", Groups = [[new() { AgentId = one }]] }, "owner");
+
+        await rig.Store.Run(() => rig.Store.Global.Agents.Find(one)!.Groups = [[new() { AgentId = two }], [new() { EngineId = rig.EngineId }]]);
+
+        Assert.Equal(rig.EngineId, rig.Job(await Given(rig, one)).Engine.EngineId);
+        Assert.Equal(rig.EngineId, rig.Job(await Given(rig, two)).Engine.EngineId);
+    }
+
+    [Fact]
+    public async Task AnAgentShowsTheModelsOfEachGroup()
+    {
+        await using Rig rig = await Rig.Create();
+        string codex = await rig.AddEngine("Codex", provider: ProviderKind.Codex);
+        string agent = await rig.AddAgent("Backed", "owner", [[rig.EngineId], [codex]]);
+
+        AgentView view = (await rig.Send("developer", new GetSuiteAgents { SuiteId = rig.SuiteId })).Agents.Single(item => item.Agent.Id == agent);
+
+        Assert.Equal([(ProviderKind.Claude, "sonnet", "medium"), (ProviderKind.Codex, "sonnet", "medium")],
+            view.Usage.Groups.Select(group => Assert.Single(group.Models)).Select(model => (model.Provider, model.Model, model.Effort)));
     }
 
     [Fact]
@@ -78,13 +133,13 @@ public sealed class AgentTests
 
         await Assert.ThrowsAsync<DevException>(() => rig.AddAgent("Early", "developer", [[engine]]));
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
-        AgentPick agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
+        string agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
         string change = await Given(rig, agent);
         await rig.Complete(change);
         SendPrompt more = new() { ChangeId = change, Text = "More." };
         SetOthersCanUse stop = new() { ChangeId = change, Allowed = false };
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetAgent { ChangeId = change, Pick = agent }));
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new SetAgent { ChangeId = change, AgentId = agent }));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", stop));
         await rig.Send("developer", stop);
         await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", more));
@@ -121,12 +176,9 @@ public sealed class AgentTests
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         RigJob job = rig.Job(change);
         IRunnerService runners = rig.Get<IRunnerService>();
-        using (MemoryStream content = new("half done"u8.ToArray()))
-        {
-            await runners.Upload(rig.Runner.Id, job.JobId, "a.cs", content);
-        }
-
-        await runners.Report(rig.Runner.Id, new() { JobId = job.JobId, Changed = [new() { Product = "App", Path = "a.cs", Sha256 = "x", Size = 9 }], Deleted = [] });
+        await runners.Pushed(rig.Runner.Id, job.JobId, "half", await runners.Push(rig.Runner.Id, job.JobId, "half", "pack"));
+        await Assert.ThrowsAsync<DevException>(() => runners.Report(rig.Runner.Id, new() { JobId = job.JobId, Pushed = "other" }));
+        await runners.Report(rig.Runner.Id, new() { JobId = job.JobId, Pushed = "half" });
         rig.Runner.IsAway = true;
         rig.Time.Pass(TimeSpan.FromMinutes(10));
         await rig.Tick();
@@ -136,8 +188,62 @@ public sealed class AgentTests
         await rig.Tick();
 
         Assert.True(lost.CheckpointBehind);
-        Assert.Contains(rig.Worker.Of<ApplyWork>(), work => work.ChangeId == change && work.Changed.Any(file => file.Path == "a.cs"));
+        Assert.Contains(rig.Worker.Of<ApplyWork>(), work => work.ChangeId == change && work.Commit == "half");
         Assert.Null(rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!.Unapplied);
+    }
+
+    [Fact]
+    public async Task WorkThatEndsWhileTheWorkerIsAwayIsTakenInOnceItIsBack()
+    {
+        await using Rig rig = await Rig.Create();
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
+        RigJob job = rig.Job(change);
+        IRunnerService runners = rig.Get<IRunnerService>();
+        await runners.Pushed(rig.Runner.Id, job.JobId, "whole", await runners.Push(rig.Runner.Id, job.JobId, "whole", "pack"));
+        FinishJob finish = new() { JobId = job.JobId, Success = true, Summary = "Done.", Pushed = "whole" };
+        Func<object, object> applied = rig.Worker.Answers[typeof(ApplyWork)];
+
+        rig.Worker.Answers[typeof(ApplyWork)] = _ => throw new DevException("The Dev worker cannot be reached.", 503);
+        DevException later = await Assert.ThrowsAsync<DevException>(() => runners.Finish(rig.Runner.Id, finish));
+        ChangeState meanwhile = (await rig.Change(change)).Summary.State;
+        rig.Worker.Answers[typeof(ApplyWork)] = applied;
+        await runners.Finish(rig.Runner.Id, finish);
+
+        Assert.Equal(503, later.Status);
+        Assert.Equal(ChangeState.Working, meanwhile);
+        Assert.Equal(ChangeState.Ready, (await rig.Change(change)).Summary.State);
+    }
+
+    [Fact]
+    public async Task CutOffWorkIsKeptWhileTheWorkerIsAway()
+    {
+        await using Rig rig = await Rig.Create();
+        string change = await rig.Report();
+        await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
+        RigJob job = rig.Job(change);
+        IRunnerService runners = rig.Get<IRunnerService>();
+        ChangeData Stored() => rig.Store.Suite(rig.SuiteId)!.Changes.Find(change)!;
+        await runners.Pushed(rig.Runner.Id, job.JobId, "half", await runners.Push(rig.Runner.Id, job.JobId, "half", "pack"));
+        await runners.Report(rig.Runner.Id, new() { JobId = job.JobId, Pushed = "half" });
+        rig.Runner.IsAway = true;
+        rig.Time.Pass(TimeSpan.FromMinutes(10));
+        await rig.Tick();
+        Func<object, object> applied = rig.Worker.Answers[typeof(ApplyWork)];
+        rig.Worker.Answers[typeof(ApplyWork)] = _ => throw new DevException("The Dev worker cannot be reached.", 503);
+        rig.Runner.IsAway = false;
+
+        await Assert.ThrowsAsync<DevException>(async () =>
+        {
+            await rig.Tick();
+            await rig.Tick();
+        });
+        bool isKept = Stored().Unapplied is not null;
+        rig.Worker.Answers[typeof(ApplyWork)] = applied;
+        await runners.Manifest(rig.Runner.Id, Stored().JobId!);
+
+        Assert.True(isKept);
+        Assert.Null(Stored().Unapplied);
     }
 
     [Fact]
@@ -201,32 +307,8 @@ public sealed class AgentTests
         Assert.Equal((second, "second.txt"), Assert.Single(Assert.Single(rig.Runner.Sent).Attachments.Select(item => (item.Id, item.Name))));
         foreach (string id in (string[])[first, second])
         {
-            (Stream Content, long Size) found = (await runners.Blob(rig.Runner.Id, job.JobId, id))!.Value;
-            await using Stream stream = found.Content;
-            Assert.Equal("notes", await new StreamReader(stream).ReadToEndAsync());
+            Assert.Equal("notes", await File.ReadAllTextAsync((await runners.Attachment(rig.Runner.Id, job.JobId, id))!));
         }
-    }
-
-    [Theory]
-    [InlineData(null, "gpt-image-2.5-flare")]
-    [InlineData("gpt-image-2.6-sunburst", "gpt-image-2.6-sunburst")]
-    public async Task AnImageIsMadeWithTheModelOfTheLevelOrElseThatOfTheImageEngine(string? named, string used)
-    {
-        await using Rig rig = await Rig.Create();
-        string images = (await rig.Send("owner", new SaveImageEngine
-        {
-            RunnerId = rig.Runner.Id,
-            Engine = new() { Id = "", Name = "Pictures", IsLocal = true, Server = "http://localhost:7860", Model = "gpt-image-2.5-flare" },
-        })).Id;
-        AgentPick agent = await rig.AddAgent("Painter", "owner", [rig.Level([[rig.EngineId]]) with { ImageEngineId = images, ImageModel = named }]);
-        rig.Runner.Answers[RunnerQueryKind.Image] = query => new() { QueryId = query.Id, Images = ["aGVsbG8="] };
-        RigJob job = rig.Job(await Given(rig, agent, user: "owner"));
-
-        Task<ImageAnswer> making = rig.Get<IRunnerService>().Image(rig.Runner.Id, new() { JobId = job.JobId, Image = new() { Id = "1", Prompt = "A cat" } });
-        await rig.Serve(making);
-        await making;
-
-        Assert.Equal(used, rig.Runner.Asked.Single(query => query.Kind == RunnerQueryKind.Image).Image!.Model);
     }
 
     [Fact]
@@ -241,40 +323,8 @@ public sealed class AgentTests
 
         Assert.Equal("gpt-image-2.6-flare", Assert.Single((await listing).Models).Name);
         RunnerQuery asked = rig.Runner.Asked.Single(query => query.Kind == RunnerQueryKind.ImageModels);
-        Assert.Equal(((string?)null, "typed", false), (asked.EngineId, asked.ApiKey, asked.Image!.IsLocal));
+        Assert.Equal(((string?)null, "typed", false), (asked.EngineId, asked.ApiKey, asked.ImageService!.IsLocal));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("reporter", request));
         await Assert.ThrowsAsync<DevException>(() => rig.Send("developer", request));
-    }
-
-    [Fact]
-    public async Task ImagesAreMadeByTheImageEngineOfTheLevelUpToTheLimitThatHoldsForWhoAsks()
-    {
-        await using Rig rig = await Rig.Create();
-        string images = (await rig.Send("owner", new SaveImageEngine
-        {
-            RunnerId = rig.Runner.Id,
-            Engine = new() { Id = "", Name = "Pictures", IsLocal = true, Server = "http://localhost:7860", LimitImages = 2, SharedImages = 1 },
-        })).Id;
-        AgentPick agent = await rig.AddAgent("Painter", "owner", [rig.Level([[rig.EngineId]]) with { ImageEngineId = images, ImageQuality = "High" }]);
-        rig.Runner.Answers[RunnerQueryKind.Image] = query => new() { QueryId = query.Id, Images = ["aGVsbG8="] };
-        async Task<ImageAnswer> Make(RigJob job, string id)
-        {
-            Task<ImageAnswer> making = rig.Get<IRunnerService>().Image(rig.Runner.Id, new() { JobId = job.JobId, Image = new() { Id = id, Prompt = "A cat" } });
-            await rig.Serve(making);
-            return await making;
-        }
-
-        RigJob others = rig.Job(await Given(rig, agent));
-        RigJob own = rig.Job(await Given(rig, agent, user: "owner"));
-        ImageAnswer first = await Make(others, "1");
-        ImageAnswer refused = await Make(others, "2");
-        ImageAnswer allowed = await Make(own, "3");
-
-        Assert.True(others.Handed.MakesImages);
-        Assert.Equal("aGVsbG8=", Assert.Single(first.Images));
-        Assert.Contains("at its limit", refused.Problem, StringComparison.Ordinal);
-        Assert.Single(allowed.Images);
-        RunnerQuery asked = rig.Runner.Asked.First(query => query.Kind == RunnerQueryKind.Image);
-        Assert.Equal(("High", true, "A cat"), (asked.Image!.Quality, asked.Image.IsLocal, asked.Image.Prompt));
     }
 }

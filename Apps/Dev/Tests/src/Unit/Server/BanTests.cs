@@ -21,7 +21,6 @@ public sealed class BanTests
             Name = "Suite",
             Source = Source.Developers,
             Visibility = Visibility.Open,
-            StatusMinutes = 5,
         });
 
     // Banned once they have used the suite from an address of theirs.

@@ -14,4 +14,7 @@ public sealed record RunnerAccount
 
     /// <summary>Whether it takes an API key.</summary>
     public bool UsesKey { get; init; }
+
+    /// <summary>The address of its local model server.</summary>
+    public string? Server { get; init; }
 }

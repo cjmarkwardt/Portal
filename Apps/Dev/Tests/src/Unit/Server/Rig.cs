@@ -53,7 +53,7 @@ internal sealed class Rig : IAsyncDisposable
     public string EngineId { get; private set; } = "";
 
     /// <summary>The owner's agent, which is the suite's default.</summary>
-    public AgentPick Agent { get; private set; } = null!;
+    public string AgentId { get; private set; } = "";
 
     public List<PortalInvite> Invites { get; } = [];
 
@@ -94,7 +94,7 @@ internal sealed class Rig : IAsyncDisposable
     {
         Runner.Id = (await RunnerRig.Register(this, "owner", "Rig")).Id;
         EngineId = await AddEngine("Claude");
-        Agent = await AddAgent("Daily", "owner", [[EngineId]]);
+        AgentId = await AddAgent("Daily", "owner", [[EngineId]]);
     }
 
     /// <summary>Puts an engine of a user on a runner, by default the rig's, without the requests that would.</summary>
@@ -115,25 +115,25 @@ internal sealed class Rig : IAsyncDisposable
         return id;
     }
 
-    /// <summary>A level of engines, in groups that take turns and fall back, each with the model sonnet.</summary>
-    public AgentLevel Level(IReadOnlyList<IReadOnlyList<string>> groups, string name = "Standard", string? effort = "medium")
+    /// <summary>A new agent of engines, in groups that take turns and fall back, each with the model sonnet.</summary>
+    public AgentInfo Named(string name, IReadOnlyList<IReadOnlyList<string>> groups, string? effort = "medium")
         => new()
         {
-            Id = Ids.New(),
+            Id = "",
             Name = name,
             Groups = [.. groups.Select(group => (IReadOnlyList<AgentTarget>)[.. group.Select(engine => new AgentTarget { EngineId = engine, Model = "sonnet", Effort = effort })])],
         };
 
-    /// <summary>A personal agent with one level, added to the suite and by default shared with it.</summary>
-    public async Task<AgentPick> AddAgent(string name, string user, IReadOnlyList<IReadOnlyList<string>> groups, bool isShared = true)
-        => await AddAgent(name, user, [Level(groups)], isShared);
+    /// <summary>A personal agent of engines, added to the suite and by default shared with it.</summary>
+    public Task<string> AddAgent(string name, string user, IReadOnlyList<IReadOnlyList<string>> groups, bool isShared = true)
+        => AddAgent(Named(name, groups), user, isShared);
 
-    /// <summary>A personal agent, its first level the default, added to the suite and by default shared with it.</summary>
-    public async Task<AgentPick> AddAgent(string name, string user, IReadOnlyList<AgentLevel> levels, bool isShared = true)
+    /// <summary>A personal agent, added to the suite and by default shared with it.</summary>
+    public async Task<string> AddAgent(AgentInfo agent, string user, bool isShared = true)
     {
-        string id = (await Send(user, new SaveAgent { Agent = new() { Id = "", Name = name, DefaultLevelId = levels[0].Id, Levels = levels } })).Id;
+        string id = (await Send(user, new SaveAgent { Agent = agent })).Id;
         await Send(user, new AddSuiteAgent { SuiteId = SuiteId, AgentId = id, IsShared = isShared });
-        return new() { AgentId = id, LevelId = levels[0].Id };
+        return id;
     }
 
     /// <summary>Starts the module again from what it saved.</summary>
@@ -141,6 +141,15 @@ internal sealed class Rig : IAsyncDisposable
     {
         await App.DisposeAsync();
         Start(false, null);
+    }
+
+    /// <summary>Starts a listening module again at the address it had, with the worker it had.</summary>
+    /// <param name="socket">The worker's socket.</param>
+    public async Task RestartListening(string socket)
+    {
+        string url = App.Urls.First();
+        await App.DisposeAsync();
+        Start(true, socket, url);
     }
 
     public PortalUser AddUser(string id, params string[] permissions)
@@ -235,6 +244,9 @@ internal sealed class Rig : IAsyncDisposable
         await Serve(Ticked());
     }
 
+    /// <summary>The version a runner has to be of to be given work.</summary>
+    public string RunnerVersion => Get<IRunnerDownloads>().Version("linux") is { Length: > 0 } version ? version : "1.0.0";
+
     public Task<ChangeView> Change(string id, string user = "owner")
         => Send(user, new GetChange { ChangeId = id });
 
@@ -258,13 +270,58 @@ internal sealed class Rig : IAsyncDisposable
         => Runner.Jobs.Last(job => job.ChangeId == changeId && job.Kind == kind);
 
     /// <summary>Has the runner start and complete the job last started for a change.</summary>
-    public async Task Complete(string changeId, JobKind kind = JobKind.Work, string summary = "Done.")
+    public Task Complete(string changeId, JobKind kind = JobKind.Work, string summary = "Done.", WorkReport? report = null)
+        => Complete(Job(changeId, kind), summary, report);
+
+    /// <summary>Has the runner fail the job last started for a change.</summary>
+    public async Task Fail(string changeId, JobKind kind = JobKind.Work, string problem = "It broke.")
     {
-        RigJob job = Job(changeId, kind);
-        Worker.Emit(job.JobId, WorkerEventKind.Started);
-        Worker.Emit(job.JobId, WorkerEventKind.Completed, item => item with { Text = summary, Commit = "commit-" + job.JobId, HasChanges = true });
+        Worker.Emit(Job(changeId, kind).JobId, WorkerEventKind.Failed, item => item with { Text = problem });
         await Pump();
     }
+
+    /// <summary>The settings of a new mission of the rig's line, which picks every minute.</summary>
+    public CycleInfo Cycle(string name = "Tidy")
+        => new() { Id = "", ProductId = ProductId, LineId = LineId, Name = name, IntervalMinutes = 1 };
+
+    /// <summary>Starts a mission as a developer, or as another.</summary>
+    public async Task<string> AddCycle(CycleInfo? cycle = null, string message = "", string user = "developer")
+        => (await Send(user, new SaveCycle { Cycle = cycle ?? Cycle(), Message = message })).Id;
+
+    /// <summary>A mission's page.</summary>
+    public Task<CycleView> Mission(string id, string user = "developer")
+        => Send(user, new GetCycle { CycleId = id });
+
+    /// <summary>The job a mission's planner was last given.</summary>
+    public RigJob Planned(JobKind kind = JobKind.Pick)
+        => Runner.Jobs.Last(job => job.Kind == kind && job.CycleId is not null);
+
+    /// <summary>A planner's answer that picks changes of these titles.</summary>
+    public string Picks(params string[] titles)
+        => JsonSerializer.Serialize(new { changes = titles.Select(title => new { title, prompt = $"Do {title}." }) });
+
+    /// <summary>Has a mission's planner pick changes once it is due, and gives the changes made, the newest last.</summary>
+    public async Task<IReadOnlyList<ChangeSummary>> Pick(params string[] titles)
+    {
+        int asked = Runner.Jobs.Count(job => job.Kind == JobKind.Pick);
+        HashSet<string> before = [.. (await Send("owner", new ListChanges { SuiteId = SuiteId })).Changes.Select(change => change.Id)];
+        await Tick();
+        Assert.Equal(asked + 1, Runner.Jobs.Count(job => job.Kind == JobKind.Pick));
+        await Complete(Planned(), Picks(titles));
+        return [.. (await Send("owner", new ListChanges { SuiteId = SuiteId })).Changes.Where(change => !before.Contains(change.Id)).OrderBy(change => change.Number)];
+    }
+
+    /// <summary>Has the runner start and complete a job.</summary>
+    public async Task Complete(RigJob job, string summary = "Done.", WorkReport? report = null)
+    {
+        Worker.Emit(job.JobId, WorkerEventKind.Started);
+        Worker.Emit(job.JobId, WorkerEventKind.Completed, item => item with { Text = summary, Commit = "commit-" + job.JobId, HasChanges = true, Report = report });
+        await Pump();
+    }
+
+    /// <summary>Has the runner answer what asked for a change's title and labels.</summary>
+    public Task Describe(string changeId, string? title, params string[]? labels)
+        => Complete(changeId, JobKind.Title, JsonSerializer.Serialize(new ChangeDescription { Title = title, Labels = labels }, DevJson.Options));
 
     /// <summary>Has the rig's runner end the release script it was last given, handing back a file where it built.</summary>
     public async Task<RunnerJob> Ran(bool isSuccess = true, string file = "app.dll", bool isBroken = false)
@@ -285,7 +342,7 @@ internal sealed class Rig : IAsyncDisposable
             JobId = job.Id,
             Success = isSuccess,
             Error = isSuccess ? null : "It broke.",
-            OutputFiles = isBuilt ? [file] : [],
+            Files = isBuilt ? [new() { Name = file, Size = 5, Sha256 = Convert.ToHexStringLower(SHA256.HashData("built"u8)) }] : [],
             IsUnprompted = isBroken,
         });
         await Serve(finishing);
@@ -310,10 +367,40 @@ internal sealed class Rig : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await stopping.CancelAsync();
-        await App.DisposeAsync();
-        stopping.Dispose();
-        Directory.Delete(Folder, true);
+        try
+        {
+            await CheckSaved();
+        }
+        finally
+        {
+            await App.DisposeAsync();
+            stopping.Dispose();
+            Directory.Delete(Folder, true);
+        }
     }
+
+    // Only the records a request used are compared and saved, so after every test all of them must be as stored.
+    private async Task CheckSaved()
+    {
+        if (InMaintenance)
+        {
+            return;
+        }
+
+        List<(string File, IReadOnlyList<IDocuments> Kept, IReadOnlyList<IDocuments> Stored)> all = await Store.Run(
+            () => Store.Suites.Select(suite => (suite.File, suite.All, new SuiteState(suite.Id, suite.Location).All)).Append((Path.Combine(Folder, "data", "dev.db"), Store.Global.All, new GlobalState().All)).ToList());
+        foreach ((string file, IReadOnlyList<IDocuments> kept, IReadOnlyList<IDocuments> stored) in all.Where(item => File.Exists(item.File)))
+        {
+            await new Database().Load(file, stored);
+            foreach ((IDocuments memory, IDocuments disk) in kept.Zip(stored))
+            {
+                Assert.Equal(Written(disk), Written(memory));
+            }
+        }
+    }
+
+    private IReadOnlyList<string> Written(IDocuments documents)
+        => [.. ((System.Collections.IEnumerable)documents).Cast<object>().Select(item => JsonSerializer.Serialize(item, item.GetType(), DevJson.Options)).Order(StringComparer.Ordinal)];
 
     private async Task Ticked()
     {
@@ -321,7 +408,7 @@ internal sealed class Rig : IAsyncDisposable
         await Get<IScheduler>().Settle();
     }
 
-    private void Start(bool listen, string? socket)
+    private void Start(bool listen, string? socket, string url = "http://127.0.0.1:0")
     {
         Mock<IPortalUsers> directory = new();
         directory.Setup(item => item.List(It.IsAny<CancellationToken>())).ReturnsAsync(() => [.. users.Values.Where(user => !Disabled.Contains(user.Id))]);
@@ -351,7 +438,7 @@ internal sealed class Rig : IAsyncDisposable
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production", ContentRootPath = Folder });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseUrls(url);
         builder.Services.AddSingleton<IStartupFilter>(new Identity(users));
 
         // As the portal puts a module into its app: the module's services, and the portal as the module sees it.

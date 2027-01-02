@@ -35,7 +35,7 @@ Files, a report's copies too, are the portal's message files group, so they are 
 to. A file is uploaded on its own, as the raw request body, before the message that carries it, so that it streams
 to disk, a large one in parts. Until it is sent only its uploader reaches it, taking it off removes it at once, and one left for a day is
 removed. It is offered only as a download of unknown type under a sandboxing policy, so that nothing a stranger
-uploaded runs on the portal's origin.
+uploaded runs on the portal's origin. A download that broke off can go on from there.
 
 A file expires a week after it is sent: the message stays and says so. Limits on size per file, per day and per
 week (100, 200 and 500 MB to start with) are counted for the account and, apart, for the hash of the IP address,

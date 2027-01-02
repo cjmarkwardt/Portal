@@ -16,7 +16,9 @@ internal interface IAccountStop
 /// <param name="access">The permissions.</param>
 /// <param name="machine">The change states.</param>
 /// <param name="releases">The releases.</param>
-internal sealed class AccountStop(IStore store, IPeople people, IAccess access, IChangeMachine machine, IReleases releases) : IAccountStop
+/// <param name="jobs">The jobs.</param>
+/// <param name="cycles">The missions, whose planners may be on such an engine.</param>
+internal sealed class AccountStop(IStore store, IPeople people, IAccess access, IChangeMachine machine, IReleases releases, IJobs jobs, ICycles cycles) : IAccountStop
 {
     /// <inheritdoc />
     public async Task Stop(string userId, CancellationToken cancellation = default)
@@ -32,7 +34,12 @@ internal sealed class AccountStop(IStore store, IPeople people, IAccess access, 
                     Later(suite, userId);
                     foreach (JobData job in suite.Jobs.Where(job => job.EngineId is { } engine && engines.Contains(engine)).ToList())
                     {
-                        if (job.ReleaseId is null)
+                        if (job.CycleId is not null)
+                        {
+                            jobs.Cancel(suite, job);
+                            cycles.Ended(suite, job, null, "Its engine's owner was disabled.", true);
+                        }
+                        else if (job.ReleaseId is null)
                         {
                             machine.CutOff(suite, job, "Its engine's owner was disabled.");
                         }
@@ -97,12 +104,6 @@ internal sealed class AccountStop(IStore store, IPeople people, IAccess access, 
                 change.MergeRetryAt = null;
                 machine.Note(change, "The merge was taken back: who asked for it was disabled.");
             }
-        }
-
-        foreach (CycleData cycle in suite.Products.SelectMany(product => product.Cycles).Where(cycle => cycle.UserId == userId && !cycle.IsPaused))
-        {
-            cycle.IsPaused = true;
-            cycle.Problem = "Who set it was disabled.";
         }
     }
 }

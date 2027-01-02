@@ -20,6 +20,12 @@ public sealed record SendPrompt : IRequest<Done>
     /// </summary>
     public IReadOnlyList<string>? QuoteIds { get; init; }
 
+    /// <summary>
+    /// The answers of side chats to attach, or null to leave the prompt's as they are. One already attached stays as
+    /// it was attached, whether or not its chat is still there.
+    /// </summary>
+    public IReadOnlyList<string>? AnswerIds { get; init; }
+
     /// <summary>Attached files.</summary>
     public IReadOnlyList<string> AttachmentIds { get; init; } = [];
 

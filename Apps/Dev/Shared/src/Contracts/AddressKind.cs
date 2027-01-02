@@ -17,4 +17,10 @@ public enum AddressKind
 
     /// <summary>A release.</summary>
     Release,
+
+    /// <summary>A mission.</summary>
+    Cycle,
+
+    /// <summary>A product's git address, which a browser shows the product's front page at; the id is the product's.</summary>
+    Git,
 }

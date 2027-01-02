@@ -16,7 +16,6 @@ public sealed class PostLimitTests
             Source = Source.Developers,
             ReportLimit = reports,
             CommentLimit = comments,
-            StatusMinutes = 5,
         });
         rig.AddUser("second");
         return rig;

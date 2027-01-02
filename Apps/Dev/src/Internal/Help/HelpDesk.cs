@@ -68,12 +68,16 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
             Provider = leaf.Engine.Provider,
             EngineId = leaf.Engine.Id,
             SignInId = leaf.Engine.SignInId,
+            Address = leaf.Engine.Address,
             Server = leaf.Engine.Server,
+            IsOnePromptAtATime = leaf.Engine.IsOnePromptAtATime,
+            ContextTokens = leaf.Engine.ContextTokens,
             Model = leaf.Model,
             Effort = leaf.Effort,
             Prompt = prompt,
             Instructions = instructions,
             AllowsWeb = true,
+            Shape = AnswerShape.Of<HelpAnswer>(),
         };
         Task task = Task.Run(() => Ask((suiteId, userId), runnerId, question, asking, stopping, cancellation), CancellationToken.None);
         answering[task] = true;
@@ -110,6 +114,18 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
         stopped.Dispose();
     }
 
+    private void Told(KeyValuePair<(string SuiteId, string UserId), CancellationTokenSource> own, string? activity)
+        => _ = store.Run(
+            () =>
+            {
+                // Another question may have taken the place of this one since.
+                if (asked.Contains(own) && store.Suite(own.Key.SuiteId)?.Help.Find(own.Key.UserId) is { } kept)
+                {
+                    kept.Activity = activity;
+                }
+            },
+            CancellationToken.None);
+
     private async Task Ask((string SuiteId, string UserId) chat, string runnerId, RunnerQuery question, CancellationTokenSource asking, CancellationToken stopping, CancellationToken cancellation = default)
     {
         KeyValuePair<(string SuiteId, string UserId), CancellationTokenSource> own = new(chat, asking);
@@ -119,7 +135,7 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
             string? problem;
             try
             {
-                answer = await asks.Ask(runnerId, question, patience, cancellation);
+                answer = await asks.Ask(runnerId, question, patience, activity => Told(own, activity), cancellation);
                 problem = answer.Problem;
             }
             catch (OperationCanceledException)
@@ -148,6 +164,7 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
                     if (answer is not null && store.Global.Engines.Find(question.EngineId) is { } used)
                     {
                         limits.Record(used, answer.Tokens, answer.Usage);
+                        limits.Came(used, question.Model, answer.Model);
                     }
 
                     // A cleared chat no longer has the question this answers.
@@ -162,10 +179,11 @@ internal sealed class HelpDesk(IStore store, IRunnerAsks asks, IEngineLimits lim
                         return;
                     }
 
+                    kept.Activity = null;
                     kept.Problem = problem;
                     if (problem is null)
                     {
-                        kept.Messages.Add(new() { IsAnswer = true, Text = answer!.Text ?? "", Time = time.GetUtcNow() });
+                        kept.Messages.Add(new() { IsAnswer = true, Text = AnswerShape.Read<HelpAnswer>(answer!.Text)?.Answer ?? answer.Text ?? "", Time = time.GetUtcNow() });
                     }
                 },
                 CancellationToken.None);

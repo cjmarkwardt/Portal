@@ -1,0 +1,49 @@
+@* The missions at the top of a list of changes; those with nothing left to say are behind a link. *@
+@inherits LiveView
+@if (cycles.Count > 0)
+{
+    <div class="cycle-bars">
+        @foreach (CycleSummary cycle in cycles.Where(cycle => cycle.IsCurrent || all))
+        {
+            <CycleBar @key="cycle.Id" Cycle="cycle" ShowProduct="@(ProductId is null)" ShowLine="@(LineId is null)" Do="@(request => Do(request))" />
+        }
+        @if (cycles.Count(cycle => !cycle.IsCurrent) is > 0 and int rest)
+        {
+            <button type="button" class="link small" aria-expanded="@(all ? "true" : "false")" @onclick="() => all = !all">@(all ? "Hide Finished Missions" : $"{rest} Finished {(rest == 1 ? "Mission" : "Missions")}")</button>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<CycleSummary> cycles = [];
+    private bool all;
+
+    /// <summary>Gets or sets the suite.</summary>
+    [Parameter, EditorRequired]
+    public string SuiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the product whose missions alone are shown, or null for all.</summary>
+    [Parameter]
+    public string? ProductId { get; set; }
+
+    /// <summary>Gets or sets the line whose missions alone are shown, or null for all.</summary>
+    [Parameter]
+    public string? LineId { get; set; }
+
+    /// <inheritdoc />
+    protected override string Key => $"{SuiteId} {ProductId} {LineId}";
+
+    /// <inheritdoc />
+    protected override Watched? Watching => ProductId is null ? new() { SuiteId = SuiteId } : new() { ProductId = ProductId };
+
+    /// <inheritdoc />
+    protected override void Reset()
+    {
+        cycles = [];
+        all = false;
+    }
+
+    /// <inheritdoc />
+    protected override async Task Load()
+        => cycles = (await Api.Send(new ListCycles { SuiteId = SuiteId, ProductId = ProductId, LineId = LineId })).Cycles;
+}

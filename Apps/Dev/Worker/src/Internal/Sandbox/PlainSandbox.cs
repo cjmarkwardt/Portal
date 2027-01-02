@@ -25,6 +25,10 @@ internal sealed class PlainSandbox(ISuiteDisk disk, IHostTools tools) : ISandbox
         => throw Refused();
 
     /// <inheritdoc />
+    public Task<IWorkEnvironment> Browse(SuiteSpace space, string key, IReadOnlyList<UsedFolder> folders, CancellationToken cancellation = default)
+        => throw Refused();
+
+    /// <inheritdoc />
     public Task<CommandResult> Run(ActionRun run, CancellationToken cancellation = default)
         => throw Refused();
 

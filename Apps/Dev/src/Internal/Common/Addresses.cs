@@ -24,6 +24,13 @@ internal interface IAddresses
     /// <returns>The path.</returns>
     string Change(SuiteState suite, ChangeData change);
 
+    /// <summary>A cycle's, by its number.</summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="product">The product.</param>
+    /// <param name="cycle">The cycle.</param>
+    /// <returns>The path.</returns>
+    string Cycle(SuiteState suite, ProductData product, CycleData cycle);
+
     /// <summary>A line's, by its version. A rolling product's line has no page of its own, so it is the product's.</summary>
     /// <param name="suite">The suite.</param>
     /// <param name="line">The line.</param>
@@ -72,6 +79,10 @@ internal sealed class Addresses : IAddresses
         => $"{Under(suite, suite.Products.Find(change.ProductId)!)}/changes/{change.Number}";
 
     /// <inheritdoc />
+    public string Cycle(SuiteState suite, ProductData product, CycleData cycle)
+        => $"{Under(suite, product)}/missions/{cycle.Number}";
+
+    /// <inheritdoc />
     public string Line(SuiteState suite, LineData line)
     {
         ProductData product = suite.Products.Find(line.ProductId)!;
@@ -97,8 +108,8 @@ internal sealed class Addresses : IAddresses
 
     /// <inheritdoc />
     public ReleaseData? Shown(SuiteState suite, string productId, string version)
-        => suite.Releases.Where(release => release.ProductId == productId && release.Version == version)
-            .OrderByDescending(release => release.IsPublished).ThenByDescending(release => release.Time).FirstOrDefault();
+        => suite.Releases.Find(suite.Releases.Peek().Where(release => release.ProductId == productId && release.Version == version)
+            .OrderByDescending(release => release.IsPublished).ThenByDescending(release => release.Time).FirstOrDefault()?.Id);
 
     // What is below a product names it, so where that is the suite's one product "-" stands in its place.
     private string Under(SuiteState suite, ProductData product)

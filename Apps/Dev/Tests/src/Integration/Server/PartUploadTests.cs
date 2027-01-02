@@ -36,6 +36,7 @@ public sealed class PartUploadTests
         Attachment attachment = whole.Deserialize<Attachment>(DevJson.Options)!;
         Assert.Equal(("big.bin", 5L), (attachment.Name, attachment.Size));
         Assert.Equal([1, 2, 3, 4, 5], await client.GetByteArrayAsync($"{DevRoutes.Attachments}/{attachment.Id}"));
+        Assert.Empty(Directory.GetFiles(rig.Folder, "*.part", SearchOption.AllDirectories));
     }
 
     [Theory]
@@ -87,18 +88,19 @@ public sealed class PartUploadTests
         runner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", paired.Token);
         string engine = await new RunnerRig(rig, paired.ComputerId).Engine("developer");
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Host });
-        AgentPick agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
+        string agent = await rig.AddAgent("Mine", "developer", [[engine]], false);
         string change = await rig.Report();
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         using HttpResponseMessage polling = await runner.PostAsync(
             DevRoutes.Runner + nameof(PollJobs),
-            JsonContent.Create(new PollJobs { Version = "1.0.0", IsIsolationReady = true }, options: DevJson.Options));
+            JsonContent.Create(new PollJobs { Version = rig.RunnerVersion, IsIsolationReady = true }, options: DevJson.Options));
         RunnerJob job = (await polling.Content.ReadFromJsonAsync<RunnerJobs>(DevJson.Options))!.Jobs.Single(item => item.Kind == RunnerJobKind.Work);
         string path = $"{DevRoutes.RunnerUpload}{job.Id}?name=big.bin";
 
         (_, JsonElement first) = await Post(runner, path, 0, 4, [1, 2]);
         (HttpStatusCode status, _) = await Post(runner, path, 2, 4, [3, 4]);
+        using HttpResponseMessage whole = await runner.PostAsync($"{DevRoutes.RunnerUpload}{job.Id}?name=small.bin", new ByteArrayContent([5]));
         (HttpStatusCode escaping, _) = await Post(runner, $"{DevRoutes.RunnerUpload}{job.Id}?name=..%2Fevil", 0, 1, [1]);
         (HttpStatusCode huge, _) = await Post(runner, path, 0, 3L * 1024 * 1024 * 1024, [1]);
 
@@ -108,5 +110,10 @@ public sealed class PartUploadTests
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, huge);
         string taken = Assert.Single(Directory.GetFiles(rig.Folder, "big.bin", SearchOption.AllDirectories));
         Assert.Equal([1, 2, 3, 4], await File.ReadAllBytesAsync(taken));
+
+        // One sent in parts ends up where one sent at once does, and nothing else is left of it.
+        string small = Assert.Single(Directory.GetFiles(rig.Folder, "small.bin", SearchOption.AllDirectories));
+        Assert.Equal(Path.GetDirectoryName(small), Path.GetDirectoryName(taken));
+        Assert.Empty(Directory.GetFiles(rig.Folder, "*.part", SearchOption.AllDirectories));
     }
 }

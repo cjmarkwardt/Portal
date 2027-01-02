@@ -21,6 +21,9 @@ public sealed record AddChange : IRequest<IdResult>
     /// <summary>The first prompt for the AI.</summary>
     public string Prompt { get; init; } = "";
 
+    /// <summary>The answers of side chats about the product's lines attached to the prompt.</summary>
+    public IReadOnlyList<string> AnswerIds { get; init; } = [];
+
     /// <summary>Files attached to the prompt.</summary>
     public IReadOnlyList<string> PromptAttachmentIds { get; init; } = [];
 
@@ -39,6 +42,12 @@ public sealed record AddChange : IRequest<IdResult>
     /// <summary>The delay of auto update in minutes, 0 for none, or null to leave it off.</summary>
     public int? AutoUpdateMinutes { get; init; }
 
+    /// <summary>About how many minutes lie between the reports of the AI while it works, 0 for none.</summary>
+    public int StatusMinutes { get; init; } = 10;
+
+    /// <summary>Whether the AI first says what it understood of a prompt.</summary>
+    public bool ConfirmsPrompts { get; init; } = true;
+
     /// <summary>The mode set by hand, or null for Plan, or Act where work starts at once.</summary>
     public ChangeMode? Mode { get; init; }
 
@@ -50,7 +59,4 @@ public sealed record AddChange : IRequest<IdResult>
 
     /// <summary>The agent chosen, or null for the default.</summary>
     public string? AgentId { get; init; }
-
-    /// <summary>The level chosen.</summary>
-    public string? LevelId { get; init; }
 }

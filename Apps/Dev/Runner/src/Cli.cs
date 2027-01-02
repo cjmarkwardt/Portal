@@ -1,7 +1,7 @@
 namespace Markwardt.Portal.Dev.Runner;
 
 /// <summary>
-/// The runner's commands: <c>install url code</c>, <c>run</c> and <c>uninstall</c>.
+/// The runner's commands: <c>install url</c>, <c>run</c>, <c>model-server</c> and <c>uninstall</c>.
 /// </summary>
 /// <param name="paths">Where things are.</param>
 /// <param name="output">Where to write.</param>
@@ -26,16 +26,24 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
                 case ["run"]:
                     await Work(http, commands, autostart, cancellation);
                     return 0;
+                case ["model-server"]:
+                    await ListServers(cancellation);
+                    return 0;
+                case ["model-server", string server, string command]:
+                    await SetServer(server, command, cancellation);
+                    return 0;
                 case ["uninstall"]:
                     await autostart.Remove(cancellation);
                     await RemoveIsolation(http, commands, cancellation);
                     File.Delete(paths.Config);
+                    File.Delete(paths.ModelServers);
+                    File.Delete(paths.Command);
                     Delete(paths.Accounts);
                     Delete(Path.Combine(paths.Worker, "sign-ins"));
                     output.WriteLine("Uninstalled.");
                     return 0;
                 default:
-                    output.WriteLine("Usage: dev-runner install <address> | run | uninstall");
+                    output.WriteLine("Usage: dev-runner install <address> | run | model-server [<address> <command>] | uninstall");
                     return 2;
             }
         }
@@ -62,12 +70,32 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
                 MachineId = saved is { MachineId.Length: > 0 } ? saved.MachineId : Guid.NewGuid().ToString("N"),
                 Registrations = saved?.Url.TrimEnd('/') == url.TrimEnd('/') ? saved.Registrations : [],
                 Limits = saved?.Limits ?? new(),
+                EnginesGone = saved?.EnginesGone,
+                Layout = saved?.Layout ?? 0,
             },
             cancellation);
 
         Dotnet dotnet = new(paths, commands, http);
         string program = Path.Combine(AppContext.BaseDirectory, "dev-runner.dll");
         output.WriteLine(await autostart.Start(await dotnet.Sdk(cancellation), program, cancellation) ?? "Installed. Open Agents in Dev on this computer.");
+    }
+
+    private async Task ListServers(CancellationToken cancellation = default)
+    {
+        IReadOnlyDictionary<string, string> commands = await new ModelServers(paths).All(cancellation);
+        foreach ((string address, string command) in commands)
+        {
+            output.WriteLine($"{address}  {command}");
+        }
+
+        output.WriteLine(commands.Count > 0 ? "Give one an empty command (\"\") to remove it." : "The runner starts no model server.");
+    }
+
+    private async Task SetServer(string server, string command, CancellationToken cancellation = default)
+    {
+        paths.Create();
+        string address = await new ModelServers(paths).Set(server, command, cancellation);
+        output.WriteLine(string.IsNullOrWhiteSpace(command) ? $"The server at {address} is no longer started." : $"The server at {address} is started when it does not answer.");
     }
 
     private async Task RemoveIsolation(HttpClient http, ICommands commands, CancellationToken cancellation = default)
@@ -103,11 +131,25 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             config = await configs.Change(saved => saved! with { MachineId = Guid.NewGuid().ToString("N") }, cancellation);
         }
 
+        // Written here rather than at the installation, as an update is installed by the version before it.
+        if (Environment.ProcessPath is { } program && Path.GetFileNameWithoutExtension(program) == "dotnet")
+        {
+            await autostart.WriteCommand(program, Path.Combine(AppContext.BaseDirectory, "dev-runner.dll"), cancellation);
+        }
+
         Dotnet dotnet = new(paths, commands, http);
         await using LocalWorker worker = new(paths, dotnet);
         AccountStore accounts = new(paths);
-        CopyStore copies = new(paths);
+        ModelServers servers = new(paths);
+        GitTool git = new(paths, commands, http);
+        Repositories repositories = new(paths, git);
+        StateFetcher fetcher = new(new PackProtocol());
+        CopyStore copies = new(paths, repositories, fetcher);
+        ContentStore contents = new(paths);
         WorkerFeed feed = new(worker);
+        JournalRelay journals = new(worker);
+        ImageRelay images = new(paths, worker);
+        IsolationState isolation = new(worker);
         DevAddress address = new(config.Url, url => new DevClient(http, url, string.Empty), configs, TimeProvider.System, output);
         DevClient Client(string token) => new(http, address.Url, token);
         Agent agent = new(
@@ -115,12 +157,17 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             configs,
             Client,
             copies,
+            repositories,
+            contents,
+            git,
             new ActionRunner(paths, dotnet, copies, new Desktop(commands, Environment.GetEnvironmentVariable), new Network("api.nuget.org", 443, TimeSpan.FromSeconds(3))),
-            new WorkRunner(paths, worker, accounts, feed),
-            new ScriptRunner(paths, worker, copies, feed),
-            new AskRunner(worker, accounts),
-            new EngineDesk(worker, accounts, output),
-            new IsolationState(worker),
+            new WorkRunner(paths, worker, accounts, servers, feed, fetcher, new WorkPusher(worker), journals, images, TimeProvider.System),
+            new ScriptRunner(paths, worker, fetcher, contents, feed),
+            new AskRunner(paths, worker, accounts, servers, fetcher, feed, journals),
+            new EngineDesk(worker, accounts, servers, feed, images, output),
+            isolation,
+            new IsolationKeeper(paths, configs, isolation, worker, TimeProvider.System),
+            new LayoutUpgrade(paths, configs),
             worker,
             new Updater(paths, Client(string.Empty), dotnet, autostart),
             autostart,

@@ -17,17 +17,17 @@ public sealed class WorkTests
     {
         await using Rig rig = await Rig.Create();
         (string change, RigJob job) = await Working(rig);
-        foreach (string said in (string[])["Looking.", "Done it.\nCHANGE-TITLE: Fix it"])
+        foreach (string said in (string[])["Looking.", "Done it.\nIt sorts."])
         {
             rig.Worker.Emit(job.JobId, WorkerEventKind.Status, item => item with { Text = said });
         }
 
         await rig.Pump();
-        await rig.Complete(change, summary: "Done it.\nCHANGE-TITLE: Fix it");
+        await rig.Complete(change, summary: "Done it.\nIt sorts.");
 
         ChangeView view = await rig.Change(change);
         Assert.Equal(
-            [(ThreadEntryKind.Prompt, "Fix it."), (ThreadEntryKind.Status, "Looking."), (ThreadEntryKind.Summary, "Done it.")],
+            [(ThreadEntryKind.Prompt, "Fix it."), (ThreadEntryKind.Status, "Looking."), (ThreadEntryKind.Summary, "Done it.\nIt sorts.")],
             view.Thread.Select(entry => (entry.Kind, entry.Text)));
     }
 
@@ -132,16 +132,15 @@ public sealed class WorkTests
     }
 
     [Fact]
-    public async Task ASwitchOfLevelAppliesToAPromptThatIsRetried()
+    public async Task ASwitchOfAgentAppliesToAPromptThatIsRetried()
     {
         await using Rig rig = await Rig.Create();
-        AgentPick agent = await rig.AddAgent("Two", "owner", [rig.Level([[rig.EngineId]], "Quick", "low"), rig.Level([[rig.EngineId]], "Careful", "high")]);
-        string careful = (await rig.Send("owner", new GetAgents())).Agents.Single(item => item.Agent.Id == agent.AgentId).Agent.Levels[1].Id;
+        string careful = await rig.AddAgent(rig.Named("Careful", [[rig.EngineId]], "high"), "owner");
         (string change, RigJob job) = await Working(rig);
         rig.Worker.Emit(job.JobId, WorkerEventKind.Failed, item => item with { Text = "Not signed in.", IsUnprompted = true });
         await rig.Pump();
 
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent with { LevelId = careful } });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = careful });
         await rig.Send("developer", new ResumeWork { ChangeId = change });
 
         Assert.Equal("high", rig.Job(change).Engine.Effort);
@@ -152,9 +151,9 @@ public sealed class WorkTests
     {
         await using Rig rig = await Rig.Create();
         string other = await rig.AddEngine("Other");
-        AgentPick agent = await rig.AddAgent("Other", "owner", [[other]]);
+        string agent = await rig.AddAgent("Other", "owner", [[other]]);
         string change = await rig.Report();
-        await rig.Send("developer", new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send("developer", new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send("developer", new SendPrompt { ChangeId = change, Text = "Fix it." });
         rig.Worker.Emit(rig.Job(change).JobId, WorkerEventKind.Failed, item => item with { Text = "Broke.", IsUnprompted = true });
         await rig.Pump();
@@ -185,15 +184,14 @@ public sealed class WorkTests
     }
 
     [Fact]
-    public async Task ModelAndEffortAreThoseOfTheLevel()
+    public async Task ModelAndEffortAreThoseOfTheAgent()
     {
         await using Rig rig = await Rig.Create();
-        AgentLevel level = new() { Id = Ids.New(), Name = "Big", Groups = [[new() { EngineId = rig.EngineId, Model = "opus", Effort = "high" }]] };
-        AgentPick big = await rig.AddAgent("Big", "owner", [level]);
+        string big = await rig.AddAgent(new AgentInfo { Id = "", Name = "Big", Groups = [[new() { EngineId = rig.EngineId, Model = "opus", Effort = "high" }]] }, "owner");
 
         (_, RigJob usual) = await Working(rig);
         string other = await rig.Report();
-        await rig.Send("developer", new SetAgent { ChangeId = other, Pick = big });
+        await rig.Send("developer", new SetAgent { ChangeId = other, AgentId = big });
         await rig.Send("developer", new SendPrompt { ChangeId = other, Text = "Fix it." });
 
         Assert.Equal(("sonnet", "medium"), (usual.Engine.Model, usual.Engine.Effort));
@@ -201,7 +199,7 @@ public sealed class WorkTests
     }
 
     [Fact]
-    public async Task CancellingALoopAndACycleWhoseMakerLostThePermissionStops()
+    public async Task ACancelledLoopStops()
     {
         await using Rig rig = await Rig.Create();
         string change = await rig.Report();
@@ -210,15 +208,6 @@ public sealed class WorkTests
         await rig.Complete(change);
         rig.Time.Pass(TimeSpan.FromMinutes(11));
         await rig.Tick();
-        Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
-
-        await rig.Send("developer", new SaveCycle { Cycle = new() { Id = "", ProductId = rig.ProductId, LineId = rig.LineId, Name = "Tidy", Text = "Tidy." } });
-        await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = "developer", Role = Role.Reporter });
-        await rig.Tick();
-
-        CycleInfo cycle = Assert.Single((await rig.Send("owner", new GetProduct { ProductId = rig.ProductId })).Cycles);
-        Assert.NotNull(cycle.Problem);
-        await rig.Send("owner", new RemoveCycle { ProductId = rig.ProductId, CycleId = cycle.Id });
         Assert.Single(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
     }
 }

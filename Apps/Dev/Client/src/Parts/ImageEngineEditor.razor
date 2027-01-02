@@ -18,19 +18,10 @@
         <label for="image-key">API Key</label>
         <input id="image-key" type="password" autocomplete="off" @bind="apiKey" @bind:after="ReadModels" placeholder="@(Engine?.HasKey == true ? "Saved" : string.Empty)" />
     }
-    @* The list arrives after the dialog opens, so each option says whether it is the one: the select alone forgets. *@
-    <label for="image-model">Model</label>
-    <select id="image-model" value="@model" @onchange="args => model = (string)args.Value!">
-        <option value="">@offered.ImageDefault(isLocal)</option>
-        @foreach (ModelOption option in offered?.Models ?? [])
-        {
-            <option value="@option.Name" @key="option.Name" selected="@(option.Name == model)">@option.Name.AsImageModel</option>
-        }
-        @if (model.Length > 0 && offered?.Models.Any(option => option.Name == model) != true)
-        {
-            <option value="@model" selected>@model.AsImageModel</option>
-        }
-    </select>
+    <div class="limit-fields">
+        @Picker("image-fast", "Fast Model", "Flare", fast, value => fast = value)
+        @Picker("image-strong", "Strong Model", "Sunburst", strong, value => strong = value)
+    </div>
     @if (isReading)
     {
         <p class="muted small">Listing models...</p>
@@ -38,6 +29,14 @@
     else if (offered?.Problem is { } problem)
     {
         <p class="muted small">@problem</p>
+    }
+    @if (gone.Count > 0)
+    {
+        <p class="muted small">@Listed(gone) @(gone.Count == 1 ? "is" : "are") no longer offered, so Automatic takes over.</p>
+    }
+    @if (Opaque is { Count: > 0 } opaque)
+    {
+        <p class="muted small">@(isLocal ? "Local models" : Listed(opaque)) cannot make transparent backgrounds, so the AI is not offered them.</p>
     }
     <div class="limit-fields">
         <div>
@@ -62,7 +61,9 @@
     private string name = string.Empty;
     private string server = string.Empty;
     private string apiKey = string.Empty;
-    private string model = string.Empty;
+    private string fast = string.Empty;
+    private string strong = string.Empty;
+    private IReadOnlyList<string> gone = [];
     private ModelList? offered;
     private bool isLocal;
     private bool isReading;
@@ -87,6 +88,11 @@
     [Parameter]
     public EventCallback OnClose { get; set; }
 
+    private IEnumerable<string> Picked => new[] { fast, strong }.Where(name => name.Length > 0).Distinct();
+
+    // The AI can ask for a transparent background only where both models can make one.
+    private IReadOnlyList<string> Opaque => [.. Picked.Where(name => offered?.Models.Any(option => option.Name == name && option.IsOpaque) == true)];
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
@@ -101,14 +107,34 @@
         limit = Engine.LimitImages;
         shared = Engine.SharedImages;
         period = Engine.LimitPeriodHours;
-        model = Engine.Model ?? string.Empty;
+        (fast, strong) = (Engine.FastModel ?? string.Empty, Engine.StrongModel ?? string.Empty);
         await ReadModels();
     }
+
+    private string Listed(IEnumerable<string> models)
+        => string.Join(" and ", models.Select(name => name.AsImageModel));
+
+    // The list arrives after the dialog opens, so each option says whether it is the one: the select alone forgets.
+    private RenderFragment Picker(string id, string label, string newest, string value, Action<string> choose)
+        => @<div>
+            <label for="@id">@label</label>
+            <select id="@id" value="@value" @onchange="args => choose((string)args.Value!)">
+                <option value="">@(isLocal ? "Choose" : $"Automatic ({newest})")</option>
+                @foreach (ModelOption option in offered?.Models ?? [])
+                {
+                    <option value="@option.Name" @key="option.Name" selected="@(option.Name == value)">@option.Name.AsImageModel</option>
+                }
+                @if (value.Length > 0 && offered?.Models.Any(option => option.Name == value) != true)
+                {
+                    <option value="@value" selected>@value.AsImageModel</option>
+                }
+            </select>
+        </div>;
 
     private async Task KindChosen(string kind)
     {
         isLocal = kind == localKind;
-        model = string.Empty;
+        (fast, strong) = (string.Empty, string.Empty);
         await ReadModels();
     }
 
@@ -116,7 +142,7 @@
     private async Task ReadModels()
     {
         int reading = ++asked;
-        offered = null;
+        (offered, gone) = (null, []);
         isReading = isLocal ? server.Length > 0 : apiKey.Length > 0 || Engine?.HasKey == true;
         if (!isReading)
         {
@@ -145,6 +171,12 @@
         if (reading == asked)
         {
             (offered, isReading) = (list, false);
+            if (!isLocal && list.Models.Count > 0)
+            {
+                gone = [.. Picked.Where(name => list.Models.All(option => option.Name != name))];
+                (fast, strong) = (gone.Contains(fast) ? string.Empty : fast, gone.Contains(strong) ? string.Empty : strong);
+            }
+
             StateHasChanged();
         }
     }
@@ -170,7 +202,8 @@
                 Name = name,
                 IsLocal = isLocal,
                 Server = isLocal ? server : null,
-                Model = model.Length > 0 ? model : null,
+                FastModel = fast.Length > 0 ? fast : null,
+                StrongModel = strong.Length > 0 ? strong : null,
                 ApiKey = !isLocal && apiKey.Length > 0 ? apiKey : null,
                 LimitImages = limit,
                 SharedImages = shared,

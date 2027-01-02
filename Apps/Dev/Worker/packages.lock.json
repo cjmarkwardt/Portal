@@ -4,13 +4,27 @@
     "net10.0": {
       "Markwardt.LiveAi": {
         "type": "Direct",
-        "requested": "[2.3.2, )",
-        "resolved": "2.3.2",
-        "contentHash": "8LsyxXiT+2fI0+QFEqbovB0dTLVLWVL8m0NJh/5twlCwaEWigkRASntWLek2oJKzotgMTiPCVfCKZKByx0LXOg=="
+        "requested": "[4.0.0, )",
+        "resolved": "4.0.0",
+        "contentHash": "9S3s14oN+Xqe7+FvvHueNcqr34H8bRE1BXfWkaj8BZtgevFq4L+eamu5x0VD7lmKobtIiRtb9QXSG5L8abKg1A=="
+      },
+      "Markwardt.LiveAi.Speech": {
+        "type": "Direct",
+        "requested": "[4.0.0, )",
+        "resolved": "4.0.0",
+        "contentHash": "q4e79VJiRDcQU/gzMIzaSiLnwdgn5cTDdZztGNki5b+r+gPzQgRbrvncENiaHHIOzVHWrERMNSqyOEWvLjh5+g==",
+        "dependencies": {
+          "Whisper.net": "1.9.0",
+          "Whisper.net.Runtime": "1.9.0"
+        }
+      },
+      "Microsoft.Extensions.AI.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "PHeuDm2tC6wJPEQvleUr2kNQaIMNqSf3aEbzkIPlZyQ0+0SYI9SwXVLdGD1NPBI+xB+Vb2lxZKhrFlIf9kP9WA=="
       },
       "Whisper.net": {
-        "type": "Direct",
-        "requested": "[1.9.0, )",
+        "type": "Transitive",
         "resolved": "1.9.0",
         "contentHash": "oIDi3oa+EYQgPdAsGxEZJmheUuyHI8imN4GUE0rA2xme38uiImE8pqJNYvKsseug3+2Dp9dOud38fl159kROIA==",
         "dependencies": {
@@ -18,18 +32,12 @@
         }
       },
       "Whisper.net.Runtime": {
-        "type": "Direct",
-        "requested": "[1.9.0, )",
+        "type": "Transitive",
         "resolved": "1.9.0",
         "contentHash": "Fl+kWm+7/EA+Q0KsYrWZlS42MHOxYVK96VpBZy0yLWMwMFwSSMiXzCxosxSm8vSVhYuqGeBK4IOOLTL9FSTsZg==",
         "dependencies": {
           "Whisper.net.Runtime.Metal": "1.9.0"
         }
-      },
-      "Microsoft.Extensions.AI.Abstractions": {
-        "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "PHeuDm2tC6wJPEQvleUr2kNQaIMNqSf3aEbzkIPlZyQ0+0SYI9SwXVLdGD1NPBI+xB+Vb2lxZKhrFlIf9kP9WA=="
       },
       "Whisper.net.Runtime.Metal": {
         "type": "Transitive",

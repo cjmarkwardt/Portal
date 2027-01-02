@@ -1,12 +1,8 @@
-@* The agents of a suite: those Hosts added and the suite's own, and for who manages them, the defaults and jobs. *@
+@* The agents of a suite: those Hosts added and the suite's own, and for who manages them, the default of each use. *@
 @inherits LiveView
 <Loading Loaded="Loaded" Problem="@Problem">
     @if (view is not null)
     {
-        @if (refusal is not null)
-        {
-            <p class="bad" role="alert">@refusal</p>
-        }
         <div class="suite-agents@(view.CanManage ? " managed" : null)">
             <div>
                 <div class="section-head">
@@ -29,35 +25,32 @@
             @if (view.CanManage)
             {
                 <div>
-                    <h2>Default</h2>
-                    <div class="card">
-                        <label>@(view.IsSingle ? "Agent" : "Suite")</label>
-                        <AgentLevelPicker @key="attempt" Agents="view.Open" Value="view.Default" EmptyText="None" Label="Default Agent" SuiteId="@SuiteId"
-                                          ValueChanged="pick => SaveDefault(null, pick)" />
-                        @if (!view.IsSingle)
+                    <div class="section-head">
+                        <h2>Defaults</h2>
+                        @if (!view.IsSingle && view.Products.Count > 0)
                         {
-                            @foreach (ProductDefault product in view.Products)
-                            {
-                                <label @key="product.ProductId">@product.ProductName</label>
-                                <AgentLevelPicker @key="(product.ProductId, attempt)" Agents="view.Open" Value="product.Pick" EmptyText="Suite Default" Label="@($"Default Agent Of {product.ProductName}")"
-                                                  SuiteId="@SuiteId" ValueChanged="pick => SaveDefault(product.ProductId, pick)" />
-                            }
+                            <select aria-label="Defaults Of" value="@(Product?.ProductId ?? string.Empty)" @onchange="args => productId = (string)args.Value!">
+                                <option value="">Suite</option>
+                                @foreach (ProductDefaults product in view.Products)
+                                {
+                                    <option value="@product.ProductId" @key="product.ProductId">@product.ProductName</option>
+                                }
+                            </select>
                         }
                     </div>
-                    <h2>Jobs</h2>
                     <div class="card flush">
                         <ul class="list">
-                            @foreach (SuiteJobKind kind in Enum.GetValues<SuiteJobKind>())
+                            @foreach (DefaultUse item in Enum.GetValues<DefaultUse>().Where(item => Product is null || item != DefaultUse.Help))
                             {
-                                string named = view.Open.Named(Groups(kind));
-                                <li class="with-links" @key="kind">
+                                string named = view.Open.Named(GroupsOf(item));
+                                <li class="with-links" @key="item">
                                     <div class="item">
                                         <span class="item-text">
-                                            <span class="item-title">@Titled(kind)</span>
-                                            <span class="item-meta">@(named.Length > 0 ? named : "Default")</span>
+                                            <span class="item-title">@item.Titled</span>
+                                            <span class="item-meta">@(named.Length > 0 ? named : Empty(item))</span>
                                         </span>
                                     </div>
-                                    <span class="links"><button type="button" class="quiet small" @onclick="() => Assign(kind)">Edit</button></span>
+                                    <span class="links"><button type="button" class="quiet small" aria-label="@($"Edit {item.Titled}")" @onclick="() => EditDefault(item)">Edit</button></span>
                                 </li>
                             }
                         </ul>
@@ -86,6 +79,10 @@
             </select>
             <label class="check"><input type="checkbox" class="switch" @bind="isShared" />Share With Suite</label>
             <label class="check"><input type="checkbox" class="switch" @bind="othersCanUse" disabled="@isShared" />Others Can Use My Changes</label>
+            @if (isShared && Along(view.Addable.FirstOrDefault(agent => agent.Agent.Id == addedId)) is { } along)
+            {
+                <p class="muted small">@along</p>
+            }
             <p class="muted small">@scriptsNote</p>
         }
     </FormDialog>
@@ -94,20 +91,26 @@
 {
     <AgentEditor Agent="edited" SuiteId="@SuiteId" Agents="view.Targets" Saved="Reload" OnClose="() => editing = false" />
 }
-@if (job is { } assigned && view is not null)
+@if (use is { } edit && view is not null)
 {
-    <FormDialog Title="@Titled(assigned)" Wide="true" OnSubmit="SaveJob" OnClose="() => job = null">
-        <p class="muted">With nothing assigned it uses the default.</p>
-        @if (assigned == SuiteJobKind.Release)
+    <FormDialog Title="@(Product is { } of ? $"{edit.Titled} · {of.ProductName}" : edit.Titled)" Wide="@(edit != DefaultUse.NewChanges)" OnSubmit="SaveDefault" OnClose="() => use = null">
+        @if (edit == DefaultUse.NewChanges)
         {
-            <p class="muted small">@scriptsNote</p>
+            <AgentPicker Agents="view.Open" @bind-Value="single" EmptyText="@Empty(edit)" Label="@edit.Titled" SuiteId="@SuiteId" />
         }
-        <PickGroups Groups="jobGroups" Agents="view.Open" SuiteId="@SuiteId" />
+        else
+        {
+            @if (edit == DefaultUse.Releases)
+            {
+                <p class="muted small">@scriptsNote</p>
+            }
+            <PickGroups Groups="groups" Agents="view.Open" EmptyText="@Empty(edit)" SuiteId="@SuiteId" />
+        }
     </FormDialog>
 }
 
 @code {
-    private readonly string scriptsNote = "In the Release job's agent, a text engine's owner also runs the suite's scripts and can read the secrets given to them.";
+    private readonly string scriptsNote = "The owner of a text engine in a Releases agent also runs the suite's scripts and can read the secrets given to them.";
     private SuiteAgentsView? view;
     private AgentInfo? edited;
     private bool editing;
@@ -115,10 +118,10 @@
     private bool isShared;
     private bool othersCanUse = true;
     private string addedId = string.Empty;
-    private SuiteJobKind? job;
-    private List<List<TargetDraft>> jobGroups = [];
-    private string? refusal;
-    private int attempt;
+    private string productId = string.Empty;
+    private DefaultUse? use;
+    private List<List<TargetDraft>> groups = [];
+    private string? single;
 
     /// <summary>Gets or sets the suite.</summary>
     [Parameter, EditorRequired]
@@ -128,18 +131,23 @@
     protected override string Key => SuiteId;
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { SuiteId = SuiteId };
+
+    /// <inheritdoc />
     protected override void Reset()
     {
         view = null;
         editing = false;
         adding = false;
-        job = null;
-        refusal = null;
+        productId = string.Empty;
+        use = null;
     }
 
     /// <inheritdoc />
     protected override async Task Load()
         => view = await Api.Send(new GetSuiteAgents { SuiteId = SuiteId });
+
+    private ProductDefaults? Product => view?.Products.FirstOrDefault(product => product.ProductId == productId);
 
     private RenderFragment Cards(bool suite)
     {
@@ -152,28 +160,8 @@
             <div class="tiles wide">
                 @foreach (AgentView agent in shown)
                 {
-                    <div class="card" @key="agent.Agent.Id">
-                        <div class="section-head">
-                            <h3>
-                                <Icon Name="spark" />@agent.Agent.Name
-                                @if (agent.Owner is not null)
-                                {
-                                    <span class="muted small"><Who Person="agent.Owner" /></span>
-                                }
-                                @if (agent.IsShared && !agent.IsSuite)
-                                {
-                                    <span class="badge accent">Shared</span>
-                                }
-                            </h3>
-                            @if (agent.CanShare || agent.CanRemove || (agent.IsSuite && agent.CanEdit))
-                            {
-                                <More Small="true" Label="@agent.Agent.Name">
-                                    @Menu(agent)
-                                </More>
-                            }
-                        </div>
-                        <AgentLevels View="agent" SuiteId="@SuiteId" />
-                    </div>
+                    <AgentCard @key="agent.Agent.Id" View="agent" SuiteId="@SuiteId"
+                               Menu="@(agent.CanShare || agent.CanRemove || (agent.IsSuite && agent.CanEdit) ? Menu(agent) : null)" />
                 }
             </div>
         </text>;
@@ -183,13 +171,15 @@
         => @<text>
             @if (agent.CanShare && !agent.IsSuite)
             {
-                <Act Text="Share With Suite" Icon="people" Pressed="@(agent.IsShared ? "true" : "false")" Confirm="@(agent.IsShared ? null : scriptsNote)" Run="@(() => Share(agent, !agent.IsShared, agent.OthersCanUse))" />
+                <Act Text="Share With Suite" Icon="people" Pressed="@(agent.IsShared ? "true" : "false")" Confirm="@(agent.IsShared ? null : string.Join(" ", new[] { Along(agent), scriptsNote }.OfType<string>()))" Run="@(() => Share(agent, !agent.IsShared, agent.OthersCanUse))" />
                 <Act Text="Others Can Use My Changes" Icon="edit" Pressed="@(agent.OthersCanUse ? "true" : "false")" Disabled="agent.IsShared"
                      Run="@(() => Share(agent, agent.IsShared, !agent.OthersCanUse))" />
             }
             @if (agent.IsSuite && agent.CanEdit)
             {
                 <button type="button" @onclick="() => Edit(agent.Agent)"><Icon Name="edit" />Edit</button>
+                <button type="button" @onclick="() => Edit(agent.Agent.Duplicate())"><Icon Name="copy" />Duplicate</button>
+                <AgentPause Agent="agent" SuiteId="@SuiteId" Do="request => Do(request)" />
             }
             @if (agent.CanRemove)
             {
@@ -199,19 +189,24 @@
             }
         </text>;
 
-    private IReadOnlyList<IReadOnlyList<AgentPick>> Groups(SuiteJobKind kind)
-        => view!.Jobs.FirstOrDefault(item => item.Kind == kind)?.Groups ?? [];
+    private IReadOnlyList<IReadOnlyList<string>> GroupsOf(DefaultUse item)
+        => (Product?.Defaults ?? view!.Defaults).FirstOrDefault(held => held.Use == item)?.Groups ?? [];
 
-    private string Titled(SuiteJobKind kind)
-        => kind switch
-        {
-            SuiteJobKind.Titles => "Titles And Labels",
-            SuiteJobKind.LabelSuggestions => "Label Suggestions",
-            _ => kind.ToString(),
-        };
+    private string Empty(DefaultUse item)
+        => Product is not null && view!.Defaults.Any(held => held.Use == item && held.Groups.Count > 0) ? "As Suite"
+            : item switch
+            {
+                DefaultUse.NewChanges => "None",
+                DefaultUse.SideChats => "As The Change",
+                _ => "As New Changes",
+            };
+
+    // What is shared along is said first, so sharing it needs no more asking.
+    private string? Along(AgentView? agent)
+        => agent is { UnsharedHelpers.Count: > 0 } ? $"This also shares its helpers: {string.Join(", ", agent.UnsharedHelpers)}." : null;
 
     private async Task Share(AgentView agent, bool shared, bool others)
-        => await Do(new AddSuiteAgent { SuiteId = SuiteId, AgentId = agent.Agent.Id, IsShared = shared, OthersCanUse = others });
+        => await Do(new AddSuiteAgent { SuiteId = SuiteId, AgentId = agent.Agent.Id, IsShared = shared, OthersCanUse = others, SharesHelpers = shared });
 
     private void Adding()
     {
@@ -222,7 +217,7 @@
     }
 
     private async Task Add()
-        => await Do(new AddSuiteAgent { SuiteId = SuiteId, AgentId = addedId, IsShared = isShared, OthersCanUse = othersCanUse });
+        => await Do(new AddSuiteAgent { SuiteId = SuiteId, AgentId = addedId, IsShared = isShared, OthersCanUse = othersCanUse, SharesHelpers = isShared });
 
     private void Edit(AgentInfo? agent)
     {
@@ -230,27 +225,18 @@
         editing = true;
     }
 
-    // What fails goes back to what is saved.
-    private async Task SaveDefault(string? productId, AgentPick? pick)
+    private void EditDefault(DefaultUse item)
     {
-        refusal = null;
-        try
-        {
-            await Do(new SaveDefaultAgent { SuiteId = SuiteId, ProductId = productId, Pick = pick });
-        }
-        catch (DevError error)
-        {
-            refusal = error.Message;
-            attempt++;
-        }
+        groups = GroupsOf(item).Drafts();
+        single = GroupsOf(item).FirstOrDefault()?.FirstOrDefault();
+        use = item;
     }
 
-    private void Assign(SuiteJobKind kind)
-    {
-        jobGroups = Groups(kind).Drafts();
-        job = kind;
-    }
-
-    private async Task SaveJob()
-        => await Do(new SaveSuiteJob { SuiteId = SuiteId, Job = new() { Kind = job!.Value, Groups = jobGroups.Picks() } });
+    private async Task SaveDefault()
+        => await Do(new SaveAgentDefault
+        {
+            SuiteId = SuiteId,
+            ProductId = Product?.ProductId,
+            Default = new() { Use = use!.Value, Groups = use != DefaultUse.NewChanges ? groups.AgentIds() : single is null ? [] : [[single]] },
+        });
 }

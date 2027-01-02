@@ -19,6 +19,12 @@ internal sealed class WorkerLifetime(WorkerOptions options, IJobQueue queue, IHo
                 File.SetUnixFileMode(options.Socket, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             }
         });
+
+        if (options.IsFresh)
+        {
+            queue.Discard();
+        }
+
         await queue.Resume(cancellationToken);
     }
 

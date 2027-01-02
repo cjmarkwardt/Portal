@@ -1,18 +1,27 @@
 namespace Markwardt.Portal.Dev.Tests;
 
-/// <summary>The real runner of a rig's user, with a worker of its own, without isolation and with the stand-in engine.</summary>
+/// <summary>The real runner of a rig's user, with a worker of its own, without isolation and with a scripted AI.</summary>
 internal sealed class LiveRunner : IAsyncDisposable
 {
-    private readonly CancellationTokenSource stop = new();
-    private readonly WebApplication worker;
-    private readonly WorkerClient client;
+    private readonly string socket;
+    private readonly string data;
+    private readonly Uri? openAi;
     private readonly HttpClient http = new();
+
+    // Its conversations outlive the worker, as stored ones do.
+    private readonly StandInScript standIn = new();
+    private CancellationTokenSource stop = new();
+    private WebApplication worker = null!;
+    private LocalWorkerStand stand;
+    private Func<Agent> make = null!;
     private Task running = Task.CompletedTask;
 
-    private LiveRunner(WebApplication worker, WorkerClient client)
+    private LiveRunner(string root, Uri? openAi)
     {
-        this.worker = worker;
-        this.client = client;
+        socket = Path.Combine(root, "l.sock");
+        data = Path.Combine(root, "local");
+        this.openAi = openAi;
+        stand = new(socket);
     }
 
     /// <summary>The registration.</summary>
@@ -22,17 +31,37 @@ internal sealed class LiveRunner : IAsyncDisposable
     /// <param name="rig">The module.</param>
     /// <param name="root">A short folder, since a socket's path may not be long.</param>
     /// <param name="user">Whose it is.</param>
+    /// <param name="machine">What tells its computer from others.</param>
+    /// <param name="openAi">What stands in for OpenAI.</param>
     /// <returns>The runner, connected.</returns>
-    public static async Task<LiveRunner> Start(Rig rig, string root, string user)
+    public static async Task<LiveRunner> Start(Rig rig, string root, string user, string machine = "live", Uri? openAi = null)
     {
-        string socket = Path.Combine(root, "l.sock");
-        WebApplication worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = Path.Combine(root, "local"), IsDirect = true, IsRunner = true, IsStandIn = true });
-        await worker.StartAsync();
-        Mock<IPortal> portal = new();
-        portal.Setup(item => item.WorkerSocket).Returns(socket);
-        LiveRunner runner = new(worker, new(portal.Object));
-        await runner.Begin(rig, root, user);
+        LiveRunner runner = new(root, openAi);
+        await runner.StartWorker(true);
+        await runner.Begin(rig, root, user, machine);
         return runner;
+    }
+
+    /// <summary>Ends it and its worker at once, as a computer going down does, and starts both again.</summary>
+    /// <returns>A task that ends once both run.</returns>
+    public async Task Restart()
+    {
+        Task stopping = StopWorker();
+        await stop.CancelAsync();
+        await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await stopping;
+        stop.Dispose();
+        stop = new();
+        await StartWorker(true);
+        running = make().Run(stop.Token);
+    }
+
+    /// <summary>Ends its worker alone and starts it again, as the runner does with one that stopped.</summary>
+    /// <returns>A task that ends once it runs.</returns>
+    public async Task RestartWorker()
+    {
+        await StopWorker();
+        await StartWorker(false);
     }
 
     /// <inheritdoc />
@@ -40,48 +69,38 @@ internal sealed class LiveRunner : IAsyncDisposable
     {
         await stop.CancelAsync();
         await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        client.Dispose();
-        await worker.StopAsync();
-        await worker.DisposeAsync();
+        await stand.DisposeAsync();
+        await StopWorker();
         http.Dispose();
         stop.Dispose();
     }
 
-    private async Task Begin(Rig rig, string root, string user)
+    private async Task StartWorker(bool isFresh)
+    {
+        worker = Markwardt.Portal.Dev.Worker.WorkerHost.Build(new() { Socket = socket, Data = data, IsDirect = true, IsRunner = true, IsFresh = isFresh, Prompter = standIn.Open, OpenAi = openAi });
+        await worker.StartAsync();
+    }
+
+    private async Task StopWorker()
+    {
+        await worker.StopAsync();
+        await worker.DisposeAsync();
+    }
+
+    private async Task Begin(Rig rig, string root, string user, string machine)
     {
         string url = rig.App.Urls.First();
         RunnerPaths paths = new(Path.Combine(root, "runner")) { Downloads = Path.Combine(root, "downloads") };
         paths.Create();
         Directory.CreateDirectory(paths.Temporary);
-        Directory.CreateDirectory(paths.Blobs);
         ConfigStore configs = new(paths);
-        await configs.Change(_ => new() { Url = url, MachineId = "live" }, stop.Token);
+        await configs.Change(_ => new() { Url = url, MachineId = machine }, stop.Token);
         Mock<IDotnet> dotnet = new();
         dotnet.Setup(item => item.Sdk(It.IsAny<CancellationToken>())).ReturnsAsync("dotnet");
         Mock<IUpdater> updater = new();
-        updater.Setup(item => item.Version).Returns("1.0.0");
-        AccountStore accounts = new(paths);
-        CopyStore copies = new(paths);
-        LocalWorkerStand stand = new(client);
-        WorkerFeed feed = new(stand);
-        DevAddress address = new(url, at => new DevClient(http, at, string.Empty), configs, TimeProvider.System, TextWriter.Null);
-        Agent agent = new(
-            paths,
-            configs,
-            token => new DevClient(http, url, token),
-            copies,
-            new ActionRunner(paths, dotnet.Object, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
-            new WorkRunner(paths, stand, accounts, feed),
-            new ScriptRunner(paths, stand, copies, feed),
-            new AskRunner(stand, accounts),
-            new EngineDesk(stand, accounts, TextWriter.Null),
-            new IsolationState(stand),
-            stand,
-            updater.Object,
-            Mock.Of<IAutostart>(),
-            Mock.Of<ILocalServer>(),
-            address,
-            TextWriter.Null);
+        updater.Setup(item => item.Version).Returns(rig.RunnerVersion);
+        make = () => Make(paths, configs, url, dotnet.Object, updater.Object);
+        Agent agent = make();
         running = agent.Run(stop.Token);
         Id = (await agent.Register(new() { Code = (await rig.Send(user, new CreatePairing())).Code }, stop.Token)).Id;
 
@@ -94,13 +113,37 @@ internal sealed class LiveRunner : IAsyncDisposable
         }
     }
 
-    /// <summary>The runner's local worker, reached over its socket.</summary>
-    private sealed class LocalWorkerStand(WorkerClient client) : ILocalWorker
+    private Agent Make(RunnerPaths paths, ConfigStore configs, string url, IDotnet dotnet, IUpdater updater)
     {
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellation = default)
-            => client.Send(request, cancellation);
-
-        public ValueTask DisposeAsync()
-            => ValueTask.CompletedTask;
+        AccountStore accounts = new(paths);
+        GitTool git = new(paths, new Commands(), http);
+        Repositories repositories = new(paths, git);
+        StateFetcher fetcher = new(new PackProtocol());
+        CopyStore copies = new(paths, repositories, fetcher);
+        ContentStore contents = new(paths);
+        WorkerFeed feed = new(stand);
+        DevAddress address = new(url, at => new DevClient(http, at, string.Empty), configs, TimeProvider.System, TextWriter.Null);
+        return new(
+            paths,
+            configs,
+            token => new DevClient(http, url, token),
+            copies,
+            repositories,
+            contents,
+            git,
+            new ActionRunner(paths, dotnet, copies, Mock.Of<IDesktop>(item => item.Variables(It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>())), Mock.Of<INetwork>()),
+            new WorkRunner(paths, stand, accounts, new ModelServers(paths), feed, fetcher, new WorkPusher(stand), new JournalRelay(stand), new ImageRelay(paths, stand), new QuickTime(100)),
+            new ScriptRunner(paths, stand, fetcher, contents, feed),
+            new AskRunner(paths, stand, accounts, new ModelServers(paths), fetcher, feed, new JournalRelay(stand)),
+            new EngineDesk(stand, accounts, new ModelServers(paths), feed, new ImageRelay(paths, stand), TextWriter.Null),
+            new IsolationState(stand),
+            Mock.Of<IIsolationKeeper>(),
+            new LayoutUpgrade(paths, configs),
+            stand,
+            updater,
+            Mock.Of<IAutostart>(),
+            Mock.Of<ILocalServer>(),
+            address,
+            TextWriter.Null);
     }
 }

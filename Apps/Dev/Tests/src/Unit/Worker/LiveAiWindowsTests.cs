@@ -10,7 +10,7 @@ public sealed class LiveAiWindowsTests
         IReadOnlyList<UsageWindow> windows = LiveAiEngine.Windows(
         [
             new Markwardt.LiveAi.PromptWindow { Name = "Week", Used = 0.318, Length = TimeSpan.FromDays(7), ReadAt = now, ResetsAt = now.AddDays(1) },
-            new Markwardt.LiveAi.PromptWindow { Name = "Monthly (Fable)", Used = 1, Length = TimeSpan.Zero, ReadAt = now, Scope = "Fable" },
+            new Markwardt.LiveAi.PromptWindow { Name = "Monthly (Fable)", Used = 1, ReadAt = now, Scope = "Fable" },
         ]);
 
         Assert.Equal(

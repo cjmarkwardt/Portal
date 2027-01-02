@@ -31,7 +31,7 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IAgents agents,
         => store.Suite(suiteId) is { } suite && access.Has(suite.Data, caller.Id, PermissionKeys.Develop) ? suite : null;
 
     private bool HasAgent(SuiteState suite)
-        => agents.Job(suite, SuiteJobKind.Help, null).SelectMany(group => group).Any(pick => agents.Level(suite, pick) is not null);
+        => agents.For(suite, DefaultUse.Help, null).Count > 0;
 
     private HelpView View(GetHelp request, Caller caller)
     {
@@ -46,6 +46,7 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IAgents agents,
         {
             IsAvailable = true,
             IsAnswering = isAnswering,
+            Activity = isAnswering ? chat?.Activity : null,
             Messages = [.. chat?.Messages.Select(message => new HelpMessage { IsAnswer = message.IsAnswer, Text = message.Text, Time = message.Time }) ?? []],
             // A question left by a restart has nobody answering it.
             Problem = isAnswering ? null : chat?.Problem ?? (chat?.Messages is [.., { IsAnswer: false }] ? "That was not answered. Ask again." : null),
@@ -72,12 +73,12 @@ internal sealed class HelpHandlers(IStore store, IAccess access, IAgents agents,
             throw new DevException("Wait for the answer first.");
         }
 
-        IReadOnlyList<IReadOnlyList<AgentPick>> picks = agents.Job(suite, SuiteJobKind.Help, null);
         AgentUse use = new() { IsAside = true };
-        Assignment choice = agents.Choose(suite, picks, use, nameof(SuiteJobKind.Help))
-            ?? throw new DevException(agents.Why(suite, picks.SelectMany(group => group).First(), use));
+        Assignment choice = agents.Choose(suite, DefaultUse.Help, use)
+            ?? throw new DevException(agents.Why(suite, agents.For(suite, DefaultUse.Help, null)[0][0], use));
         HelpData chat = suite.Help.Find(userId) ?? suite.Help.Add(new() { Id = userId });
         chat.Problem = null;
+        chat.Activity = null;
         chat.Messages.Add(new() { Text = text, Time = time.GetUtcNow() });
         chat.Messages.RemoveRange(0, Math.Max(0, chat.Messages.Count - mostKept));
         desk.Answer(suite.Id, userId, choice.Leaf, Conversation(chat), guide.Instructions(access.RoleOf(suite.Data, userId)));

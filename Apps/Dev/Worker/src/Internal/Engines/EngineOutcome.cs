@@ -11,9 +11,12 @@ internal sealed record EngineOutcome
     /// <summary>The final summary, or why it failed.</summary>
     public string Text { get; init; } = "";
 
-    /// <summary>Whether the AI itself said it cannot, so asking again is no use.</summary>
-    public bool IsRefusal { get; init; } = false;
+    /// <summary>What the AI said of its work, or null when it did not end by itself.</summary>
+    public WorkReport? Report { get; init; }
 
     /// <summary>When a reached limit resets.</summary>
     public DateTimeOffset? ResetsAt { get; init; }
+
+    /// <summary>Whether it failed for want of a sign-in or a tool that can be used.</summary>
+    public bool IsUnavailable { get; init; } = false;
 }

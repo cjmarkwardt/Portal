@@ -159,8 +159,8 @@ internal sealed class ReleaseScripts(IStore store, IOutbox outbox, IBriefs brief
         }
 
         ProductData product = suite.Products.Find(release.ProductId)!;
-        AgentPick? pick = agents.Job(suite, SuiteJobKind.Release, product).SelectMany(group => group).FirstOrDefault();
-        return agents.Why(suite, pick, Use(suite, release, isScript));
+        string? agentId = agents.For(suite, DefaultUse.Releases, product).SelectMany(group => group).FirstOrDefault();
+        return agents.Why(suite, agentId, Use(suite, release, isScript));
     }
 
     /// <inheritdoc />
@@ -312,7 +312,7 @@ internal sealed class ReleaseScripts(IStore store, IOutbox outbox, IBriefs brief
         => new() { Product = suite.Products.Find(release.ProductId), Line = suite.Lines.Find(release.LineId), IsScript = isScript };
 
     private Assignment? Choose(SuiteState suite, ReleaseData release, bool isScript)
-        => agents.Choose(suite, agents.Job(suite, SuiteJobKind.Release, suite.Products.Find(release.ProductId)), Use(suite, release, isScript), $"job/{SuiteJobKind.Release}");
+        => agents.Choose(suite, DefaultUse.Releases, Use(suite, release, isScript));
 
     private IEnumerable<ReleaseData> Used(SuiteState suite, ReleaseData release)
         => release.BuiltAgainst.Select(suite.Releases.Find).OfType<ReleaseData>();

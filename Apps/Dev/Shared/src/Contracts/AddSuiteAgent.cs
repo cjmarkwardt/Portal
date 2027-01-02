@@ -14,4 +14,7 @@ public sealed record AddSuiteAgent : IRequest<Done>
 
     /// <summary>Others may use the owner's changes on it.</summary>
     public bool OthersCanUse { get; init; } = true;
+
+    /// <summary>Whether the agents that help it and are not shared yet are shared with it, without which it cannot be.</summary>
+    public bool SharesHelpers { get; init; } = false;
 }

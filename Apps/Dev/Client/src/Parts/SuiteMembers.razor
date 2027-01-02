@@ -235,6 +235,9 @@
     private Role Usual => view?.Roles.Contains(Role.Reporter) == true ? Role.Reporter : Role.None;
 
     /// <inheritdoc />
+    protected override Watched? Watching => new() { SuiteId = SuiteId };
+
+    /// <inheritdoc />
     protected override async Task Load() => view = await Api.Send(new GetMembers { SuiteId = SuiteId, ProductId = ProductId });
 
     private async Task SetRole(Member member, string value)

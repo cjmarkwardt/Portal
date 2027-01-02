@@ -23,13 +23,17 @@
                         <span class="item-text">
                             <span class="item-title">
                                 @engine.Name
-                                @if (engine.NeedsSignIn)
+                                @if (engine.Lack is { } lack)
                                 {
-                                    <span class="badge warn">@(engine.UsesApiKey ? "Key Missing" : "Logged Out")</span>
+                                    <span class="badge warn">@lack</span>
                                 }
                             </span>
                             <span class="item-meta">
-                                <span>@(engine.Provider == ProviderKind.Local ? $"Local Models{(engine.Server is null ? null : $" · {engine.Server}")}" : $"{engine.Provider} · {(engine.UsesApiKey ? "API Key" : "Subscription")}")</span>
+                                <span>@(engine.Provider == ProviderKind.Local ? $"Local Models{(engine.Server is null ? null : $" · {engine.Server}")}" : $"{engine.Provider} · {(!engine.UsesApiKey ? "Subscription" : engine.Provider == ProviderKind.Copilot ? "GitHub Token" : "API Key")}{(engine.Address is null ? null : $" · {engine.Address}")}")</span>
+                                @if (engine.Connectors is { Count: > 0 } connectors)
+                                {
+                                    <span>@string.Join(", ", connectors.Select(connector => connector.Name))</span>
+                                }
                                 @if (engine.Limits is { } limits)
                                 {
                                     <span>@limits</span>
@@ -73,16 +77,16 @@
                         <span class="item-text">
                             <span class="item-title">
                                 @engine.Name
-                                @if (!engine.IsLocal && !engine.HasKey)
+                                @if (engine.Lack is { } lack)
                                 {
-                                    <span class="badge warn">Key Missing</span>
+                                    <span class="badge warn">@lack</span>
                                 }
                             </span>
                             <span class="item-meta">
                                 <span>@(engine.IsLocal ? $"Local Server · {engine.Server}" : "OpenAI")</span>
-                                @if (engine.Model is { } chosen)
+                                @if (engine.Models is { } models)
                                 {
-                                    <span>@chosen.AsImageModel</span>
+                                    <span>@models</span>
                                 }
                                 <span>@Images(engine)</span>
                                 <span>@Used(held.Agents)</span>

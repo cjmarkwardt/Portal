@@ -1,0 +1,72 @@
+@* A choice among agents, with the models and usage of the one chosen. *@
+<div class="agent-pick">
+    <div class="agent-pick-fields">
+        <select aria-label="@Label" title="@(ShowUsage ? null : Shown?.Usage.Models)" value="@(Value ?? string.Empty)" @onchange="Choose" disabled="@Disabled">
+            @if (EmptyText is not null || Value is null)
+            {
+                <option value="">@(EmptyText ?? "Choose...")</option>
+            }
+            @foreach (AgentChoice agent in Agents)
+            {
+                <option value="@agent.Id" @key="agent.Id">@agent.Titled</option>
+            }
+            @if (Value is not null && Find(Value) is null)
+            {
+                <option value="@Value">Not Available</option>
+            }
+        </select>
+    </div>
+    @if (ShowUsage && Shown is { } shown)
+    {
+        <AgentUsageView @key="shown.Id" Usage="shown.Usage" AgentId="@shown.Id" SuiteId="@SuiteId" />
+    }
+</div>
+
+@code {
+    /// <summary>Gets or sets the agents to choose among.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentChoice> Agents { get; set; } = [];
+
+    /// <summary>Gets or sets the agent chosen, or null for none.</summary>
+    [Parameter]
+    public string? Value { get; set; }
+
+    /// <summary>Gets or sets what takes the choice.</summary>
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    /// <summary>Gets or sets what choosing none is called, or null where one has to be chosen.</summary>
+    [Parameter]
+    public string? EmptyText { get; set; }
+
+    /// <summary>Gets or sets the agent used when none is chosen, whose usage is then shown.</summary>
+    [Parameter]
+    public string? Fallback { get; set; }
+
+    /// <summary>Gets or sets what the agent is chosen for.</summary>
+    [Parameter]
+    public string Label { get; set; } = "Agent";
+
+    /// <summary>Gets or sets the suite it is looked at in.</summary>
+    [Parameter]
+    public string? SuiteId { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the agent's usage is shown.</summary>
+    [Parameter]
+    public bool ShowUsage { get; set; } = true;
+
+    /// <summary>Gets or sets a value indicating whether it cannot be changed.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private AgentChoice? Shown => Find(Value ?? Fallback);
+
+    private AgentChoice? Find(string? id)
+        => Agents.FirstOrDefault(agent => agent.Id == id);
+
+    private async Task Choose(ChangeEventArgs args)
+    {
+        Value = args.Value is string { Length: > 0 } id ? id : null;
+        await ValueChanged.InvokeAsync(Value);
+    }
+}

@@ -60,32 +60,15 @@ public sealed class RepositoryTests
 
         Assert.Equal(WorkerEventKind.Completed, (await worker.End(job.JobId)).Kind);
         Assert.Equal("one", await worker.Text(worker.Change("c1"), "copied.txt"));
-
-        string destination = worker.Folder("export");
-        SourceManifest manifest = await worker.Send(new ExportSources { Suite = worker.Suite, Sources = [new TreeSource { Name = "app", Tree = worker.Change("c1") }, new TreeSource { Name = "Lib", Tree = worker.Line("lib") }], Destination = destination });
-        Assert.Equal("one", await File.ReadAllTextAsync(Path.Combine(destination, "Lib", "api.txt")));
-        Assert.Equal(2, manifest.Files.Count);
     }
 
     [Fact]
-    public async Task WorkDoneElsewhereIsAppliedAndImported()
+    public async Task WorkDoneElsewhereIsApplied()
     {
-        await using WorkerFixture worker = await WorkerFixture.Start(false);
-        string folder = worker.Folder("local");
-        await File.WriteAllTextAsync(Path.Combine(folder, "a.txt"), "a");
+        await using WorkerFixture worker = await WorkerFixture.Start();
+        await worker.Apply("c1", ("b.txt", "b"));
 
-        await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", Folder = folder });
-        Assert.Equal("a", await worker.Text(worker.Line(), "a.txt"));
-
-        File.Delete(Path.Combine(folder, "a.txt"));
-        await File.WriteAllTextAsync(Path.Combine(folder, "b.txt"), "b");
-        await worker.Send(new ImportFolder { Suite = worker.Suite, ProductId = "p1", LineId = "l1", ChangeId = "c1", Folder = folder });
-        Assert.Equal("b", await worker.Text(worker.Change("c1"), "b.txt"));
-        Assert.Equal("a", await worker.Text(worker.Line(), "a.txt"));
-
-        string work = worker.Folder("engine");
-        await File.WriteAllTextAsync(Path.Combine(work, "c.txt"), "c");
-        CheckpointResult applied = await worker.Send(new ApplyWork { Suite = worker.Suite, ChangeId = "c1", Product = worker.App, Folder = work, Changed = [new SourceFile { Product = "app", Path = "c.txt", Sha256 = Convert.ToHexStringLower(SHA256.HashData("c"u8)), Size = 1 }], Deleted = ["b.txt"], Title = "Local work" });
+        CheckpointResult applied = await worker.Apply("c1", ("c.txt", "c"), ("b.txt", null));
 
         Assert.True(applied.HasChanges);
         Assert.Equal("c", await worker.Text(worker.Change("c1"), "c.txt"));
@@ -129,9 +112,7 @@ public sealed class RepositoryTests
         Assert.Equal(head, (await worker.Send(new GetHead { Suite = worker.Suite, ProductId = "p1", LineId = "l1" })).Text);
         Assert.Equal("kept", await worker.Text(worker.Line(), "a.txt"));
         Assert.Equal("pending", await worker.Text(worker.Change("c2"), "unmerged.txt"));
-        string zip = Path.Combine(worker.Root, "line.zip");
-        await worker.Send(new ZipTree { Suite = worker.Suite, Tree = worker.Line(), Destination = zip });
-        using System.IO.Compression.ZipArchive archive = await System.IO.Compression.ZipFile.OpenReadAsync(zip);
+        using ZipArchive archive = await worker.Zip(worker.Line());
         Assert.Equal(6000000, archive.Entries.Single(entry => entry.FullName.EndsWith("big.bin", StringComparison.Ordinal)).Length);
     }
 

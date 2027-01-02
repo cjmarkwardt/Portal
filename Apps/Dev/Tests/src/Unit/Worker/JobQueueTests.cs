@@ -29,7 +29,7 @@ public sealed class JobQueueTests
     }
 
     [Fact]
-    public async Task LocalModelWorkRunsOneAtATimeAndOneChangeDoesOneThing()
+    public async Task WorkOnALocalModelRunsTogetherAndOneChangeDoesOneThing()
     {
         JobQueue queue = Queue();
 
@@ -37,10 +37,10 @@ public sealed class JobQueueTests
         await queue.Add(Job("b", "c2", ProviderKind.Local));
         await queue.Add(Job("c", "c3", ProviderKind.Claude));
         await queue.Add(Job("d", "c3", ProviderKind.Claude));
-        await Wait(() => started.Count == 2);
+        await Wait(() => started.Count == 3);
 
-        Assert.Equal(["a", "c"], started.Order());
-        Assert.Equal((2, 2), queue.Count("s1"));
+        Assert.Equal(["a", "b", "c"], started.Order());
+        Assert.Equal((3, 1), queue.Count(new SuiteRef { Id = "s1", Location = "l" }));
         finish.SetResult();
         await Wait(() => started.Count == 4);
     }
@@ -60,7 +60,31 @@ public sealed class JobQueueTests
     }
 
     [Fact]
-    public async Task WorkWaitsWhileThereIsNoMemoryForItExceptOneAtATimeAndTitles()
+    public async Task WorkTakenUpKeepsWhatItHadWritten()
+    {
+        JobRecord work = Job("x", "c1", ProviderKind.Claude);
+        work.IsStarted = work.IsPrompted = true;
+        files.Setup(item => item.List("jobs")).Returns(["jobs/x.json"]);
+        files.Setup(item => item.Read<JobRecord>("jobs/x.json")).Returns(work);
+
+        await Queue().Resume();
+        await Wait(() => started.Count == 1);
+
+        Assert.Equal(("Continue the work where it stopped.", true), (work.Work!.Prompt, work.Work.KeepsUnsent));
+    }
+
+    [Fact]
+    public void JobsNobodyFollowsAreDropped()
+    {
+        files.Setup(item => item.List("jobs")).Returns(["jobs/x.json", "jobs/y.json"]);
+
+        Queue().Discard();
+
+        files.Verify(item => item.Delete(It.IsAny<string>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task WorkWaitsWhileThereIsNoMemoryForItExceptOneAtATime()
     {
         long gigabyte = 1024L * 1024 * 1024;
         MemoryUse use = new(7 * gigabyte, 8 * gigabyte);
@@ -70,25 +94,24 @@ public sealed class JobQueueTests
 
         await queue.Add(Job("a", "c1", ProviderKind.Claude));
         await queue.Add(Job("b", "c2", ProviderKind.Claude));
-        JobRecord title = Job("t", "c3", ProviderKind.Claude);
-        title.Work = title.Work! with { Kind = JobKind.Title };
-        await queue.Add(title);
-        await Wait(() => started.Count == 2);
+        await Wait(() => started.Count == 1);
         await Wait(() => events.Invocations.Any(call => call.Arguments[0] is WorkerEvent { JobId: "b", Kind: WorkerEventKind.Queued, Text: "Waiting for memory" }));
 
-        Assert.Equal(["a", "t"], started.Order());
+        Assert.Equal(["a"], started);
         finish.SetResult();
-        await Wait(() => started.Count == 3);
+        await Wait(() => started.Count == 2);
     }
 
     [Fact]
     public async Task WhatWaitsStartsByPriorityThenAge()
     {
-        JobQueue queue = Queue();
-        await queue.Add(Job("first", "c1", ProviderKind.Local));
-        await queue.Add(Job("cycle", "c2", ProviderKind.Local, 2));
-        await queue.Add(Job("queued", "c3", ProviderKind.Local, 1));
-        await queue.Add(Job("merge", "c4", ProviderKind.Local));
+        Mock<IMemoryGauge> gauge = new();
+        gauge.Setup(item => item.Read(It.IsAny<CancellationToken>())).ReturnsAsync(new MemoryUse(1, 1));
+        JobQueue queue = Queue(gauge.Object);
+        await queue.Add(Job("first", "c1", ProviderKind.Claude));
+        await queue.Add(Job("cycle", "c2", ProviderKind.Claude, 2));
+        await queue.Add(Job("queued", "c3", ProviderKind.Claude, 1));
+        await queue.Add(Job("merge", "c4", ProviderKind.Claude));
         await Wait(() => started.Count == 1);
 
         finish.SetResult();

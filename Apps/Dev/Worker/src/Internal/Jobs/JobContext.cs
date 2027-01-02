@@ -122,6 +122,10 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
     }
 
     /// <inheritdoc />
+    public void Waiting(bool isWaiting)
+        => _ = isWaiting ? Report(WorkerEventKind.Queued, "Waiting for the local model") : Report(WorkerEventKind.Started);
+
+    /// <inheritdoc />
     public void Status(string text)
         => _ = Report(WorkerEventKind.Status, text);
 
@@ -135,7 +139,34 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
     }
 
     /// <inheritdoc />
-    public async Task<ImageAnswer> Image(ImageRequest request, CancellationToken cancellation = default)
+    public void Runs(string model)
+    {
+        if (!IsCancelled)
+        {
+            _ = events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Usage, Model = model });
+        }
+    }
+
+    /// <inheritdoc />
+    public void Helped(HelperUse use)
+    {
+        if (!IsCancelled)
+        {
+            _ = events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Usage, HelperUse = use });
+        }
+    }
+
+    /// <inheritdoc />
+    public void Handed(HelperTask task)
+    {
+        if (!IsCancelled)
+        {
+            _ = events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Helper, HelperTask = task });
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ImageAnswer> Image(ImageRequest request, string folder, CancellationToken cancellation = default)
     {
         if (IsCancelled)
         {
@@ -146,7 +177,7 @@ internal sealed class JobContext(JobRecord record, IEventLog events, IDataFiles 
         images[request.Id] = asked;
         try
         {
-            await events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Image, Image = request });
+            await events.Add(new WorkerEvent { Number = 0, JobId = record.Id, Kind = WorkerEventKind.Image, Image = request, ImageFolder = folder });
             using CancellationTokenSource ending = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stop.Token);
             return await asked.Task.WaitAsync(ending.Token);
         }

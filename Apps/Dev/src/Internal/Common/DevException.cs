@@ -8,6 +8,9 @@ internal sealed class DevException(string message, int status = 400) : Exception
     /// <summary>The HTTP status.</summary>
     public int Status => status;
 
+    /// <summary>Whether the same is likely to succeed shortly, as what answers is away.</summary>
+    public bool IsPassing => status == 503;
+
     /// <summary>The viewer may not do this.</summary>
     /// <param name="message">What to tell.</param>
     /// <returns>The failure.</returns>

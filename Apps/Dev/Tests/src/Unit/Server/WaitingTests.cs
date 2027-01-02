@@ -39,7 +39,7 @@ public sealed class WaitingTests
     {
         await using Rig rig = await Rig.Create();
 
-        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.Agent.AgentId });
+        await rig.Send("owner", new RemoveAgent { SuiteId = rig.SuiteId, AgentId = rig.AgentId });
 
         Assert.False((await rig.Send("owner", new GetSuite { SuiteId = rig.SuiteId })).HasNoAgent);
         Assert.True((await rig.Send("developer", new GetSuite { SuiteId = rig.SuiteId })).HasNoAgent);

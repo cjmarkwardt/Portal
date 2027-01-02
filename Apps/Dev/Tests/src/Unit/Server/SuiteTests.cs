@@ -108,7 +108,7 @@ public sealed class SuiteTests
         await rig.Admin(new RestoreSuiteBackup { SuiteId = rig.SuiteId, Backup = backup });
 
         SuiteState suite = rig.Store.Suite(rig.SuiteId)!;
-        Assert.Equal(rig.Agent, suite.Data.DefaultAgent);
+        Assert.Equal([[rig.AgentId]], suite.Data.Defaults[DefaultUse.NewChanges]);
         Assert.NotNull(rig.Store.Global.Engines.Find(rig.EngineId));
         Assert.Equal("secret-to-keep-out", suite.Products.Find(rig.ProductId)!.Secrets.Single().Value);
     }

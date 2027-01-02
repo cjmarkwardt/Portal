@@ -1,4 +1,4 @@
-@* The options of one engine on a registered runner. It holds no choice of model: agent levels do. *@
+@* The options of one engine on a registered runner. It holds no choice of model: agents do. *@
 @inject IDevApi Api
 <FormDialog Title="@(editing.Id.Length == 0 ? "Add Text Engine" : "Text Engine")" OnSubmit="Save" OnClose="OnClose">
     <label for="engine-name">Name</label>
@@ -7,40 +7,89 @@
     <select id="engine-provider" @bind="provider" @bind:after="ProviderChanged" disabled="@(editing.Id.Length > 0)">
         <option value="@ProviderKind.Claude">Claude</option>
         <option value="@ProviderKind.Codex">Codex</option>
+        <option value="@ProviderKind.Copilot">GitHub Copilot</option>
         <option value="@ProviderKind.Local">Local Models</option>
     </select>
     @if (provider == ProviderKind.Local)
     {
         <label for="engine-server">Server Address</label>
         <input id="engine-server" type="url" @bind="server" placeholder="http://localhost:11434" />
+        @if (editing.StartsServer)
+        {
+            <p class="muted small">The runner starts this server when it does not answer.</p>
+        }
+        <label for="engine-context">Context Tokens</label>
+        <input id="engine-context" type="number" min="1024" max="10000000" @bind="contextTokens" placeholder="Server's Own" />
+        <label class="check"><input type="checkbox" @bind="isOnePromptAtATime" /> One Prompt At A Time</label>
     }
     else
     {
         <label for="engine-sign-in">Login</label>
-        <select id="engine-sign-in" @bind="account" @bind:after="() => apiKey = string.Empty">
+        <select id="engine-sign-in" @bind="account" @bind:after="() => (apiKey, logsIn) = (string.Empty, false)">
             <option value="@ownAccount">Own Subscription</option>
             @foreach (EngineInfo other in Siblings.Where(other => other.Id != editing.Id && other.Provider == provider && !other.UsesApiKey))
             {
                 <option value="@other.Id" @key="other.Id">Same As @other.Name</option>
             }
-            <option value="@keyAccount">API Key</option>
+            <option value="@keyAccount">@KeyName</option>
         </select>
         @if (UsesKey)
         {
-            <label for="engine-key">API Key</label>
+            <label for="engine-key">@KeyName</label>
             <input id="engine-key" type="password" @bind="apiKey" autocomplete="off" placeholder="@(editing.UsesApiKey ? "Saved" : string.Empty)" />
         }
         else if (account == ownAccount)
         {
             @if (editing.Id.Length > 0 && saved == ownAccount)
             {
-                <SignIn Take="Step" SignedIn="ReadModels" />
+                <SignIn Take="Step" LogsIn="logsIn" SignedIn="ReadModels" />
             }
             else
             {
                 <Act Text="Save And Login" Class="quiet" Run="SaveFirst" />
             }
         }
+        @if (TakesAddress)
+        {
+            <label for="engine-address">Proxy Address</label>
+            <input id="engine-address" type="url" @bind="address" @bind:event="oninput" maxlength="500" placeholder="None" />
+            @if (address.Trim().Length > 0)
+            {
+                <p class="muted small">Prompts go here instead of to @provider, with this engine's @(UsesKey ? "key" : "login"), so name only one you trust. Logging in still goes to @provider.</p>
+            }
+        }
+        @if (HasConnectors)
+        {
+            <div class="connectors-head">
+                <span>Connectors</span>
+                <Act Text="Show All" Class="quiet small" Run="ReadConnectors" />
+            </div>
+            @if (connectors.Count > 0)
+            {
+                <div class="connectors">
+                    @foreach (EngineConnector connector in connectors)
+                    {
+                        <label class="check" @key="connector.Id">
+                            <input type="checkbox" checked="@chosen.Contains(connector.Id)" @onchange="args => Choose(connector.Id, (bool)args.Value!)" />
+                            @connector.Name
+                            @if (!connector.IsUsable)
+                            {
+                                <span class="badge warn">Reconnect At @provider</span>
+                            }
+                        </label>
+                    }
+                </div>
+            }
+            @if (connectorNote is not null)
+            {
+                <p class="muted small">@connectorNote</p>
+            }
+            <p class="muted small">The AI uses these without asking, only in work and side chats where every prompt is yours. Others who see that work see what it found.</p>
+        }
+    }
+    @if (editing.NeedsUpdate && !(saved == ownAccount && account == ownAccount && provider != ProviderKind.Local))
+    {
+        <SignIn IsToolOnly="true" Take="Step" />
     }
     <div class="limit-fields">
         <div>
@@ -87,6 +136,7 @@
     private string server = string.Empty;
     private string account = "own";
     private string saved = string.Empty;
+    private bool logsIn;
     private ProviderKind provider;
     private double? limitPercent;
     private double? sharedPercent;
@@ -94,6 +144,12 @@
     private long? sharedTokens;
     private int period = 24;
     private int? maxSessions;
+    private bool isOnePromptAtATime;
+    private int? contextTokens;
+    private string address = string.Empty;
+    private IReadOnlyList<EngineConnector> connectors = [];
+    private HashSet<string> chosen = [];
+    private string? connectorNote;
 
     /// <summary>Gets or sets the engine, or nothing for a new one.</summary>
     [Parameter]
@@ -119,6 +175,13 @@
 
     private bool CountsTokens => provider == ProviderKind.Local || UsesKey;
 
+    private string KeyName => provider == ProviderKind.Copilot ? "GitHub Token" : "API Key";
+
+    private bool TakesAddress => provider is ProviderKind.Claude or ProviderKind.Codex;
+
+    // They are of the account logged in with, so a new engine or login has none to choose from yet.
+    private bool HasConnectors => TakesAddress && !UsesKey && editing.Id.Length > 0 && account == saved;
+
     private string? SharedWith => account == ownAccount || account == keyAccount ? null : account;
 
     /// <inheritdoc />
@@ -136,12 +199,43 @@
         sharedTokens = editing.SharedTokens;
         period = editing.LimitPeriodHours;
         maxSessions = editing.MaxSessions;
+        isOnePromptAtATime = editing.IsOnePromptAtATime;
+        contextTokens = editing.ContextTokens;
+        address = editing.Address ?? string.Empty;
+        connectors = editing.Connectors ?? [];
+        chosen = [.. connectors.Select(connector => connector.Id)];
     }
 
     private void ProviderChanged()
     {
         account = ownAccount;
         apiKey = string.Empty;
+    }
+
+    private void Choose(string connectorId, bool isOn)
+    {
+        if (isOn)
+        {
+            chosen.Add(connectorId);
+        }
+        else
+        {
+            chosen.Remove(connectorId);
+        }
+    }
+
+    private async Task ReadConnectors()
+    {
+        ConnectorList list = await Api.Send(new ListEngineConnectors { EngineId = editing.Id });
+        if (list.Problem is { } problem)
+        {
+            throw new DevError(problem);
+        }
+
+        // One the account no longer has stays listed while it is on, to be turned off.
+        connectors = [.. list.Connectors, .. connectors.Where(known => chosen.Contains(known.Id) && list.Connectors.All(connector => connector.Id != known.Id)).Select(gone => gone with { IsUsable = false })];
+        connectorNote = connectors.Count > 0 ? null : $"The account has none. They are linked in {provider}'s own settings.";
+        StateHasChanged();
     }
 
     private Task<ProviderState> Step(ProviderAction action, string? code, CancellationToken cancellation)
@@ -155,19 +249,23 @@
             Provider = provider,
             ApiKey = provider == ProviderKind.Local ? null : UsesKey ? apiKey.Length > 0 ? apiKey : null : string.Empty,
             SignInOf = provider == ProviderKind.Local || UsesKey ? null : SharedWith ?? string.Empty,
+            Address = TakesAddress && address.Trim().Length > 0 ? address.Trim() : null,
+            Connectors = HasConnectors ? [.. connectors.Where(connector => chosen.Contains(connector.Id))] : null,
             Server = provider == ProviderKind.Local && server.Length > 0 ? server : null,
+            ContextTokens = provider == ProviderKind.Local ? contextTokens : null,
             LimitPercent = CountsTokens ? null : limitPercent,
             SharedPercent = CountsTokens ? null : sharedPercent,
             LimitTokens = CountsTokens ? limitTokens : null,
             SharedTokens = CountsTokens ? sharedTokens : null,
             LimitPeriodHours = period,
             MaxSessions = maxSessions,
+            IsOnePromptAtATime = isOnePromptAtATime,
         };
 
     private Task<IdResult> Store(EngineInfo info)
         => Api.Send(new SaveEngine { RunnerId = RunnerId, Engine = info });
 
-    // Has the runner read what the provider lists, which agent levels then pick from. Not waited for by closing.
+    // Has the runner read what the provider lists, which agents then pick from. Not waited for by closing.
     private async Task ReadModels()
     {
         try
@@ -183,7 +281,7 @@
         }
         catch (DevError)
         {
-            // They are read again when a level is edited.
+            // They are read again when an agent is edited.
         }
     }
 
@@ -199,6 +297,7 @@
         IdResult result = await Store(info);
         editing = info with { Id = result.Id, ApiKey = null };
         saved = account;
+        logsIn = true;
         await Saved.InvokeAsync();
         StateHasChanged();
     }
@@ -207,7 +306,7 @@
     {
         if (UsesKey && apiKey.Length == 0 && !editing.UsesApiKey)
         {
-            throw new DevError("Enter the API key.");
+            throw new DevError(provider == ProviderKind.Copilot ? "Enter the GitHub token." : "Enter the API key.");
         }
 
         if (CountsTokens ? sharedTokens > limitTokens : sharedPercent > limitPercent)

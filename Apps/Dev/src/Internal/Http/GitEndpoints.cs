@@ -21,7 +21,6 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
     private readonly long fetchLimit = 16L * 1024 * 1024;
     private readonly long batchLimit = 1024 * 1024;
     private readonly int mostObjects = 1000;
-    private readonly TimeSpan longest = TimeSpan.FromHours(1);
     private readonly Regex objectId = new(@"^[0-9a-f]{64}\z");
 
     /// <inheritdoc />
@@ -43,15 +42,14 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
     private DevException NoPush()
         => DevException.Forbidden("Push is not supported: this repository is read-only.");
 
-    private async Task Answer(HttpContext context, bool isLfs, Func<HttpContext, CancellationToken, Task> handle)
+    private async Task Answer(HttpContext context, bool isLfs, Func<HttpContext, IGitPace, Task> handle)
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers.XContentTypeOptions = "nosniff";
 
         // What is served is what people wrote, which a browser must never take for a page of Dev.
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
-        using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        limit.CancelAfter(longest);
+        using IGitPace pace = limits.Pace(context.RequestAborted);
         try
         {
             if (maintenance.IsOn)
@@ -59,7 +57,7 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
                 throw new DevException("The portal is in maintenance. Try again shortly.", StatusCodes.Status503ServiceUnavailable);
             }
 
-            await handle(context, limit.Token);
+            await handle(context, pace);
         }
         catch (DevException exception) when (!context.Response.HasStarted)
         {
@@ -72,6 +70,10 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
         catch (JsonException) when (!context.Response.HasStarted)
         {
             await Refuse(context, isLfs, StatusCodes.Status400BadRequest, "The request is not understood.");
+        }
+        catch (OperationCanceledException) when (pace.IsOver && !context.Response.HasStarted)
+        {
+            await Refuse(context, isLfs, StatusCodes.Status503ServiceUnavailable, "It took too long to prepare. Try again later.");
         }
         catch (Exception exception)
         {
@@ -93,6 +95,7 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
     private async Task Refuse(HttpContext context, bool isLfs, int status, string message)
     {
         context.Response.StatusCode = status;
+        context.Response.ContentLength = null;
         if (isLfs)
         {
             context.Response.ContentType = lfsType;
@@ -209,8 +212,9 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
         throw new DevException("Too many clones run at once. Try again shortly, or log in with a token.", StatusCodes.Status429TooManyRequests);
     }
 
-    private async Task Refs(HttpContext context, CancellationToken cancellation = default)
+    private async Task Refs(HttpContext context, IGitPace pace)
     {
+        CancellationToken cancellation = pace.Token;
         string service = context.Request.Query["service"].ToString();
         if (service == "git-receive-pack")
         {
@@ -231,11 +235,12 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
         await using Stream refs = await worker.Serve(view, null, cancellation);
         context.Response.ContentType = "application/x-git-upload-pack-advertisement";
         await context.Response.Body.WriteAsync("001e# service=git-upload-pack\n0000"u8.ToArray(), cancellation);
-        await refs.CopyToAsync(context.Response.Body, cancellation);
+        await pace.Send(refs, context.Response.Body);
     }
 
-    private async Task Fetch(HttpContext context, CancellationToken cancellation = default)
+    private async Task Fetch(HttpContext context, IGitPace pace)
     {
+        CancellationToken cancellation = pace.Token;
         if (context.Request.ContentType != "application/x-git-upload-pack-request")
         {
             throw new DevException("That is not a request of git.", StatusCodes.Status415UnsupportedMediaType);
@@ -260,11 +265,12 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
         using IDisposable? turn = await Turn(context, user, false, cancellation);
         await using Stream pack = await worker.Serve(view with { IsCompressed = encoding == "gzip" }, context.Request.Body, cancellation);
         context.Response.ContentType = "application/x-git-upload-pack-result";
-        await pack.CopyToAsync(context.Response.Body, cancellation);
+        await pace.Send(pack, context.Response.Body);
     }
 
-    private async Task Batch(HttpContext context, CancellationToken cancellation = default)
+    private async Task Batch(HttpContext context, IGitPace pace)
     {
+        CancellationToken cancellation = pace.Token;
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
             size.MaxRequestBodySize = batchLimit;
@@ -335,8 +341,9 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
         await context.Response.WriteAsync(new JsonObject { ["transfer"] = "basic", ["objects"] = answers }.ToJsonString(), cancellation);
     }
 
-    private async Task Content(HttpContext context, CancellationToken cancellation = default)
+    private async Task Content(HttpContext context, IGitPace pace)
     {
+        CancellationToken cancellation = pace.Token;
         string id = (string)context.Request.RouteValues["oid"]!;
         if (await Open(context, true, cancellation) is not var (view, user))
         {
@@ -348,11 +355,44 @@ internal sealed class GitEndpoints(IStore store, IAccess access, IGitRepositorie
             throw DevException.Missing("The file");
         }
 
+        // A file is named by its content, so what is at its address never changes.
+        string tag = $"\"{id}\"";
+        (long start, long count) = (0, length);
+        ByteRange? range = Range(context, tag);
+        if (range is { From: { } from })
+        {
+            if (from >= length)
+            {
+                context.Response.Headers.ContentRange = $"bytes */{length}";
+                throw new DevException("The file ends before that.", StatusCodes.Status416RangeNotSatisfiable);
+            }
+
+            (start, count) = (from, Math.Min(range.To ?? long.MaxValue, length - 1) - from + 1);
+        }
+
         using IDisposable? turn = await Turn(context, user, true, cancellation);
-        await using Stream content = await worker.Read(new ReadSource { Suite = view.Suite, ProductId = view.ProductId, Object = id, IsLfs = true }, cancellation);
+        await using Stream content = await worker.Read(new ReadSource { Suite = view.Suite, ProductId = view.ProductId, Object = id, IsLfs = true, Offset = start }, cancellation);
+        if (range is not null)
+        {
+            context.Response.StatusCode = StatusCodes.Status206PartialContent;
+            context.Response.Headers.ContentRange = $"bytes {start}-{start + count - 1}/{length}";
+        }
+
+        context.Response.Headers.AcceptRanges = "bytes";
+        context.Response.Headers.ETag = tag;
         context.Response.ContentType = "application/octet-stream";
         context.Response.Headers.ContentDisposition = "attachment";
-        context.Response.ContentLength = length;
-        await content.CopyToAsync(context.Response.Body, cancellation);
+        context.Response.ContentLength = count;
+        await pace.Send(content, context.Response.Body, count);
+    }
+
+    // The one range with a start that was asked for; anything else is answered with the whole file, as HTTP lets it be.
+    private ByteRange? Range(HttpContext context, string tag)
+    {
+        string condition = context.Request.Headers.IfRange.ToString();
+        return (condition.Length == 0 || condition == tag)
+            && context.Request.GetTypedHeaders().Range is { Ranges: { Count: 1 } ranges } asked && asked.Unit == "bytes" && ranges.First().From is not null
+                ? ranges.First()
+                : null;
     }
 }

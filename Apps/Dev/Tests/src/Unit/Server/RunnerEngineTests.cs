@@ -9,17 +9,17 @@ public sealed class RunnerEngineTests
         return (runner, await runner.Engine(user));
     }
 
-    private static async Task<(RunnerRig Runner, string Engine, AgentPick Agent)> Added(Rig rig, bool isShared = false, string user = "developer")
+    private static async Task<(RunnerRig Runner, string Engine, string Agent)> Added(Rig rig, bool isShared = false, string user = "developer")
     {
         (RunnerRig runner, string engine) = await Engine(rig, user);
         await rig.Send("owner", new SetMemberRole { SuiteId = rig.SuiteId, UserId = user, Role = Role.Host });
         return (runner, engine, await rig.AddAgent("Mine", user, [[engine]], isShared));
     }
 
-    private static async Task<string> Working(Rig rig, AgentPick agent, string user = "developer")
+    private static async Task<string> Working(Rig rig, string agent, string user = "developer")
     {
         string change = await rig.Report();
-        await rig.Send(user, new SetAgent { ChangeId = change, Pick = agent });
+        await rig.Send(user, new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send(user, new SendPrompt { ChangeId = change, Text = "Fix it." });
         return change;
     }
@@ -76,12 +76,12 @@ public sealed class RunnerEngineTests
     public async Task OnlyItsOwnerPutsChangesOnAPersonalAgentUnlessItIsShared()
     {
         await using Rig rig = await Rig.Create();
-        (RunnerRig _, string _, AgentPick agent) = await Added(rig);
+        (RunnerRig _, string _, string agent) = await Added(rig);
         string change = await rig.Report();
 
-        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetAgent { ChangeId = change, Pick = agent }));
-        await rig.Send("developer", new AddSuiteAgent { SuiteId = rig.SuiteId, AgentId = agent.AgentId, IsShared = true });
-        await rig.Send("manager", new SetAgent { ChangeId = change, Pick = agent });
+        await Assert.ThrowsAsync<DevException>(() => rig.Send("owner", new SetAgent { ChangeId = change, AgentId = agent }));
+        await rig.Send("developer", new AddSuiteAgent { SuiteId = rig.SuiteId, AgentId = agent, IsShared = true });
+        await rig.Send("manager", new SetAgent { ChangeId = change, AgentId = agent });
         await rig.Send("manager", new SendPrompt { ChangeId = change, Text = "Fix it." });
 
         Assert.DoesNotContain(rig.Runner.Jobs, job => job.Kind == JobKind.Work);
@@ -93,7 +93,7 @@ public sealed class RunnerEngineTests
     public async Task AWaitingRunnerIsWokenWhenWorkIsQueuedForIt()
     {
         await using Rig rig = await Rig.Create();
-        (RunnerRig runner, string engine, AgentPick agent) = await Added(rig);
+        (RunnerRig runner, string engine, string agent) = await Added(rig);
         await runner.Poll();
         runner.Taken.Clear();
 
@@ -111,7 +111,7 @@ public sealed class RunnerEngineTests
     public async Task AnOwnerRemovesAnEngineAndItsWorkWaits()
     {
         await using Rig rig = await Rig.Create();
-        (RunnerRig runner, string engine, AgentPick agent) = await Added(rig);
+        (RunnerRig runner, string engine, string agent) = await Added(rig);
         string change = await Working(rig, agent);
         await runner.Poll();
         RunnerJob work = runner.Taken.Single(job => job.Kind == RunnerJobKind.Work);
@@ -143,13 +143,13 @@ public sealed class RunnerEngineTests
     public async Task UnregisteringRemovesTheEnginesAndTellsTheRunnerWhenItNextConnects()
     {
         await using Rig rig = await Rig.Create();
-        (RunnerRig runner, string engine, AgentPick _) = await Added(rig);
+        (RunnerRig runner, string engine, string _) = await Added(rig);
 
         await Assert.ThrowsAsync<DevException>(() => rig.Send("manager", new RemoveRunner { RunnerId = runner.Id }));
         await rig.Send("developer", new RemoveRunner { RunnerId = runner.Id });
 
         Assert.Null(rig.Store.Global.Engines.Find(engine));
-        Assert.Empty(Assert.Single(Assert.Single(await Agents(rig)).Usage).Groups);
+        Assert.Empty(Assert.Single(await Agents(rig)).Usage.Groups);
         Assert.Empty((await rig.Send("developer", new GetRunners())).Runners);
         Assert.True((await runner.Poll()).IsUnregistered);
         Assert.Null(rig.Store.Global.Runners.Find(runner.Id));

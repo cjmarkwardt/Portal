@@ -2,6 +2,10 @@
 @typeparam TItem where TItem : class
 
 <div class="group-editor">
+    @if (Groups.Count == 0 && EmptyText is not null)
+    {
+        <p class="muted">@EmptyText</p>
+    }
     @for (int at = 0; at < Groups.Count; at++)
     {
         int group = at;
@@ -41,6 +45,10 @@
     /// <summary>Gets or sets what makes a new item.</summary>
     [Parameter, EditorRequired]
     public Func<TItem?> New { get; set; } = default!;
+
+    /// <summary>Gets or sets what is said while there is nothing.</summary>
+    [Parameter]
+    public string? EmptyText { get; set; }
 
     /// <summary>Gets or sets a value indicating whether there is anything to add.</summary>
     [Parameter]

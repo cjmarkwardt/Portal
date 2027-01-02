@@ -48,6 +48,8 @@ internal sealed class AccountExport(IStore store) : IAccountExport
         List<object> comments = [];
         List<object> prompts = [];
         List<object> help = [];
+        List<object> sideChats = [];
+        List<object> notes = [];
         List<(string Name, string Path)> files = [];
         bool isWhole = store.Global.Suites.All(entry => entry.IsOld || store.Suite(entry.Id) is not null);
         foreach (SuiteState suite in store.Suites)
@@ -61,6 +63,23 @@ internal sealed class AccountExport(IStore store) : IAccountExport
             if (suite.Help.Find(userId) is { } chat)
             {
                 help.Add(new { suite = data.Name, messages = chat.Messages });
+            }
+
+            foreach (ChatData side in suite.Chats.Where(side => side.OwnerId == userId || side.Entries.Any(entry => entry.AuthorId == userId)))
+            {
+                sideChats.Add(new { suite = data.Name, change = suite.Changes.Find(side.ChangeId)?.Number, line = suite.Lines.Find(side.LineId) is { } line ? $"{suite.Products.Find(line.ProductId)?.Name} {line.Major}.{line.Minor}" : null, mission = side.CycleId is null ? null : suite.Products.SelectMany(product => product.Cycles).FirstOrDefault(cycle => cycle.Id == side.CycleId)?.Name, shared = side.IsShared, messages = side.Entries.Where(entry => entry.AuthorId == userId || side.OwnerId == userId).Select(entry => new { entry.IsAnswer, entry.Text, entry.Time }) });
+            }
+
+            notes.AddRange(suite.Notes.Where(note => note.AuthorId == userId)
+                .Select(note => new { suite = data.Name, product = suite.Products.Find(note.ProductId)?.Name, text = note.Text, details = note.Details, time = note.Time }));
+
+            foreach (ProductData product in suite.Products)
+            {
+                foreach (CycleData cycle in product.Cycles)
+                {
+                    var about = new { suite = data.Name, product = product.Name, mission = cycle.Name };
+                    comments.AddRange((suite.CycleRuns.Find(cycle.Id)?.Comments ?? []).Where(comment => comment.AuthorId == userId).Select(comment => new { about, text = comment.Text, time = comment.Time }));
+                }
             }
 
             foreach (ChangeData change in suite.Changes)
@@ -90,9 +109,9 @@ internal sealed class AccountExport(IStore store) : IAccountExport
 
         Dictionary<string, string> texts = new()
         {
-            ["engines.json"] = Json(store.Global.Engines.Where(engine => engine.OwnerId == userId).Select(engine => new { engine.Name, provider = engine.Provider.ToString(), engine.Server, computer = store.Global.Runners.Find(engine.ComputerId)?.Name })),
-            ["image-engines.json"] = Json(store.Global.ImageEngines.Where(engine => engine.OwnerId == userId).Select(engine => new { engine.Name, engine.Model, engine.Server, computer = store.Global.Runners.Find(engine.ComputerId)?.Name })),
-            ["agents.json"] = Json(store.Global.Agents.Where(agent => agent.OwnerId == userId).Select(agent => new { agent.Name, agent.Levels })),
+            ["engines.json"] = Json(store.Global.Engines.Where(engine => engine.OwnerId == userId).Select(engine => new { engine.Name, provider = engine.Provider.ToString(), engine.Address, engine.Server, computer = store.Global.Runners.Find(engine.ComputerId)?.Name })),
+            ["image-engines.json"] = Json(store.Global.ImageEngines.Where(engine => engine.OwnerId == userId).Select(engine => new { engine.Name, engine.FastModel, engine.StrongModel, engine.Server, computer = store.Global.Runners.Find(engine.ComputerId)?.Name })),
+            ["agents.json"] = Json(store.Global.Agents.Where(agent => agent.OwnerId == userId).Select(agent => new { agent.Name, agent.Groups, agent.ImageEngineId, agent.ImageQuality, agent.EditsImages, agent.MaxSessions, agent.Helpers, agent.HelpsItself })),
             ["runners.json"] = Json(store.Global.Runners.Where(runner => runner.UserId == userId && !runner.IsRemoved).Select(runner => new { runner.Name, runner.Platform, runner.LastSeen })),
             ["suites.json"] = Json(suites),
             ["git-tokens.json"] = Json(store.Global.GitTokens.Where(token => token.UserId == userId).Select(token => new { token.Name, token.Created })),
@@ -100,6 +119,8 @@ internal sealed class AccountExport(IStore store) : IAccountExport
             ["comments.json"] = Json(comments),
             ["prompts.json"] = Json(prompts),
             ["help.json"] = Json(help),
+            ["side-chats.json"] = Json(sideChats),
+            ["journal-notes.json"] = Json(notes),
         };
         return (texts, files, isWhole);
     }

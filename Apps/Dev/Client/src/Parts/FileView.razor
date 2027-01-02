@@ -1,5 +1,7 @@
-@* What a file holds: a picture, a document with its pictures and diagrams, or numbered lines. *@
+@* What a file holds: a picture, a document with its pictures and diagrams, or numbered lines colored by its language. *@
 @inject IMarkdown Renderer
+@inject IHighlighter Highlighter
+@inject IDevScripts Scripts
 @if (Content.ImageUrl is not null && !(Source && Content.Text is not null))
 {
     <div class="pad"><img class="shot" src="@Content.ImageUrl" alt="@Content.Path" /></div>
@@ -8,11 +10,11 @@ else if (Content.Text is not null)
 {
     @if (Content.Path.IsMarkdown && !Source)
     {
-        <div class="pad"><Markdown @key="Content.Path" Text="@Content.Text" Picture="Picture" /></div>
+        <div class="pad"><Markdown @key="Content.Path" Text="@Content.Text" Picture="Picture" File="@Content.Path" Link="Link" Prefix="@Prefix" Anchor="@Anchor" Visit="Visit" /></div>
     }
     else
     {
-        <pre class="code file-code">@foreach (string line in Content.Text.Split('\n')){<span class="code-line">@line</span>}</pre>
+        <pre class="code file-code">@numbered</pre>
     }
     @if (Content.IsTruncated)
     {
@@ -25,6 +27,12 @@ else
 }
 
 @code {
+    private IReadOnlyList<string> lines = [];
+    private FileContent? read;
+    private MarkupString numbered;
+    private (string?, int?) built;
+    private (int?, int)? sought;
+
     /// <summary>Gets or sets the file.</summary>
     [Parameter, EditorRequired]
     public FileContent Content { get; set; } = default!;
@@ -36,6 +44,86 @@ else
     /// <summary>Gets or sets what reads another of the files, for the pictures a document takes from beside itself.</summary>
     [Parameter, EditorRequired]
     public Func<string, Task<FileContent>> Read { get; set; } = default!;
+
+    /// <summary>Gets or sets what makes the address of a file or folder among these, and of a heading of it.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, string?, string> Link { get; set; } = default!;
+
+    /// <summary>Gets or sets what makes the address of a line of this file.</summary>
+    [Parameter, EditorRequired]
+    public Func<int, string> LineLink { get; set; } = default!;
+
+    /// <summary>Gets or sets the line to show, when one is meant.</summary>
+    [Parameter]
+    public int? At { get; set; }
+
+    /// <summary>Gets or sets the heading to show, when one is meant.</summary>
+    [Parameter]
+    public string? Anchor { get; set; }
+
+    /// <summary>Gets or sets what counts the times an address was opened, so that the same place is gone to again.</summary>
+    [Parameter]
+    public int Visit { get; set; }
+
+    /// <summary>Gets or sets what sets the identifiers of its lines and headings apart from everything else on the page.</summary>
+    [Parameter, EditorRequired]
+    public string Prefix { get; set; } = string.Empty;
+
+    private bool IsCode => Content.Text is not null && (Source || (!Content.Path.IsMarkdown && Content.ImageUrl is null));
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsCode)
+        {
+            return;
+        }
+
+        if (read != Content)
+        {
+            FileContent content = Content;
+            read = content;
+
+            // A last line break ends the last line rather than starting another.
+            string text = content.Text!.Replace("\r\n", "\n", StringComparison.Ordinal);
+            text = text.EndsWith('\n') ? text[..^1] : text;
+            Show([.. text.Split('\n').Select(line => WebUtility.HtmlEncode(line))]);
+            if (content.Path.Language is { } language && await Highlighter.Highlight(text, language) is { } markup && read == content)
+            {
+                Show(markup.SplitLines());
+            }
+        }
+        else if (built != (LineLink(1), At))
+        {
+            Show(lines);
+        }
+    }
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (IsCode && At is { } at && at <= lines.Count && sought != (at, Visit))
+        {
+            sought = (at, Visit);
+            await Scripts.Reveal($"{Prefix}L{at}", "center");
+        }
+    }
+
+    // Written as one piece of markup: a long file would be slow as an element for each line.
+    private void Show(IReadOnlyList<string> next)
+    {
+        lines = next;
+        built = (LineLink(1), At);
+        StringBuilder markup = new();
+        for (int number = 1; number <= lines.Count; number++)
+        {
+            markup.Append("<span class=\"code-line").Append(number == At ? " is-at" : string.Empty).Append("\" id=\"").Append(Prefix).Append('L').Append(number).Append("\">")
+                .Append("<a class=\"line-number\" href=\"").Append(WebUtility.HtmlEncode(LineLink(number))).Append("\">").Append(number).Append("</a>")
+                .Append(lines[number - 1]).Append("</span>");
+        }
+
+        numbered = new(markup.ToString());
+    }
 
     private async Task<string?> Picture(string address)
     {

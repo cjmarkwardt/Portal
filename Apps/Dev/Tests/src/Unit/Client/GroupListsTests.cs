@@ -42,12 +42,12 @@ public sealed class GroupListsTests
     }
 
     [Fact]
-    public void PicksAreSavedWithoutRowsThatNameNothing()
+    public void AgentsAreSavedWithoutRowsThatNameNothing()
     {
-        IReadOnlyList<IReadOnlyList<AgentPick>> picks = [[new() { AgentId = "a", LevelId = "l" }]];
-        List<List<TargetDraft>> drafts = picks.Drafts();
+        IReadOnlyList<IReadOnlyList<string>> agents = [["a", "b"]];
+        List<List<TargetDraft>> drafts = agents.Drafts();
         drafts.Add([new()]);
 
-        Assert.Equal(picks, drafts.Picks());
+        Assert.Equal(agents, drafts.AgentIds());
     }
 }
