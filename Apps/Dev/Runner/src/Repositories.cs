@@ -38,6 +38,15 @@ internal interface IRepositories
     /// <returns>The paths, those of whole folders ending in a slash.</returns>
     Task<IReadOnlyList<string>> Others(string suiteId, string productId, string folder, string index, CancellationToken cancellation = default);
 
+    /// <summary>Lists the names in a folder of a state's tree.</summary>
+    /// <param name="suiteId">The suite.</param>
+    /// <param name="productId">The product.</param>
+    /// <param name="tree">The tree.</param>
+    /// <param name="folder">The folder, empty for the root.</param>
+    /// <param name="cancellation">Cancels the work.</param>
+    /// <returns>The names, none where the tree has no such folder.</returns>
+    Task<IReadOnlyList<string>> Entries(string suiteId, string productId, string tree, string folder, CancellationToken cancellation = default);
+
     /// <summary>Gets where the part of a large file that arrived is kept.</summary>
     /// <param name="suiteId">The suite.</param>
     /// <param name="productId">The product.</param>
@@ -188,6 +197,13 @@ internal sealed partial class Repositories(RunnerPaths paths, IGitTool git) : IR
     /// <inheritdoc />
     public async Task<IReadOnlyList<string>> Others(string suiteId, string productId, string folder, string index, CancellationToken cancellation = default)
         => (await Run(Folder(suiteId, productId), ["ls-files", "-o", "-z"], cancellation, index, null, folder)).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> Entries(string suiteId, string productId, string tree, string folder, CancellationToken cancellation = default)
+    {
+        IReadOnlyList<string> arguments = folder.Length == 0 ? ["ls-tree", "-z", "--name-only", tree] : ["ls-tree", "-z", "--name-only", tree, "--", $"{folder}/"];
+        return [.. (await Run(Folder(suiteId, productId), arguments, cancellation)).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(path => path[(path.LastIndexOf('/') + 1)..])];
+    }
 
     /// <inheritdoc />
     public async Task Tidy(CancellationToken cancellation = default)

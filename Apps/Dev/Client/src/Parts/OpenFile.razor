@@ -2,8 +2,13 @@
 @implements IDisposable
 @inject IDevApi Api
 @inject NavigationManager Navigation
+@inject ILocalFiles Local
 <div class="viewer-head">
     <span class="viewer-name" title="@Path"><bdi dir="ltr">@Path</bdi></span>
+    @if (LocalChange is not null)
+    {
+        <span class="label" title="Only On This Computer">Local</span>
+    }
     @if (content is not null)
     {
         <span class="muted small viewer-size">@content.Size.Size</span>
@@ -16,7 +21,7 @@
     @Tools
     @if (refusal is null && content is not null)
     {
-        <DownloadFile Target="Target" Path="@Path" />
+        <DownloadFile Target="Target" Path="@Path" LocalChange="@LocalChange" />
     }
     @End
 </div>
@@ -31,13 +36,13 @@ else if (refusal is not null)
 else if (content is not null)
 {
     <FileView Content="content" Source="source" At="At" Anchor="@anchor" Visit="visit" Prefix="@prefix" LineLink="@(line => Navigation.ToFile(Path, line))" Link="@((path, heading) => Navigation.ToFile(path, anchor: heading))"
-              Read="@(path => Api.Send(new ReadFile { Target = Target, Path = path }))" />
+              Read="Fetch" />
 }
 
 @code {
     private readonly string prefix = $"file-{Guid.NewGuid().ToString("N")[..8]}-";
     private FileContent? content;
-    private (FileTarget, string, int)? read;
+    private (FileTarget, string, int, string?)? read;
     private (string, int?)? opened;
     private string? refusal;
     private string? anchor;
@@ -59,6 +64,10 @@ else if (content is not null)
     /// <summary>Gets or sets the line to show, when one is meant.</summary>
     [Parameter]
     public int? At { get; set; }
+
+    /// <summary>Gets or sets the change, where the file is only on this computer, left there by a run of it.</summary>
+    [Parameter]
+    public string? LocalChange { get; set; }
 
     /// <summary>Gets or sets what is shown in place of the file, such as how it was altered.</summary>
     [Parameter]
@@ -93,14 +102,14 @@ else if (content is not null)
             opened = (Path, At);
         }
 
-        (FileTarget, string, int) next = (Target, Path, Version);
+        (FileTarget, string, int, string?) next = (Target, Path, Version, LocalChange);
         if (read == next)
         {
             return;
         }
 
         // The same file read again stays up until it has arrived.
-        if (read is not { } before || (before.Item1, before.Item2) != (Target, Path))
+        if (read is not { } before || (before.Item1, before.Item2, before.Item4) != (Target, Path, LocalChange))
         {
             content = null;
             refusal = null;
@@ -109,7 +118,7 @@ else if (content is not null)
         read = next;
         try
         {
-            FileContent found = await Api.Send(new ReadFile { Target = Target, Path = Path });
+            FileContent found = LocalChange is { } change ? await Local.Read(change, Path) : await Api.Send(new ReadFile { Target = Target, Path = Path });
             if (read == next)
             {
                 (content, refusal) = (found, null);
@@ -123,6 +132,10 @@ else if (content is not null)
             }
         }
     }
+
+    // A local document's pictures may be local too, or among the change's files.
+    private Task<FileContent> Fetch(string path)
+        => LocalChange is { } change && Local.IsLocal(change, path) ? Local.Read(change, path) : Api.Send(new ReadFile { Target = Target, Path = path });
 
     // A heading is named after the # of the address, which is read whenever one is opened, the same one too.
     private void Moved(object? sender, LocationChangedEventArgs args)

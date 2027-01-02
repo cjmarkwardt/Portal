@@ -39,7 +39,7 @@
 }
 @* Kept while hits show, so that what was opened in it stays open. *@
 <div hidden="@(hits is not null)">
-    <FileTreeView Target="Target" Current="@Current" Reveal="@Reveal" Href="@(path => Navigation.ToFile(path))" End="SizeOf" />
+    <FileTreeView Target="Target" Current="@Current" Reveal="@Reveal" Href="@(path => Navigation.ToFile(path))" End="SizeOf" LocalChange="@LocalChange" Checkpoint="Checkpoint" />
 </div>
 
 @code {
@@ -59,6 +59,14 @@
     /// <summary>Gets or sets the file or folder the tree is opened at.</summary>
     [Parameter]
     public string? Reveal { get; set; }
+
+    /// <summary>Gets or sets the change whose runs' files on this computer are shown among these.</summary>
+    [Parameter]
+    public string? LocalChange { get; set; }
+
+    /// <summary>Gets or sets when that change's checkpoint was made.</summary>
+    [Parameter]
+    public DateTimeOffset? Checkpoint { get; set; }
 
     /// <summary>Gets or sets what else stands beside the search.</summary>
     [Parameter]

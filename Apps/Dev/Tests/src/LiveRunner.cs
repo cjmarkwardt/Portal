@@ -128,6 +128,7 @@ internal sealed class LiveRunner : IAsyncDisposable
             configs,
             token => new DevClient(http, url, token),
             copies,
+            new CopyBrowser(paths, copies, repositories),
             repositories,
             contents,
             git,

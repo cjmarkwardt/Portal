@@ -1,21 +1,27 @@
 @* Files as a tree whose folders are read when they are opened. *@
 @inject IDevApi Api
 @inject IDevScripts Scripts
+@inject ILocalFiles Local
 @if (problem is not null)
 {
     <p class="bad pad" role="alert">@problem</p>
+}
+@if (LocalChange is not null && Local.IsBehind(LocalChange, Checkpoint))
+{
+    <p class="muted small tree-note">Local files are from an older checkpoint</p>
 }
 <ul class="list tree">
     @foreach (FileTreeRow row in tree?.Rows ?? [])
     {
         FileEntry entry = row.Entry;
-        <li @key="entry.Path" style="@($"--depth:{row.Depth}")">
+        <li @key="entry.Path" style="@($"--depth:{row.Depth}")" class="@(entry.IsLocal ? "local" : null)">
             @if (entry.IsFolder)
             {
                 <button type="button" class="item" aria-expanded="@(row.IsOpen ? "true" : "false")" @onclick="() => Toggle(entry.Path)">
                     <span class="tree-mark"><Icon Name="@(row.IsOpen ? "down" : "forward")" /></span>
                     <span class="folder-icon"><Icon Name="folder" /></span>
                     <span class="item-title">@entry.Name</span>
+                    @Mine(entry)
                     @End?.Invoke(entry)
                 </button>
             }
@@ -72,13 +78,27 @@
     [Parameter]
     public RenderFragment<FileEntry>? End { get; set; }
 
+    /// <summary>Gets or sets the change whose runs' files on this computer are shown among these.</summary>
+    [Parameter]
+    public string? LocalChange { get; set; }
+
+    /// <summary>Gets or sets when that change's checkpoint was made.</summary>
+    [Parameter]
+    public DateTimeOffset? Checkpoint { get; set; }
+
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
         if (read?.Item1 != Target)
         {
             FileTarget target = Target;
-            tree = new FileTree(async (folder, cancellation) => (await Api.Send(new ListFiles { Target = target, Path = folder }, cancellation)).Files);
+            string? change = LocalChange;
+            tree = new FileTree(async (folder, cancellation) =>
+            {
+                // A folder that is only here is not asked of Dev, which has none of it.
+                IReadOnlyList<FileEntry> held = change is not null && Local.IsLocal(change, folder) ? [] : (await Api.Send(new ListFiles { Target = target, Path = folder }, cancellation)).Files;
+                return change is null ? held : await Local.Add(change, folder, held, cancellation);
+            });
             (read, revealed, sought, loaded) = (null, null, null, false);
         }
 
@@ -132,6 +152,16 @@
         <span class="tree-mark"></span>
         <span class="file-icon"><Icon Name="file" /></span>
         <span class="item-title">@entry.Name</span>
+        @Mine(entry)
         @End?.Invoke(entry)
+    };
+
+    // Marked where what is only here begins, not again on everything in it.
+    private RenderFragment Mine(FileEntry entry) => __builder =>
+    {
+        if (entry.IsLocal && LocalChange is { } change && !(entry.Path.Contains('/', StringComparison.Ordinal) && Local.IsLocal(change, entry.Path[..entry.Path.LastIndexOf('/')])))
+        {
+            <span class="label" title="Only On This Computer">Local</span>
+        }
     };
 }

@@ -173,14 +173,7 @@ internal sealed class ActionRunner(RunnerPaths paths, IDotnet dotnet, ICopyStore
     private string Keep(string file, out long size)
     {
         size = new FileInfo(file).Length;
-        Directory.CreateDirectory(paths.Downloads);
-        string name = Path.GetFileName(file);
-        string target = Path.Combine(paths.Downloads, name);
-        for (int number = 2; File.Exists(target); number++)
-        {
-            target = Path.Combine(paths.Downloads, $"{Path.GetFileNameWithoutExtension(name)} ({number}){Path.GetExtension(name)}");
-        }
-
+        string target = paths.Download(Path.GetFileName(file));
         File.Move(file, target);
         return Path.GetFileName(target);
     }

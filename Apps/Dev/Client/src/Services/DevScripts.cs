@@ -21,6 +21,11 @@ internal interface IDevScripts
     /// <returns>Whether so.</returns>
     Task<bool> IsLoopbackBlocked(CancellationToken cancellation = default);
 
+    /// <summary>Whether the page may reach this computer without the browser asking the person first.</summary>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>Whether so.</returns>
+    Task<bool> IsLoopbackAllowed(CancellationToken cancellation = default);
+
     /// <summary>Whether the page can be seen, rather than being in a tab or window that is hidden.</summary>
     /// <param name="cancellation">Ends the wait.</param>
     /// <returns>Whether so.</returns>
@@ -114,6 +119,10 @@ internal sealed class DevScripts(IJSRuntime script) : IDevScripts, IAsyncDisposa
     /// <inheritdoc />
     public async Task<bool> IsLoopbackBlocked(CancellationToken cancellation = default)
         => await (await Module(cancellation)).InvokeAsync<bool>("isLoopbackBlocked", cancellation);
+
+    /// <inheritdoc />
+    public async Task<bool> IsLoopbackAllowed(CancellationToken cancellation = default)
+        => await (await Module(cancellation)).InvokeAsync<bool>("isLoopbackAllowed", cancellation);
 
     /// <inheritdoc />
     public async Task<bool> IsVisible(CancellationToken cancellation = default)

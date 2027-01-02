@@ -17,6 +17,7 @@ internal interface IAgent : ILocalDesk
 /// <param name="configs">The setup.</param>
 /// <param name="clients">Makes the client that signs in with a token.</param>
 /// <param name="copies">The copies jobs run in.</param>
+/// <param name="browser">Shows what runs left in them.</param>
 /// <param name="repositories">The products actions are run from.</param>
 /// <param name="contents">The files release scripts handed back.</param>
 /// <param name="git">The git of this computer.</param>
@@ -34,7 +35,7 @@ internal interface IAgent : ILocalDesk
 /// <param name="server">Listens for Dev's pages.</param>
 /// <param name="address">Where Dev is.</param>
 /// <param name="log">Says what goes wrong.</param>
-internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, IRepositories repositories, IContentStore contents, IGitTool git, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, IIsolationKeeper keeper, ILayoutUpgrade layout, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, IDevAddress address, TextWriter log) : IAgent
+internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string, IDevClient> clients, ICopyStore copies, ICopyBrowser browser, IRepositories repositories, IContentStore contents, IGitTool git, IActionRunner actions, IWorkRunner work, IScriptRunner scripts, IAskRunner asks, IEngineDesk engines, IIsolationState isolation, IIsolationKeeper keeper, ILayoutUpgrade layout, ILocalWorker worker, IUpdater updater, IAutostart autostart, ILocalServer server, IDevAddress address, TextWriter log) : IAgent
 {
     private readonly TimeSpan firstRetry = TimeSpan.FromSeconds(10);
 
@@ -137,6 +138,18 @@ internal sealed class Agent(RunnerPaths paths, IConfigStore configs, Func<string
             IsIsolationNeeded = engineCounts.Values.Any(count => count > 0),
         };
     }
+
+    /// <inheritdoc />
+    public Task<LocalListing> Files(GetLocalFiles request, CancellationToken cancellation = default)
+        => browser.List(request, cancellation);
+
+    /// <inheritdoc />
+    public Task<FileContent> ReadFile(GetLocalFile request, CancellationToken cancellation = default)
+        => browser.Read(request, cancellation);
+
+    /// <inheritdoc />
+    public Task<LocalSaved> SaveFile(LocalSaveFile request, CancellationToken cancellation = default)
+        => browser.Save(request, cancellation);
 
     /// <inheritdoc />
     public async Task<Done> Limit(LocalSetLimits request, CancellationToken cancellation = default)

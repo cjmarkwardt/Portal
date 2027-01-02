@@ -48,6 +48,7 @@ public sealed class RunnerFlowTests
                 configs,
                 token => new DevClient(http, url, token),
                 copies,
+                new CopyBrowser(paths, copies, repositories),
                 repositories,
                 contents,
                 git,
@@ -87,7 +88,7 @@ public sealed class RunnerFlowTests
             await rig.Send("developer", new SendPrompt
             {
                 ChangeId = change,
-                Text = "write Play.cs File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), System.IO.File.Exists(\"second.txt\") ? \"both\" : \"first\");\n"
+                Text = "write Play.cs System.IO.File.WriteAllText(\"left.txt\", \"left\"); File.WriteAllText(System.IO.Path.Combine(System.Environment.GetEnvironmentVariable(\"DEV_OUTPUT\")!, \"made.txt\"), System.IO.File.Exists(\"second.txt\") ? \"both\" : \"first\");\n"
                     + "write Slow.cs Console.WriteLine(\"started\"); Thread.Sleep(TimeSpan.FromMinutes(5));\n"
                     + "write actions.json {\"actions\":{\"Play\":\"Play.cs\",\"Slow\":\"Slow.cs\"}}\n"
                     + "sleep 3",
@@ -103,6 +104,13 @@ public sealed class RunnerFlowTests
             RunInfo info = await rig.Send("developer", new GetRun { RunId = run.Id });
             Assert.True(info.State == RunState.Succeeded, info.Output);
             Assert.Equal("first", await File.ReadAllTextAsync(Path.Combine(paths.Downloads, "made.txt")));
+
+            // What the run left beside the change's files is shown by the runner, to the page on its computer.
+            LocalListing left = await page.Ask(new GetLocalFiles { ChangeId = change }, stop.Token);
+            Assert.Equal(["left.txt"], left.Files.Select(file => file.Name));
+            Assert.NotNull(left.CheckpointTime);
+            Assert.Equal("left", (await page.Ask(new GetLocalFile { ChangeId = change, Path = "left.txt" }, stop.Token)).Text);
+            Assert.Equal("left.txt", (await page.Ask(new LocalSaveFile { ChangeId = change, Path = "left.txt" }, stop.Token)).Name);
             await Until(async () => (await rig.Change(change)).Summary.State is ChangeState.Ready or ChangeState.Paused, stop.Token);
             ChangeView view = await rig.Change(change);
             Assert.True(view.Summary.State == ChangeState.Ready, view.Pause?.Reason);

@@ -23,6 +23,12 @@ public sealed record RunnerJob
     /// <summary>The folder of the product in the copy.</summary>
     public required string ProductFolder { get; init; }
 
+    /// <summary>For a local action on a change, the change.</summary>
+    public string? ChangeId { get; init; }
+
+    /// <summary>For a local action on a change, when the checkpoint it runs was made.</summary>
+    public DateTimeOffset? CheckpointTime { get; init; }
+
     /// <summary>The version of a release.</summary>
     public string? Version { get; init; }
 

@@ -40,6 +40,28 @@ public sealed class LocalServerTests : IDisposable
         desk.Verify(item => item.Start(It.IsAny<LocalRun>(), It.IsAny<CancellationToken>()), status == 200 ? Times.Once() : Times.Never());
     }
 
+    [Theory]
+    [InlineData(nameof(GetLocalFiles), """{"changeId":"change"}""")]
+    [InlineData(nameof(GetLocalFile), """{"changeId":"change","path":"out/a.txt"}""")]
+    [InlineData(nameof(LocalSaveFile), """{"changeId":"change","path":"out/a.txt"}""")]
+    public async Task ALocalFileIsAskedOfTheRunner(string name, string body)
+    {
+        Mock<ILocalDesk> desk = new();
+        desk.Setup(item => item.Files(It.IsAny<GetLocalFiles>(), It.IsAny<CancellationToken>())).ReturnsAsync(new LocalListing());
+        desk.Setup(item => item.ReadFile(It.IsAny<GetLocalFile>(), It.IsAny<CancellationToken>())).ReturnsAsync(new FileContent { Path = "out/a.txt" });
+        desk.Setup(item => item.SaveFile(It.IsAny<LocalSaveFile>(), It.IsAny<CancellationToken>())).ReturnsAsync(new LocalSaved { Name = "a.txt" });
+        int port = FreePort();
+        await using IAsyncDisposable? listening = await new LocalServer(At("https://dev.example"), Mock.Of<ILocalCallers>(item => item.IsOwner(It.IsAny<int>(), It.IsAny<int>())), [port], TextWriter.Null).Start(desk.Object);
+        using HttpClient http = new();
+        using HttpRequestMessage request = new(HttpMethod.Post, $"http://127.0.0.1:{port}/{name}") { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Add("Origin", "https://dev.example");
+
+        using HttpResponseMessage response = await http.SendAsync(request);
+
+        Assert.Equal(200, (int)response.StatusCode);
+        Assert.Single(desk.Invocations);
+    }
+
     [Fact]
     public async Task TheBrowsersQuestionAheadOfARequestAllowsTheLocalNetwork()
     {

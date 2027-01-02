@@ -177,6 +177,8 @@ internal sealed class Actions(ILineRules lines, IAccess access, INotifier notifi
             Folders = [product.FolderName, .. lines.Closure(suite, line).Select(used => suite.Products.Find(used.ProductId)!.FolderName)],
             Script = run.Script,
             IsClean = run.IsClean,
+            ChangeId = run.ChangeId,
+            CheckpointTime = suite.Changes.Find(run.ChangeId)?.CheckpointTime,
         };
     }
 

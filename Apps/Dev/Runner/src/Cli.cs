@@ -157,6 +157,7 @@ internal sealed class Cli(RunnerPaths paths, TextWriter output)
             configs,
             Client,
             copies,
+            new CopyBrowser(paths, copies, repositories),
             repositories,
             contents,
             git,

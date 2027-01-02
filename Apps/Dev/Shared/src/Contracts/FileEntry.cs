@@ -16,4 +16,7 @@ public sealed record FileEntry
 
     /// <summary>Bytes.</summary>
     public long Size { get; init; } = 0;
+
+    /// <summary>Whether it is only on the computer the page is on, made there by a run.</summary>
+    public bool IsLocal { get; init; } = false;
 }

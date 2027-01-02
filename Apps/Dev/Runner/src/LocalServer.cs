@@ -27,6 +27,24 @@ internal interface ILocalDesk
     /// <returns>Once told to stop.</returns>
     Task<Done> Stop(LocalStop request, CancellationToken cancellation = default);
 
+    /// <summary>Lists what runs of a change left here that is not among its files.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>What is there.</returns>
+    Task<LocalListing> Files(GetLocalFiles request, CancellationToken cancellation = default);
+
+    /// <summary>Reads one of those files.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>What is shown of it.</returns>
+    Task<FileContent> ReadFile(GetLocalFile request, CancellationToken cancellation = default);
+
+    /// <summary>Copies one of those files into the downloads folder.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="cancellation">Ends the wait.</param>
+    /// <returns>The name it has there.</returns>
+    Task<LocalSaved> SaveFile(LocalSaveFile request, CancellationToken cancellation = default);
+
     /// <summary>Limits what local engines' work may use of the computer.</summary>
     /// <param name="request">The request.</param>
     /// <param name="cancellation">Ends the wait.</param>
@@ -149,6 +167,9 @@ internal sealed class LocalServer(IDevAddress address, ILocalCallers callers, IR
                 nameof(LocalRegister) => await desk.Register(await Read<LocalRegister>(request, cancellation), cancellation),
                 nameof(LocalRun) => await desk.Start(await Read<LocalRun>(request, cancellation), cancellation),
                 nameof(LocalStop) => await desk.Stop(await Read<LocalStop>(request, cancellation), cancellation),
+                nameof(GetLocalFiles) => await desk.Files(await Read<GetLocalFiles>(request, cancellation), cancellation),
+                nameof(GetLocalFile) => await desk.ReadFile(await Read<GetLocalFile>(request, cancellation), cancellation),
+                nameof(LocalSaveFile) => await desk.SaveFile(await Read<LocalSaveFile>(request, cancellation), cancellation),
                 nameof(LocalSetUp) => await desk.SetUp(cancellation),
                 nameof(GetLocalUse) => await desk.Use(cancellation),
                 nameof(LocalSetLimits) => await desk.Limit(await Read<LocalSetLimits>(request, cancellation), cancellation),
@@ -156,7 +177,7 @@ internal sealed class LocalServer(IDevAddress address, ILocalCallers callers, IR
             };
             await response.WriteAsJsonAsync(answer, answer.GetType(), DevJson.Options, cancellation);
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
             await Refuse(response, StatusCodes.Status400BadRequest, exception.Message);
         }

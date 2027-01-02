@@ -545,6 +545,8 @@ button.diff-number:hover:not(:disabled){background:var(--fill);color:var(--on-ac
 .tree>li{border:0}
 .tree-mark{display:inline-flex;flex:none;width:.8rem;color:var(--muted)}
 .tree-mark .icon{width:.8rem;height:.8rem}
+.tree>li.local :is(.item-title,.file-icon,.folder-icon){opacity:.6}
+.tree-note{margin:0;padding:.4rem .75rem}
 .preview .viewer-head{position:static;border-radius:.55rem .55rem 0 0}
 .viewer-size{flex:none}
 .file-list>.file-tools,.front-files>.file-tools{margin:0;padding:.5rem .75rem;border-bottom:1px solid var(--line)}

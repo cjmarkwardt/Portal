@@ -116,6 +116,14 @@ One browser shows files everywhere: a tree (`FileNavigator`, `FileTreeView`) who
 beside the open file (`OpenFile`). A link or search hit opens the tree at its file, and the file and line are in the
 address (`?file=&at=`), so they can be linked.
 
+The change's browser also shows what its actions left beside its files on the computer one is at, which the page asks
+of the runner there (Dev never receives them): in place in the tree, dimmed and marked **Local**, opened like any file,
+and never among the changed files or in search. The page asks only where the browser already allows it the local network,
+so that reading a change never prompts for it. The runner notes which change and checkpoint a folder last ran, so only
+such a folder is shown, and the page says when it is from an older checkpoint; a folder belongs to the line, so what
+earlier runs left can be among them unless the run started clean. The runner only reads, follows no link, and copies one
+to the user's Downloads folder to download it, where what runs hand back goes too.
+
 A file is shown as it reads (`FileView`): markdown with its mermaid diagrams and the pictures it takes from the same
 files, pictures and SVGs as pictures. One that is also text has a Source / Preview switch and opens in Preview, unless
 a line of it is asked for. Links in a markdown file to other files and folders open them in the browser, section links

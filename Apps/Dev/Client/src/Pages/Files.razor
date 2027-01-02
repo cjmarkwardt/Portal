@@ -1,8 +1,9 @@
 @inherits LiveView
+@inject ILocalFiles Local
 <Loading Loaded="Loaded" Problem="@Problem" Refusal="Refusal">
     <div class="files@(shown is not null ? " open" : string.Empty)">
         <div class="card flush file-list">
-            <FileNavigator Target="Target" Current="@shown" Reveal="@reveal">
+            <FileNavigator Target="Target" Current="@shown" Reveal="@reveal" LocalChange="@ChangeId" Checkpoint="checkpoint">
                 <Tools>
                     @if (!string.IsNullOrEmpty(ProductId))
                     {
@@ -14,7 +15,7 @@
         @if (shown is not null)
         {
             <div class="card flush preview">
-                <OpenFile Target="Target" Path="@shown" At="At" Diff="@(asDiff && Altered is { } altered ? DiffOf(altered) : null)">
+                <OpenFile Target="Target" Path="@shown" At="At" Diff="@(asDiff && Altered is { } altered ? DiffOf(altered) : null)" LocalChange="@(ChangeId is not null && Altered is null && Local.IsLocal(ChangeId, shown) ? ChangeId : null)">
                     <Tools>
                         @if (Altered is not null)
                         {
@@ -44,6 +45,7 @@
     private string? reveal;
     private bool asDiff;
     private IReadOnlyList<ChangedFile> changed = [];
+    private DateTimeOffset? checkpoint;
 
     /// <summary>Gets or sets the address of these files within Dev.</summary>
     [Parameter, EditorRequired]
@@ -103,6 +105,8 @@
         shown = null;
         reveal = null;
         changed = [];
+        checkpoint = null;
+        Local.Reset();
     }
 
     /// <inheritdoc />
@@ -120,8 +124,27 @@
             }
         }
 
+        if (checkpoint is null && ChangeId is { } opened)
+        {
+            try
+            {
+                checkpoint = (await Api.Send(new GetChange { ChangeId = opened })).CheckpointTime;
+            }
+            catch (DevError)
+            {
+                // Its files say what is wrong.
+            }
+        }
+
         // A link may name a folder, which is opened with its README, or a file that is not there, which says so.
         FileFound? found = string.IsNullOrEmpty(File) ? null : await Api.Locate(Target, File);
+
+        // One the change does not hold may be on this computer.
+        if (found is { IsMissing: true } && ChangeId is { } here)
+        {
+            await Local.Has(here, File!);
+        }
+
         string? next = found is null ? null : found.IsMissing ? File : found.File;
 
         // A file is shown as it is, whichever way the one before it was.

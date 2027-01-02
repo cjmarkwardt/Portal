@@ -18,6 +18,11 @@ internal interface ICopyStore
     /// <returns>The copy, which is another's to use once disposed.</returns>
     Task<ICopy> Prepare(IDevClient client, RunnerJob job, SourceManifest manifest, IJobReporter? reporter = null, CancellationToken cancellation = default);
 
+    /// <summary>Finds the folder that last ran a change, of those that ran it last of all.</summary>
+    /// <param name="changeId">The change.</param>
+    /// <returns>Its files of the change's product, or null where none holds what a run of the change left.</returns>
+    ChangeCopy? Ran(string changeId);
+
     /// <summary>Removes the folders nothing was run in for long.</summary>
     void Tidy();
 }
@@ -29,6 +34,45 @@ internal sealed record CopyRecord
 {
     /// <summary>The products, by folder.</summary>
     public Dictionary<string, CopiedProduct> Products { get; init; } = [];
+
+    /// <summary>The change it was last run on, or null where that was none.</summary>
+    public CopyRun? Ran { get; init; }
+}
+
+/// <summary>
+/// The run of a change that a folder was last used for.
+/// </summary>
+internal sealed record CopyRun
+{
+    /// <summary>The change.</summary>
+    public required string ChangeId { get; init; }
+
+    /// <summary>The suite.</summary>
+    public required string SuiteId { get; init; }
+
+    /// <summary>The change's product.</summary>
+    public required string ProductId { get; init; }
+
+    /// <summary>The folder of that product.</summary>
+    public required string ProductFolder { get; init; }
+
+    /// <summary>When the checkpoint that was run was made.</summary>
+    public DateTimeOffset? CheckpointTime { get; init; }
+}
+
+/// <summary>
+/// A folder as a run of a change left it.
+/// </summary>
+internal sealed record ChangeCopy
+{
+    /// <summary>The files of the change's product.</summary>
+    public required string Folder { get; init; }
+
+    /// <summary>The state git wrote there.</summary>
+    public required string Commit { get; init; }
+
+    /// <summary>The run.</summary>
+    public required CopyRun Run { get; init; }
 }
 
 /// <summary>
@@ -105,7 +149,10 @@ internal sealed class CopyStore(RunnerPaths paths, IRepositories repositories, I
 
             reporter?.Show("Checking files");
             Directory.CreateDirectory(files);
-            CopyRecord record = Load(name);
+
+            // What is here is no longer what any change left, until it holds this one's files.
+            CopyRecord record = Load(name) with { Ran = null };
+            Save(name, record);
             foreach (string gone in record.Products.Keys.Where(product => manifest.Sources.All(source => source.Name != product || source.ProductId != record.Products[product].ProductId)).ToList())
             {
                 Folders.Delete(paths.Within(files, gone));
@@ -124,6 +171,11 @@ internal sealed class CopyStore(RunnerPaths paths, IRepositories repositories, I
                 await Fill(client, job, name, record, source, state, reporter, cancellation);
             }
 
+            if (job.ChangeId is { } change)
+            {
+                Save(name, record with { Ran = new() { ChangeId = change, SuiteId = job.SuiteId, ProductId = job.ProductId, ProductFolder = job.ProductFolder, CheckpointTime = job.CheckpointTime } });
+            }
+
             return new Copy(files, () => Release(key, name));
         }
         catch
@@ -135,6 +187,21 @@ internal sealed class CopyStore(RunnerPaths paths, IRepositories repositories, I
 
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public ChangeCopy? Ran(string changeId)
+    {
+        foreach (string name in Names().OrderByDescending(LastUsed))
+        {
+            CopyRecord record = Load(name);
+            if (record.Ran is { } run && run.ChangeId == changeId && record.Products.GetValueOrDefault(run.ProductFolder)?.Commit is { } commit)
+            {
+                return new() { Folder = paths.Within(Path.Combine(paths.Copies, name, "files"), run.ProductFolder), Commit = commit, Run = run };
+            }
+        }
+
+        return null;
     }
 
     /// <inheritdoc />

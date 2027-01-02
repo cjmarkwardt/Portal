@@ -38,6 +38,7 @@ public static class DevWeb
             services.AddScoped<IDevScripts, DevScripts>();
             services.AddScoped<IDiagrams, Diagrams>();
             services.AddScoped<ILocalRunner, LocalRunner>();
+            services.AddScoped<ILocalFiles, LocalFiles>();
             return services;
         }
     }

@@ -1,5 +1,6 @@
 @* The files of a change beside its conversations: what it altered or everything it holds, and the file chosen from them. *@
 @inherits LiveView
+@inject ILocalFiles Local
 <header class="pane-head">
     <h2><Icon Name="folder" />Files</h2>
     <StateSwitch Label="Files Shown" Text="@(everything ? "All" : "Changed")" Other="@(everything ? "Changed" : "All")" Glyph="@(everything ? "folder" : "diff")" OnSwitch="() => Show(!everything)">
@@ -19,7 +20,7 @@
         <div class="browser-list">
             @if (everything)
             {
-                <FileTreeView Target="Target" Version="version" Current="@Current" Reveal="@(reveal ?? Current)" OnChoose="Choose" End="Marks" />
+                <FileTreeView Target="Target" Version="version" Current="@Current" Reveal="@(reveal ?? Current)" OnChoose="Choose" End="Marks" LocalChange="@View.Summary.Id" Checkpoint="View.CheckpointTime" />
             }
             else
             {
@@ -78,7 +79,7 @@
             }
             else if (!ShowsDiff)
             {
-                <OpenFile Target="Target" Path="@Current" Version="version" At="at">
+                <OpenFile Target="Target" Path="@Current" Version="version" At="at" LocalChange="@LocalOf(Current)">
                     <Tools>
                         @if (changed.Any(file => file.Path == Current))
                         {
@@ -174,6 +175,7 @@
     /// <inheritdoc />
     protected override void Reset()
     {
+        Local.Reset();
         seen.Clear();
         changed = [];
         known = null;
@@ -259,6 +261,8 @@
             return;
         }
 
+        bool isLocal = found.IsMissing && await Local.Has(View.Summary.Id, path);
+
         at = query.TryGetValue("at", out string? line) && int.TryParse(line, CultureInfo.InvariantCulture, out int number) ? number : null;
         if (found.Folder is { } folder)
         {
@@ -269,7 +273,7 @@
         {
             reveal = path;
             // The flat list holds only what was altered, so the tree is what shows where any other file is.
-            everything |= found.File is not null && !changed.Any(file => file.Path == found.File);
+            everything |= isLocal || (found.File is not null && !changed.Any(file => file.Path == found.File));
         }
 
         if (found.File is not null || found.IsMissing)
@@ -283,6 +287,9 @@
         StateHasChanged();
     }
 
+    private string? LocalOf(string path)
+        => Local.IsLocal(View.Summary.Id, path) && changed.All(file => file.Path != path) ? View.Summary.Id : null;
+
     private string Item(string path) => path == Current ? "item current" : "item";
 
     private string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
@@ -293,6 +300,13 @@
     {
         everything = all;
         asFile = null;
+
+        // Runs may have made files since, and a runner may have started.
+        if (all)
+        {
+            Local.Reset();
+        }
+
         await Reload();
     }
 

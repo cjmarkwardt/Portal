@@ -27,6 +27,7 @@ on its own). The kind cannot be changed. A **single product** suite shows only i
   once it has changed a file.
 - In files, folders open as a tree, markdown and drawings switch between **Preview** and **Source**, a line number
   links to its line, and every file can be downloaded.
+- A change's **All** also lists what its actions left on your computer, marked **Local** and seen only there.
 - **Front Page**, in the Menu of a product (of the line on a rolling one), is a read-only page with the README, files,
   clone command, **Download Zip** and releases of a picked line or release.
 - **Help**, in the Menu of any page inside a suite, opens this chat, for developers and up.

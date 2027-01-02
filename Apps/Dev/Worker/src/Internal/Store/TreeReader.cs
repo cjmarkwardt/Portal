@@ -34,22 +34,6 @@ internal interface ITreeReader
 /// <param name="repositories">The repositories.</param>
 internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositories) : ITreeReader
 {
-    private readonly int textLimit = 500_000;
-
-    private readonly int imageLimit = 5 * 1024 * 1024;
-
-    private readonly Dictionary<string, string> images = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [".png"] = "image/png",
-        [".jpg"] = "image/jpeg",
-        [".jpeg"] = "image/jpeg",
-        [".gif"] = "image/gif",
-        [".webp"] = "image/webp",
-        [".bmp"] = "image/bmp",
-        [".ico"] = "image/x-icon",
-        [".svg"] = "image/svg+xml"
-    };
-
     /// <inheritdoc />
     public async Task<FileList> List(SuiteSpace space, ListTree request, CancellationToken cancellation = default)
     {
@@ -84,14 +68,13 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
     {
         (string path, string directory, string source, long size, string? stored) = await Find(space, request, cancellation);
 
-        bool isImage = images.TryGetValue(Path.GetExtension(path), out string? type);
-        int limit = isImage && size <= imageLimit ? imageLimit : textLimit;
+        int limit = FileContent.ShownBytes(path, size);
         using MemoryStream content = new();
 
         if (stored is null)
         {
             // Git writes all of a blob, so one larger than what is shown is not read at all.
-            if (size <= imageLimit * 4)
+            if (size <= FileContent.PictureLimit * 4)
             {
                 await git.Run(space, new GitCall { Directory = directory, Arguments = ["cat-file", "blob", source], Output = content }, cancellation);
             }
@@ -101,9 +84,7 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
             await space.Machine.Must(new MachineCommand { Arguments = ["head", "-c", $"{limit}", stored], Output = content }, cancellation);
         }
 
-        ReadOnlyMemory<byte> bytes = content.GetBuffer().AsMemory(0, (int)Math.Min(content.Length, limit));
-        string? image = isImage && size <= imageLimit ? $"data:{type};base64,{Convert.ToBase64String(bytes.Span)}" : null;
-        return new FileContent { Path = path, Size = size, ImageUrl = image, Text = Text(bytes.Span), IsTruncated = size > bytes.Length };
+        return FileContent.Shown(path, size, content.GetBuffer().AsSpan(0, (int)Math.Min(content.Length, limit)));
     }
 
     /// <inheritdoc />
@@ -145,20 +126,5 @@ internal sealed class TreeReader(IGit git, ILfs lfs, IRepositoryStore repositori
         }
 
         return (path, directory, source, size, stored);
-    }
-
-    private string? Text(ReadOnlySpan<byte> bytes)
-    {
-        ReadOnlySpan<byte> shown = bytes[..Math.Min(bytes.Length, textLimit)];
-
-        if (shown.Contains((byte)0))
-        {
-            return null;
-        }
-
-        string text = Encoding.UTF8.GetString(shown);
-
-        // A cut through a character leaves one replacement character at the end, which does not make it binary.
-        return text.AsSpan(0, Math.Max(0, text.Length - 3)).Contains('\uFFFD') ? null : text;
     }
 }

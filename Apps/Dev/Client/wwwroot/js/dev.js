@@ -275,6 +275,18 @@ export function isVisible() {
     return document.visibilityState === "visible";
 }
 
+// A browser that knows no such permission has nothing to ask.
+export async function isLoopbackAllowed() {
+    for (const name of ["loopback-network", "local-network-access"]) {
+        try {
+            return (await navigator.permissions.query({ name })).state === "granted";
+        } catch {
+        }
+    }
+
+    return true;
+}
+
 export async function isLoopbackBlocked() {
     for (const name of ["loopback-network", "local-network-access"]) {
         try {

@@ -1,7 +1,25 @@
-@* The button that downloads one file of a state as it is. *@
-<a class="button ghost small" href="@($"{DevRoutes.File}?{Target.Query}&path={Uri.EscapeDataString(Path)}")" download="@Path[(Path.LastIndexOf('/') + 1)..]" title="Download" aria-label="Download"><Icon Name="download" /></a>
+@* The button that downloads one file as it is: of a state from Dev, and one only on this computer by having its runner copy it. *@
+@inject ILocalFiles Local
+@if (LocalChange is null)
+{
+    <a class="button ghost small" href="@($"{DevRoutes.File}?{Target.Query}&path={Uri.EscapeDataString(Path)}")" download="@Path[(Path.LastIndexOf('/') + 1)..]" title="Download" aria-label="Download"><Icon Name="download" /></a>
+}
+else
+{
+    <button type="button" class="ghost small" title="Save To Downloads" aria-label="Save To Downloads" disabled="@saving" @onclick="Save"><Icon Name="download" /></button>
+    @if (said is not null)
+    {
+        <span class="small @(failed ? "bad" : "muted")" role="status" title="@hint">@said</span>
+    }
+}
 
 @code {
+    private (string?, string) of;
+    private string? said;
+    private string? hint;
+    private bool failed;
+    private bool saving;
+
     /// <summary>Gets or sets the files it is among.</summary>
     [Parameter, EditorRequired]
     public FileTarget Target { get; set; } = default!;
@@ -9,4 +27,35 @@
     /// <summary>Gets or sets its path.</summary>
     [Parameter, EditorRequired]
     public string Path { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the change, where the file is only on this computer.</summary>
+    [Parameter]
+    public string? LocalChange { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet()
+    {
+        if (of != (LocalChange, Path))
+        {
+            of = (LocalChange, Path);
+            said = null;
+        }
+    }
+
+    private async Task Save()
+    {
+        (string? change, string path) = of;
+        saving = true;
+        try
+        {
+            string name = await Local.Save(change!, path);
+            (said, hint, failed) = of == (change, path) ? ("Saved", $"Saved to Downloads as {name}", false) : (said, hint, failed);
+        }
+        catch (DevError error)
+        {
+            (said, hint, failed) = of == (change, path) ? (error.Message, null, true) : (said, hint, failed);
+        }
+
+        saving = false;
+    }
 }

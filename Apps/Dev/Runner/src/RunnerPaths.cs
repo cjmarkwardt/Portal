@@ -45,6 +45,21 @@ internal sealed class RunnerPaths(string? home)
     /// <summary>Gets the user's downloads folder, where files handed back by actions go.</summary>
     public string Downloads { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
+    /// <summary>Makes the downloads folder and gives a path in it that nothing has yet, so that nothing there is replaced.</summary>
+    /// <param name="name">The name a file would have there.</param>
+    /// <returns>The full path.</returns>
+    public string Download(string name)
+    {
+        Directory.CreateDirectory(Downloads);
+        string target = Path.Combine(Downloads, name);
+        for (int number = 2; File.Exists(target) || Directory.Exists(target); number++)
+        {
+            target = Path.Combine(Downloads, $"{Path.GetFileNameWithoutExtension(name)} ({number}){Path.GetExtension(name)}");
+        }
+
+        return target;
+    }
+
     /// <summary>Gives the folder of one registration.</summary>
     /// <param name="registrationId">The registration.</param>
     /// <returns>The folder.</returns>
